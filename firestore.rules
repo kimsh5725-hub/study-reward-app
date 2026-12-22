@@ -1,0 +1,72 @@
+rules_version = '2';
+
+// Public-repository safe: no real names, emails, or UIDs are hardcoded here.
+// Access is decided only by the family document's parentUids/childUids.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function familyDoc(familyId) {
+      return get(/databases/$(database)/documents/families/$(familyId)).data;
+    }
+
+    function isParent(familyId) {
+      return signedIn() && request.auth.uid in familyDoc(familyId).parentUids;
+    }
+
+    function isChild(familyId) {
+      return signedIn() && request.auth.uid in familyDoc(familyId).childUids;
+    }
+
+    function isMember(familyId) {
+      return isParent(familyId) || isChild(familyId);
+    }
+
+    match /families/{familyId} {
+      allow read: if isMember(familyId);
+      // Family creation/membership changes are parent-only and validated
+      // again before rules are published to a real project.
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.parentUids;
+      allow update: if isParent(familyId);
+      allow delete: if false;
+
+      match /problemPacks/{packId} {
+        allow read: if isMember(familyId);
+        allow create, update: if isParent(familyId);
+        allow delete: if false;
+      }
+
+      match /attempts/{attemptId} {
+        allow read: if isMember(familyId);
+        // Create-only: a child submits their own attempt exactly once,
+        // with server time. Updates and deletes are always denied.
+        allow create: if isChild(familyId)
+          && request.resource.data.childUid == request.auth.uid
+          && request.resource.data.submittedAt == request.time
+          && request.resource.data.correctCount is int
+          && request.resource.data.totalCount is int
+          && request.resource.data.correctCount >= 0
+          && request.resource.data.correctCount <= request.resource.data.totalCount;
+        allow update, delete: if false;
+      }
+
+      match /ticketLedger/{entryId} {
+        allow read: if isMember(familyId);
+        // Balance changes are confirmed by a parent only.
+        allow create: if isParent(familyId)
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Default deny for everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

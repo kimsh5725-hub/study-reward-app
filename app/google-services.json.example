@@ -1,0 +1,17 @@
+{
+  "_comment": "Placeholder only. Copy the real google-services.json from Firebase console locally or inject it via GitHub Secrets. Never commit the real file.",
+  "project_info": {
+    "project_number": "REPLACE_ME",
+    "project_id": "REPLACE_ME"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "REPLACE_ME",
+        "android_client_info": {
+          "package_name": "com.kimsh5725.studyreward"
+        }
+      }
+    }
+  ]
+}

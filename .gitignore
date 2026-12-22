@@ -1,0 +1,29 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Secrets and signing material - never commit real values
+google-services.json
+app/google-services.json
+*.jks
+*.keystore
+keystore.properties
+service-account*.json
+firebase-service-account*.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# OS / editor
+.DS_Store
+*.swp
