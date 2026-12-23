@@ -31,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
@@ -1580,13 +1581,40 @@ class MainActivity : Activity() {
         val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
         val walletChild = snap.wallet.child(managed.id)
         val info = card()
-        info.addView(
+        val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
+        // Connection badge top-right (2026-12-24): 미연결/연결됨/확인필요.
+        // The local heartbeat only counts when THIS device is the
+        // paired child device; a separate parent phone has no child
+        // heartbeat reading yet, so paired-but-unread is 확인필요,
+        // never a fake green.
+        val thisDeviceLinked = FamilyAuth.pairedDeviceId(this)
+            ?.let { pairedId -> linked.any { it.id == pairedId } } == true
+        val badgeHeartbeat = if (thisDeviceLinked) {
+            val last = GuardState.lastHeartbeatAt(this)
+            Heartbeat.status(
+                HeartbeatConfig(GuardState.heartbeatIntervalMinutes(this)),
+                if (last > 0) last else null,
+                System.currentTimeMillis(),
+            )
+        } else {
+            null
+        }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(
             childTitleText(
                 "${managed.name} · ${managed.gradeLabel} · ${colorLabel(managed.colorName)}",
                 managed.colorName, 20f,
+            ).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
+        )
+        titleRow.addView(
+            connectionBadgeView(
+                ParentHomeModel.connectionBadge(linked.size, badgeHeartbeat),
             ),
         )
-        val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
+        info.addView(titleRow)
         info.addView(
             text(
                 if (linked.isEmpty()) {
@@ -1631,7 +1659,6 @@ class MainActivity : Activity() {
                 ).withBottomMargin(4),
             )
         }
-        info.addView(text(heartbeatLine(), 14f, COLOR_MUTED).withBottomMargin(10))
         val infoButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -1688,32 +1715,19 @@ class MainActivity : Activity() {
         cardBox.addView(settingsBox)
         layout.addView(cardBox)
 
-        // 확인 할 일: only real queues (anomalies, sync backlog).
-        layout.addView(sectionLabel("확인할 일"))
+        // 확인 할 일: anomalies only. The sync-backlog item was
+        // removed from the parent home (2026-12-24 user); sync state
+        // stays visible in 개발자 설정.
         val anomalies = ParentHomeModel.anomalyCount(
             GuardState.events(this),
             System.currentTimeMillis() - 24 * 60 * 60 * 1000L,
         )
-        val pendingSync = pendingSyncCount(snap)
-        var queueShown = false
         if (anomalies > 0) {
-            queueShown = true
+            layout.addView(sectionLabel("확인할 일"))
             layout.addView(
                 secondaryButton("이상 의심 ${anomalies}건 확인") {
                     startActivity(Intent(this, GuardSettingsActivity::class.java))
                 }.withBottomMargin(8),
-            )
-        }
-        if (pendingSync > 0) {
-            queueShown = true
-            layout.addView(
-                secondaryButton("동기화 대기 ${pendingSync}건") { showCommonSettings() }
-                    .withBottomMargin(8),
-            )
-        }
-        if (!queueShown) {
-            layout.addView(
-                text("지금 처리할 요청은 없어요", 15f, COLOR_MUTED).withBottomMargin(12),
             )
         }
         if (parentSessionOnChildDevice) {
@@ -3727,15 +3741,43 @@ class MainActivity : Activity() {
         )
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
         val form = card()
-        val inputs = days.indices.map { index ->
-            presetStepperInput(
-                form, "${days[index]}요일",
-                child.baseMinutesByWeekday[index].toString(),
-                // 60/90/120 presets, 10-minute steps, up to just
-                // under 24h (user 2026-12-24).
-                presets = listOf(60, 90, 120), step = 10, max = 1430, suffix = "분",
-                last = index == days.lastIndex,
+        // One-line rows + tap sheet (design opt1, pickle proposal
+        // 2026-12-23, applied 2026-12-24): seven expanded
+        // stepper+preset blocks made this screen ~35 buttons tall.
+        val weekdayValues = child.baseMinutesByWeekday.toMutableList()
+        val weekdayValueViews = mutableListOf<TextView>()
+        for (index in days.indices) {
+            if (index > 0) {
+                form.addView(View(this).apply {
+                    setBackgroundColor(Color.parseColor("#EFE7DE"))
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(4), dp(14), dp(4), dp(14))
+                contentDescription = "${days[index]}요일 기본 시간 바꾸기"
+            }
+            row.addView(
+                text("${days[index]}요일", 16f, COLOR_INK, bold = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
             )
+            val valueView = text(
+                "${weekdayValues[index]}분 ›", 16f, COLOR_PRIMARY_DARK, bold = true,
+            )
+            weekdayValueViews.add(valueView)
+            row.addView(valueView)
+            row.setOnClickListener {
+                weekdayMinutesSheet("${days[index]}요일", weekdayValues[index]) { picked ->
+                    weekdayValues[index] = picked
+                    weekdayValueViews[index].text = "${picked}분 ›"
+                }
+            }
+            form.addView(row)
         }
         layout.addView(form)
         layout.addView(
@@ -3780,9 +3822,7 @@ class MainActivity : Activity() {
         rewardCard.addView(compactButton("보상 방식·값 설정") { showParent() })
         layout.addView(rewardCard)
         layout.addView(primaryButton("정책 저장") {
-            val values = inputs.map {
-                it.text.toString().toIntOrNull()?.coerceIn(0, 1439) ?: 0
-            }
+            val values = weekdayValues.map { it.coerceIn(0, 1439) }
             val carryover = CarryoverConfig(
                 enabled = carrySwitch.isChecked,
                 ratioPercent = ratioInput.text.toString().toIntOrNull()
@@ -4255,6 +4295,25 @@ class MainActivity : Activity() {
             text = spannable
         }
 
+    /** Pill badge for the child card connection state. */
+    private fun connectionBadgeView(
+        badge: ParentHomeModel.ConnectionBadge,
+    ): TextView {
+        val (label, fg, bg) = when (badge) {
+            ParentHomeModel.ConnectionBadge.UNLINKED ->
+                Triple("미연결", COLOR_DANGER, Color.parseColor("#FEE2E2"))
+            ParentHomeModel.ConnectionBadge.CONNECTED ->
+                Triple("연결됨", COLOR_SUCCESS, Color.parseColor("#DCFCE7"))
+            ParentHomeModel.ConnectionBadge.CHECK_NEEDED ->
+                Triple("확인필요", Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"))
+        }
+        return text(label, 13f, fg, bold = true, center = true).apply {
+            background = rounded(bg, fg, 999)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            contentDescription = "기기 연결 상태: $label"
+        }
+    }
+
     /**
      * Profile colour chips for the child add/edit dialog
      * (2026-12-24): the stored colour was visible in lists but had
@@ -4621,6 +4680,83 @@ class MainActivity : Activity() {
         parent.addView(input.withBottomMargin(if (last) 0 else 10))
         return input
     }
+    /**
+     * Weekday base-time sheet (design opt1): slider in 10-minute
+     * steps up to just under 24h, 60/90/120 presets, -/+ fine tune.
+     * Rendered as a dialog sheet; confirming returns the value,
+     * cancelling keeps the row unchanged.
+     */
+    private fun weekdayMinutesSheet(
+        dayLabel: String,
+        initial: Int,
+        onPicked: (Int) -> Unit,
+    ) {
+        var value = initial.coerceIn(0, 1430)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val valueText = text("${value}분", 28f, COLOR_PRIMARY, bold = true, center = true)
+            .withBottomMargin(8)
+        form.addView(valueText)
+        val slider = SeekBar(this).apply {
+            max = 143
+            progress = value / 10
+        }
+        fun render() {
+            valueText.text = "${value}분"
+            if (slider.progress != value / 10) slider.progress = value / 10
+        }
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    value = (progress * 10).coerceIn(0, 1430)
+                    valueText.text = "${value}분"
+                }
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+        })
+        form.addView(slider.withBottomMargin(10))
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((index, preset) in listOf(60, 90, 120).withIndex()) {
+            presetRow.addView(
+                compactButton("${preset}분", heightDp = 40) {
+                    value = preset
+                    render()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                        if (index > 0) leftMargin = dp(6)
+                    }
+                },
+            )
+        }
+        form.addView(presetRow.withBottomMargin(8))
+        val stepRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        stepRow.addView(
+            compactButton("−10분", heightDp = 40) {
+                value = (value - 10).coerceIn(0, 1430)
+                render()
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+        )
+        stepRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(6), 1)
+        })
+        stepRow.addView(
+            compactButton("+10분", heightDp = 40) {
+                value = (value + 10).coerceIn(0, 1430)
+                render()
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+        )
+        form.addView(stepRow)
+        AlertDialog.Builder(this)
+            .setTitle("${dayLabel} 기본 시간")
+            .setView(form)
+            .setPositiveButton("확인") { _, _ -> onPicked(value) }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
     /** Preset chips + -/+ stepper, value read-only (no typing).
      * Returns the EditText so existing save handlers stay unchanged. */
     private fun presetStepperInput(

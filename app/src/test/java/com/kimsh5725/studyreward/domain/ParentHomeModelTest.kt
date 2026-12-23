@@ -75,6 +75,30 @@ class ParentHomeModelTest {
     }
 
     @Test
+    fun connectionBadgeStates() {
+        assertEquals(
+            ParentHomeModel.ConnectionBadge.UNLINKED,
+            ParentHomeModel.connectionBadge(0, HeartbeatStatus.NORMAL),
+        )
+        assertEquals(
+            ParentHomeModel.ConnectionBadge.CONNECTED,
+            ParentHomeModel.connectionBadge(1, HeartbeatStatus.NORMAL),
+        )
+        assertEquals(
+            ParentHomeModel.ConnectionBadge.CHECK_NEEDED,
+            ParentHomeModel.connectionBadge(1, HeartbeatStatus.DELAYED),
+        )
+        assertEquals(
+            ParentHomeModel.ConnectionBadge.CHECK_NEEDED,
+            ParentHomeModel.connectionBadge(1, HeartbeatStatus.UNVERIFIABLE),
+        )
+        assertEquals(
+            ParentHomeModel.ConnectionBadge.CHECK_NEEDED,
+            ParentHomeModel.connectionBadge(1, null),
+        )
+    }
+
+    @Test
     fun anomalyCountOnlySuspiciousRecentEvents() {
         val now = 100_000_000L
         fun event(seq: Long, type: LockEventType, atMs: Long) =

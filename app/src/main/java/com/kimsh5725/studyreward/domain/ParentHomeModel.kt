@@ -91,6 +91,26 @@ object ParentHomeModel {
         LockEventType.UNVERIFIABLE_GAP,
     )
 
+    /** Child-card top-right connection badge (2026-12-24 user). */
+    enum class ConnectionBadge { UNLINKED, CONNECTED, CHECK_NEEDED }
+
+    /**
+     * Badge rule: no paired device is UNLINKED (red 미연결); paired
+     * with a normal heartbeat is CONNECTED (green 연결됨); paired
+     * but heartbeat delayed/missing/unknown is CHECK_NEEDED (orange
+     * 확인필요). A null [heartbeat] means this parent device has no
+     * heartbeat reading for that child device yet, which must not
+     * be dressed up as connected.
+     */
+    fun connectionBadge(
+        linkedDeviceCount: Int,
+        heartbeat: HeartbeatStatus?,
+    ): ConnectionBadge = when {
+        linkedDeviceCount <= 0 -> ConnectionBadge.UNLINKED
+        heartbeat == HeartbeatStatus.NORMAL -> ConnectionBadge.CONNECTED
+        else -> ConnectionBadge.CHECK_NEEDED
+    }
+
     /** 이상 의심 count since [sinceMs]; ordinary lock on/off excluded. */
     fun anomalyCount(events: List<LockEvent>, sinceMs: Long): Int =
         events.count { it.type in ANOMALY_TYPES && it.atMs >= sinceMs }
