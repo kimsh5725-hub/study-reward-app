@@ -1,0 +1,65 @@
+package com.kimsh5725.studyreward.domain
+
+/**
+ * Variable heartbeat (SCREEN_PLAN §0.2-19): a battery-light liveness
+ * ping from the child device whose interval the parent can change in
+ * common settings (P08). Test presets are 5/15 minutes; the operating
+ * defaults are 120/180 minutes.
+ *
+ * The child device reports the interval it actually applied
+ * ([appliedIntervalMinutes]) and when ([appliedAtMs]) on its next
+ * ping, so the parent home can tell "setting changed" apart from
+ * "applied on the device". The unverifiable-gap threshold is derived,
+ * never hand-set: interval * 2 + 15 minutes. A gap is shown with the
+ * last heartbeat time and never triggers an automatic penalty.
+ * Anomaly events (ADMIN_DISABLED, core permission revoked, service
+ * restart) are logged immediately regardless of this interval.
+ */
+data class HeartbeatConfig(
+    val intervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+) {
+    init {
+        require(intervalMinutes in MIN_INTERVAL_MINUTES..MAX_INTERVAL_MINUTES) {
+            "intervalMinutes must be $MIN_INTERVAL_MINUTES..$MAX_INTERVAL_MINUTES"
+        }
+    }
+
+    /** Silence longer than this is "확인 불가" (unverifiable gap). */
+    val unverifiableAfterMinutes: Int get() = intervalMinutes * 2 + 15
+
+    companion object {
+        const val DEFAULT_INTERVAL_MINUTES = 120
+        const val MIN_INTERVAL_MINUTES = 5
+        const val MAX_INTERVAL_MINUTES = 24 * 60
+
+        /** Parent-facing presets: test 5/15, operating 120/180. */
+        val PRESET_MINUTES = listOf(5, 15, 120, 180)
+    }
+}
+
+enum class HeartbeatStatus { NORMAL, DELAYED, UNVERIFIABLE }
+
+object Heartbeat {
+
+    /**
+     * Classify liveness from the last ping. [lastHeartbeatAtMs] null
+     * (never heard from the device) is unverifiable, not normal.
+     * Within one interval is normal; past one interval but within
+     * [HeartbeatConfig.unverifiableAfterMinutes] is delayed; beyond
+     * that the parent home must show "확인 불가 · 마지막 확인 HH:MM"
+     * instead of stale numbers.
+     */
+    fun status(
+        config: HeartbeatConfig,
+        lastHeartbeatAtMs: Long?,
+        nowMs: Long,
+    ): HeartbeatStatus {
+        if (lastHeartbeatAtMs == null) return HeartbeatStatus.UNVERIFIABLE
+        val silentMinutes = (nowMs - lastHeartbeatAtMs) / 60_000L
+        return when {
+            silentMinutes <= config.intervalMinutes -> HeartbeatStatus.NORMAL
+            silentMinutes <= config.unverifiableAfterMinutes -> HeartbeatStatus.DELAYED
+            else -> HeartbeatStatus.UNVERIFIABLE
+        }
+    }
+}

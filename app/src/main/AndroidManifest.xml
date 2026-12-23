@@ -46,6 +46,22 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Deletion protection (SCREEN_PLAN §0.2-18): Device Admin,
+             not Device Owner. While active the app cannot be
+             uninstalled; deactivation warns and logs ADMIN_DISABLED. -->
+        <receiver
+            android:name=".guard.StudyDeviceAdminReceiver"
+            android:exported="true"
+            android:label="풀고놀이 삭제 방지"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Records notification taps only, for trigger estimation.
              Arrivals are ignored: a passing notification never locks. -->
         <service

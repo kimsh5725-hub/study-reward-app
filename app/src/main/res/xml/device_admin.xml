@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device Admin policies for deletion protection (SCREEN_PLAN
+     §0.2-18). No lock/wipe/password policies are requested: the admin
+     exists only so the app cannot be uninstalled while active. -->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>

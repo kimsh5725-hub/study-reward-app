@@ -2,6 +2,7 @@ package com.kimsh5725.studyreward
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -28,6 +29,7 @@ import com.kimsh5725.studyreward.data.ProblemPackLoader
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
+import com.kimsh5725.studyreward.guard.StudyDeviceAdminReceiver
 import com.kimsh5725.studyreward.guard.UsageMeter
 import com.kimsh5725.studyreward.domain.*
 import android.widget.Switch
@@ -70,6 +72,7 @@ class MainActivity : Activity() {
     private var retryPhase = false
     private var selectedChoice: String? = null
     private var onHome = true
+    private var screen: Screen = Screen.ROLE_SELECT
     private var previewChildId: String? = null
     private var activeChildId: String = SampleFamily.children[0].id
     private var activeDeviceId: String = SampleFamily.devices[1].id
@@ -119,13 +122,39 @@ class MainActivity : Activity() {
         checkForUpdate(manual = false)
     }
 
+    /**
+     * Back-stack isolation (SCREEN_PLAN §3.6): Back never switches
+     * roles. Child home exits (shared tablet: profile select, parent
+     * preview: parent home), parent home exits instead of falling
+     * through to the child home, parent detail pages return to the
+     * parent home keeping the selected childId, and the quiz asks
+     * before abandoning. Role switches stay on explicit buttons
+     * (child -> parent always through the D00 PIN gate).
+     */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (onHome) {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
-        } else {
-            showHome()
+        val shared = familyAdmin().devices.any {
+            it.isShared && activeChildId in it.childIds
+        }
+        when (BackNavigation.actionFor(screen, previewChildId != null, shared)) {
+            BackAction.EXIT_APP -> {
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
+            BackAction.TO_PROFILE_SELECT -> showProfileSelect()
+            BackAction.TO_PARENT_HOME,
+            BackAction.TO_PARENT_HOME_KEEP_CHILD -> {
+                previewChildId = null
+                showParentHome()
+            }
+            BackAction.TO_ROLE_SELECT -> showRoleSelect()
+            BackAction.TO_CHILD_HOME -> showChildHome()
+            BackAction.CONFIRM_ABANDON_QUIZ -> AlertDialog.Builder(this)
+                .setTitle("그만 풀까요?")
+                .setMessage("지금까지 푼 문제는 저장되지 않아요.")
+                .setPositiveButton("그만 풀기") { _, _ -> showChildHome() }
+                .setNegativeButton("계속 풀기", null)
+                .show()
         }
     }
 
@@ -190,6 +219,7 @@ class MainActivity : Activity() {
         layout.addView(bar)
     }
     private fun showRoleSelect() {
+        screen = Screen.ROLE_SELECT
         stopSpeaking(); onHome = true; previewChildId = null
         val layout = screenLayout(); testBanner(layout)
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 140))
@@ -244,6 +274,7 @@ class MainActivity : Activity() {
             .setNegativeButton("취소", null).show()
     }
     private fun showProfileSelect() {
+        screen = Screen.PROFILE_SELECT
         onHome = false
         val layout = screenLayout(); testBanner(layout)
         layout.addView(text("누구인가요?", 28f, COLOR_INK, bold = true).withBottomMargin(16))
@@ -256,6 +287,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
     private fun showChildHome() {
+        screen = Screen.CHILD_HOME
         stopSpeaking(); onHome = true
         val child = activeChild(); val device = activeDevice()
         // Metering charges this profile; preview never sets it, and
@@ -307,6 +339,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, start))
     }
     private fun showParentHome() {
+        screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
         val layout = screenLayout(); testBanner(layout)
         val family = familyAdmin()
@@ -444,6 +477,40 @@ class MainActivity : Activity() {
             })
         }
         layout.addView(accountCard)
+        val adminCard = card()
+        adminCard.addView(text("앱 삭제 방지", 18f, COLOR_INK, bold = true))
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        val adminActive = dpm?.isAdminActive(
+            StudyDeviceAdminReceiver.component(this),
+        ) == true
+        adminCard.addView(
+            text(
+                if (adminActive) {
+                    "켜져 있어요. 해제하기 전에는 앱을 삭제할 수 없어요. " +
+                        "시스템 설정에서 해제하면 그 기록이 바로 남아요."
+                } else {
+                    "꺼져 있어요. 켜면 해제하기 전에는 앱을 삭제할 수 없어요. " +
+                        "단, 시스템 설정에서 끝까지 해제하면 그 뒤에는 삭제가 가능해요."
+                },
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        if (!adminActive) {
+            adminCard.addView(primaryButton("삭제 방지 켜기") {
+                startActivity(
+                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(
+                            DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                            StudyDeviceAdminReceiver.component(this),
+                        )
+                        .putExtra(
+                            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            "풀고놀이를 지우지 못하게 막아요. 부모님이 언제든 끌 수 있어요.",
+                        ),
+                )
+            })
+        }
+        layout.addView(adminCard)
         layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
         layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
         layout.addView(sectionLabel("보상 원장 (최근 기록)"))
@@ -476,6 +543,7 @@ class MainActivity : Activity() {
 
     /** Child device: mint a pairing code and poll for parent approval. */
     private fun showChildPairing() {
+        screen = Screen.CHILD_PAIRING
         stopSpeaking(); onHome = false
         val layout = screenLayout(); testBanner(layout)
         layout.addView(text("자녀 기기 페어링", 26f, COLOR_INK, bold = true).withBottomMargin(8))
@@ -640,6 +708,7 @@ class MainActivity : Activity() {
     }
 
     private fun showQuestion() {
+        screen = Screen.QUIZ
         stopSpeaking()
         onHome = false
         val question = queue[queueIndex]
@@ -885,6 +954,7 @@ class MainActivity : Activity() {
     }
 
     private fun showResult() {
+        screen = Screen.RESULT
         stopSpeaking()
         onHome = false
         val current = session ?: return
@@ -1071,6 +1141,7 @@ class MainActivity : Activity() {
     }
 
     private fun showFamilyAdmin() {
+        screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val layout = screenLayout(); testBanner(layout)
@@ -1155,6 +1226,7 @@ class MainActivity : Activity() {
     }
 
     private fun showDeviceAdmin() {
+        screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val now = System.currentTimeMillis()
@@ -1254,6 +1326,7 @@ class MainActivity : Activity() {
     private fun newPairingCode(): String = "%06d".format((0..999999).random())
 
     private fun showChildPolicy(childId: String) {
+        screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
@@ -1315,6 +1388,7 @@ class MainActivity : Activity() {
     }
 
     private fun showParent() {
+        screen = Screen.PARENT_SUB
         stopSpeaking()
         onHome = false
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)

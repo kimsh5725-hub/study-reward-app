@@ -15,6 +15,7 @@ import java.security.MessageDigest
 enum class LockEventType {
     LOCK_ON, LOCK_OFF, GUARD_ESCAPED, BLOCKED_APP,
     SETTINGS_ATTEMPT, PERM_REVOKED, HEARTBEAT, CLOCK_JUMP, UNVERIFIABLE_GAP,
+    ADMIN_ENABLED, ADMIN_DISABLED,
 }
 
 data class LockEvent(
