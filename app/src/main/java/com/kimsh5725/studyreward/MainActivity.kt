@@ -524,7 +524,8 @@ class MainActivity : Activity() {
             setContentView(screenWithBottom(layout, null))
             return
         }
-        prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()        val index = family.children.indexOfFirst { it.id == selectedId }
+        prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()
+        val index = family.children.indexOfFirst { it.id == selectedId }
         val managed = family.children[index]
         fun move(delta: Int) {
             val next = family.children[
@@ -1221,7 +1222,8 @@ class MainActivity : Activity() {
             .setView(input)
             .setPositiveButton("저장") { _, _ ->
                 if (FirebaseSync.setFamilyId(this, input.text.toString())) {
-                    Toast.makeText(this, "가족 ID를 저장했어요.", Toast.LENGTH_SHORT).show()                    (afterParentDialog ?: { showParentHome() })()
+                    Toast.makeText(this, "가족 ID를 저장했어요.", Toast.LENGTH_SHORT).show()
+                    (afterParentDialog ?: { showParentHome() })()
                 } else {
                     Toast.makeText(
                         this, "가족 ID 형식이 맞지 않아요.", Toast.LENGTH_LONG,
@@ -1927,7 +1929,8 @@ class MainActivity : Activity() {
                 PairingState.REVOKED -> "연결 해제됨"
                 PairingState.NONE -> "코드 없음"
             }
-            val c = card()            c.addView(
+            val c = card()
+            c.addView(
                 text(
                     "${device.name} · ${if (device.deviceType == "tablet") "📲 태블릿" else "📱 폰"} · " +
                         if (device.isShared) "공용" else "개인",
@@ -2130,7 +2133,8 @@ class MainActivity : Activity() {
             ).apply { setLineSpacing(0f, 1.35f) }.withBottomMargin(20),
         )
 
-        layout.addView(sectionLabel("보상 방식"))        val modeCard = card()
+        layout.addView(sectionLabel("보상 방식"))
+        val modeCard = card()
         val modeGroup = RadioGroup(this)
         val modes = listOf(
             RewardCalculator.RewardMode.PER_POINT to "① 점수 비례 시간 (1점당 몇 분)",

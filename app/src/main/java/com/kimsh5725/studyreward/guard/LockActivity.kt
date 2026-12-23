@@ -327,3 +327,35 @@ class LockActivity : Activity() {
             if (bold) typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(6), 0, dp(6))
         }
+    private fun primaryButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        textSize = 19f
+        isAllCaps = false
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        background = rounded(CORAL, 999)
+        elevation = dp(4).toFloat()
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(64),
+        ).apply { topMargin = dp(28) }
+        setOnClickListener { onClick() }
+    }
+
+    companion object {
+        const val EXTRA_PREVIEW = "preview"
+        private const val COLUMNS = 4
+        // Design tokens (docs/SCREEN_PLAN.md §1.1).
+        private const val BG = "#FFF6EB"
+        private const val SURFACE = "#FFFFFF"
+        private const val INK = "#1F2937"
+        private const val MUTED = "#6B7280"
+        private const val BORDER = "#F3E2D3"
+        private const val CORAL = "#FF7A59"
+        private const val CORAL_DARK = "#E85D3D"
+        private const val CORAL_SOFT = "#FFF0E8"
+        // Same store MainActivity's parent gate uses.
+        private const val PARENT_PREFS = "parent_settings"
+        private const val KEY_PIN_HASH = "parent_pin_hash"
+        private const val KEY_PIN_SALT = "parent_pin_salt"
+    }
+}
