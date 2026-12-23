@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -27,6 +28,7 @@ import android.widget.Toast
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.domain.ParentPin
+import com.kimsh5725.studyreward.update.AppUpdater
 
 /**
  * C05 lock screen (soft lock). Shown when the child's time is used up and
@@ -67,6 +69,9 @@ class LockActivity : Activity() {
             setPadding(dp(24), dp(40), dp(24), dp(28))
         }
 
+        layout.addView(text(
+            "풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, muted = true,
+        ))
         // Mascot on a soft round halo.
         layout.addView(FrameLayout(this).apply {
             background = oval(CORAL_SOFT)
@@ -242,6 +247,7 @@ class LockActivity : Activity() {
         val input = EditText(this).apply {
             hint = "PIN 6자리"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(6))
             gravity = Gravity.CENTER
             textSize = 24f
         }

@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -287,6 +288,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = if (saved == null) "새 PIN 6자리" else "PIN 6자리"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(6))
             gravity = Gravity.CENTER; textSize = 24f
         }
         AlertDialog.Builder(this)
@@ -351,6 +353,10 @@ class MainActivity : Activity() {
         val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
         val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
         val layout = screenLayout(); testBanner(layout); previewBanner(layout)
+        layout.addView(
+            text("풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
+                .apply { gravity = Gravity.END },
+        )
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
         layout.addView(text("● ${child.name} · ${device.name}", 22f, COLOR_INK, bold = true, center = true))
         layout.addView(text(if (device.deviceType == "tablet") "📲 태블릿 · 공용" else "📱 폰 · 개인", 15f, COLOR_MUTED, center = true).withBottomMargin(16))
@@ -404,6 +410,28 @@ class MainActivity : Activity() {
         if (previewChildId != null) {
             layout.addView(text("미리보기에서는 문제를 풀어볼 수 있지만 아이 기록·잔액에는 반영되지 않아요.", 15f, COLOR_MUTED).withBottomMargin(12))
         }
+        // Deletion protection lives on the child device, so surface it
+        // here (parent PIN required to enable), not only in P08.
+        if (previewChildId == null &&
+            FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
+        ) {
+            val adminNotice = card()
+            adminNotice.addView(
+                text("앱 삭제 방지가 꺼져 있어요", 16f, COLOR_INK, bold = true),
+            )
+            adminNotice.addView(
+                text(
+                    "부모님이 켜 주시면 이 기기에서 풀고놀이를 지울 수 없어요.",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(8),
+            )
+            adminNotice.addView(
+                compactButton("부모님 확인 후 켜기") {
+                    parentGate { requestDeletionProtection() }
+                },
+            )
+            layout.addView(adminNotice)
+        }
         layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
         if (previewChildId == null) {
             layout.addView(secondaryButton("부모 모드") { parentGate { showParentHome() } }.withBottomMargin(12))
@@ -441,7 +469,15 @@ class MainActivity : Activity() {
             text("안녕하세요, ${family.parentName}님\n$dateText", 22f, COLOR_INK, bold = true)
                 .apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
         )
-        header.addView(compactButton("⚙️ 공통 설정") { showCommonSettings() })
+        header.addView(
+            text("v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
+                .apply { setPadding(0, 0, dp(8), 0) },
+        )
+        header.addView(
+            compactButton("⚙️ 공통 설정") { showCommonSettings() }.apply {
+                layoutParams = LinearLayout.LayoutParams(-2, dp(40))
+            },
+        )
         layout.addView(header.withBottomMargin(14))
 
         val selectedId = ParentHomeModel.correctedSelection(
@@ -477,7 +513,6 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            pagerRow.addView(compactButton("◀") { move(-1) })
             family.children.forEachIndexed { i, child ->
                 pagerRow.addView(
                     text(if (i == index) "●" else "○", 20f, COLOR_PRIMARY, center = true)
@@ -493,7 +528,6 @@ class MainActivity : Activity() {
                         },
                 )
             }
-            pagerRow.addView(compactButton("▶") { move(1) })
             layout.addView(pagerRow.withBottomMargin(10))
         }
 
@@ -521,7 +555,7 @@ class MainActivity : Activity() {
         val info = card()
         info.addView(
             text(
-                "● ${managed.name} · ${managed.gradeLabel} · ${managed.colorName}",
+                "● ${managed.name} · ${managed.gradeLabel} · ${colorLabel(managed.colorName)}",
                 20f, COLOR_INK, bold = true,
             ),
         )
@@ -933,39 +967,9 @@ class MainActivity : Activity() {
         })
         layout.addView(testCard)
 
-        // Deletion protection.
-        val adminCard = card()
-        adminCard.addView(text("앱 삭제 방지", 18f, COLOR_INK, bold = true))
-        val dpm = getSystemService(DevicePolicyManager::class.java)
-        val adminActive = dpm?.isAdminActive(StudyDeviceAdminReceiver.component(this)) == true
-        adminCard.addView(
-            text(
-                if (adminActive) {
-                    "켜져 있어요. 해제하기 전에는 앱을 삭제할 수 없어요. " +
-                        "시스템 설정에서 해제하면 그 기록이 바로 남아요."
-                } else {
-                    "꺼져 있어요. 켜면 해제하기 전에는 앱을 삭제할 수 없어요. " +
-                        "단, 시스템 설정에서 끝까지 해제하면 그 뒤에는 삭제가 가능해요."
-                },
-                15f, COLOR_MUTED,
-            ).withBottomMargin(8),
-        )
-        if (!adminActive) {
-            adminCard.addView(primaryButton("삭제 방지 켜기") {
-                startActivity(
-                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                        .putExtra(
-                            DevicePolicyManager.EXTRA_DEVICE_ADMIN,
-                            StudyDeviceAdminReceiver.component(this),
-                        )
-                        .putExtra(
-                            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                            "풀고놀이를 지우지 못하게 막아요. 부모님이 언제든 끌 수 있어요.",
-                        ),
-                )
-            })
-        }
-        layout.addView(adminCard)
+        // Deletion protection (this device only; child devices get
+        // their own step on the pairing screen / child home).
+        layout.addView(deletionProtectionCard(childDevice = false))
 
         // Heartbeat interval.
         val heartbeatCard = card()
@@ -1018,7 +1022,7 @@ class MainActivity : Activity() {
             val c = card()
             c.addView(
                 text(
-                    "● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${child.colorName}",
+                    "● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${colorLabel(child.colorName)}",
                     18f, COLOR_INK, bold = true,
                 ),
             )
@@ -1078,6 +1082,7 @@ class MainActivity : Activity() {
             hint = "새 PIN 6자리"
             inputType = InputType.TYPE_CLASS_NUMBER or
                 InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(6))
             gravity = Gravity.CENTER; textSize = 24f
         }
         AlertDialog.Builder(this)
@@ -1136,6 +1141,7 @@ class MainActivity : Activity() {
                 }.withBottomMargin(12))
             }
         }
+        layout.addView(deletionProtectionCard(childDevice = true))
         layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
         setContentView(screenWithBottom(layout, null))
     }
@@ -1150,6 +1156,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = "자녀 기기 코드 6자리"
             inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(6))
             gravity = Gravity.CENTER; textSize = 24f
         }
         val deviceNames = state.devices.map { device ->
@@ -2187,6 +2194,71 @@ class MainActivity : Activity() {
 
     private fun stopSpeaking() {
         tts?.stop()
+    }
+
+    // ---------- deletion protection / labels ----------
+
+    private fun deletionProtectionOn(): Boolean =
+        getSystemService(DevicePolicyManager::class.java)
+            ?.isAdminActive(StudyDeviceAdminReceiver.component(this)) == true
+
+    private fun requestDeletionProtection() {
+        startActivity(
+            Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(
+                    DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                    StudyDeviceAdminReceiver.component(this),
+                )
+                .putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "풀고놀이를 지우지 못하게 막아요. 부모님이 언제든 끌 수 있어요.",
+                ),
+        )
+    }
+
+    /**
+     * Device Admin deletion protection. It only guards the device it is
+     * enabled on, so the child-device setup flow (pairing screen, child
+     * home notice) is the primary entry point; P08 shows the same card
+     * for this device with that scope stated.
+     */
+    private fun deletionProtectionCard(childDevice: Boolean): LinearLayout {
+        val adminCard = card()
+        adminCard.addView(text("앱 삭제 방지", 18f, COLOR_INK, bold = true))
+        val adminActive = deletionProtectionOn()
+        val scope = if (childDevice) {
+            "이 자녀 기기에서 켜야 이 기기에서 삭제가 막혀요. "
+        } else {
+            "이 기기 기준이에요. 자녀 기기는 그 기기에서 따로 켜야 해요. "
+        }
+        adminCard.addView(
+            text(
+                scope + if (adminActive) {
+                    "켜져 있어요. 해제하기 전에는 앱을 삭제할 수 없어요. " +
+                        "시스템 설정에서 해제하면 그 기록이 바로 남아요."
+                } else {
+                    "꺼져 있어요. 켜면 해제하기 전에는 앱을 삭제할 수 없어요. " +
+                        "단, 시스템 설정에서 끝까지 해제하면 그 뒤에는 삭제가 가능해요."
+                },
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        if (!adminActive) {
+            adminCard.addView(primaryButton("삭제 방지 켜기") {
+                requestDeletionProtection()
+            })
+        }
+        return adminCard
+    }
+
+    private fun colorLabel(colorName: String): String = when (colorName) {
+        "coral" -> "코랄"
+        "mint" -> "민트"
+        "sky" -> "하늘"
+        "butter" -> "버터"
+        "lavender" -> "라벤더"
+        "rose" -> "로즈"
+        else -> colorName
     }
 
     // ---------- view helpers ----------
