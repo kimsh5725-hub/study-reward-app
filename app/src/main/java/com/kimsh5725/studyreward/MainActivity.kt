@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -125,7 +126,7 @@ class MainActivity : Activity() {
         onHome = true
         val layout = screenLayout()
 
-        layout.addView(mascot("🐰", COLOR_PINK_BG))
+        layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 140))
         layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
         layout.addView(
             text(
@@ -198,6 +199,13 @@ class MainActivity : Activity() {
                 .apply {
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 },
+        )
+        header.addView(
+            mascot(R.drawable.mascot_cheer, COLOR_MINT_BG, sizeDp = 54).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply {
+                    rightMargin = dp(10)
+                }
+            },
         )
         header.addView(textButton("그만하기") { confirmQuit() })
         layout.addView(header.withBottomMargin(10))
@@ -376,7 +384,7 @@ class MainActivity : Activity() {
             if (wrong.isNotEmpty()) {
                 // Score stays hidden until after the retry decision (DESIGN 9.4).
                 val layout = screenLayout()
-                layout.addView(mascot("🐰💪", COLOR_MINT_BG))
+                layout.addView(mascot(R.drawable.mascot_retry, COLOR_MINT_BG, sizeDp = 124))
                 layout.addView(
                     text(
                         "틀린 문제가 ${wrong.size}개 있어요",
@@ -428,7 +436,13 @@ class MainActivity : Activity() {
             result.score >= 40 -> "조금만 더 힘내요!"
             else -> "다음엔 더 잘할 수 있어요!"
         }
-        layout.addView(mascot(if (result.score >= 70) "🐰🎉" else "🐰🌱", COLOR_PINK_BG))
+        layout.addView(
+            mascot(
+                if (result.score >= 70) R.drawable.mascot_happy else R.drawable.mascot_retry,
+                COLOR_PINK_BG,
+                sizeDp = 132,
+            ),
+        )
         layout.addView(
             text(encouragement, 24f, COLOR_INK, bold = true, center = true)
                 .withBottomMargin(16),
@@ -961,12 +975,17 @@ class MainActivity : Activity() {
     }
 
 
-    /** Round pastel mascot badge (emoji placeholder until vector art lands). */
-    private fun mascot(emoji: String, bg: Int, sizeDp: Int = 104): TextView =
-        TextView(this).apply {
-            text = emoji
-            textSize = sizeDp * if (emoji.length > 2) 0.34f else 0.52f
-            gravity = Gravity.CENTER
+    /**
+     * Sprout-bear mascot (vector drawables in res/drawable, from the
+     * design/mascot originals) on a round pastel badge: default on home,
+     * cheer while solving, happy on a good result, retry on wrong/retry.
+     */
+    private fun mascot(drawableRes: Int, bg: Int, sizeDp: Int = 104): ImageView =
+        ImageView(this).apply {
+            setImageResource(drawableRes)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            contentDescription = "새싹 곰돌이 마스코트"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(bg)
