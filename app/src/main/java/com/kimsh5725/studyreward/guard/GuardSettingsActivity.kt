@@ -151,6 +151,8 @@ class GuardSettingsActivity : Activity() {
                 LockEventType.HEARTBEAT -> "heartbeat"
                 LockEventType.CLOCK_JUMP -> "기기 시간 변경 의심"
                 LockEventType.UNVERIFIABLE_GAP -> "확인 불가 구간"
+                LockEventType.ADMIN_ENABLED -> "삭제 방지 켜짐"
+                LockEventType.ADMIN_DISABLED -> "삭제 방지 해제됨"
             }
             val detail = buildString {
                 append(formatTime(event.atMs)).append(" · ").append(name)
