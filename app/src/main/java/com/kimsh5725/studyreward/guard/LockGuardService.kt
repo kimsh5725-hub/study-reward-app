@@ -31,14 +31,17 @@ class LockGuardService : AccessibilityService() {
     private var lastForegroundPkg: String? = null
     private var gracePkg: String? = null
     private var graceStartedAtMs = 0L
+    private var lastMeterTickMs = 0L
 
     private val poll = object : Runnable {
         override fun run() {
-            GuardState.heartbeat(this@LockGuardService, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            GuardState.heartbeat(this@LockGuardService, now)
             val pkg = rootInActiveWindow?.packageName?.toString()
             if (pkg != null && pkg != lastForegroundPkg) {
                 onForeground(pkg)
             }
+            meterUsage(pkg, now)
             handler.postDelayed(this, Policy.DEFAULT_CONFIG.pollMs)
         }
     }
@@ -135,6 +138,45 @@ class LockGuardService : AccessibilityService() {
             }
             GuardAction.ALLOW, GuardAction.IGNORE -> Unit
         }
+    }
+
+    /**
+     * 1-minute usage metering (SCREEN_PLAN §6.1): while unlocked and a
+     * restricted app (not own, not lock-allowed/system basics) is in
+     * the foreground, accumulate elapsed seconds; each full delta is
+     * charged through the waterfall. Hitting zero engages the lock.
+     * Allowed apps and this app never consume time.
+     */
+    private fun meterUsage(pkg: String?, nowMs: Long) {
+        val previousTick = lastMeterTickMs
+        lastMeterTickMs = nowMs
+        if (pkg == null || previousTick == 0L) return
+        if (GuardState.isLocked(this)) return
+        if (pkg == packageName) return
+        if (pkg in GuardState.effectiveAllowedPackages(this)) return
+        if (GuardState.activeChildId(this) == null) return
+        val elapsedSec = ((nowMs - previousTick) / 1000).toInt().coerceIn(0, 10)
+        if (elapsedSec <= 0) return
+        var remainder = GuardState.meterRemainderSec(this) + elapsedSec
+        while (remainder >= UsageMeter.config.deltaSec) {
+            remainder -= UsageMeter.config.deltaSec
+            val remaining = UsageMeter.drawDelta(
+                context = this,
+                pkg = pkg,
+                windowStartMs = nowMs - UsageMeter.config.deltaSec * 1000L,
+                windowEndMs = nowMs,
+            ) ?: break
+            if (remaining <= 0) {
+                GuardState.setMeterRemainderSec(this, 0)
+                GuardState.setLocked(this, true)
+                Toast.makeText(
+                    this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
+                ).show()
+                showLock()
+                return
+            }
+        }
+        GuardState.setMeterRemainderSec(this, remainder)
     }
 
     private fun showLock() {

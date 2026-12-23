@@ -81,12 +81,16 @@ class RewardLedgerTest {
     }
 
     @Test
-    fun penaltyMayTakeBalanceNegativeAndRoundTrips() {
+    fun penaltyIsAuditOnlyAndDoesNotDoubleDeductRewardBalance() {
+        // D02 penalty comes off base time (TimeWallet); the PENALTY
+        // entry is the audit trail, so the reward balance is unchanged.
         val credited = credit(RewardLedger(), minutes = 10).ledger
         val penalised = credited.penalty("pen1", "child-1", 25, 2_000L, "2026-12-23").ledger
-        assertEquals(-15, penalised.balanceMinutes("child-1"))
+        assertEquals(10, penalised.balanceMinutes("child-1"))
+        assertEquals(25, penalised.penaltyMinutes("child-1"))
         val restored = RewardLedger.deserialize(penalised.serialize())
-        assertEquals(-15, restored.balanceMinutes("child-1"))
+        assertEquals(10, restored.balanceMinutes("child-1"))
+        assertEquals(25, restored.penaltyMinutes("child-1"))
         assertEquals(RewardEntryKind.PENALTY, restored.entries.last().kind)
     }
 

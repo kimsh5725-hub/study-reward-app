@@ -110,8 +110,19 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         data class Duplicate(override val ledger: RewardLedger, override val entry: RewardEntry) : CreditResult
     }
 
+    /**
+     * Reward-pool balance (CREDIT - SPEND). PENALTY entries are the
+     * append-only audit record for a base-time penalty (SCREEN_PLAN
+     * D02): the minutes come off today's base pool / carry-over in
+     * [TimeWallet], so counting them here too would deduct twice.
+     */
     fun balanceMinutes(childId: String): Int =
-        entries.filter { it.childId == childId }.sumOf { it.deltaMinutes }
+        entries.filter { it.childId == childId && it.kind != RewardEntryKind.PENALTY }
+            .sumOf { it.deltaMinutes }
+
+    fun penaltyMinutes(childId: String): Int =
+        entries.filter { it.childId == childId && it.kind == RewardEntryKind.PENALTY }
+            .sumOf { it.creditedMinutes }
 
     fun creditedOn(childId: String, dayKey: String): Int =
         entries.filter {
@@ -185,7 +196,12 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         dayKey: String,
     ): CreditResult = debit(spendId, childId, minutes, createdAtMs, dayKey, RewardEntryKind.SPEND)
 
-    /** Penalty minutes; may take the balance negative (carry-over, P06). */
+    /**
+     * Penalty audit record (P06/D02). The actual deduction is applied
+     * to the base-time pool by [TimeWallet.applyPenalty]; this entry
+     * keeps the append-only trail without double-deducting the
+     * reward balance (see [balanceMinutes]).
+     */
     fun penalty(
         penaltyId: String,
         childId: String,

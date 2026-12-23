@@ -29,6 +29,9 @@ object GuardState {
     private const val KEY_ESCAPES = "recent_escapes"
     private const val KEY_LOG = "lock_log"
     private const val KEY_HEARTBEAT_AT = "heartbeat_at"
+    private const val KEY_ACTIVE_CHILD = "active_child_id"
+    private const val KEY_ACTIVE_DEVICE = "active_device_id"
+    private const val KEY_METER_REMAINDER_SEC = "meter_remainder_sec"
     private const val MAX_QUEUED_EVENTS = 500
 
     private fun prefs(context: Context) =
@@ -107,6 +110,28 @@ object GuardState {
     fun recordEscape(context: Context, atMs: Long) {
         val kept = (recentEscapes(context) + atMs).takeLast(20)
         prefs(context).edit().putString(KEY_ESCAPES, kept.joinToString(",")).apply()
+    }
+
+    /** Profile the usage meter charges (set on child home, not preview). */
+    fun setActiveProfile(context: Context, childId: String, deviceId: String) {
+        prefs(context).edit()
+            .putString(KEY_ACTIVE_CHILD, childId)
+            .putString(KEY_ACTIVE_DEVICE, deviceId)
+            .apply()
+    }
+
+    fun activeChildId(context: Context): String? =
+        prefs(context).getString(KEY_ACTIVE_CHILD, null)
+
+    fun activeDeviceId(context: Context): String? =
+        prefs(context).getString(KEY_ACTIVE_DEVICE, null)
+
+    /** Sub-minute metering remainder, kept across service restarts. */
+    fun meterRemainderSec(context: Context): Int =
+        prefs(context).getInt(KEY_METER_REMAINDER_SEC, 0)
+
+    fun setMeterRemainderSec(context: Context, seconds: Int) {
+        prefs(context).edit().putInt(KEY_METER_REMAINDER_SEC, seconds.coerceAtLeast(0)).apply()
     }
 
     fun heartbeat(context: Context, atMs: Long) {

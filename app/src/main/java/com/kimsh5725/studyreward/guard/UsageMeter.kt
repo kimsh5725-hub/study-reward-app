@@ -1,0 +1,126 @@
+package com.kimsh5725.studyreward.guard
+
+import android.content.Context
+import com.kimsh5725.studyreward.domain.FamilyAdminState
+import com.kimsh5725.studyreward.domain.RewardDayKey
+import com.kimsh5725.studyreward.domain.RewardLedger
+import com.kimsh5725.studyreward.domain.TimeWalletState
+import com.kimsh5725.studyreward.domain.UsageConfig
+
+/**
+ * Shared local store for the time wallet, used by both MainActivity
+ * (display, penalty) and [LockGuardService] (1-minute metering).
+ * Same SharedPreferences file/keys MainActivity already uses for the
+ * family admin state and reward ledger, so there is one source.
+ */
+object UsageMeter {
+    private const val PREFS = "parent_settings"
+    private const val KEY_FAMILY_ADMIN = "family_admin_v1"
+    private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
+    private const val KEY_TIME_WALLET = "time_wallet_v1"
+
+    val config = UsageConfig()
+
+    data class Snapshot(
+        val family: FamilyAdminState,
+        val wallet: TimeWalletState,
+        val ledger: RewardLedger,
+        val dayKey: String,
+    )
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Load + run the 06:00 refill if the reward day moved on. */
+    @Synchronized
+    fun snapshot(context: Context, nowMs: Long = System.currentTimeMillis()): Snapshot {
+        val prefs = prefs(context)
+        val family = FamilyAdminState.deserialize(prefs.getString(KEY_FAMILY_ADMIN, null))
+        val ledger = RewardLedger.deserialize(prefs.getString(KEY_REWARD_LEDGER, null))
+        val dayKey = RewardDayKey.of(nowMs)
+        val wallet = TimeWalletState.deserialize(prefs.getString(KEY_TIME_WALLET, null))
+            .ensureDay(family, dayKey, RewardDayKey.weekdayIndex(nowMs))
+        prefs.edit().putString(KEY_TIME_WALLET, wallet.serialize()).apply()
+        return Snapshot(family, wallet, ledger, dayKey)
+    }
+
+    private fun save(context: Context, wallet: TimeWalletState, ledger: RewardLedger) {
+        prefs(context).edit()
+            .putString(KEY_TIME_WALLET, wallet.serialize())
+            .putString(KEY_REWARD_LEDGER, ledger.serialize())
+            .apply()
+    }
+
+    fun deviceCommonUsable(snapshot: Snapshot, childId: String, deviceId: String): Boolean {
+        val managed = snapshot.family.devices.firstOrNull { it.id == deviceId }
+        val walletDevice = snapshot.wallet.device(deviceId)
+        val shared = (managed?.childIds?.size ?: 0) >= 2
+        return shared || (walletDevice?.bonusAutoDrawForPersonal ?: true)
+    }
+
+    fun remainingTotalSec(
+        snapshot: Snapshot,
+        childId: String,
+        deviceId: String,
+    ): Int = snapshot.wallet.totalRemainingSec(
+        childId = childId,
+        deviceId = deviceId,
+        rewardBalanceMinutes = snapshot.ledger.balanceMinutes(childId),
+        deviceCommonUsable = deviceCommonUsable(snapshot, childId, deviceId),
+    )
+
+    /**
+     * Charge one metering delta for restricted-app use.
+     * Returns remaining total seconds, or null when there is no
+     * active profile to charge.
+     */
+    @Synchronized
+    fun drawDelta(
+        context: Context,
+        pkg: String,
+        windowStartMs: Long,
+        windowEndMs: Long,
+    ): Int? {
+        val childId = GuardState.activeChildId(context) ?: return null
+        val deviceId = GuardState.activeDeviceId(context) ?: return null
+        val snap = snapshot(context, windowEndMs)
+        if (snap.wallet.child(childId) == null) return null
+        val result = snap.wallet.draw(
+            childId = childId,
+            deviceId = deviceId,
+            deviceCommonUsable = deviceCommonUsable(snap, childId, deviceId),
+            seconds = config.deltaSec,
+            pkg = pkg,
+            windowStartMs = windowStartMs,
+            windowEndMs = windowEndMs,
+            dayKey = snap.dayKey,
+            ledger = snap.ledger,
+            config = config,
+        )
+        save(context, result.wallet, result.ledger)
+        return result.remainingTotalSec
+    }
+
+    data class PenaltyOutcome(val todayMinutes: Int, val carryoverMinutes: Int)
+
+    /** D02: base-time penalty + PENALTY audit entry, applied once. */
+    @Synchronized
+    fun applyPenalty(
+        context: Context,
+        childId: String,
+        minutes: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): PenaltyOutcome {
+        val snap = snapshot(context, nowMs)
+        val penalty = snap.wallet.applyPenalty(childId, minutes)
+        val ledger = snap.ledger.penalty(
+            penaltyId = "penalty-$childId-$nowMs",
+            childId = childId,
+            minutes = minutes,
+            createdAtMs = nowMs,
+            dayKey = snap.dayKey,
+        ).ledger
+        save(context, penalty.wallet, ledger)
+        return PenaltyOutcome(penalty.todaySec / 60, penalty.carryoverSec / 60)
+    }
+}

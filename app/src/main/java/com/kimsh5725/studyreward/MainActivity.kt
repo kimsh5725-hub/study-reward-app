@@ -26,7 +26,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
+import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
+import com.kimsh5725.studyreward.guard.UsageMeter
 import com.kimsh5725.studyreward.domain.*
 import android.widget.Switch
 import com.kimsh5725.studyreward.domain.Question
@@ -254,18 +256,29 @@ class MainActivity : Activity() {
     private fun showChildHome() {
         stopSpeaking(); onHome = true
         val child = activeChild(); val device = activeDevice()
-        val rewardBalanceMin = loadRewardLedger().balanceMinutes(child.id)
-        val totalSec = TimePools.totalRemainingSec(child, device) + rewardBalanceMin * 60
+        // Metering charges this profile; preview never sets it.
+        if (previewChildId == null) {
+            GuardState.setActiveProfile(this, child.id, device.id)
+        }
+        val snap = UsageMeter.snapshot(this)
+        val walletChild = snap.wallet.child(child.id)
+        val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
+        val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
         val layout = screenLayout(); testBanner(layout); previewBanner(layout)
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
         layout.addView(text("● ${child.name} · ${device.name}", 22f, COLOR_INK, bold = true, center = true))
         layout.addView(text(if (device.deviceType == "tablet") "📲 태블릿 · 공용" else "📱 폰 · 개인", 15f, COLOR_MUTED, center = true).withBottomMargin(16))
         val gauge = card()
         gauge.addView(text("남은 시간 ${TimePools.format(totalSec)}", 32f, COLOR_PRIMARY, bold = true, center = true))
-        gauge.addView(infoRow("기본 시간", TimePools.format(child.baseRemainingSec)))
-        gauge.addView(infoRow("자녀 보너스", TimePools.format(child.childWideBonusSec)))
-        gauge.addView(infoRow("기기 공용 보너스", TimePools.format(device.bonusRemainingSec)))
+        gauge.addView(infoRow("기본 시간", TimePools.format(walletChild?.baseRemainingSec ?: child.baseRemainingSec)))
+        gauge.addView(infoRow("자녀 보너스", TimePools.format(walletChild?.childWideBonusSec ?: child.childWideBonusSec)))
+        gauge.addView(infoRow("자녀+기기 보너스", TimePools.format(walletChild?.childDeviceBonusSec ?: child.childDeviceBonusSec)))
+        gauge.addView(infoRow("기기 공용 보너스", TimePools.format(snap.wallet.device(device.id)?.bonusRemainingSec ?: device.bonusRemainingSec)))
         gauge.addView(infoRow("문제 보상 잔액", TimePools.format(rewardBalanceMin * 60)))
+        gauge.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
+        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
+            gauge.addView(infoRow("내일 이월 벌점", TimePools.format(walletChild!!.carryoverPenaltySec)))
+        }
         gauge.addView(text("게이지는 기기 공용까지 포함한 전체 풀 합산이에요. 보너스 시간은 앱 제한 없이 잔액만 차감돼요.", 14f, COLOR_MUTED))
         layout.addView(gauge)
         if (previewChildId != null) {
@@ -293,7 +306,8 @@ class MainActivity : Activity() {
             text("${family.familyName} · ${family.parentName}님 · 정책 v${family.policyVersion}", 15f, COLOR_MUTED)
                 .withBottomMargin(16),
         )
-        val ledger = loadRewardLedger()
+        val snap = UsageMeter.snapshot(this)
+        val ledger = snap.ledger
         for (managed in family.children) {
             val child = managed.toChildProfile(weekdayIndex())
             val usableDevices = family.devices.filterNot { it.revoked }
@@ -301,15 +315,22 @@ class MainActivity : Activity() {
                 ?: usableDevices.firstOrNull())?.toDeviceProfile()
                 ?: SampleFamily.devices[1]
             val balanceMin = ledger.balanceMinutes(managed.id)
+            val walletChild = snap.wallet.child(managed.id)
             val c = card()
-            c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device) + balanceMin * 60)}", 18f, COLOR_INK, bold = true))
+            c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(UsageMeter.remainingTotalSec(snap, managed.id, device.id))}", 18f, COLOR_INK, bold = true))
+            c.addView(infoRow("기본 시간 잔여", TimePools.format(walletChild?.baseRemainingSec ?: child.baseRemainingSec)))
             c.addView(infoRow("문제 보상 잔액", "${balanceMin}분"))
             c.addView(infoRow("오늘 적립", "${ledger.creditedOn(managed.id, todayKey())}분"))
+            c.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
             c.addView(infoRow("오늘 기본 시간 (정책)", "${managed.baseMinutesOn(weekdayIndex())}분"))
+            if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
+                c.addView(infoRow("내일 이월 벌점", TimePools.format(walletChild!!.carryoverPenaltySec)))
+            }
             c.addView(secondaryButton("아이 화면 보기") {
                 previewChildId = managed.id; activeChildId = managed.id; showChildHome()
             }.withBottomMargin(8))
-            c.addView(secondaryButton("${managed.name} 정책 (P04)") { showChildPolicy(managed.id) })
+            c.addView(secondaryButton("${managed.name} 정책 (P04)") { showChildPolicy(managed.id) }.withBottomMargin(8))
+            c.addView(secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(managed.id, managed.name) })
             layout.addView(c)
         }
         layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
@@ -806,6 +827,36 @@ class MainActivity : Activity() {
 
 
     // ---------- P01 family / P03 devices / P04 policy (local) ----------
+
+    /** D02 벌점 시트 (간이): 10분 단위, 오늘 기본 먼저·부족분 이월. */
+    private fun penaltyDialog(childId: String, childName: String) {
+        val snap = UsageMeter.snapshot(this)
+        val baseMin = (snap.wallet.child(childId)?.baseRemainingSec ?: 0) / 60
+        val options = intArrayOf(10, 20, 30, 60)
+        AlertDialog.Builder(this)
+            .setTitle("${childName} 기본 시간 벌점")
+            .setMessage(
+                "오늘 기본 시간 ${baseMin}분에서 먼저 차감하고, 부족하면 " +
+                    "내일 06:00 기본 시간에서 이어서 차감해요. 보너스·문제 보상 잔액은 건드리지 않아요.",
+            )
+            .setItems(options.map { "${it}분 벌점" }.toTypedArray()) { _, which ->
+                val minutes = options[which]
+                val outcome = UsageMeter.applyPenalty(this, childId, minutes)
+                Toast.makeText(
+                    this,
+                    "벌점 ${minutes}분 적용 · 오늘 ${outcome.todayMinutes}분" +
+                        if (outcome.carryoverMinutes > 0) {
+                            " · 내일 이월 ${outcome.carryoverMinutes}분"
+                        } else {
+                            ""
+                        },
+                    Toast.LENGTH_LONG,
+                ).show()
+                showParentHome()
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
 
     private fun showFamilyAdmin() {
         stopSpeaking(); onHome = false
