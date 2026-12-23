@@ -1,0 +1,75 @@
+package com.kimsh5725.studyreward.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FamilyAdminTest {
+
+    @Test
+    fun sampleFamilyMatchesExistingIds() {
+        val state = FamilyAdminState.sample()
+        assertEquals(listOf("child-1", "child-2"), state.children.map { it.id })
+        assertTrue(state.devices.last().isShared)
+        // Wednesday (index 2) keeps the previous sample gauge values.
+        assertEquals(25 * 60, state.children[0].toChildProfile(2).baseRemainingSec)
+        assertEquals(20 * 60, state.children[1].toChildProfile(2).baseRemainingSec)
+    }
+
+    @Test
+    fun addChildAssignsUnusedColourAndGradeDefaults() {
+        val state = FamilyAdminState.sample().addChild("child-3", "하준", 4, 2)
+        val added = state.child("child-3")!!
+        assertEquals("sky", added.colorName)
+        assertEquals(listOf(40, 40, 40, 40, 50, 60, 60), added.baseMinutesByWeekday)
+    }
+
+    @Test
+    fun policyUpdateRecordsHistoryAndBumpsVersion() {
+        val before = FamilyAdminState.sample()
+        val after = before.updateChildPolicy(
+            "child-1", listOf(30, 25, 25, 25, 40, 60, 60),
+            updatedBy = "엄마", nowMs = 1_000L,
+        )
+        assertEquals(before.policyVersion + 1, after.policyVersion)
+        assertEquals(30, after.child("child-1")!!.baseMinutesOn(0))
+        val history = after.historyFor("child-1")
+        assertEquals(1, history.size)
+        assertTrue(history.single().summary.contains("월 기본 25→30분"))
+    }
+
+    @Test
+    fun pairingCodeExpiresAndRevokeClearsIt() {
+        val issued = FamilyAdminState.sample()
+            .issuePairingCode("device-phone", "482913", nowMs = 0L)
+        val device = issued.device("device-phone")!!
+        assertEquals(PairingState.PENDING, device.pairingState(60_000L))
+        assertEquals(PairingState.EXPIRED, device.pairingState(5 * 60 * 1000L))
+        val revoked = issued.revokeDevice("device-phone").device("device-phone")!!
+        assertEquals(PairingState.REVOKED, revoked.pairingState(0L))
+        assertNull(revoked.pairingCode)
+    }
+
+    @Test
+    fun removingChildUnlinksDevices() {
+        val state = FamilyAdminState.sample().removeChild("child-1")
+        assertEquals(listOf("child-2"), state.children.map { it.id })
+        // Personal phone had only child-1, so it is dropped; tablet stays.
+        assertEquals(listOf("device-tablet"), state.devices.map { it.id })
+        assertEquals(listOf("child-2"), state.devices.single().childIds)
+    }
+
+    @Test
+    fun serializeRoundTripAndCorruptLinesSkipped() {
+        val state = FamilyAdminState.sample()
+            .updateChildPolicy("child-2", listOf(20, 20, 30, 20, 30, 60, 60), "아빠", 2_000L)
+            .issuePairingCode("device-tablet", "123456", nowMs = 3_000L)
+        val restored = FamilyAdminState.deserialize(state.serialize() + "\nX|broken")
+        assertEquals(state.children, restored.children)
+        assertEquals(state.devices, restored.devices)
+        assertEquals(state.history, restored.history)
+        assertEquals(state.policyVersion, restored.policyVersion)
+        assertEquals(2, FamilyAdminState.deserialize(null).children.size)
+    }
+}

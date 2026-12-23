@@ -66,4 +66,50 @@ class RewardLedgerTest {
         assertEquals(0, RewardLedger.deserialize(null).entries.size)
         assertEquals(0, RewardLedger.deserialize("").entries.size)
     }
+
+    @Test
+    fun spendIsIdempotentAndClampedToBalance() {
+        val credited = credit(RewardLedger(), minutes = 15).ledger
+        val spent = credited.spend("sp1", "child-1", 20, 2_000L, "2026-12-23")
+        assertEquals(15, spent.entry.creditedMinutes)
+        assertEquals(20, spent.entry.computedMinutes)
+        assertEquals(0, spent.ledger.balanceMinutes("child-1"))
+        val again = spent.ledger.spend("sp1", "child-1", 20, 3_000L, "2026-12-23")
+        assertTrue(again is RewardLedger.CreditResult.Duplicate)
+        assertEquals(15, spent.ledger.spentOn("child-1", "2026-12-23"))
+        assertEquals(15, spent.ledger.creditedOn("child-1", "2026-12-23"))
+    }
+
+    @Test
+    fun penaltyMayTakeBalanceNegativeAndRoundTrips() {
+        val credited = credit(RewardLedger(), minutes = 10).ledger
+        val penalised = credited.penalty("pen1", "child-1", 25, 2_000L, "2026-12-23").ledger
+        assertEquals(-15, penalised.balanceMinutes("child-1"))
+        val restored = RewardLedger.deserialize(penalised.serialize())
+        assertEquals(-15, restored.balanceMinutes("child-1"))
+        assertEquals(RewardEntryKind.PENALTY, restored.entries.last().kind)
+    }
+
+    @Test
+    fun legacyElevenFieldLinesStillLoadAsCredit() {
+        val legacy = "s9|child-1|12|12|80|10|7|1|0|1000|2026-12-23"
+        val restored = RewardLedger.deserialize(legacy)
+        assertEquals(12, restored.balanceMinutes("child-1"))
+        assertEquals(RewardEntryKind.CREDIT, restored.entries.single().kind)
+    }
+
+    @Test
+    fun dayKeyHonoursResetHour() {
+        val tz = java.util.TimeZone.getTimeZone("Asia/Seoul")
+        val cal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, 11, 24, 5, 30, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }
+        // 05:30 is before the 06:00 reset, so it belongs to the 23rd.
+        assertEquals("2026-12-23", RewardDayKey.of(cal.timeInMillis, timeZone = tz))
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 6)
+        assertEquals("2026-12-24", RewardDayKey.of(cal.timeInMillis, timeZone = tz))
+        // 2026-12-23 is a Wednesday -> Monday-based index 2.
+        cal.set(2026, 11, 23, 12, 0, 0)
+        assertEquals(2, RewardDayKey.weekdayIndex(cal.timeInMillis, timeZone = tz))
+    }
 }

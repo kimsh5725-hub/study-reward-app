@@ -15,6 +15,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -70,8 +71,34 @@ class MainActivity : Activity() {
     private var activeDeviceId: String = SampleFamily.devices[1].id
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun testMode() = prefs().getBoolean(KEY_TEST_MODE, false)
-    private fun activeChild() = SampleFamily.children.first { it.id == activeChildId }
-    private fun activeDevice() = SampleFamily.devices.first { it.id == activeDeviceId }
+
+    /** P01/P03/P04 local state; sample family until the parent edits it. */
+    private fun familyAdmin(): FamilyAdminState =
+        FamilyAdminState.deserialize(prefs().getString(KEY_FAMILY_ADMIN, null))
+
+    private fun saveFamilyAdmin(state: FamilyAdminState) {
+        prefs().edit().putString(KEY_FAMILY_ADMIN, state.serialize()).apply()
+    }
+
+    private fun weekdayIndex(): Int = RewardDayKey.weekdayIndex(System.currentTimeMillis())
+
+    private fun activeChild(): ChildProfile {
+        val state = familyAdmin()
+        val child = state.child(activeChildId) ?: state.children.first()
+        activeChildId = child.id
+        return child.toChildProfile(weekdayIndex())
+    }
+
+    private fun activeDevice(): DeviceProfile {
+        val state = familyAdmin()
+        val usable = state.devices.filterNot { it.revoked }
+        val device = usable.firstOrNull { it.id == activeDeviceId && activeChildId in it.childIds }
+            ?: usable.firstOrNull { activeChildId in it.childIds }
+            ?: usable.firstOrNull()
+            ?: return SampleFamily.devices[1]
+        activeDeviceId = device.id
+        return device.toDeviceProfile()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,10 +175,10 @@ class MainActivity : Activity() {
     }
     private fun previewBanner(layout: LinearLayout) {
         val id = previewChildId ?: return
-        val child = SampleFamily.children.first { it.id == id }
+        val child = familyAdmin().child(id) ?: return
         val bar = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
         bar.addView(text("미리보기 중 (${child.name}) · 기록·잔액 반영 없음", 15f, COLOR_ACCENT_INK, bold = true))
-        for (c in SampleFamily.children) {
+        for (c in familyAdmin().children) {
             bar.addView(secondaryButton("${c.name} 화면 보기") {
                 previewChildId = c.id; activeChildId = c.id; showChildHome()
             })
@@ -216,7 +243,7 @@ class MainActivity : Activity() {
         onHome = false
         val layout = screenLayout(); testBanner(layout)
         layout.addView(text("누구인가요?", 28f, COLOR_INK, bold = true).withBottomMargin(16))
-        for (child in SampleFamily.children) {
+        for (child in familyAdmin().children) {
             layout.addView(primaryButton("● ${child.name} · ${child.gradeLabel}") {
                 activeChildId = child.id; showChildHome()
             }.withBottomMargin(12))
@@ -260,29 +287,47 @@ class MainActivity : Activity() {
     private fun showParentHome() {
         stopSpeaking(); onHome = false
         val layout = screenLayout(); testBanner(layout)
-        layout.addView(text("부모 홈", 28f, COLOR_INK, bold = true).withBottomMargin(16))
+        val family = familyAdmin()
+        layout.addView(text("부모 홈", 28f, COLOR_INK, bold = true))
+        layout.addView(
+            text("${family.familyName} · ${family.parentName}님 · 정책 v${family.policyVersion}", 15f, COLOR_MUTED)
+                .withBottomMargin(16),
+        )
         val ledger = loadRewardLedger()
-        for (child in SampleFamily.children) {
-            val device = SampleFamily.devices.first { child.id in it.childIds }
-            val balanceMin = ledger.balanceMinutes(child.id)
+        for (managed in family.children) {
+            val child = managed.toChildProfile(weekdayIndex())
+            val usableDevices = family.devices.filterNot { it.revoked }
+            val device = (usableDevices.firstOrNull { managed.id in it.childIds }
+                ?: usableDevices.firstOrNull())?.toDeviceProfile()
+                ?: SampleFamily.devices[1]
+            val balanceMin = ledger.balanceMinutes(managed.id)
             val c = card()
-            c.addView(text("● ${child.name} · ${child.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device) + balanceMin * 60)}", 18f, COLOR_INK, bold = true))
+            c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device) + balanceMin * 60)}", 18f, COLOR_INK, bold = true))
             c.addView(infoRow("문제 보상 잔액", "${balanceMin}분"))
-            c.addView(infoRow("오늘 적립", "${ledger.creditedOn(child.id, todayKey())}분"))
+            c.addView(infoRow("오늘 적립", "${ledger.creditedOn(managed.id, todayKey())}분"))
+            c.addView(infoRow("오늘 기본 시간 (정책)", "${managed.baseMinutesOn(weekdayIndex())}분"))
             c.addView(secondaryButton("아이 화면 보기") {
-                previewChildId = child.id; activeChildId = child.id; showChildHome()
-            })
+                previewChildId = managed.id; activeChildId = managed.id; showChildHome()
+            }.withBottomMargin(8))
+            c.addView(secondaryButton("${managed.name} 정책 (P04)") { showChildPolicy(managed.id) })
             layout.addView(c)
         }
+        layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
+        layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
         layout.addView(sectionLabel("보상 원장 (최근 기록)"))
         val recent = ledger.recent()
         if (recent.isEmpty()) {
             layout.addView(text("아직 문제 풀이 기록이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
         } else {
             for (entry in recent) {
-                val name = SampleFamily.children.firstOrNull { it.id == entry.childId }?.name ?: entry.childId
+                val name = familyAdmin().child(entry.childId)?.name ?: entry.childId
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN).format(Date(entry.createdAtMs))
-                val kind = if (entry.practice) "연습(미지급)" else "+${entry.creditedMinutes}분"
+                val kind = when {
+                    entry.practice -> "연습(미지급)"
+                    entry.kind == RewardEntryKind.SPEND -> "사용 -${entry.creditedMinutes}분"
+                    entry.kind == RewardEntryKind.PENALTY -> "벌점 -${entry.creditedMinutes}분"
+                    else -> "+${entry.creditedMinutes}분"
+                }
                 layout.addView(
                     text("$whenText · $name · ${entry.score}점 (${entry.firstCorrect}+${entry.retryCorrect}/${entry.totalQuestions}) · $kind", 15f, COLOR_MUTED)
                         .withBottomMargin(6),
@@ -759,6 +804,253 @@ class MainActivity : Activity() {
         }
     }
 
+
+    // ---------- P01 family / P03 devices / P04 policy (local) ----------
+
+    private fun showFamilyAdmin() {
+        stopSpeaking(); onHome = false
+        val state = familyAdmin()
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("가족·자녀 관리 (P01)", 26f, COLOR_INK, bold = true).withBottomMargin(8))
+        layout.addView(
+            text(
+                "공동 보호자 합류 코드는 Firebase 연결 단계에서 발급돼요. " +
+                    "지금은 이 기기에 가족·자녀 정보를 저장하고, 같은 구조로 서버에 옮깁니다.",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(16),
+        )
+        val nameCard = card()
+        val familyInput = labeledInput(nameCard, "우리 가족 이름", state.familyName, numeric = false)
+        val parentInput = labeledInput(nameCard, "보호자 이름 (별명)", state.parentName, numeric = false, last = true)
+        layout.addView(nameCard)
+        layout.addView(primaryButton("가족 이름 저장") {
+            saveFamilyAdmin(
+                familyAdmin().copy(
+                    familyName = familyInput.text.toString().trim().ifBlank { "우리 가족" }.take(20),
+                    parentName = parentInput.text.toString().trim().ifBlank { "부모님" }.take(20),
+                ),
+            )
+            Toast.makeText(this, "저장했어요.", Toast.LENGTH_SHORT).show()
+            showFamilyAdmin()
+        }.withBottomMargin(16))
+        layout.addView(sectionLabel("등록된 자녀 (${state.children.size}명)"))
+        for (child in state.children) {
+            val c = card()
+            c.addView(text("● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${child.colorName}", 18f, COLOR_INK, bold = true))
+            c.addView(secondaryButton("수정") { childEditDialog(child) }.withBottomMargin(8))
+            c.addView(secondaryButton("${child.name} 정책 (P04)") { showChildPolicy(child.id) }.withBottomMargin(8))
+            c.addView(secondaryButton("삭제") {
+                if (state.children.size <= 1) {
+                    Toast.makeText(this, "자녀가 한 명은 있어야 해요.", Toast.LENGTH_LONG).show()
+                    return@secondaryButton
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("${child.name} 삭제")
+                    .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
+                    .setPositiveButton("삭제") { _, _ ->
+                        saveFamilyAdmin(familyAdmin().removeChild(child.id))
+                        showFamilyAdmin()
+                    }
+                    .setNegativeButton("취소", null).show()
+            })
+            layout.addView(c)
+        }
+        layout.addView(primaryButton("+ 자녀 추가") { childEditDialog(null) }.withBottomMargin(12))
+        layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    private fun childEditDialog(existing: ManagedChild?) {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val name = labeledInput(form, "이름 (별명)", existing?.name ?: "", numeric = false)
+        val grade = labeledInput(form, "학년 (초1~초6 숫자)", (existing?.grade ?: 1).toString())
+        val level = labeledInput(form, "난이도 (1~5)", (existing?.level ?: 1).toString(), last = true)
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "자녀 추가" else "자녀 수정")
+            .setView(form)
+            .setPositiveButton(if (existing == null) "추가" else "저장") { _, _ ->
+                val childName = name.text.toString().trim()
+                if (childName.isBlank()) {
+                    Toast.makeText(this, "이름을 입력해 주세요.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val g = grade.text.toString().toIntOrNull()?.coerceIn(1, 6) ?: 1
+                val l = level.text.toString().toIntOrNull()?.coerceIn(1, 5) ?: 1
+                val updated = if (existing == null) {
+                    familyAdmin().addChild("child-" + UUID.randomUUID().toString().take(8), childName, g, l)
+                } else {
+                    familyAdmin().updateChildBasic(existing.id, childName, g, l)
+                }
+                saveFamilyAdmin(updated)
+                showFamilyAdmin()
+            }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun showDeviceAdmin() {
+        stopSpeaking(); onHome = false
+        val state = familyAdmin()
+        val now = System.currentTimeMillis()
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("기기·페어링 코드 (P03)", 26f, COLOR_INK, bold = true).withBottomMargin(8))
+        layout.addView(
+            text(
+                "6자리 코드는 5분 동안 유효해요. 아이 기기 연결 확인은 Firebase 단계에서 붙고, " +
+                    "지금은 발급·만료·해제 상태까지 이 기기에 저장돼요.",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(16),
+        )
+        if (state.devices.isEmpty()) {
+            layout.addView(text("아직 등록한 기기가 없어요.", 16f, COLOR_MUTED).withBottomMargin(12))
+        }
+        for (device in state.devices) {
+            val names = device.childIds.mapNotNull { state.child(it)?.name }.joinToString(", ")
+            val pairing = when (device.pairingState(now)) {
+                PairingState.PENDING -> {
+                    val remainSec = ((device.pairingExpiresAtMs - now) / 1000).coerceAtLeast(0)
+                    "연결 대기 · 코드 ${device.pairingCode} · ${remainSec / 60}:${"%02d".format(remainSec % 60)} 남음"
+                }
+                PairingState.EXPIRED -> "코드가 만료됐어요"
+                PairingState.REVOKED -> "연결 해제됨"
+                PairingState.NONE -> "코드 없음"
+            }
+            val c = card()
+            c.addView(
+                text(
+                    "${device.name} · ${if (device.deviceType == "tablet") "📲 태블릿" else "📱 폰"} · " +
+                        if (device.isShared) "공용" else "개인",
+                    18f, COLOR_INK, bold = true,
+                ),
+            )
+            c.addView(infoRow("연결 자녀", names))
+            c.addView(infoRow("페어링", pairing))
+            if (device.isShared) {
+                c.addView(text("공용 기기라 사후 증빙 촬영이 켜지는 구성이에요.", 14f, COLOR_MUTED))
+            }
+            c.addView(secondaryButton("6자리 코드 다시 발급") {
+                saveFamilyAdmin(familyAdmin().issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()))
+                showDeviceAdmin()
+            }.withBottomMargin(8))
+            c.addView(secondaryButton("연결 해제") {
+                AlertDialog.Builder(this)
+                    .setTitle("${device.name} 연결 해제")
+                    .setMessage("이 기기의 연결을 해제할까요? 학습 기록과 잔액은 남아요.")
+                    .setPositiveButton("해제") { _, _ ->
+                        saveFamilyAdmin(familyAdmin().revokeDevice(device.id))
+                        showDeviceAdmin()
+                    }
+                    .setNegativeButton("취소", null).show()
+            })
+            layout.addView(c)
+        }
+        layout.addView(sectionLabel("새 기기 등록"))
+        val form = card()
+        val deviceName = labeledInput(form, "기기 이름 (예: 거실 태블릿)", "", numeric = false)
+        val typeGroup = RadioGroup(this)
+        for ((value, label) in listOf("phone" to "📱 폰", "tablet" to "📲 태블릿")) {
+            typeGroup.addView(RadioButton(this).apply {
+                text = label; textSize = 17f; tag = value
+                isChecked = value == "tablet"; minHeight = dp(52)
+            })
+        }
+        form.addView(text("기기 종류", 15f, COLOR_MUTED, bold = true))
+        form.addView(typeGroup)
+        form.addView(text("연결할 자녀 (2명 이상이면 공용)", 15f, COLOR_MUTED, bold = true))
+        val checks = state.children.map { child ->
+            CheckBox(this).apply {
+                text = "● ${child.name}"; textSize = 17f; tag = child.id; minHeight = dp(52)
+            }.also { form.addView(it) }
+        }
+        layout.addView(form)
+        layout.addView(primaryButton("기기 등록 + 6자리 코드 발급") {
+            val name = deviceName.text.toString().trim()
+            val childIds = checks.filter { it.isChecked }.map { it.tag as String }
+            if (name.isBlank() || childIds.isEmpty()) {
+                Toast.makeText(this, "기기 이름과 연결할 자녀를 골라 주세요.", Toast.LENGTH_LONG).show()
+                return@primaryButton
+            }
+            val type = (typeGroup.findViewById<RadioButton>(typeGroup.checkedRadioButtonId)?.tag as? String) ?: "tablet"
+            val device = ManagedDevice(
+                id = "device-" + UUID.randomUUID().toString().take(8),
+                name = name.take(16), deviceType = type, childIds = childIds,
+            )
+            saveFamilyAdmin(
+                familyAdmin().addDevice(device)
+                    .issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()),
+            )
+            showDeviceAdmin()
+        }.withBottomMargin(12))
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    private fun newPairingCode(): String = "%06d".format((0..999999).random())
+
+    private fun showChildPolicy(childId: String) {
+        stopSpeaking(); onHome = false
+        val state = familyAdmin()
+        val child = state.child(childId) ?: run { showParentHome(); return }
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("${child.name} 정책 (P04)", 26f, COLOR_INK, bold = true))
+        layout.addView(
+            text(
+                "부모 누구나 수정할 수 있어요 · 정책 v${state.policyVersion} · " +
+                    "기본 시간은 매일 06:00에 새로 채워지고 다음 날로 넘어가지 않아요.",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(16),
+        )
+        val banner = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        banner.addView(
+            text(
+                "보너스 시간은 앱 제한 없이 자유롭게 써요. 앱별 최대 시간은 오늘 기본 시간에만 적용돼요.",
+                15f, COLOR_ACCENT_INK, bold = true,
+            ),
+        )
+        layout.addView(banner)
+        layout.addView(sectionLabel("요일별 기본 시간 (분)"))
+        val days = listOf("월", "화", "수", "목", "금", "토", "일")
+        val form = card()
+        val inputs = days.indices.map { index ->
+            labeledInput(
+                form, "${days[index]}요일",
+                child.baseMinutesByWeekday[index].toString(),
+                last = index == days.lastIndex,
+            )
+        }
+        layout.addView(form)
+        layout.addView(primaryButton("정책 저장") {
+            val values = inputs.map {
+                it.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 0
+            }
+            saveFamilyAdmin(
+                familyAdmin().updateChildPolicy(
+                    childId, values,
+                    updatedBy = familyAdmin().parentName,
+                    nowMs = System.currentTimeMillis(),
+                ),
+            )
+            Toast.makeText(this, "저장했어요. 변경 이력에 남겼어요.", Toast.LENGTH_SHORT).show()
+            showChildPolicy(childId)
+        }.withBottomMargin(12))
+        layout.addView(secondaryButton("보상 방식·값 설정") { showParent() }.withBottomMargin(12))
+        layout.addView(sectionLabel("변경 이력"))
+        val history = state.historyFor(childId)
+        if (history.isEmpty()) {
+            layout.addView(text("아직 변경 이력이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
+        } else {
+            for (entry in history) {
+                val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN).format(Date(entry.updatedAtMs))
+                layout.addView(text("$whenText · ${entry.updatedBy} · ${entry.summary}", 15f, COLOR_MUTED).withBottomMargin(6))
+            }
+        }
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
     private fun showParent() {
         stopSpeaking()
         onHome = false
@@ -916,8 +1208,8 @@ class MainActivity : Activity() {
 
     // ---------- reward ledger ----------
 
-    private fun todayKey(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(Date())
+    /** Reward day rolls over at 06:00 (RewardLedgerConfig.resetHour). */
+    private fun todayKey(): String = RewardDayKey.of(System.currentTimeMillis())
 
     private fun loadRewardLedger(): RewardLedger =
         RewardLedger.deserialize(prefs().getString(KEY_REWARD_LEDGER, null))
@@ -1320,6 +1612,7 @@ class MainActivity : Activity() {
         private const val KEY_SCORE_BANDS = "score_bands"
         private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
         private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
+        private const val KEY_FAMILY_ADMIN = "family_admin_v1"
 
         private val COLOR_BG = Color.parseColor("#FFF8F0")
         private val COLOR_CARD = Color.WHITE

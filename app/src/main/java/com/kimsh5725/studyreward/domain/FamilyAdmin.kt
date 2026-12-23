@@ -1,0 +1,318 @@
+package com.kimsh5725.studyreward.domain
+
+/**
+ * Local P01/P03/P04 administration state (2026-12-23).
+ *
+ * This is the single local source for the family, children, devices and
+ * per-child weekday base-time policy until Firebase sync lands. The
+ * serialized line format is deliberately plain (like [RewardLedger]) so
+ * the same payload can move to Firestore documents later without a
+ * structure change. Values that may change often (pairing TTL, history
+ * size, profile colours) live in [FamilyAdminConfig].
+ */
+data class FamilyAdminConfig(
+    val pairingTtlMs: Long = 5 * 60 * 1000L,
+    val historyLimit: Int = 20,
+    val profileColors: List<String> = listOf("coral", "mint", "sky", "butter", "lavender", "rose"),
+) {
+    init {
+        require(pairingTtlMs > 0) { "pairingTtlMs must be > 0" }
+        require(historyLimit > 0) { "historyLimit must be > 0" }
+        require(profileColors.isNotEmpty()) { "profileColors must not be empty" }
+    }
+}
+
+data class ManagedChild(
+    val id: String,
+    val name: String,
+    val grade: Int,
+    val level: Int,
+    val colorName: String,
+    /** Monday..Sunday base minutes (P04). 06:00 refill is applied by callers. */
+    val baseMinutesByWeekday: List<Int>,
+    val childWideBonusSec: Int = 0,
+    val childDeviceBonusSec: Int = 0,
+) {
+    init {
+        require(id.isNotBlank() && '|' !in id && '\n' !in id) { "bad child id" }
+        require(name.isNotBlank()) { "child name required" }
+        require(grade in 1..6) { "grade must be 1..6" }
+        require(level in 1..5) { "level must be 1..5" }
+        require(baseMinutesByWeekday.size == 7 && baseMinutesByWeekday.all { it in 0..600 }) {
+            "baseMinutesByWeekday must be 7 values in 0..600"
+        }
+    }
+
+    val gradeLabel: String get() = "초$grade"
+
+    /** [weekdayIndex] 0=Monday .. 6=Sunday. */
+    fun baseMinutesOn(weekdayIndex: Int): Int =
+        baseMinutesByWeekday[weekdayIndex.coerceIn(0, 6)]
+
+    fun toChildProfile(weekdayIndex: Int): ChildProfile = ChildProfile(
+        id = id,
+        name = name,
+        gradeLabel = gradeLabel,
+        level = level,
+        colorName = colorName,
+        baseRemainingSec = baseMinutesOn(weekdayIndex) * 60,
+        childWideBonusSec = childWideBonusSec,
+        childDeviceBonusSec = childDeviceBonusSec,
+    )
+}
+
+enum class PairingState { NONE, PENDING, EXPIRED, REVOKED }
+
+data class ManagedDevice(
+    val id: String,
+    val name: String,
+    /** "phone" or "tablet" (explicit parent choice, P03). */
+    val deviceType: String,
+    val childIds: List<String>,
+    val bonusRemainingSec: Int = 0,
+    val pairingCode: String? = null,
+    val pairingExpiresAtMs: Long = 0L,
+    val revoked: Boolean = false,
+) {
+    init {
+        require(id.isNotBlank() && '|' !in id && '\n' !in id) { "bad device id" }
+        require(name.isNotBlank()) { "device name required" }
+        require(deviceType == "phone" || deviceType == "tablet") { "bad deviceType" }
+        require(childIds.isNotEmpty()) { "device needs at least one child" }
+        require(pairingCode == null || (pairingCode.length == 6 && pairingCode.all { it.isDigit() })) {
+            "pairing code must be 6 digits"
+        }
+    }
+
+    val isShared: Boolean get() = childIds.size >= 2
+
+    fun pairingState(nowMs: Long): PairingState = when {
+        revoked -> PairingState.REVOKED
+        pairingCode == null -> PairingState.NONE
+        nowMs >= pairingExpiresAtMs -> PairingState.EXPIRED
+        else -> PairingState.PENDING
+    }
+
+    fun toDeviceProfile(): DeviceProfile = DeviceProfile(
+        id = id,
+        name = name,
+        deviceType = deviceType,
+        childIds = childIds,
+        bonusRemainingSec = bonusRemainingSec,
+    )
+}
+
+data class PolicyHistoryEntry(
+    val childId: String,
+    val updatedBy: String,
+    val updatedAtMs: Long,
+    val summary: String,
+)
+
+data class FamilyAdminState(
+    val familyName: String = "우리 가족",
+    val parentName: String = "부모님",
+    val children: List<ManagedChild> = emptyList(),
+    val devices: List<ManagedDevice> = emptyList(),
+    val history: List<PolicyHistoryEntry> = emptyList(),
+    val policyVersion: Int = 1,
+) {
+    fun child(id: String): ManagedChild? = children.firstOrNull { it.id == id }
+    fun device(id: String): ManagedDevice? = devices.firstOrNull { it.id == id }
+
+    fun addChild(
+        id: String,
+        name: String,
+        grade: Int,
+        level: Int,
+        config: FamilyAdminConfig = FamilyAdminConfig(),
+    ): FamilyAdminState {
+        require(children.none { it.id == id }) { "duplicate child id" }
+        val used = children.map { it.colorName }.toSet()
+        val color = config.profileColors.firstOrNull { it !in used }
+            ?: config.profileColors[children.size % config.profileColors.size]
+        val base = if (grade <= 2) listOf(20, 20, 20, 20, 30, 60, 60)
+        else listOf(40, 40, 40, 40, 50, 60, 60)
+        return copy(children = children + ManagedChild(id, name.trim(), grade, level, color, base))
+    }
+
+    fun updateChildBasic(id: String, name: String, grade: Int, level: Int): FamilyAdminState =
+        copy(children = children.map {
+            if (it.id == id) it.copy(name = name.trim(), grade = grade, level = level) else it
+        })
+
+    /** Removing a child also unlinks devices; a device left with no child is dropped. */
+    fun removeChild(id: String): FamilyAdminState {
+        // Local flow always needs one profile; P01 empty state arrives
+        // with Firebase onboarding, so the last child cannot be removed.
+        if (children.size <= 1) return this
+        return copy(
+        children = children.filterNot { it.id == id },
+        devices = devices.mapNotNull { device ->
+            val remaining = device.childIds.filterNot { c -> c == id }
+            if (remaining.isEmpty()) null else device.copy(childIds = remaining)
+        },
+        )
+    }
+
+    /**
+     * P04 save: weekday base minutes + one history line + version bump.
+     * The summary is generated here (not by the UI) so every caller
+     * records the same human-readable diff.
+     */
+    fun updateChildPolicy(
+        id: String,
+        baseMinutesByWeekday: List<Int>,
+        updatedBy: String,
+        nowMs: Long,
+        config: FamilyAdminConfig = FamilyAdminConfig(),
+    ): FamilyAdminState {
+        val before = child(id) ?: return this
+        val after = before.copy(baseMinutesByWeekday = baseMinutesByWeekday)
+        val days = listOf("월", "화", "수", "목", "금", "토", "일")
+        val changes = days.indices
+            .filter { before.baseMinutesByWeekday[it] != baseMinutesByWeekday[it] }
+            .joinToString(", ") {
+                "${days[it]} 기본 ${before.baseMinutesByWeekday[it]}→${baseMinutesByWeekday[it]}분"
+            }
+        val entry = PolicyHistoryEntry(
+            childId = id,
+            updatedBy = updatedBy.ifBlank { parentName },
+            updatedAtMs = nowMs,
+            summary = changes.ifBlank { "정책 확인(변경 없음)" },
+        )
+        return copy(
+            children = children.map { if (it.id == id) after else it },
+            history = (listOf(entry) + history).take(config.historyLimit),
+            policyVersion = policyVersion + 1,
+        )
+    }
+
+    fun historyFor(childId: String): List<PolicyHistoryEntry> =
+        history.filter { it.childId == childId }
+
+    fun addDevice(device: ManagedDevice): FamilyAdminState {
+        require(devices.none { it.id == device.id }) { "duplicate device id" }
+        require(device.childIds.all { id -> children.any { it.id == id } }) { "unknown child" }
+        return copy(devices = devices + device)
+    }
+
+    fun issuePairingCode(
+        deviceId: String,
+        code: String,
+        nowMs: Long,
+        config: FamilyAdminConfig = FamilyAdminConfig(),
+    ): FamilyAdminState = copy(devices = devices.map {
+        if (it.id == deviceId) {
+            it.copy(
+                pairingCode = code,
+                pairingExpiresAtMs = nowMs + config.pairingTtlMs,
+                revoked = false,
+            )
+        } else {
+            it
+        }
+    })
+
+    fun revokeDevice(deviceId: String): FamilyAdminState = copy(devices = devices.map {
+        if (it.id == deviceId) it.copy(revoked = true, pairingCode = null, pairingExpiresAtMs = 0L)
+        else it
+    })
+
+    fun serialize(): String {
+        fun clean(value: String): String = value.replace('|', ' ').replace('\n', ' ').trim()
+        val lines = mutableListOf<String>()
+        lines += listOf("F", clean(familyName), clean(parentName), policyVersion).joinToString("|")
+        for (c in children) {
+            lines += listOf(
+                "C", c.id, clean(c.name), c.grade, c.level, c.colorName,
+                c.baseMinutesByWeekday.joinToString(","), c.childWideBonusSec, c.childDeviceBonusSec,
+            ).joinToString("|")
+        }
+        for (d in devices) {
+            lines += listOf(
+                "D", d.id, clean(d.name), d.deviceType, d.childIds.joinToString(","),
+                d.bonusRemainingSec, d.pairingCode ?: "", d.pairingExpiresAtMs,
+                if (d.revoked) 1 else 0,
+            ).joinToString("|")
+        }
+        for (h in history) {
+            lines += listOf("H", h.childId, clean(h.updatedBy), h.updatedAtMs, clean(h.summary))
+                .joinToString("|")
+        }
+        return lines.joinToString("\n")
+    }
+
+    companion object {
+        /** Sample family used until the parent edits P01 (test mode / first run). */
+        fun sample(): FamilyAdminState = FamilyAdminState(
+            children = listOf(
+                ManagedChild(
+                    "child-1", "민서", 2, 3, "coral",
+                    listOf(25, 25, 25, 25, 40, 60, 60), childWideBonusSec = 10 * 60,
+                ),
+                ManagedChild(
+                    "child-2", "서연", 1, 1, "mint",
+                    listOf(20, 20, 20, 20, 30, 60, 60), childWideBonusSec = 5 * 60,
+                ),
+            ),
+            devices = listOf(
+                ManagedDevice("device-phone", "민서 폰", "phone", listOf("child-1")),
+                ManagedDevice(
+                    "device-tablet", "거실 태블릿", "tablet",
+                    listOf("child-1", "child-2"), bonusRemainingSec = 30 * 60,
+                ),
+            ),
+        )
+
+        /** Malformed lines are skipped; an empty result falls back to [sample]. */
+        fun deserialize(raw: String?): FamilyAdminState {
+            if (raw.isNullOrBlank()) return sample()
+            var familyName = "우리 가족"
+            var parentName = "부모님"
+            var policyVersion = 1
+            val children = mutableListOf<ManagedChild>()
+            val devices = mutableListOf<ManagedDevice>()
+            val history = mutableListOf<PolicyHistoryEntry>()
+            for (line in raw.lineSequence()) {
+                val p = line.split("|")
+                try {
+                    when (p.firstOrNull()) {
+                        "F" -> if (p.size == 4) {
+                            familyName = p[1].ifBlank { familyName }
+                            parentName = p[2].ifBlank { parentName }
+                            policyVersion = p[3].toInt().coerceAtLeast(1)
+                        }
+                        "C" -> if (p.size == 9) {
+                            children += ManagedChild(
+                                id = p[1], name = p[2], grade = p[3].toInt(),
+                                level = p[4].toInt(), colorName = p[5],
+                                baseMinutesByWeekday = p[6].split(",").map { it.toInt() },
+                                childWideBonusSec = p[7].toInt(),
+                                childDeviceBonusSec = p[8].toInt(),
+                            )
+                        }
+                        "D" -> if (p.size == 9) {
+                            devices += ManagedDevice(
+                                id = p[1], name = p[2], deviceType = p[3],
+                                childIds = p[4].split(",").filter { it.isNotBlank() },
+                                bonusRemainingSec = p[5].toInt(),
+                                pairingCode = p[6].ifBlank { null },
+                                pairingExpiresAtMs = p[7].toLong(),
+                                revoked = p[8] == "1",
+                            )
+                        }
+                        "H" -> if (p.size == 5) {
+                            history += PolicyHistoryEntry(p[1], p[2], p[3].toLong(), p[4])
+                        }
+                    }
+                } catch (e: Exception) {
+                    // Skip the corrupt line; the rest of the family survives.
+                }
+            }
+            if (children.isEmpty()) return sample()
+            val validDevices = devices.filter { d -> d.childIds.all { id -> children.any { it.id == id } } }
+            return FamilyAdminState(familyName, parentName, children, validDevices, history, policyVersion)
+        }
+    }
+}
