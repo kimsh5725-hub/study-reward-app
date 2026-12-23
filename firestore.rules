@@ -179,39 +179,6 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // In-app child -> parent messages (v0.10.13): a bound child
-      // device creates a pending request; only a parent answers
-      // (reply text and/or bonus minutes). The child fields are
-      // immutable on update so an answer cannot rewrite the request.
-      match /messages/{messageId} {
-        allow read: if isMember(familyId);
-        allow create: if isBoundChild(
-              familyId,
-              request.resource.data.deviceId,
-              request.resource.data.childId)
-          && request.resource.data.authUid == request.auth.uid
-          && request.resource.data.status == 'pending'
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 500
-          && request.resource.data.childName is string
-          && request.resource.data.childName.size() <= 40
-          && request.resource.data.createdAt == request.time;
-        allow update: if isParent(familyId)
-          && resource.data.status == 'pending'
-          && request.resource.data.status == 'answered'
-          && request.resource.data.childId == resource.data.childId
-          && request.resource.data.deviceId == resource.data.deviceId
-          && request.resource.data.text == resource.data.text
-          && request.resource.data.replyText is string
-          && request.resource.data.replyText.size() <= 500
-          && request.resource.data.bonusMinutes is int
-          && request.resource.data.bonusMinutes >= 0
-          && request.resource.data.bonusMinutes <= 180
-          && request.resource.data.answeredAt == request.time;
-        allow delete: if false;
-      }
-
       match /ticketLedger/{entryId} {
         allow read: if isMember(familyId);
         // Balance changes are confirmed by a parent only.
@@ -219,6 +186,50 @@ service cloud.firestore {
           && request.resource.data.createdByUid == request.auth.uid
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
+      }
+
+      // In-app time requests (v0.10.13): a bound child device sends a
+      // typed message to the parents; a parent answers in-app with a
+      // reply and/or a bonus grant. The child can never answer its
+      // own request, and the original message is immutable.
+      match /timeRequests/{requestId} {
+        allow read: if isMember(familyId);
+        allow create: if isBoundChild(
+              familyId,
+              request.resource.data.deviceId,
+              request.resource.data.childId)
+          && request.resource.data.authUid == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.status == 'pending'
+          && request.resource.data.message is string
+          && request.resource.data.message.size() >= 1
+          && request.resource.data.message.size() <= 300
+          && request.resource.data.childName is string
+          && request.resource.data.childName.size() <= 40
+          && request.resource.data.replyText == ''
+          && request.resource.data.bonusMinutes == 0
+          && request.resource.data.createdAtMs is int;
+        allow update: if isParent(familyId)
+          && resource.data.status == 'pending'
+          && request.resource.data.status in
+            ['replied', 'granted', 'dismissed']
+          && request.resource.data.childId == resource.data.childId
+          && request.resource.data.childName == resource.data.childName
+          && request.resource.data.deviceId == resource.data.deviceId
+          && request.resource.data.message == resource.data.message
+          && request.resource.data.authUid == resource.data.authUid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.createdAtMs == resource.data.createdAtMs
+          && request.resource.data.replyText is string
+          && request.resource.data.replyText.size() <= 300
+          && request.resource.data.bonusMinutes is int
+          && request.resource.data.bonusMinutes >= 0
+          && request.resource.data.bonusMinutes <= 180
+          && (request.resource.data.status != 'granted'
+            || request.resource.data.bonusMinutes >= 1)
+          && request.resource.data.repliedByUid == request.auth.uid
+          && request.resource.data.repliedAt == request.time;
+        allow delete: if false;
       }
     }
 

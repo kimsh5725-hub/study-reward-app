@@ -30,11 +30,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
-import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.ParentPin
 import com.kimsh5725.studyreward.sync.FamilyAuth
-import com.kimsh5725.studyreward.sync.FamilyMessages
-import com.google.firebase.firestore.ListenerRegistration
+import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.update.AppUpdater
 
 /**
@@ -55,7 +53,7 @@ import com.kimsh5725.studyreward.update.AppUpdater
 class LockActivity : Activity() {
 
     private var preview = false
-    private var messageListener: ListenerRegistration? = null
+    private var requestListener: com.google.firebase.firestore.ListenerRegistration? = null
 
     /**
      * Lying-down mascot loop (95a1a0b) on API 28+; falls back to the
@@ -95,6 +93,30 @@ class LockActivity : Activity() {
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
         if (!preview && !GuardState.isLocked(this)) {
             GuardState.setLocked(this, true)
+        }
+        // Parent reply/bonus for an in-app message arrives here too:
+        // TimeRequests applies a granted bonus once and notifies;
+        // this only surfaces it on the lock screen.
+        val pairedDeviceId = FamilyAuth.pairedDeviceId(this)
+            ?: GuardState.activeDeviceId(this)
+        if (pairedDeviceId != null) {
+            requestListener = TimeRequests.listenForChild(this, pairedDeviceId) { request ->
+                val body = buildString {
+                    if (request.status == TimeRequests.STATUS_GRANTED) {
+                        append("보너스 ${request.bonusMinutes}분이 추가됐어요!")
+                    }
+                    if (request.replyText.isNotBlank()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append(request.replyText)
+                    }
+                    if (isEmpty()) append("부모님이 요청을 확인하셨어요.")
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("부모님 답장")
+                    .setMessage(body)
+                    .setPositiveButton("확인", null)
+                    .show()
+            }
         }
 
         val layout = LinearLayout(this).apply {
@@ -175,60 +197,6 @@ class LockActivity : Activity() {
             isFillViewport = true
             addView(layout)
         })
-        watchParentReplies()
-    }
-
-    override fun onDestroy() {
-        messageListener?.remove()
-        messageListener = null
-        super.onDestroy()
-    }
-
-    /**
-     * While the lock screen is up, watch for the parent's answer to an
-     * in-app message: a granted bonus is applied to this device's
-     * wallet exactly once and unlocks right away, a plain reply is
-     * shown once. This is the receiving half of the message flow.
-     */
-    private fun watchParentReplies() {
-        if (preview) return
-        val childId = GuardState.activeChildId(this) ?: return
-        messageListener = FamilyMessages.listen(this) { messages ->
-            for (message in messages) {
-                if (message.childId != childId || message.pending) continue
-                if (message.bonusMinutes > 0 &&
-                    !FamilyMessages.bonusApplied(this, message.id)
-                ) {
-                    FamilyMessages.markBonusApplied(this, message.id)
-                    FamilyMessages.markReplyShown(this, message.id)
-                    UsageMeter.grantBonus(this, childId, message.bonusMinutes)
-                    GuardState.setLocked(this, false)
-                    val reply = message.replyText.takeIf { it.isNotBlank() }
-                        ?.let { "\n$it" } ?: ""
-                    Toast.makeText(
-                        this,
-                        "부모님이 보너스 ${message.bonusMinutes}분을 주셨어요!$reply",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    startActivity(
-                        Intent(this, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    )
-                    finish()
-                    return@listen
-                }
-                if (message.replyText.isNotBlank() &&
-                    !FamilyMessages.replyShown(this, message.id)
-                ) {
-                    FamilyMessages.markReplyShown(this, message.id)
-                    AlertDialog.Builder(this)
-                        .setTitle("부모님 답장")
-                        .setMessage(message.replyText)
-                        .setPositiveButton("확인", null)
-                        .show()
-                }
-            }
-        }
     }
 
     /** Round-icon grid: [COLUMNS] per row, extra apps wrap to the next row. */
@@ -325,14 +293,19 @@ class LockActivity : Activity() {
         }
     }
 
+    override fun onDestroy() {
+        requestListener?.remove()
+        requestListener = null
+        super.onDestroy()
+    }
+
     /**
      * One "부모님께 시간 요청하기" button, distinguished inside the popup
      * (v0.10.7, user direction): both paths ask a parent, and the default
-     * is sending a message. Top section = type the request right here
-     * and send it in-app (v0.10.13: NOT the SMS app; the parent app
-     * gets a notification and answers with a reply / bonus buttons);
-     * bottom section = parent unlocks right here with the PIN dots +
-     * keypad (no system keyboard).
+     * is sending a message. Top section = type a message in-app and send
+     * it to the parent app (v0.10.13; not the SMS app); bottom section =
+     * parent unlocks right here with the PIN dots + keypad (no system
+     * keyboard).
      */
     private fun parentUnlock() {
         val prefs = getSharedPreferences(PARENT_PREFS, Context.MODE_PRIVATE)
@@ -341,7 +314,11 @@ class LockActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(BG))
-            setPadding(dp(24), dp(20), dp(24), dp(24))
+            // Extra bottom padding + no clipping: the last keypad row's
+            // elevation shadow was cut off at the dialog edge (v0.10.13).
+            setPadding(dp(24), dp(20), dp(24), dp(32))
+            clipChildren = false
+            clipToPadding = false
         }
         root.addView(text("부모님께 시간 요청하기", 22f, bold = true))
         // Default: ask by message.
@@ -352,36 +329,48 @@ class LockActivity : Activity() {
             }
         })
         lateinit var dialog: AlertDialog
-        val input = EditText(this).apply {
+        val messageInput = EditText(this).apply {
             setText("엄마/아빠, 시간을 다 썼어요. 시간 조금만 더 주세요!")
             setSelection(text.length)
+            hint = "부모님께 보낼 내용을 적어 주세요"
             textSize = 16f
             minLines = 2
-            maxLines = 3
+            maxLines = 4
             setTextColor(Color.parseColor(INK))
             background = rounded(SURFACE, 16)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(10)
             }
         }
-        root.addView(input)
+        root.addView(messageInput)
         root.addView(primaryButton("💬 부모님께 메시지 보내기") {
             val childId = GuardState.activeChildId(this)
             val deviceId = FamilyAuth.pairedDeviceId(this)
                 ?: GuardState.activeDeviceId(this)
             if (childId == null || deviceId == null) {
                 Toast.makeText(
-                    this, "먼저 부모와 연결(페어링)해 주세요.", Toast.LENGTH_LONG,
+                    this,
+                    "아직 부모님과 연결되지 않았어요. 먼저 부모와 연결하기(페어링)를 끝내 주세요.",
+                    Toast.LENGTH_LONG,
                 ).show()
                 return@primaryButton
             }
-            val family = FamilyAdminState.deserialize(
-                getSharedPreferences(PARENT_PREFS, Context.MODE_PRIVATE)
-                    .getString(KEY_FAMILY_ADMIN, null),
-            )
-            val childName = family.child(childId)?.name ?: "자녀"
-            FamilyMessages.send(this, childId, childName, deviceId, input.text.toString()) { result ->
+            // Rules check the parent-registered child id bound to
+            // this device; prefer it over a local profile id.
+            val boundChildIds = FamilyAuth.pairedChildIds(this)
+            val sendChildId = if (boundChildIds.isEmpty() || childId in boundChildIds) {
+                childId
+            } else {
+                boundChildIds.first()
+            }
+            val family = UsageMeter.snapshot(this).family
+            val childName = family.child(childId)?.name
+                ?: family.children.firstOrNull()?.name ?: "아이"
+            TimeRequests.send(
+                this, sendChildId, childName, deviceId,
+                messageInput.text.toString(),
+            ) { result ->
                 Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                 if (result.ok) dialog.dismiss()
             }
@@ -460,12 +449,13 @@ class LockActivity : Activity() {
             for (rowKeys in rows) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    // Fixed height, same clipping fix as MainActivity PIN
-                    // pad. 48dp rows + 24dp root bottom padding keep the
-                    // last row (0/⌫) fully inside the dialog (v0.10.9
-                    // screenshot: bottom row slightly clipped).
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply {
-                        bottomMargin = dp(8)
+                    // Fixed height, same clipping fix as MainActivity PIN pad.
+                    // clipChildren=false so key elevation shadows are not
+                    // cut by the row bounds (v0.10.13).
+                    clipChildren = false
+                    clipToPadding = false
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+                        bottomMargin = dp(12)
                     }
                 }
                 for ((index, key) in rowKeys.withIndex()) {
@@ -487,7 +477,7 @@ class LockActivity : Activity() {
                         background = if (key == "취소") null else rounded(SURFACE, 20)
                         elevation = if (key == "취소") 0f else dp(2).toFloat()
                         isClickable = true
-                        layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                        layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
                         setOnClickListener { press(key) }
                     })
                 }
@@ -496,9 +486,8 @@ class LockActivity : Activity() {
         }
         dialog = AlertDialog.Builder(this)
             .setView(ScrollView(this).apply {
-                // Shadow of the last keypad row must not clip.
+                clipChildren = false
                 clipToPadding = false
-                setPadding(0, 0, 0, dp(4))
                 addView(root)
             })
             .create()
@@ -564,6 +553,5 @@ class LockActivity : Activity() {
         private const val PARENT_PREFS = "parent_settings"
         private const val KEY_PIN_HASH = "parent_pin_hash"
         private const val KEY_PIN_SALT = "parent_pin_salt"
-        private const val KEY_FAMILY_ADMIN = "family_admin_v1"
     }
 }

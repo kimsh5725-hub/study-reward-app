@@ -47,6 +47,7 @@ object FamilyAuth {
     private const val PREFS = "firebase_sync"
     private const val KEY_PAIRED_DEVICE_ID = "paired_device_id"
     private const val KEY_PAIRING_CODE = "pairing_code"
+    private const val KEY_PAIRED_CHILD_IDS = "paired_child_ids"
 
     data class Result(val ok: Boolean, val message: String)
 
@@ -54,6 +55,9 @@ object FamilyAuth {
         val approved: Boolean,
         val message: String,
         val code: String? = null,
+        /** Parent-registered child ids bound to this device (v0.10.13). */
+        val childIds: List<String> = emptyList(),
+        val deviceId: String? = null,
     )
 
     private fun prefs(context: Context) =
@@ -96,6 +100,11 @@ object FamilyAuth {
     fun pairedDeviceId(context: Context): String? =
         prefs(context).getString(KEY_PAIRED_DEVICE_ID, null)
             ?.takeIf { it.isNotBlank() }
+
+    /** Child ids the parent bound to this device at pairing approval. */
+    fun pairedChildIds(context: Context): List<String> =
+        prefs(context).getString(KEY_PAIRED_CHILD_IDS, null)
+            ?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
 
     fun pendingPairingCode(context: Context): String? =
         prefs(context).getString(KEY_PAIRING_CODE, null)
@@ -358,12 +367,26 @@ object FamilyAuth {
                         if (familyId.isNullOrBlank() || deviceId.isNullOrBlank()) {
                             onDone(PairingStatus(false, "승인 정보가 완전하지 않아요. 부모님께 다시 승인해 달라고 해 주세요.", code))
                         } else {
+                            @Suppress("UNCHECKED_CAST")
+                            val childIds =
+                                (doc.get("childIds") as? List<String>)
+                                    ?.filter { it.isNotBlank() } ?: emptyList()
                             FirebaseSync.setFamilyId(context, familyId)
                             prefs(context).edit()
                                 .putString(KEY_PAIRED_DEVICE_ID, deviceId)
+                                .putString(
+                                    KEY_PAIRED_CHILD_IDS, childIds.joinToString(","),
+                                )
                                 .remove(KEY_PAIRING_CODE)
                                 .apply()
-                            onDone(PairingStatus(true, "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요."))
+                            onDone(
+                                PairingStatus(
+                                    true,
+                                    "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
+                                    childIds = childIds,
+                                    deviceId = deviceId,
+                                ),
+                            )
                         }
                     }
                     (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
@@ -503,7 +526,10 @@ object FamilyAuth {
             return
         }
         FirebaseAuth.getInstance().signOut()
-        prefs(context).edit().remove(KEY_PAIRED_DEVICE_ID).apply()
+        prefs(context).edit()
+            .remove(KEY_PAIRED_DEVICE_ID)
+            .remove(KEY_PAIRED_CHILD_IDS)
+            .apply()
         FirebaseSync.ensureAnonymousAuth(context) {
             onDone(Result(true, "부모 로그아웃했어요. 이 기기는 자녀 기기 신원으로 돌아갔어요."))
         }
