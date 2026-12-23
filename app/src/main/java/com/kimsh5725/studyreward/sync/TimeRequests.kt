@@ -320,7 +320,7 @@ object TimeRequests {
         val seen = p.getStringSet(key, emptySet())?.toSet() ?: emptySet()
         if (id in seen) return false
         // Keep the sets bounded; ids are UUIDs, old ones never recur.
-        val kept = (seen + id).takeLast(200).toSet()
+        val kept = (seen + id).toList().takeLast(200).toSet()
         p.edit().putStringSet(key, kept).commit()
         return true
     }

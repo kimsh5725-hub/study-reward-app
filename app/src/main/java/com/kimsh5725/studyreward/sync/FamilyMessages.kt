@@ -60,7 +60,7 @@ object FamilyMessages {
 
     private fun remember(context: Context, key: String, id: String) {
         // Keep the sets bounded; ids are UUIDs and only recent ones matter.
-        val next = (ids(context, key) + id).takeLast(200).toSet()
+        val next = (ids(context, key) + id).toList().takeLast(200).toSet()
         prefs(context).edit().putStringSet(key, next).apply()
     }
 
