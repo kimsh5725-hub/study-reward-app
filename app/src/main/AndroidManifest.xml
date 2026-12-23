@@ -12,7 +12,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -73,5 +74,35 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- W01 child home widget (home screen only). -->
+        <receiver
+            android:name=".widget.ChildWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_child_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_child_info" />
+        </receiver>
+
+        <!-- W02 parent home widget (home screen only, PIN gate on tap). -->
+        <receiver
+            android:name=".widget.ParentWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_parent_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_parent_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.ParentWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_parent_label" />
     </application>
 </manifest>

@@ -2,4 +2,8 @@
 <resources>
     <string name="guard_accessibility_description">풀고놀이 잠금 중 허용되지 않은 앱이 열리면 잠금 화면으로 되돌립니다. 화면 내용은 읽지 않습니다.</string>
     <string name="guard_notification_listener_label">풀고놀이 알림 확인</string>
+    <string name="widget_child_label">풀고놀이 남은 시간</string>
+    <string name="widget_child_description">남은 시간과 문제 풀기 바로가기</string>
+    <string name="widget_parent_label">풀고놀이 부모</string>
+    <string name="widget_parent_description">자녀별 남은 시간·오늘 적립·확인 대기</string>
 </resources>

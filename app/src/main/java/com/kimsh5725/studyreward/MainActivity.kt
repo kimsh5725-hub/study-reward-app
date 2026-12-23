@@ -39,6 +39,7 @@ import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
 import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
+import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import java.text.SimpleDateFormat
@@ -114,7 +115,7 @@ class MainActivity : Activity() {
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.language = Locale.KOREAN
         }
-        showRoleSelect()
+        if (!handleWidgetIntent(intent)) showRoleSelect()
         // Child-device identity for Firebase sync. No-op in builds
         // without google-services.json; failures stay silent here and
         // surface only on the parent sync action (docs/FIREBASE.md).
@@ -122,6 +123,48 @@ class MainActivity : Activity() {
         // Silent update check on launch; only speaks up when a newer
         // GitHub Release exists (docs/RELEASE.md).
         checkForUpdate(manual = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    /**
+     * Widget deep links (W01/W02). Parent links always pass the PIN
+     * gate before the selected child changes, so a failed gate never
+     * leaks into a child screen. Returns true when handled.
+     */
+    private fun handleWidgetIntent(intent: Intent?): Boolean {
+        val childId = intent?.getStringExtra(WidgetUpdater.EXTRA_CHILD_ID)
+        return when (intent?.action) {
+            WidgetUpdater.ACTION_OPEN_QUIZ -> {
+                previewChildId = null
+                if (childId != null && familyAdmin().child(childId) != null) {
+                    activeChildId = childId
+                }
+                if (questions.isEmpty()) showChildHome() else startQuiz()
+                true
+            }
+            WidgetUpdater.ACTION_OPEN_PROFILE_SELECT -> {
+                previewChildId = null
+                showProfileSelect()
+                true
+            }
+            WidgetUpdater.ACTION_OPEN_PARENT_CHILD -> {
+                showRoleSelect()
+                parentGate {
+                    if (childId != null && familyAdmin().child(childId) != null) {
+                        prefs().edit()
+                            .putString(KEY_LAST_SELECTED_CHILD, childId).apply()
+                    }
+                    showParentHome()
+                }
+                true
+            }
+            else -> false
+        }
     }
 
     /**
@@ -667,6 +710,7 @@ class MainActivity : Activity() {
             )
             .setItems(options.map { "${it}분 지급" }.toTypedArray()) { _, which ->
                 UsageMeter.grantBonus(this, childId, options[which])
+                WidgetUpdater.refreshAll(this)
                 Toast.makeText(
                     this, "보너스 ${options[which]}분을 지급했어요.", Toast.LENGTH_SHORT,
                 ).show()
@@ -1521,7 +1565,10 @@ class MainActivity : Activity() {
                 createdAtMs = System.currentTimeMillis(),
                 dayKey = todayKey(),
             )
-            if (outcome is RewardLedger.CreditResult.Credited) saveRewardLedger(outcome.ledger)
+            if (outcome is RewardLedger.CreditResult.Credited) {
+                saveRewardLedger(outcome.ledger)
+                WidgetUpdater.refreshAll(this)
+            }
             outcome.entry
         }
         val rewardMinutes = creditedEntry?.creditedMinutes ?: 0
@@ -1665,6 +1712,7 @@ class MainActivity : Activity() {
             .setItems(options.map { "${it}분 벌점" }.toTypedArray()) { _, which ->
                 val minutes = options[which]
                 val outcome = UsageMeter.applyPenalty(this, childId, minutes)
+                WidgetUpdater.refreshAll(this)
                 Toast.makeText(
                     this,
                     "벌점 ${minutes}분 적용 · 오늘 ${outcome.todayMinutes}분" +
@@ -1902,6 +1950,7 @@ class MainActivity : Activity() {
                 ),
             )
             Toast.makeText(this, "저장했어요. 변경 이력에 남겼어요.", Toast.LENGTH_SHORT).show()
+            WidgetUpdater.refreshAll(this)
             showChildPolicy(childId)
         }.withBottomMargin(12))
         layout.addView(sectionLabel("변경 이력"))

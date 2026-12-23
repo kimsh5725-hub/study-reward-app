@@ -11,6 +11,7 @@ import com.kimsh5725.studyreward.domain.GuardAction
 import com.kimsh5725.studyreward.domain.GuardPolicy
 import com.kimsh5725.studyreward.domain.LockEventType
 import com.kimsh5725.studyreward.domain.RewardDayKey
+import com.kimsh5725.studyreward.widget.WidgetUpdater
 
 /**
  * Soft-lock watchdog (DESIGN.md §9.10, SCREEN_PLAN.md §6.8).
@@ -222,6 +223,8 @@ class LockGuardService : AccessibilityService() {
                 windowStartMs = nowMs - UsageMeter.config.deltaSec * 1000L,
                 windowEndMs = nowMs,
             ) ?: break
+            // Minute-level change: keep home widgets honest.
+            WidgetUpdater.refreshAll(this)
             if (remaining <= 0) {
                 GuardState.setMeterRemainderSec(this, 0, todayKey)
                 GuardState.setLocked(this, true)
