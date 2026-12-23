@@ -1,0 +1,25 @@
+package com.kimsh5725.studyreward.domain
+import org.junit.Assert.*
+import org.junit.Test
+class AppStateTest{
+ @Test fun gaugeIncludesDeviceCommonPool(){
+  val child=SampleFamily.children[0];val tablet=SampleFamily.devices[1]
+  assertEquals(65*60,TimePools.totalRemainingSec(child,tablet)) //25+10+30
+ }
+ @Test fun personalDeviceCommonPoolOnlyWhenAutoDraw(){
+  val child=SampleFamily.children[0]
+  val off=DeviceProfile("d","폰","phone",listOf(child.id),30*60,false)
+  assertEquals(35*60,TimePools.totalRemainingSec(child,off))
+  assertEquals(65*60,TimePools.totalRemainingSec(child,off.copy(bonusAutoDrawForPersonal=true)))
+ }
+ @Test fun pinHashAndFormat(){
+  assertTrue(ParentPin.isValidFormat("123456"));assertFalse(ParentPin.isValidFormat("12345"))
+  assertEquals(ParentPin.hash("123456","s"),ParentPin.hash("123456","s"))
+  assertNotEquals(ParentPin.hash("123456","s"),ParentPin.hash("123457","s"))
+ }
+ @Test fun routing(){
+  assertEquals(Route.S01,Router.route(false,false,null,null,false,null))
+  assertEquals(Route.C00,Router.route(true,false,SampleFamily.devices[1],SampleFamily.children[0],false,null))
+  assertEquals(Route.P02,Router.route(true,false,null,null,true,"parent"))
+ }
+}

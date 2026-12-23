@@ -23,7 +23,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
-import com.kimsh5725.studyreward.domain.ParentRewardSettings
+import com.kimsh5725.studyreward.domain.*
+import android.widget.Switch
 import com.kimsh5725.studyreward.domain.Question
 import com.kimsh5725.studyreward.domain.QuestionKind
 import com.kimsh5725.studyreward.domain.QuizSession
@@ -57,6 +58,13 @@ class MainActivity : Activity() {
     private var retryPhase = false
     private var selectedChoice: String? = null
     private var onHome = true
+    private var previewChildId: String? = null
+    private var activeChildId: String = SampleFamily.children[0].id
+    private var activeDeviceId: String = SampleFamily.devices[1].id
+    private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun testMode() = prefs().getBoolean(KEY_TEST_MODE, false)
+    private fun activeChild() = SampleFamily.children.first { it.id == activeChildId }
+    private fun activeDevice() = SampleFamily.devices.first { it.id == activeDeviceId }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,7 +76,7 @@ class MainActivity : Activity() {
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.language = Locale.KOREAN
         }
-        showHome()
+        showRoleSelect()
         // Silent update check on launch; only speaks up when a newer
         // GitHub Release exists (docs/RELEASE.md).
         checkForUpdate(manual = false)
@@ -121,7 +129,140 @@ class MainActivity : Activity() {
 
     // ---------- screens ----------
 
-    private fun showHome() {
+
+    private fun testBanner(layout: LinearLayout) {
+        if (!testMode()) return
+        val bar = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        bar.addView(text("테스트 모드 · 페어링 없이 전환 중", 15f, COLOR_ACCENT_INK, bold = true))
+        bar.addView(secondaryButton("부모 ↔ 자녀 전환") {
+            if (previewChildId != null || onHome) showParentHome() else showChildHome()
+        })
+        layout.addView(bar)
+    }
+    private fun previewBanner(layout: LinearLayout) {
+        val id = previewChildId ?: return
+        val child = SampleFamily.children.first { it.id == id }
+        val bar = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        bar.addView(text("미리보기 중 (${child.name}) · 기록·잔액 반영 없음", 15f, COLOR_ACCENT_INK, bold = true))
+        for (c in SampleFamily.children) {
+            bar.addView(secondaryButton("${c.name} 화면 보기") {
+                previewChildId = c.id; activeChildId = c.id; showChildHome()
+            })
+        }
+        bar.addView(secondaryButton("부모 모드로 돌아가기") { previewChildId = null; showParentHome() })
+        layout.addView(bar)
+    }
+    private fun showRoleSelect() {
+        stopSpeaking(); onHome = true; previewChildId = null
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 140))
+        layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
+        layout.addView(text("누가 사용할까요?", 18f, COLOR_MUTED, center = true).withBottomMargin(24))
+        layout.addView(primaryButton("부모예요") { parentGate { showParentHome() } }.withBottomMargin(12))
+        layout.addView(secondaryButton("아이예요") {
+            if (testMode()) showProfileSelect() else showChildHome()
+        }.withBottomMargin(12))
+        layout.addView(text("버전 ${AppUpdater.currentVersionName(this)}", 14f, COLOR_MUTED, center = true))
+        setContentView(screenWithBottom(layout, null))
+    }
+    private fun parentGate(onSuccess: () -> Unit) {
+        val prefs = prefs(); val saved = prefs.getString(KEY_PIN_HASH, null)
+        val lockedUntil = prefs.getLong(KEY_PIN_LOCKED_UNTIL, 0)
+        if (System.currentTimeMillis() < lockedUntil) {
+            Toast.makeText(this, "잠시 뒤 다시 시도해 주세요.", Toast.LENGTH_LONG).show(); return
+        }
+        val input = EditText(this).apply {
+            hint = if (saved == null) "새 PIN 6자리" else "PIN 6자리"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            gravity = Gravity.CENTER; textSize = 24f
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (saved == null) "부모 PIN 설정" else "부모님 확인이 필요해요")
+            .setMessage(if (saved == null) "부모 모드와 테스트 모드 설정은 이 PIN 뒤에서만 열려요." else "6자리 PIN을 입력해 주세요.")
+            .setView(input)
+            .setPositiveButton("확인") { _, _ ->
+                val pin = input.text.toString().trim()
+                if (!ParentPin.isValidFormat(pin)) {
+                    Toast.makeText(this, "PIN은 숫자 6자리예요.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                }
+                if (saved == null) {
+                    val salt = System.currentTimeMillis().toString()
+                    prefs.edit().putString(KEY_PIN_SALT, salt)
+                        .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
+                    onSuccess()
+                } else {
+                    val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
+                    if (ParentPin.hash(pin, salt) == saved) {
+                        prefs.edit().putInt(KEY_PIN_FAILS, 0).apply(); onSuccess()
+                    } else {
+                        val fails = prefs.getInt(KEY_PIN_FAILS, 0) + 1
+                        val e = prefs.edit().putInt(KEY_PIN_FAILS, fails)
+                        if (fails >= 5) e.putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + 30_000)
+                        e.apply()
+                        Toast.makeText(this, "PIN이 맞지 않아요 ($fails/5)", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("취소", null).show()
+    }
+    private fun showProfileSelect() {
+        onHome = false
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("누구인가요?", 28f, COLOR_INK, bold = true).withBottomMargin(16))
+        for (child in SampleFamily.children) {
+            layout.addView(primaryButton("● ${child.name} · ${child.gradeLabel}") {
+                activeChildId = child.id; showChildHome()
+            }.withBottomMargin(12))
+        }
+        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        setContentView(screenWithBottom(layout, null))
+    }
+    private fun showChildHome() {
+        stopSpeaking(); onHome = true
+        val child = activeChild(); val device = activeDevice()
+        val totalSec = TimePools.totalRemainingSec(child, device)
+        val layout = screenLayout(); testBanner(layout); previewBanner(layout)
+        layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
+        layout.addView(text("● ${child.name} · ${device.name}", 22f, COLOR_INK, bold = true, center = true))
+        layout.addView(text(if (device.deviceType == "tablet") "📲 태블릿 · 공용" else "📱 폰 · 개인", 15f, COLOR_MUTED, center = true).withBottomMargin(16))
+        val gauge = card()
+        gauge.addView(text("남은 시간 ${TimePools.format(totalSec)}", 32f, COLOR_PRIMARY, bold = true, center = true))
+        gauge.addView(infoRow("기본 시간", TimePools.format(child.baseRemainingSec)))
+        gauge.addView(infoRow("자녀 보너스", TimePools.format(child.childWideBonusSec)))
+        gauge.addView(infoRow("기기 공용 보너스", TimePools.format(device.bonusRemainingSec)))
+        gauge.addView(text("게이지는 기기 공용까지 포함한 전체 풀 합산이에요. 보너스 시간은 앱 제한 없이 잔액만 차감돼요.", 14f, COLOR_MUTED))
+        layout.addView(gauge)
+        if (previewChildId != null) {
+            layout.addView(text("미리보기에서는 문제를 풀어볼 수 있지만 아이 기록·잔액에는 반영되지 않아요.", 15f, COLOR_MUTED).withBottomMargin(12))
+        }
+        layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
+        if (previewChildId == null) {
+            layout.addView(secondaryButton("부모 모드") { parentGate { showParentHome() } }.withBottomMargin(12))
+        }
+        val start = if (questions.isEmpty()) null else primaryButton("▶  문제 풀기 시작") { startQuiz() }
+        setContentView(screenWithBottom(layout, start))
+    }
+    private fun showParentHome() {
+        stopSpeaking(); onHome = false
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("부모 홈", 28f, COLOR_INK, bold = true).withBottomMargin(16))
+        for (child in SampleFamily.children) {
+            val device = SampleFamily.devices.first { child.id in it.childIds }
+            val c = card()
+            c.addView(text("● ${child.name} · ${child.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device))}", 18f, COLOR_INK, bold = true))
+            c.addView(secondaryButton("아이 화면 보기") {
+                previewChildId = child.id; activeChildId = child.id; showChildHome()
+            })
+            layout.addView(c)
+        }
+        layout.addView(primaryButton("보상·정책 설정") { showParent() }.withBottomMargin(12))
+        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    private fun showHome() { showChildHome(); return
+        @Suppress("UNREACHABLE_CODE")
+        run {
         stopSpeaking()
         onHome = true
         val layout = screenLayout()
@@ -170,6 +311,7 @@ class MainActivity : Activity() {
             primaryButton("▶  문제 풀기 시작") { startQuiz() }
         }
         setContentView(screenWithBottom(layout, start))
+        }
     }
 
     private fun startQuiz() {
@@ -222,6 +364,12 @@ class MainActivity : Activity() {
             },
         )
         layout.addView(promptCard)
+        if (previewChildId != null) {
+            layout.addView(text("QID: ${question.id} · 출처: ${question.source.wireName} · 미리보기 전용", 13f, COLOR_MUTED).withBottomMargin(8))
+            layout.addView(secondaryButton("문제 신고/검토") {
+                Toast.makeText(this, "문항 검토 접수는 다음 단계에서 연결돼요. QID ${question.id}", Toast.LENGTH_LONG).show()
+            }.withBottomMargin(12))
+        }
         layout.addView(
             secondaryButton("🔊  문제 읽어주기") { speak(question) }.withBottomMargin(24),
         )
@@ -427,7 +575,7 @@ class MainActivity : Activity() {
         val result = current.result()
         val settings = loadRewardSettings()
         val rewardEligible = current.questions.all { it.isRewardEligible }
-        val rewardMinutes = if (rewardEligible) settings.earnedMinutes(result.score) else 0
+        val rewardMinutes = if (previewChildId != null) 0 else if (rewardEligible) settings.earnedMinutes(result.score) else 0
 
         val layout = screenLayout()
         val encouragement = when {
@@ -471,6 +619,9 @@ class MainActivity : Activity() {
             text("⏰ 보상 시간 ${rewardMinutes}분", 26f, COLOR_ACCENT_INK, bold = true, center = true),
         )
         when {
+            previewChildId != null -> rewardCard.addView(
+                text("부모 미리보기 풀이예요. 아이 기록·잔액·통계에는 반영되지 않아요.", 15f, COLOR_ACCENT_INK, center = true),
+            )
             !rewardEligible -> rewardCard.addView(
                 text(
                     "검수되지 않은 문제가 있어 이번에는 연습 모드예요. 보상 시간은 지급되지 않아요.",
@@ -497,8 +648,7 @@ class MainActivity : Activity() {
             val status = when {
                 QuizSession.isCorrect(question, first) -> "✅ 처음에 맞혔어요"
                 QuizSession.isCorrect(question, retry) -> "🔁 다시 풀어 맞혔어요"
-                else -> "❌ 틀렸어요"
-            }
+                else -> "❌ 틀렸어요"            }
             val item = card()
             item.addView(text(status, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
             item.addView(
@@ -561,12 +711,23 @@ class MainActivity : Activity() {
         layout.addView(
             text(
                 "보상 방식은 네 가지 중 하나만 선택해 사용해요. " +
-                    "변경은 다음 채점부터 적용돼요. (PIN 잠금은 다음 단계)",
+                    "변경은 다음 채점부터 적용돼요.",
                 15f,
                 COLOR_MUTED,
             ).apply { setLineSpacing(0f, 1.35f) }.withBottomMargin(20),
         )
 
+        layout.addView(sectionLabel("테스트 모드"))
+        val testCard = card()
+        testCard.addView(text("정식 빌드에도 두되, 부모 인증 뒤 이 설정에서만 켤 수 있어요. 켜면 페어링 없이 부모↔자녀 전환을 테스트할 수 있고, 화면에 테스트 모드가 표시돼요.", 15f, COLOR_MUTED))
+        val testSwitch = Switch(this).apply {
+            text = "무페어링 테스트 모드"; textSize = 17f; isChecked = testMode()
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(KEY_TEST_MODE, checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "테스트 모드를 켰어요." else "테스트 모드를 껐어요.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        testCard.addView(testSwitch); layout.addView(testCard)
         layout.addView(sectionLabel("보상 방식"))
         val modeCard = card()
         val modeGroup = RadioGroup(this)
@@ -997,7 +1158,6 @@ class MainActivity : Activity() {
                 bottomMargin = dp(14)
             }
         }
-
     /**
      * Big in-app numeric keypad (Todo Math style) so the system keyboard
      * never covers the unit boxes. Taps go to whichever input is focused.
@@ -1067,6 +1227,11 @@ class MainActivity : Activity() {
 
     companion object {
         private const val QUESTIONS_PER_RUN = 10
+        private const val KEY_TEST_MODE = "test_mode"
+        private const val KEY_PIN_HASH = "parent_pin_hash"
+        private const val KEY_PIN_SALT = "parent_pin_salt"
+        private const val KEY_PIN_FAILS = "parent_pin_fails"
+        private const val KEY_PIN_LOCKED_UNTIL = "parent_pin_locked_until"
         private const val PREFS = "parent_settings"
         private const val KEY_MODE = "reward_mode"
         private const val KEY_MINUTES_PER_POINT = "minutes_per_point"
