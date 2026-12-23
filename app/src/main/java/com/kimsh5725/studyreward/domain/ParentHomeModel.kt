@@ -77,7 +77,6 @@ object ParentHomeModel {
             RewardCalculator.RewardMode.PER_POINT -> "점수 비례"
             RewardCalculator.RewardMode.THRESHOLD -> "최소 점수"
             RewardCalculator.RewardMode.SCORE_BANDS -> "점수 구간"
-            RewardCalculator.RewardMode.MIXED_LONGEST -> "혼합(가장 긴 시간)"
         }
         val cap = settings.capMinutesPerAttempt?.let { " · 1회 최대 ${it}분" } ?: ""
         return "보상 방식 $mode$cap (가족 공통)"
