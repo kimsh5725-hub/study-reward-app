@@ -1003,25 +1003,91 @@ class MainActivity : Activity() {
         )
     }
 
-    /** P07 minimum: grant bonus minutes to exactly this child. */
+    /**
+     * P07: grant bonus minutes to exactly this child (v0.10.7).
+     * Amount chips + -5/+5 stepper + grant button in one custom view;
+     * the old setMessage+setItems combo hid the amount list on Android,
+     * so the parent could not see how much they were granting.
+     * Time only — no allowance in the bonus grant.
+     */
     private fun bonusDialog(childId: String, childName: String) {
-        val options = intArrayOf(10, 20, 30)
-        AlertDialog.Builder(this)
-            .setTitle("${childName} 보너스 지급")
-            .setMessage(
-                "보너스 시간에 바로 더해져요. 내일 06:00에는 이월 규칙이 " +
-                    "적용돼, 남은 시간 중 정해진 비율만 지난번 남은 시간으로 넘어가요.",
-            )
-            .setItems(options.map { "${it}분 지급" }.toTypedArray()) { _, which ->
-                UsageMeter.grantBonus(this, childId, options[which])
-                WidgetUpdater.refreshAll(this)
-                Toast.makeText(
-                    this, "보너스 ${options[which]}분을 지급했어요.", Toast.LENGTH_SHORT,
-                ).show()
-                showParentHome()
+        var minutes = 10
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(COLOR_BG)
+            setPadding(dp(24), dp(20), dp(24), dp(16))
+        }
+        root.addView(text("${childName} 보너스 지급", 22f, COLOR_INK, bold = true))
+        root.addView(
+            text("얼마를 줄까요?", 14f, COLOR_MUTED).withBottomMargin(14),
+        )
+        val preview = text("", 30f, COLOR_PRIMARY_DARK, bold = true, center = true)
+        root.addView(preview.withBottomMargin(14))
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(12)
             }
-            .setNegativeButton("취소", null)
-            .show()
+        }
+        val chipViews = mutableListOf<Pair<Int, TextView>>()
+        fun render() {
+            preview.text = "+${minutes}분"
+            for ((value, view) in chipViews) {
+                val selected = value == minutes
+                view.setTextColor(if (selected) Color.WHITE else COLOR_PRIMARY_DARK)
+                view.background = ripple(
+                    if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 999,
+                )
+            }
+        }
+        for ((index, value) in listOf(5, 10, 20, 30, 60).withIndex()) {
+            if (index > 0) chipRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), -2)
+            })
+            val chipView = TextView(this).apply {
+                text = "${value}분"
+                textSize = 15f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                setOnClickListener { minutes = value; render() }
+            }
+            chipViews += value to chipView
+            chipRow.addView(chipView)
+        }
+        root.addView(chipRow)
+        val stepperRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(16)
+            }
+        }
+        stepperRow.addView(secondaryButton("-5분") {
+            minutes = (minutes - 5).coerceAtLeast(5); render()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f) })
+        stepperRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), -2)
+        })
+        stepperRow.addView(secondaryButton("+5분") {
+            minutes = (minutes + 5).coerceAtMost(180); render()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f) })
+        root.addView(stepperRow)
+        lateinit var dialog: AlertDialog
+        root.addView(primaryButton("보너스 지급하기") {
+            UsageMeter.grantBonus(this, childId, minutes)
+            WidgetUpdater.refreshAll(this)
+            Toast.makeText(
+                this, "보너스 ${minutes}분을 지급했어요.", Toast.LENGTH_SHORT,
+            ).show()
+            dialog.dismiss()
+            showParentHome()
+        }.withBottomMargin(8))
+        root.addView(secondaryButton("취소") { dialog.dismiss() })
+        render()
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.window?.setBackgroundDrawable(rounded(COLOR_BG, null, 28))
+        dialog.show()
     }
 
     /** P06 minimum: this child's ledger history + penalty entry. */

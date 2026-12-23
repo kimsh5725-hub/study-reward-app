@@ -15,14 +15,11 @@ import android.provider.Settings
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.text.InputFilter
-import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -266,40 +263,150 @@ class LockActivity : Activity() {
         }
     }
 
+    /**
+     * One "부모님께 시간 요청하기" button, distinguished inside the popup
+     * (v0.10.7, user direction): both paths ask a parent, and the default
+     * is sending a message. Top section = message a parent (SMS composer
+     * prefilled); bottom section = parent unlocks right here with the PIN
+     * dots + keypad (no system keyboard).
+     */
     private fun parentUnlock() {
         val prefs = getSharedPreferences(PARENT_PREFS, Context.MODE_PRIVATE)
         val saved = prefs.getString(KEY_PIN_HASH, null)
+        var pin = ""
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(BG))
+            setPadding(dp(24), dp(20), dp(24), dp(16))
+        }
+        root.addView(text("부모님께 시간 요청하기", 22f, bold = true))
+        // Default: ask by message.
+        root.addView(text("메시지로 부탁하기", 14f, muted = true).apply {
+            gravity = Gravity.START
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(14); bottomMargin = dp(8)
+            }
+        })
+        lateinit var dialog: AlertDialog
+        root.addView(primaryButton("💬 부모님께 메시지 보내기") {
+            val body = Uri.encode("엄마/아빠, 시간을 다 썼어요. 시간 조금만 더 주세요!")
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:?body=$body"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(intent) }
+                .onSuccess { dialog.dismiss() }
+                .onFailure {
+                    Toast.makeText(this, "문자 앱을 열 수 없어요.", Toast.LENGTH_SHORT).show()
+                }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(56))
+        })
+        // Divider between the two ways of asking.
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(BORDER))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+                topMargin = dp(20); bottomMargin = dp(4)
+            }
+        })
+        root.addView(text("부모님이 바로 풀어주기", 14f, muted = true).apply {
+            gravity = Gravity.START
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(10); bottomMargin = dp(4)
+            }
+        })
         if (saved == null) {
-            Toast.makeText(this, "먼저 부모 모드에서 PIN을 설정해 주세요.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val input = EditText(this).apply {
-            hint = "PIN 6자리"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            filters = arrayOf(InputFilter.LengthFilter(6))
-            gravity = Gravity.CENTER
-            textSize = 24f
-        }
-        AlertDialog.Builder(this)
-            .setTitle("부모님께 시간 요청하기")
-            .setMessage("부모님이 6자리 PIN을 입력하면 잠금이 풀려요.")
-            .setView(input)
-            .setPositiveButton("확인") { _, _ ->
-                val pin = input.text.toString().trim()
-                val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
-                if (ParentPin.isValidFormat(pin) && ParentPin.hash(pin, salt) == saved) {
-                    if (!preview) GuardState.setLocked(this, false)
-                    startActivity(
-                        Intent(this, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    )
-                    finish()
-                } else {
-                    Toast.makeText(this, "PIN이 맞지 않아요.", Toast.LENGTH_LONG).show()
+            root.addView(text("먼저 부모 모드에서 PIN을 설정해 주세요.", 14f, muted = true))
+        } else {
+            root.addView(text("부모님이 PIN 6자리를 눌러 주세요", 13f, muted = true))
+            val dots = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(10); bottomMargin = dp(14)
                 }
             }
-            .setNegativeButton("취소", null)
-            .show()
+            val dotViews = (0 until 6).map {
+                View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                        leftMargin = dp(7); rightMargin = dp(7)
+                    }
+                }.also { dots.addView(it) }
+            }
+            fun renderDots() {
+                dotViews.forEachIndexed { i, v ->
+                    v.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(
+                            Color.parseColor(if (i < pin.length) CORAL else BORDER),
+                        )
+                    }
+                }
+            }
+            renderDots()
+            root.addView(dots)
+            fun press(key: String) {
+                when {
+                    key == "⌫" -> pin = pin.dropLast(1)
+                    key == "취소" -> { dialog.dismiss(); return }
+                    pin.length < 6 -> pin += key
+                }
+                renderDots()
+                if (pin.length == 6) {
+                    val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
+                    if (ParentPin.isValidFormat(pin) && ParentPin.hash(pin, salt) == saved) {
+                        dialog.dismiss()
+                        if (!preview) GuardState.setLocked(this, false)
+                        startActivity(
+                            Intent(this, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        )
+                        finish()
+                    } else {
+                        Toast.makeText(this, "PIN이 맞지 않아요.", Toast.LENGTH_LONG).show()
+                        pin = ""; renderDots()
+                    }
+                }
+            }
+            val rows = listOf(
+                listOf("1", "2", "3"), listOf("4", "5", "6"),
+                listOf("7", "8", "9"), listOf("취소", "0", "⌫"),
+            )
+            for (rowKeys in rows) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
+                    }
+                }
+                for ((index, key) in rowKeys.withIndex()) {
+                    if (index > 0) row.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(10), -2)
+                    })
+                    row.addView(TextView(this).apply {
+                        text = key
+                        textSize = if (key == "취소") 16f else 24f
+                        setTextColor(
+                            Color.parseColor(
+                                when (key) {
+                                    "취소" -> MUTED; "⌫" -> CORAL_DARK; else -> INK
+                                },
+                            ),
+                        )
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        background = if (key == "취소") null else rounded(SURFACE, 20)
+                        elevation = if (key == "취소") 0f else dp(2).toFloat()
+                        isClickable = true
+                        layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                        setOnClickListener { press(key) }
+                    })
+                }
+                root.addView(row)
+            }
+        }
+        dialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(root) })
+            .create()
+        dialog.window?.setBackgroundDrawable(rounded(BG, 28))
+        dialog.show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
