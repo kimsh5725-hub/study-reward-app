@@ -51,7 +51,7 @@ class QuestionTest {
     @Test
     fun `external question needs confirmed rights`() {
         val pending = templateQuestion().copy(
-            source = QuestionSource.EXTERNAL,
+            source = QuestionSource.EXTERNAL_LICENSED,
             rightsStatus = RightsStatus.PENDING,
         )
         assertFalse(pending.isRewardEligible)
@@ -65,8 +65,17 @@ class QuestionTest {
         templateQuestion().copy(choices = listOf("7", "7", "8"))
     }
 
+    @Test
+    fun `ai inspired question needs no rights confirmation`() {
+        val inspired = templateQuestion().copy(source = QuestionSource.AI_INSPIRED)
+        assertTrue(inspired.isRewardEligible)
+        assertTrue(QuestionSource.AI_INSPIRED.wireName == "ai_inspired")
+        assertTrue(QuestionSource.EXTERNAL_LICENSED.wireName == "external_licensed")
+        assertTrue(QuestionSource.TEMPLATE.wireName == "template")
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `external question without rights status is rejected`() {
-        templateQuestion().copy(source = QuestionSource.EXTERNAL)
+        templateQuestion().copy(source = QuestionSource.EXTERNAL_LICENSED)
     }
 }
