@@ -497,8 +497,7 @@ class MainActivity : Activity() {
                 )
                 pairCard.addView(secondaryButton(
                     if (pending == null) "페어링 코드 받기" else "새 코드 받기",
-                ) {
-                    FamilyAuth.createPairingRequest(
+                ) {                    FamilyAuth.createPairingRequest(
                         this, deviceNameInput.text.toString().trim().ifBlank { "자녀 기기" },
                     ) { status ->
                         Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
@@ -646,6 +645,77 @@ class MainActivity : Activity() {
                 showOnboardingGuide(child = false)
             }
         }.withBottomMargin(8))
+        // Co-parent join (2026-12-24): a spouse whose family already
+        // exists must NOT create a second family here. They request
+        // to join with a P- code and an existing parent approves it
+        // in 공통 설정. Initial implementation; real spouse testing
+        // waits for stabilization.
+        layout.addView(sectionLabel("이미 가족이 있어요"))
+        val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
+        if (pendingJoin != null) {
+            val joinCard = card()
+            joinCard.addView(
+                text("기존 가족 구성원에게 이 코드를 알려 주세요", 15f, COLOR_MUTED, center = true),
+            )
+            joinCard.addView(
+                text(pendingJoin, 36f, COLOR_PRIMARY, bold = true, center = true)
+                    .withBottomMargin(10),
+            )
+            joinCard.addView(primaryButton("승인 확인") {
+                val kind = parentKind
+                if (kind == null || prefs().getString(KEY_PIN_HASH, null) == null) {
+                    Toast.makeText(
+                        this, "아빠에요/엄마에요와 부모 PIN을 먼저 정해 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@primaryButton
+                }
+                saveFamilyAdmin(onboardingBaseState().copy(parentName = kind))
+                FamilyAuth.checkParentJoin(this) { status ->
+                    Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                    if (status.approved) {
+                        showOnboardingGuide(child = false)
+                    } else {
+                        showParentFamilyRegister()
+                    }
+                }
+            }.withBottomMargin(8))
+            joinCard.addView(secondaryButton("새 코드 받기") {
+                FamilyAuth.createParentJoinRequest(this) { status ->
+                    Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                    showParentFamilyRegister()
+                }
+            })
+            layout.addView(joinCard)
+        } else {
+            layout.addView(secondaryButton("가족에 가입 요청하기 (배우자)") {
+                val kind = parentKind
+                if (kind == null) {
+                    Toast.makeText(this, "아빠에요/엄마에요 중 하나를 골라 주세요.", Toast.LENGTH_LONG).show()
+                    return@secondaryButton
+                }
+                if (prefs().getString(KEY_PIN_HASH, null) == null) {
+                    Toast.makeText(this, "부모 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
+                    return@secondaryButton
+                }
+                if (!FamilyAuth.isParentSignedIn(this)) {
+                    Toast.makeText(this, "먼저 부모 Google 로그인이 필요해요.", Toast.LENGTH_LONG).show()
+                    return@secondaryButton
+                }
+                saveFamilyAdmin(onboardingBaseState().copy(parentName = kind))
+                FamilyAuth.createParentJoinRequest(this) { status ->
+                    Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                    showParentFamilyRegister()
+                }
+            }.withBottomMargin(8))
+            layout.addView(
+                text(
+                    "배우자가 이미 가족을 만들었다면 새 가족을 만들지 말고 " +
+                        "가입 요청 코드를 받아 기존 구성원에게 승인을 부탁하세요.",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(8),
+            )
+        }
         layout.addView(textButton("← 처음으로") { showDeviceSetup() })
         setContentView(screenWithBottom(layout, null))
     }
@@ -997,8 +1067,7 @@ class MainActivity : Activity() {
         }
         // Deletion protection lives on the child device, so surface it
         // here (parent PIN required to enable), not only in P08.
-        if (previewChildId == null &&
-            FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
+        if (previewChildId == null &&            FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
         ) {
             val adminNotice = card()
             adminNotice.addView(
@@ -1497,8 +1566,7 @@ class MainActivity : Activity() {
         // Box 1: child info + remaining time + heartbeat.
         val device = family.deviceProfileFor(managed.id)
         val balanceMin = ledger.balanceMinutes(managed.id)
-        val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
-        val walletChild = snap.wallet.child(managed.id)
+        val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)        val walletChild = snap.wallet.child(managed.id)
         val info = card()
         info.addView(
             text(
@@ -1960,6 +2028,31 @@ class MainActivity : Activity() {
                     approvePairingDialog()
                 }
             }.withBottomMargin(8))
+            if (familyId != null) {
+                accountCard.addView(secondaryButton("👨‍👩‍👧 배우자(공동 부모) 추가 승인") {
+                    approveParentJoinDialog()
+                }.withBottomMargin(8))
+            } else {
+                val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
+                if (pendingJoin != null) {
+                    accountCard.addView(
+                        text("가입 요청 코드: $pendingJoin", 16f, COLOR_PRIMARY, bold = true)
+                            .withBottomMargin(8),
+                    )
+                    accountCard.addView(primaryButton("가입 승인 확인") {
+                        FamilyAuth.checkParentJoin(this) { status ->
+                            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                            showCommonSettings()
+                        }
+                    }.withBottomMargin(8))
+                }
+                accountCard.addView(secondaryButton("가족에 가입 요청하기 (배우자)") {
+                    FamilyAuth.createParentJoinRequest(this) { status ->
+                        Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                        showCommonSettings()
+                    }
+                }.withBottomMargin(8))
+            }
             accountCard.addView(secondaryButton("로그아웃") {
                 FamilyAuth.signOutParent(this) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
@@ -1997,8 +2090,7 @@ class MainActivity : Activity() {
                     18f, COLOR_INK, bold = true,
                 ).withBottomMargin(8),
             )
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }            row.addView(
                 compactButton("수정") { childEditDialog(child) }.apply {
                     layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
                 },
@@ -2497,8 +2589,7 @@ class MainActivity : Activity() {
         if (usableDevices.isNotEmpty()) {
             form.addView(
                 text("기기", 14f, COLOR_INK, bold = true).withBottomMargin(6),
-            )
-            val deviceButtons = mutableMapOf<String, Button>()
+            )            val deviceButtons = mutableMapOf<String, Button>()
             fun renderDevices() {
                 for ((id, button) in deviceButtons) {
                     val selected = id == selectedDeviceId ||
@@ -2538,6 +2629,16 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val code = codeInput.text.toString().trim()
+                if (code.startsWith("P-", ignoreCase = true) ||
+                    code.startsWith("P", ignoreCase = true)
+                ) {
+                    Toast.makeText(
+                        this,
+                        "이 코드는 공동 부모 가입용이에요. 공통 설정의 배우자 추가 승인에서 입력해 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
                 if (code.length != 6) {
                     Toast.makeText(this, "코드는 숫자 6자리예요.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
@@ -2593,6 +2694,69 @@ class MainActivity : Activity() {
                     }
                     // On failure the popup stays open and the entered
                     // profile is not saved anywhere.
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    /**
+     * Existing parent: enter the spouse's P- join code, see who is
+     * asking, then approve or reject. The P- prefix and the
+     * separate collection keep this unmistakable from the 6-digit
+     * child-device pairing code (2026-12-24).
+     */
+    private fun approveParentJoinDialog() {
+        val input = EditText(this).apply {
+            hint = "P-12345678"
+            inputType = InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(InputFilter.LengthFilter(10))
+            gravity = Gravity.CENTER; textSize = 24f
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("배우자(공동 부모) 추가 승인")
+            .setMessage("배우자 기기에 뜬 P- 코드를 입력해 주세요. 자녀 기기 코드(숫자 6자리)와 달라요.")
+            .setView(input)
+            .setPositiveButton("요청 확인", null)
+            .setNegativeButton("취소", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = input.text.toString().trim()
+                if (raw.length == 6 && raw.all { it.isDigit() }) {
+                    Toast.makeText(
+                        this,
+                        "이 코드는 자녀 기기용이에요. 자녀 기기 페어링에서 입력해 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+                FamilyAuth.lookupParentJoin(this, raw) { info, error ->
+                    if (info == null) {
+                        Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle("공동 부모로 추가할까요?")
+                            .setMessage(
+                                "요청한 계정: ${info.requesterName}\n" +
+                                    "승인하면 이 계정이 우리 가족의 공동 부모가 돼요. " +
+                                    "본인이 맞는지 확인해 주세요.",
+                            )
+                            .setPositiveButton("승인") { _, _ ->
+                                FamilyAuth.decideParentJoin(this, info.code, approve = true) { result ->
+                                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                                    if (result.ok) dialog.dismiss()
+                                }
+                            }
+                            .setNegativeButton("거절") { _, _ ->
+                                FamilyAuth.decideParentJoin(this, info.code, approve = false) { result ->
+                                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                                    if (result.ok) dialog.dismiss()
+                                }
+                            }
+                            .setNeutralButton("닫기", null)
+                            .show()
+                    }
                 }
             }
         }
@@ -2997,8 +3161,7 @@ class MainActivity : Activity() {
                 ).show()
                 return@primaryButton
             }
-            val current = session ?: return@primaryButton
-            if (retryPhase) {
+            val current = session ?: return@primaryButton            if (retryPhase) {
                 current.answerRetry(question.id, answer)
             } else {
                 current.answerFirst(question.id, answer)
@@ -3497,8 +3660,7 @@ class MainActivity : Activity() {
         layout.addView(form)
         layout.addView(primaryButton("기기 등록") {
             val name = deviceName.text.toString().trim()
-            val childIds = checks.filter { it.isChecked }.map { it.tag as String }
-            if (name.isBlank() || childIds.isEmpty()) {
+            val childIds = checks.filter { it.isChecked }.map { it.tag as String }            if (name.isBlank() || childIds.isEmpty()) {
                 Toast.makeText(this, "기기 이름과 연결할 자녀를 골라 주세요.", Toast.LENGTH_LONG).show()
                 return@primaryButton
             }
@@ -3997,8 +4159,7 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun rounded(
-        fill: Int,
+    private fun rounded(        fill: Int,
         stroke: Int?,
         radiusDp: Int,
         strokeDp: Int = 1,
@@ -4497,8 +4658,7 @@ class MainActivity : Activity() {
         private val COLOR_MINT = Color.parseColor("#2FBFA5")
         private val COLOR_MINT_BG = Color.parseColor("#E6F7F3")
         private val COLOR_PINK_BG = Color.parseColor("#FFE9EC")
-        private val COLOR_SELECTED_BG = Color.parseColor("#FFF0E8")
-        private val COLOR_TRACK = Color.parseColor("#FFE3D3")
+        private val COLOR_SELECTED_BG = Color.parseColor("#FFF0E8")        private val COLOR_TRACK = Color.parseColor("#FFE3D3")
         private val COLOR_RIPPLE = Color.parseColor("#33FF7A59")
         private val COLOR_SUCCESS = Color.parseColor("#15803D")
         private val COLOR_DANGER = Color.parseColor("#DC2626")

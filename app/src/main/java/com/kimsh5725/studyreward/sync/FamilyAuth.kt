@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.kimsh5725.studyreward.domain.ManagedChild
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.PairingCode
+import com.kimsh5725.studyreward.domain.ParentJoinCode
 import java.util.UUID
 
 /**
@@ -48,6 +49,7 @@ object FamilyAuth {
     private const val KEY_PAIRED_DEVICE_ID = "paired_device_id"
     private const val KEY_PAIRING_CODE = "pairing_code"
     private const val KEY_PAIRED_CHILD_IDS = "paired_child_ids"
+    private const val KEY_PARENT_JOIN_CODE = "parent_join_code"
 
     data class Result(val ok: Boolean, val message: String)
 
@@ -122,6 +124,26 @@ object FamilyAuth {
     fun pendingPairingCode(context: Context): String? =
         prefs(context).getString(KEY_PAIRING_CODE, null)
             ?.takeIf { PairingCode.isValid(it) }
+
+    /** Co-parent join request minted on this device, if any. */
+    data class ParentJoinStatus(
+        val approved: Boolean,
+        val message: String,
+        val code: String? = null,
+        val familyId: String? = null,
+    )
+
+    /** What the approving parent sees before deciding. Name only:
+     * the request document deliberately carries no email. */
+    data class ParentJoinRequestInfo(
+        val code: String,
+        val requesterName: String,
+        val expiresAtMs: Long,
+    )
+
+    fun pendingParentJoinCode(context: Context): String? =
+        prefs(context).getString(KEY_PARENT_JOIN_CODE, null)
+            ?.takeIf { ParentJoinCode.isValid(it) }
 
     fun signInParent(activity: Activity, onDone: (Result) -> Unit) {
         if (!FirebaseSync.isConfigured(activity)) {
@@ -497,8 +519,7 @@ object FamilyAuth {
                     (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
                         onDone(PairingStatus(false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code))
                     else ->
-                        onDone(PairingStatus(false, "아직 승인 대기 중이에요.", code))
-                }
+                        onDone(PairingStatus(false, "아직 승인 대기 중이에요.", code))                }
             }
             .addOnFailureListener { e ->
                 onDone(PairingStatus(false, "승인 여부를 확인하지 못했어요: ${friendlyError(e)}", code))
@@ -632,6 +653,276 @@ object FamilyAuth {
             }
             .addOnFailureListener { e ->
                 onDone(Result(false, "페어링 요청을 읽지 못했어요: ${friendlyError(e)}"))
+            }
+    }
+
+
+    /**
+     * Joining parent: mint a "P-" join-request code instead of
+     * creating a second family. An existing parent enters the code
+     * in 공통 설정 and approves; until then this account has no
+     * access to that family. Initial implementation only
+     * (2026-12-24): real spouse testing waits for stabilization.
+     */
+    fun createParentJoinRequest(
+        context: Context,
+        onDone: (ParentJoinStatus) -> Unit,
+    ) {
+        if (!FirebaseSync.isConfigured(context)) {
+            onDone(ParentJoinStatus(false, "이 빌드에는 Firebase 설정이 없어요."))
+            return
+        }
+        if (!isParentSignedIn(context)) {
+            onDone(ParentJoinStatus(false, "먼저 부모 Google 로그인이 필요해요."))
+            return
+        }
+        val user = FirebaseAuth.getInstance().currentUser!!
+        mintJoinCode(context, user.uid, user.displayName ?: "", attemptsLeft = 5, onDone)
+    }
+
+    private fun mintJoinCode(
+        context: Context,
+        uid: String,
+        displayName: String,
+        attemptsLeft: Int,
+        onDone: (ParentJoinStatus) -> Unit,
+    ) {
+        val code = ParentJoinCode.generate()
+        val ref = FirebaseFirestore.getInstance()
+            .collection("parentJoinRequests").document(code)
+        // Create-only set(), same collision-retry pattern as pairing:
+        // if the code already exists the update rules deny the set.
+        ref.set(
+            mapOf(
+                "requesterUid" to uid,
+                "requesterName" to displayName.take(40),
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "expiresAtMs" to System.currentTimeMillis() + ParentJoinCode.TTL_MS,
+            ),
+        ).addOnSuccessListener {
+            prefs(context).edit().putString(KEY_PARENT_JOIN_CODE, code).apply()
+            onDone(
+                ParentJoinStatus(
+                    false,
+                    "기존 가족 구성원에게 이 코드를 알려 주세요. 10분 동안 유효해요.",
+                    code = code,
+                ),
+            )
+        }.addOnFailureListener { e ->
+            val denied = (e as? FirebaseFirestoreException)?.code ==
+                FirebaseFirestoreException.Code.PERMISSION_DENIED
+            if (denied && attemptsLeft > 1) {
+                mintJoinCode(context, uid, displayName, attemptsLeft - 1, onDone)
+            } else {
+                onDone(ParentJoinStatus(false, "가입 요청에 실패했어요: ${friendlyError(e)}"))
+            }
+        }
+    }
+
+    /** Joining parent: has an existing parent approved our code yet? */
+    fun checkParentJoin(context: Context, onDone: (ParentJoinStatus) -> Unit) {
+        val code = pendingParentJoinCode(context)
+        if (code == null) {
+            onDone(ParentJoinStatus(false, "대기 중인 가입 요청 코드가 없어요."))
+            return
+        }
+        if (!isParentSignedIn(context)) {
+            onDone(ParentJoinStatus(false, "먼저 부모 Google 로그인이 필요해요.", code))
+            return
+        }
+        val uid = FirebaseAuth.getInstance().currentUser!!.uid
+        val db = FirebaseFirestore.getInstance()
+        db.collection("parentJoinRequests").document(code).get()
+            .addOnSuccessListener { doc ->
+                when {
+                    !doc.exists() ->
+                        onDone(ParentJoinStatus(false, "가입 요청을 찾지 못했어요. 코드를 다시 받아 주세요.", code))
+                    doc.getString("status") == "approved" -> {
+                        val familyId = doc.getString("familyId")
+                        if (familyId.isNullOrBlank()) {
+                            onDone(ParentJoinStatus(false, "승인 정보가 완전하지 않아요. 다시 요청해 주세요.", code))
+                        } else {
+                            // Point this account at the joined family.
+                            // If this account had already created its
+                            // own empty family, the pointer switch
+                            // abandons it (initial implementation).
+                            FirebaseSync.setFamilyId(context, familyId)
+                            prefs(context).edit().remove(KEY_PARENT_JOIN_CODE).apply()
+                            db.collection("parentFamilies").document(uid).set(
+                                mapOf(
+                                    "familyId" to familyId,
+                                    "updatedAt" to FieldValue.serverTimestamp(),
+                                ),
+                            ).addOnSuccessListener {
+                                onDone(
+                                    ParentJoinStatus(
+                                        true,
+                                        "가족에 공동 부모로 합류했어요.",
+                                        familyId = familyId,
+                                    ),
+                                )
+                            }.addOnFailureListener {
+                                onDone(
+                                    ParentJoinStatus(
+                                        true,
+                                        "가족에 합류했어요. (연결 정보 저장만 실패했으니 다음 로그인 때 다시 확인해 주세요)",
+                                        familyId = familyId,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    doc.getString("status") == "rejected" -> {
+                        prefs(context).edit().remove(KEY_PARENT_JOIN_CODE).apply()
+                        onDone(ParentJoinStatus(false, "가입 요청이 거절됐어요. 코드를 다시 받아 주세요."))
+                    }
+                    (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
+                        onDone(ParentJoinStatus(false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code))
+                    else ->
+                        onDone(ParentJoinStatus(false, "아직 승인 대기 중이에요.", code))
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(ParentJoinStatus(false, "승인 여부를 확인하지 못했어요: ${friendlyError(e)}", code))
+            }
+    }
+
+    /** Existing parent: who is asking to join with [code]? */
+    fun lookupParentJoin(
+        context: Context,
+        code: String,
+        onDone: (ParentJoinRequestInfo?, String) -> Unit,
+    ) {
+        val normalized = ParentJoinCode.normalize(code)
+        if (normalized == null) {
+            onDone(null, "공동 부모 코드는 P- 뒤 숫자 8자리예요. 자녀 기기 코드(숫자 6자리)와 달라요.")
+            return
+        }
+        if (!isParentSignedIn(context)) {
+            onDone(null, "먼저 부모 Google 로그인이 필요해요.")
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("parentJoinRequests").document(normalized).get()
+            .addOnSuccessListener { doc ->
+                when {
+                    !doc.exists() ->
+                        onDone(null, "그 코드의 가입 요청을 찾지 못했어요.")
+                    doc.getString("status") != "pending" ->
+                        onDone(null, "이미 처리된 코드예요. 새 코드를 받아 주세요.")
+                    (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
+                        onDone(null, "코드가 만료됐어요. 새 코드를 받아 주세요.")
+                    else -> onDone(
+                        ParentJoinRequestInfo(
+                            code = normalized,
+                            requesterName = doc.getString("requesterName")
+                                ?.takeIf { it.isNotBlank() } ?: "(이름 없음)",
+                            expiresAtMs = doc.getLong("expiresAtMs") ?: 0L,
+                        ),
+                        "",
+                    )
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(null, "가입 요청을 읽지 못했어요: ${friendlyError(e)}")
+            }
+    }
+
+    /**
+     * Existing parent: approve or reject a co-parent join request.
+     * Approval adds exactly the requester to parentUids and marks
+     * the request approved with this familyId, in one batch; the
+     * rules re-check both halves.
+     */
+    fun decideParentJoin(
+        context: Context,
+        code: String,
+        approve: Boolean,
+        onDone: (Result) -> Unit,
+    ) {
+        val normalized = ParentJoinCode.normalize(code)
+        if (normalized == null) {
+            onDone(Result(false, "공동 부모 코드는 P- 뒤 숫자 8자리예요."))
+            return
+        }
+        if (!isParentSignedIn(context)) {
+            onDone(Result(false, "먼저 부모 Google 로그인이 필요해요."))
+            return
+        }
+        val familyId = FirebaseSync.familyId(context)
+        if (familyId == null) {
+            onDone(Result(false, "먼저 가족을 만들어 주세요."))
+            return
+        }
+        val myUid = FirebaseAuth.getInstance().currentUser!!.uid
+        val db = FirebaseFirestore.getInstance()
+        val requestRef = db.collection("parentJoinRequests").document(normalized)
+        requestRef.get()
+            .addOnSuccessListener { request ->
+                val requesterUid = request.getString("requesterUid")
+                when {
+                    !request.exists() || requesterUid.isNullOrBlank() ->
+                        onDone(Result(false, "그 코드의 가입 요청을 찾지 못했어요."))
+                    requesterUid == myUid ->
+                        onDone(Result(false, "내 가입 요청은 내가 승인할 수 없어요."))
+                    request.getString("status") != "pending" ->
+                        onDone(Result(false, "이미 처리된 코드예요."))
+                    (request.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
+                        onDone(Result(false, "코드가 만료됐어요. 새 코드를 받아 주세요."))
+                    !approve -> requestRef.update(
+                        "status", "rejected",
+                        "familyId", familyId,
+                        "decidedByUid", myUid,
+                        "decidedAt", FieldValue.serverTimestamp(),
+                    ).addOnSuccessListener {
+                        onDone(Result(true, "가입 요청을 거절했어요."))
+                    }.addOnFailureListener { e ->
+                        onDone(Result(false, "거절에 실패했어요: ${friendlyError(e)}"))
+                    }
+                    else -> {
+                        val familyRef = db.collection("families").document(familyId)
+                        familyRef.get()
+                            .addOnSuccessListener { family ->
+                                @Suppress("UNCHECKED_CAST")
+                                val parentUids =
+                                    (family.get("parentUids") as? List<String>) ?: emptyList()
+                                val batch = db.batch()
+                                batch.update(
+                                    familyRef,
+                                    "parentUids",
+                                    (parentUids + requesterUid).distinct(),
+                                )
+                                batch.update(
+                                    requestRef,
+                                    mapOf(
+                                        "status" to "approved",
+                                        "familyId" to familyId,
+                                        "decidedByUid" to myUid,
+                                        "decidedAt" to FieldValue.serverTimestamp(),
+                                    ),
+                                )
+                                batch.commit()
+                                    .addOnSuccessListener {
+                                        onDone(
+                                            Result(
+                                                true,
+                                                "공동 부모로 추가했어요. 배우자 기기에서 승인 확인을 눌러 주세요.",
+                                            ),
+                                        )
+                                    }
+                                    .addOnFailureListener { e ->
+                                        onDone(Result(false, "승인에 실패했어요: ${friendlyError(e)}"))
+                                    }
+                            }
+                            .addOnFailureListener { e ->
+                                onDone(Result(false, "가족 정보를 읽지 못했어요: ${friendlyError(e)}"))
+                            }
+                    }
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "가입 요청을 읽지 못했어요: ${friendlyError(e)}"))
             }
     }
 

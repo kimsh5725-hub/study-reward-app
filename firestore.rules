@@ -82,10 +82,26 @@ service cloud.firestore {
         && request.resource.data.childUids.size() == 0;
       // Membership changes are parent-only, and a parent cannot lock
       // themselves out (or hand the family away) in one update.
+      // Only the two membership lists may change, nobody is removed,
+      // and at most one parent / one child uid is added per update
+      // (child pairing adds one childUid; co-parent approval adds
+      // exactly one parentUid, 2026-12-24).
       allow update: if isParent(familyId)
+        && request.resource.data.diff(resource.data)
+             .affectedKeys().hasOnly(['parentUids', 'childUids'])
         && request.resource.data.parentUids is list
         && request.auth.uid in request.resource.data.parentUids
-        && request.resource.data.childUids is list;
+        && request.resource.data.parentUids.hasAll(resource.data.parentUids)
+        && request.resource.data.parentUids.size()
+             >= resource.data.parentUids.size()
+        && request.resource.data.parentUids.size()
+             <= resource.data.parentUids.size() + 1
+        && request.resource.data.childUids is list
+        && request.resource.data.childUids.hasAll(resource.data.childUids)
+        && request.resource.data.childUids.size()
+             >= resource.data.childUids.size()
+        && request.resource.data.childUids.size()
+             <= resource.data.childUids.size() + 1;
       allow delete: if false;
 
       match /problemPacks/{packId} {
@@ -288,6 +304,59 @@ service cloud.firestore {
             && request.resource.data.childIds is list
             && request.resource.data.childIds.size() >= 1
             && request.resource.data.childIds.size() <= 8)
+        );
+      allow delete: if false;
+    }
+
+    // Co-parent (spouse) join requests (2026-12-24): the joining
+    // parent mints a "P-" + 8-digit code (the document id) carrying
+    // only their uid and display name -- no email, and no familyId
+    // yet, because they do not know it. An existing parent who was
+    // shown the code approves it, recording their familyId in the
+    // same transition; approval is what adds the requester to that
+    // family's parentUids (checked by the families update rule).
+    // Codes expire after 10 minutes and can be decided exactly once.
+    match /parentJoinRequests/{code} {
+      // get only, never list: codes must not be enumerable. Any
+      // non-anonymous account holding the full P- code may read the
+      // requester's display name; that is what the approver checks.
+      allow get: if isNonAnonymous();
+      allow list: if false;
+      allow create: if isNonAnonymous()
+        && code.matches('P-[0-9]{8}')
+        && request.resource.data.keys().hasOnly(
+             ['requesterUid', 'requesterName', 'status',
+              'createdAt', 'expiresAtMs'])
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.requesterName is string
+        && request.resource.data.requesterName.size() <= 40
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAtMs is int
+        && request.resource.data.expiresAtMs > request.time.toMillis()
+        && request.resource.data.expiresAtMs
+             <= request.time.toMillis() + 600000;
+      allow update: if resource.data.status == 'pending'
+        && request.resource.data.requesterUid == resource.data.requesterUid
+        && request.resource.data.requesterName == resource.data.requesterName
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.expiresAtMs == resource.data.expiresAtMs
+        && (
+          // Requester cancels its own request.
+          (request.auth.uid == resource.data.requesterUid
+            && request.resource.data.status == 'cancelled')
+          // Existing parent of the recorded family decides once,
+          // before expiry, never on their own request.
+          || (isNonAnonymous()
+            && request.auth.uid != resource.data.requesterUid
+            && request.resource.data.status in ['approved', 'rejected']
+            && resource.data.expiresAtMs > request.time.toMillis()
+            && request.resource.data.familyId is string
+            && request.resource.data.familyId.size() > 0
+            && request.resource.data.familyId.size() <= 128
+            && isParent(request.resource.data.familyId)
+            && request.resource.data.decidedByUid == request.auth.uid
+            && request.resource.data.decidedAt == request.time)
         );
       allow delete: if false;
     }
