@@ -76,6 +76,8 @@ class MainActivity : Activity() {
     private var previewChildId: String? = null
     private var activeChildId: String = SampleFamily.children[0].id
     private var activeDeviceId: String = SampleFamily.devices[1].id
+    /** Where pairing/family-id dialogs return to (P02 or P08). */
+    private var afterParentDialog: (() -> Unit)? = null
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun testMode() = prefs().getBoolean(KEY_TEST_MODE, false)
 
@@ -323,6 +325,31 @@ class MainActivity : Activity() {
             gauge.addView(infoRow("내일 기본시간에서 빠질 시간", TimePools.format(walletChild!!.carryoverPenaltySec)))
         }
         gauge.addView(text("보너스 시간은 부모님께 받은 시간, 문제를 풀어 받은 시간, 랜덤으로 받은 시간을 합친 거예요.", 14f, COLOR_MUTED))
+        val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
+        if (carryConfig != null && carryConfig.enabled) {
+            val todayPoolMin = (breakdown.baseSec + breakdown.bonusSec) / 60
+            val sessionsToday = DailySettlement.completedSessions(
+                snap.ledger, child.id, todayKey(),
+            )
+            val planned = Carryover.plannedCarryMinutes(
+                carryConfig,
+                CarryoverBuckets(
+                    carriedMinutes = breakdown.carriedSec / 60,
+                    todayRemainingMinutes = todayPoolMin,
+                ),
+            )
+            gauge.addView(
+                text(
+                    if (Carryover.conditionMet(carryConfig, sessionsToday)) {
+                        "내일 06:00에 지난번 남은 시간으로 +${planned}분 이월 예정이에요."
+                    } else {
+                        "오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
+                            "${carryConfig.ratioPercent}%가 지난번 남은 시간으로 넘어가요."
+                    },
+                    14f, COLOR_MUTED,
+                ),
+            )
+        }
         layout.addView(gauge)
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
@@ -347,104 +374,383 @@ class MainActivity : Activity() {
         val start = if (questions.isEmpty()) null else primaryButton("▶  문제 풀기 시작") { startQuiz() }
         setContentView(screenWithBottom(layout, start))
     }
+    /**
+     * P02 parent home (2026-12-23 rework): one child card at a time in
+     * a circular pager (swipe, arrows, tappable dots; selection kept
+     * across relaunch), three compact boxes scoped to that childId,
+     * and a 확인 할 일 section. Account/sync/device/test-mode blocks
+     * moved to P08 common settings; details open in one hop.
+     */
     private fun showParentHome() {
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
         val layout = screenLayout(); testBanner(layout)
         val family = familyAdmin()
-        layout.addView(text("부모 홈", 28f, COLOR_INK, bold = true))
-        layout.addView(
-            text("${family.familyName} · ${family.parentName}님 · 정책 v${family.policyVersion}", 15f, COLOR_MUTED)
-                .withBottomMargin(16),
-        )
         val snap = UsageMeter.snapshot(this)
         val ledger = snap.ledger
-        for (managed in family.children) {
-            val child = managed.toChildProfile(weekdayIndex())
-            val device = family.deviceProfileFor(managed.id)
-            val balanceMin = ledger.balanceMinutes(managed.id)
-            val walletChild = snap.wallet.child(managed.id)
-            val c = card()
-            c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(UsageMeter.remainingTotalSec(snap, managed.id, device.id))}", 18f, COLOR_INK, bold = true))
-            val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
-            c.addView(infoRow("기본 시간 잔여", TimePools.format(breakdown.baseSec)))
-            c.addView(infoRow("보너스 시간 (부모 지급·문제 보상·랜덤 합산)", TimePools.format(breakdown.bonusSec)))
-            c.addView(infoRow("지난번 남은 시간 (이월 잔액)", TimePools.format(breakdown.carriedSec)))
-            val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
-            if (deviceOpenSec > 0) {
-                c.addView(infoRow("이 기기 임시 열림 (자녀 시간과 별도)", TimePools.format(deviceOpenSec)))
-            }
-            c.addView(infoRow("오늘 적립", "${ledger.creditedOn(managed.id, todayKey())}분"))
-            c.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
-            c.addView(infoRow("오늘 기본 시간 (정책)", "${managed.baseMinutesOn(weekdayIndex())}분"))
-            if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-                c.addView(infoRow("내일 이월 벌점", TimePools.format(walletChild!!.carryoverPenaltySec)))
-            }
-            c.addView(secondaryButton("아이 화면 보기") {
-                previewChildId = managed.id; activeChildId = managed.id; showChildHome()
-            }.withBottomMargin(8))
-            c.addView(secondaryButton("${managed.name} 정책 (P04)") { showChildPolicy(managed.id) }.withBottomMargin(8))
-            c.addView(secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(managed.id, managed.name) })
-            layout.addView(c)
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        val dateText = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(Date())
+        header.addView(
+            text("안녕하세요, ${family.parentName}님\n$dateText", 22f, COLOR_INK, bold = true)
+                .apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
+        )
+        header.addView(compactButton("⚙️ 공통 설정") { showCommonSettings() })
+        layout.addView(header.withBottomMargin(14))
+
+        val selectedId = ParentHomeModel.correctedSelection(
+            family.children.map { it.id },
+            prefs().getString(KEY_LAST_SELECTED_CHILD, null),
+        )
+        if (selectedId == null) {
+            val empty = card()
+            empty.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 96))
+            empty.addView(
+                text("아직 등록된 자녀가 없어요", 18f, COLOR_INK, bold = true, center = true)
+                    .withBottomMargin(12),
+            )
+            empty.addView(primaryButton("⚙️ 공통 설정에서 아이 추가") { showCommonSettings() })
+            layout.addView(empty)
+            setContentView(screenWithBottom(layout, null))
+            return
+        }
+        prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()
+        val index = family.children.indexOfFirst { it.id == selectedId }
+        val managed = family.children[index]
+        fun move(delta: Int) {
+            val next = family.children[
+                ParentHomeModel.wrapIndex(index, delta, family.children.size)
+            ]
+            prefs().edit().putString(KEY_LAST_SELECTED_CHILD, next.id).apply()
+            showParentHome()
+        }
+
+        // Pager chrome: arrows + dots (swipe alone is never required).
+        if (family.children.size > 1) {
+            val pagerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            pagerRow.addView(compactButton("◀") { move(-1) })
+            family.children.forEachIndexed { i, child ->
+                pagerRow.addView(
+                    text(if (i == index) "●" else "○", 20f, COLOR_PRIMARY, center = true)
+                        .apply {
+                            contentDescription = "${child.name} 카드로 이동"
+                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                            isClickable = true
+                            setOnClickListener {
+                                prefs().edit()
+                                    .putString(KEY_LAST_SELECTED_CHILD, child.id).apply()
+                                showParentHome()
+                            }
+                        },
+                )
+            }
+            pagerRow.addView(compactButton("▶") { move(1) })
+            layout.addView(pagerRow.withBottomMargin(10))
+        }
+
+        val cardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var downX = 0f
+        cardBox.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> downX = event.x
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = event.x - downX
+                    if (family.children.size > 1 && kotlin.math.abs(dx) > dp(48)) {
+                        move(if (dx < 0) 1 else -1)
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+
+        // Box 1: child info + remaining time + heartbeat.
+        val device = family.deviceProfileFor(managed.id)
+        val balanceMin = ledger.balanceMinutes(managed.id)
+        val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
+        val walletChild = snap.wallet.child(managed.id)
+        val info = card()
+        info.addView(
+            text(
+                "● ${managed.name} · ${managed.gradeLabel} · ${managed.colorName}",
+                20f, COLOR_INK, bold = true,
+            ),
+        )
+        val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
+        info.addView(
+            text(
+                if (linked.isEmpty()) {
+                    "연결된 기기 없음"
+                } else {
+                    linked.joinToString("  ") {
+                        (if (it.deviceType == "tablet") "📲 " else "📱 ") + it.name +
+                            if (it.isShared) " · 공용" else ""
+                    }
+                },
+                14f, COLOR_MUTED,
+            ).withBottomMargin(6),
+        )
+        info.addView(
+            text(
+                "남은 시간 ${TimePools.format(breakdown.totalSec)}",
+                28f, COLOR_PRIMARY, bold = true,
+            ),
+        )
+        info.addView(
+            text(
+                "기본 ${TimePools.format(breakdown.baseSec)} · " +
+                    "보너스 ${TimePools.format(breakdown.bonusSec)} · " +
+                    "지난번 남은 시간 ${TimePools.format(breakdown.carriedSec)}",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(4),
+        )
+        val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
+        if (deviceOpenSec > 0) {
+            info.addView(
+                text(
+                    "이 기기 임시 열림 ${TimePools.format(deviceOpenSec)} (자녀 시간과 별도)",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(4),
+            )
+        }
+        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
+            info.addView(
+                text(
+                    "내일 이월 벌점 ${TimePools.format(walletChild!!.carryoverPenaltySec)}",
+                    14f, COLOR_DANGER,
+                ).withBottomMargin(4),
+            )
+        }
+        info.addView(text(heartbeatLine(), 14f, COLOR_MUTED).withBottomMargin(10))
+        val infoButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        infoButtons.addView(
+            compactButton("보너스") { bonusDialog(managed.id, managed.name) }
+                .apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+        )
+        infoButtons.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+        })
+        infoButtons.addView(
+            compactButton("아이 화면 보기") {
+                previewChildId = managed.id; activeChildId = managed.id; showChildHome()
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+        )
+        info.addView(infoButtons)
+        cardBox.addView(info)
+
+        // Box 2: today's quiz history for this child only.
+        val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
+        val historyBox = card()
+        historyBox.addView(text("오늘 문제풀이", 17f, COLOR_INK, bold = true))
+        historyBox.addView(text(stats.summary, 15f, COLOR_MUTED).withBottomMargin(4))
+        historyBox.addView(
+            text(
+                "오늘 사용 ${TimePools.format(walletChild?.usedTodaySec ?: 0)} · " +
+                    "오늘 기본 시간 ${managed.baseMinutesOn(weekdayIndex())}분",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(10),
+        )
+        historyBox.addView(compactButton("이력 보기") { showChildHistory(managed.id) })
+        cardBox.addView(historyBox)
+
+        // Box 3: reward/carryover settings status for this child.
+        val settingsBox = card()
+        settingsBox.addView(text("보상 설정 현황", 17f, COLOR_INK, bold = true))
+        settingsBox.addView(
+            text(
+                "난이도 ${managed.level} · " +
+                    ParentHomeModel.rewardSummary(loadRewardSettings()),
+                15f, COLOR_MUTED,
+            ).withBottomMargin(4),
+        )
+        settingsBox.addView(
+            text(
+                ParentHomeModel.carryoverSummary(managed.carryoverConfig) +
+                    " · 매일 06:00 정산",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(10),
+        )
+        settingsBox.addView(
+            compactButton("설정 변경") { showChildPolicy(managed.id) },
+        )
+        cardBox.addView(settingsBox)
+        layout.addView(cardBox)
+
+        // 확인 할 일: only real queues (anomalies, sync backlog).
+        layout.addView(sectionLabel("확인할 일"))
+        val anomalies = ParentHomeModel.anomalyCount(
+            GuardState.events(this),
+            System.currentTimeMillis() - 24 * 60 * 60 * 1000L,
+        )
+        val pendingSync = pendingSyncCount(snap)
+        var queueShown = false
+        if (anomalies > 0) {
+            queueShown = true
+            layout.addView(
+                secondaryButton("이상 의심 ${anomalies}건 확인") {
+                    startActivity(Intent(this, GuardSettingsActivity::class.java))
+                }.withBottomMargin(8),
+            )
+        }
+        if (pendingSync > 0) {
+            queueShown = true
+            layout.addView(
+                secondaryButton("동기화 대기 ${pendingSync}건") { showCommonSettings() }
+                    .withBottomMargin(8),
+            )
+        }
+        if (!queueShown) {
+            layout.addView(
+                text("지금 처리할 요청은 없어요", 15f, COLOR_MUTED).withBottomMargin(12),
+            )
+        }
+        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /** This-device heartbeat line; never dressed up as a remote child. */
+    private fun heartbeatLine(): String {
+        val interval = GuardState.heartbeatIntervalMinutes(this)
+        val last = GuardState.lastHeartbeatAt(this)
+        val status = Heartbeat.status(
+            HeartbeatConfig(interval),
+            if (last > 0) last else null,
+            System.currentTimeMillis(),
+        )
+        val label = when (status) {
+            HeartbeatStatus.NORMAL -> "🟢 정상"
+            HeartbeatStatus.DELAYED -> "🟡 지연"
+            HeartbeatStatus.UNVERIFIABLE -> "🔴 확인 불가"
+        }
+        val lastText = if (last > 0) {
+            SimpleDateFormat("HH:mm", Locale.KOREAN).format(Date(last))
+        } else {
+            "기록 없음"
+        }
+        val (appliedMin, _) = GuardState.heartbeatApplied(this)
+        val appliedNote = if (appliedMin in 1..Int.MAX_VALUE && appliedMin != interval) {
+            " · 적용 대기 (기기 ${appliedMin}분)"
+        } else {
+            ""
+        }
+        return "$label · 이 기기 기준 마지막 확인 $lastText · 주기 ${interval}분$appliedNote"
+    }
+
+    private fun pendingSyncCount(snap: UsageMeter.Snapshot): Int {
         val syncDeviceId = FamilyAuth.pairedDeviceId(this)
             ?: GuardState.activeDeviceId(this) ?: activeDeviceId
-        val pendingSync = SyncPlan.pendingCount(
-            ledger = ledger,
+        return SyncPlan.pendingCount(
+            ledger = snap.ledger,
             wallet = snap.wallet,
             lockEvents = GuardState.events(this),
             syncedIds = FirebaseSync.syncedIds(this),
             deviceId = syncDeviceId,
         )
-        val familyId = FirebaseSync.familyId(this)
-        val syncStatus = when {
-            !FirebaseSync.isConfigured(this) ->
-                "Firebase 설정 없는 빌드 · 동기화 대기 ${pendingSync}건 " +
-                    "(기록은 이 기기에 안전하게 쌓이고 있어요)"
-            familyId == null ->
-                "Firebase 연결됨 · 가족 연결 전 · 동기화 대기 ${pendingSync}건"
-            else ->
-                "Firebase 동기화 대기 ${pendingSync}건" +
-                    if (FirebaseSync.lastSyncMs(this) > 0) {
-                        " · 마지막 동기화 " + SimpleDateFormat(
-                            "MM/dd HH:mm", Locale.KOREAN,
-                        ).format(Date(FirebaseSync.lastSyncMs(this)))
-                    } else {
-                        ""
-                    }
-        }
-        layout.addView(text(syncStatus, 14f, COLOR_MUTED).withBottomMargin(8))
-        layout.addView(secondaryButton("지금 동기화") {
-            val fid = FirebaseSync.familyId(this)
-            if (!FirebaseSync.isConfigured(this)) {
+    }
+
+    /** P07 minimum: grant bonus minutes to exactly this child. */
+    private fun bonusDialog(childId: String, childName: String) {
+        val options = intArrayOf(10, 20, 30)
+        AlertDialog.Builder(this)
+            .setTitle("${childName} 보너스 지급")
+            .setMessage(
+                "보너스 시간에 바로 더해져요. 내일 06:00에는 이월 규칙이 " +
+                    "적용돼, 남은 시간 중 정해진 비율만 지난번 남은 시간으로 넘어가요.",
+            )
+            .setItems(options.map { "${it}분 지급" }.toTypedArray()) { _, which ->
+                UsageMeter.grantBonus(this, childId, options[which])
                 Toast.makeText(
-                    this, "이 빌드에는 Firebase 설정이 없어요.", Toast.LENGTH_LONG,
+                    this, "보너스 ${options[which]}분을 지급했어요.", Toast.LENGTH_SHORT,
                 ).show()
-            } else if (fid == null) {
-                Toast.makeText(
-                    this, "먼저 가족 ID를 연결해 주세요.", Toast.LENGTH_LONG,
-                ).show()
-            } else {
-                val now = UsageMeter.snapshot(this)
-                val docs = SyncPlan.pendingDocuments(
-                    familyId = fid,
-                    ledger = now.ledger,
-                    wallet = now.wallet,
-                    lockEvents = GuardState.events(this),
-                    deviceId = FamilyAuth.pairedDeviceId(this)
-                        ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
-                    syncedIds = FirebaseSync.syncedIds(this),
-                )
-                Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
-                FirebaseSync.uploadPending(this, docs) { result ->
-                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    showParentHome()
-                }
+                showParentHome()
             }
-        }.withBottomMargin(8))
-        layout.addView(secondaryButton(
-            if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기",
-        ) { familyIdDialog() }.withBottomMargin(12))
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    /** P06 minimum: this child's ledger history + penalty entry. */
+    private fun showChildHistory(childId: String) {
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val family = familyAdmin()
+        val child = family.child(childId) ?: run { showParentHome(); return }
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("${child.name} 이력", 26f, COLOR_INK, bold = true).withBottomMargin(12))
+        val entries = loadRewardLedger().entries
+            .filter { it.childId == childId }
+            .sortedByDescending { it.createdAtMs }
+            .take(30)
+        if (entries.isEmpty()) {
+            layout.addView(text("아직 기록이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
+        } else {
+            for (entry in entries) {
+                val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
+                    .format(Date(entry.createdAtMs))
+                val kind = when {
+                    entry.sessionId.startsWith("settle-") ->
+                        "06:00 정산 -${entry.creditedMinutes}분"
+                    entry.practice -> "연습(미지급)"
+                    entry.kind == RewardEntryKind.SPEND ->
+                        "사용 -${entry.creditedMinutes}분"
+                    entry.kind == RewardEntryKind.PENALTY ->
+                        "벌점 -${entry.creditedMinutes}분"
+                    else -> "+${entry.creditedMinutes}분"
+                }
+                val detail = if (entry.totalQuestions > 0) {
+                    " · ${entry.score}점 (${entry.firstCorrect}+${entry.retryCorrect}" +
+                        "/${entry.totalQuestions})"
+                } else {
+                    ""
+                }
+                layout.addView(
+                    text("$whenText · $kind$detail", 15f, COLOR_MUTED).withBottomMargin(6),
+                )
+            }
+        }
+        val history = family.historyFor(childId)
+        if (history.isNotEmpty()) {
+            layout.addView(sectionLabel("지급·정책 이력"))
+            for (entry in history) {
+                val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
+                    .format(Date(entry.updatedAtMs))
+                layout.addView(
+                    text("$whenText · ${entry.updatedBy} · ${entry.summary}", 15f, COLOR_MUTED)
+                        .withBottomMargin(6),
+                )
+            }
+        }
+        layout.addView(
+            secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(childId, child.name) }
+                .withBottomMargin(12),
+        )
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * P08 common settings: account, sync, devices/pairing, test mode,
+     * deletion protection, heartbeat interval, child add/edit (the
+     * only child-add entry point), family name, PIN, update check.
+     * Child-scoped settings stay on the P02 card -> P04 path.
+     */
+    private fun showCommonSettings() {
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val state = familyAdmin()
+        val snap = UsageMeter.snapshot(this)
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("⚙️ 공통 설정 (P08)", 26f, COLOR_INK, bold = true).withBottomMargin(16))
+
+        // Account + family link.
+        val familyId = FirebaseSync.familyId(this)
         val accountCard = card()
         accountCard.addView(text("부모 계정 · 가족 연결", 18f, COLOR_INK, bold = true))
         val accountStatus = when {
@@ -463,10 +769,10 @@ class MainActivity : Activity() {
                     if (!result.ok) {
                         Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     } else {
-                        val state = familyAdmin()
-                        FamilyAuth.ensureFamily(this, state.familyName, state.children) { fam ->
+                        val current = familyAdmin()
+                        FamilyAuth.ensureFamily(this, current.familyName, current.children) { fam ->
                             Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
-                            showParentHome()
+                            showCommonSettings()
                         }
                     }
                 }
@@ -474,30 +780,120 @@ class MainActivity : Activity() {
         } else {
             if (familyId == null) {
                 accountCard.addView(primaryButton("가족 만들기") {
-                    val state = familyAdmin()
-                    FamilyAuth.ensureFamily(this, state.familyName, state.children) { fam ->
+                    val current = familyAdmin()
+                    FamilyAuth.ensureFamily(this, current.familyName, current.children) { fam ->
                         Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
-                        showParentHome()
+                        showCommonSettings()
                     }
                 }.withBottomMargin(8))
             }
             accountCard.addView(secondaryButton("자녀 기기 페어링 코드 승인") {
+                afterParentDialog = { showCommonSettings() }
                 approvePairingDialog()
             }.withBottomMargin(8))
             accountCard.addView(secondaryButton("부모 로그아웃") {
                 FamilyAuth.signOutParent(this) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    showParentHome()
+                    showCommonSettings()
                 }
             })
         }
+        accountCard.addView(
+            secondaryButton(if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기") {
+                afterParentDialog = { showCommonSettings() }
+                familyIdDialog()
+            }.withBottomMargin(8),
+        )
         layout.addView(accountCard)
+
+        // Sync.
+        val pendingSync = pendingSyncCount(snap)
+        val syncCard = card()
+        syncCard.addView(text("동기화", 18f, COLOR_INK, bold = true))
+        val syncStatus = when {
+            !FirebaseSync.isConfigured(this) ->
+                "Firebase 설정 없는 빌드 · 동기화 대기 ${pendingSync}건 " +
+                    "(기록은 이 기기에 안전하게 쌓이고 있어요)"
+            familyId == null ->
+                "Firebase 연결됨 · 가족 연결 전 · 동기화 대기 ${pendingSync}건"
+            else ->
+                "Firebase 동기화 대기 ${pendingSync}건" +
+                    if (FirebaseSync.lastSyncMs(this) > 0) {
+                        " · 마지막 동기화 " + SimpleDateFormat(
+                            "MM/dd HH:mm", Locale.KOREAN,
+                        ).format(Date(FirebaseSync.lastSyncMs(this)))
+                    } else {
+                        ""
+                    }
+        }
+        syncCard.addView(text(syncStatus, 15f, COLOR_MUTED).withBottomMargin(8))
+        syncCard.addView(secondaryButton("지금 동기화") {
+            val fid = FirebaseSync.familyId(this)
+            if (!FirebaseSync.isConfigured(this)) {
+                Toast.makeText(this, "이 빌드에는 Firebase 설정이 없어요.", Toast.LENGTH_LONG).show()
+            } else if (fid == null) {
+                Toast.makeText(this, "먼저 가족 ID를 연결해 주세요.", Toast.LENGTH_LONG).show()
+            } else {
+                val now = UsageMeter.snapshot(this)
+                val docs = SyncPlan.pendingDocuments(
+                    familyId = fid,
+                    ledger = now.ledger,
+                    wallet = now.wallet,
+                    lockEvents = GuardState.events(this),
+                    deviceId = FamilyAuth.pairedDeviceId(this)
+                        ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
+                    syncedIds = FirebaseSync.syncedIds(this),
+                )
+                Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
+                FirebaseSync.uploadPending(this, docs) { result ->
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    showCommonSettings()
+                }
+            }
+        })
+        layout.addView(syncCard)
+
+        // Devices / pairing.
+        layout.addView(
+            secondaryButton("기기·페어링 코드 (P03) · 등록 ${state.devices.size}대") {
+                showDeviceAdmin()
+            }.withBottomMargin(12),
+        )
+        layout.addView(
+            secondaryButton("잠금·권한·타임라인 (C02/P06)") {
+                startActivity(Intent(this, GuardSettingsActivity::class.java))
+            }.withBottomMargin(12),
+        )
+
+        // Test mode (parent-auth only, per SCREEN_PLAN §3.4).
+        val testCard = card()
+        testCard.addView(text("테스트 모드", 18f, COLOR_INK, bold = true))
+        testCard.addView(
+            text(
+                "정식 빌드에도 두되, 부모 인증 뒤 이 설정에서만 켤 수 있어요. " +
+                    "켜면 페어링 없이 부모↔자녀 전환을 테스트할 수 있고, 화면에 테스트 모드가 표시돼요.",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        testCard.addView(Switch(this).apply {
+            text = "무페어링 테스트 모드"; textSize = 17f; isChecked = testMode()
+            setOnCheckedChangeListener { _, checked ->
+                prefs().edit().putBoolean(KEY_TEST_MODE, checked).apply()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (checked) "테스트 모드를 켰어요." else "테스트 모드를 껐어요.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                showCommonSettings()
+            }
+        })
+        layout.addView(testCard)
+
+        // Deletion protection.
         val adminCard = card()
         adminCard.addView(text("앱 삭제 방지", 18f, COLOR_INK, bold = true))
         val dpm = getSystemService(DevicePolicyManager::class.java)
-        val adminActive = dpm?.isAdminActive(
-            StudyDeviceAdminReceiver.component(this),
-        ) == true
+        val adminActive = dpm?.isAdminActive(StudyDeviceAdminReceiver.component(this)) == true
         adminCard.addView(
             text(
                 if (adminActive) {
@@ -526,34 +922,137 @@ class MainActivity : Activity() {
             })
         }
         layout.addView(adminCard)
-        layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
-        layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
-        layout.addView(sectionLabel("보상 원장 (최근 기록)"))
-        val recent = ledger.recent()
-        if (recent.isEmpty()) {
-            layout.addView(text("아직 문제 풀이 기록이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
-        } else {
-            for (entry in recent) {
-                val name = familyAdmin().child(entry.childId)?.name ?: entry.childId
-                val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN).format(Date(entry.createdAtMs))
-                val kind = when {
-                    entry.practice -> "연습(미지급)"
-                    entry.kind == RewardEntryKind.SPEND -> "사용 -${entry.creditedMinutes}분"
-                    entry.kind == RewardEntryKind.PENALTY -> "벌점 -${entry.creditedMinutes}분"
-                    else -> "+${entry.creditedMinutes}분"
-                }
-                layout.addView(
-                    text("$whenText · $name · ${entry.score}점 (${entry.firstCorrect}+${entry.retryCorrect}/${entry.totalQuestions}) · $kind", 15f, COLOR_MUTED)
-                        .withBottomMargin(6),
-                )
-            }
+
+        // Heartbeat interval.
+        val heartbeatCard = card()
+        heartbeatCard.addView(text("생존 확인 주기", 18f, COLOR_INK, bold = true))
+        heartbeatCard.addView(text(heartbeatLine(), 15f, COLOR_MUTED).withBottomMargin(4))
+        val interval = GuardState.heartbeatIntervalMinutes(this)
+        heartbeatCard.addView(
+            text(
+                "확인 불가 기준: ${HeartbeatConfig(interval).unverifiableAfterMinutes}분 " +
+                    "이상 공백 (자동 벌점 없음)",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(10),
+        )
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (preset in HeartbeatConfig.PRESET_MINUTES) {
+            presetRow.addView(
+                compactButton("${preset}분") {
+                    GuardState.setHeartbeatIntervalMinutes(this, preset)
+                    Toast.makeText(this, "주기를 ${preset}분으로 저장했어요.", Toast.LENGTH_SHORT)
+                        .show()
+                    showCommonSettings()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                        .apply { rightMargin = dp(6) }
+                },
+            )
         }
-        layout.addView(primaryButton("보상·정책 설정") { showParent() }.withBottomMargin(12))
-        layout.addView(secondaryButton("잠금·권한·타임라인 (C02/P06)") {
-            startActivity(Intent(this, GuardSettingsActivity::class.java))
+        heartbeatCard.addView(presetRow.withBottomMargin(8))
+        val customInput = labeledInput(
+            heartbeatCard, "직접 입력 (분, 5~1440)", interval.toString(), last = true,
+        )
+        heartbeatCard.addView(secondaryButton("주기 저장") {
+            val minutes = customInput.text.toString().toIntOrNull()
+            if (minutes == null || minutes !in
+                HeartbeatConfig.MIN_INTERVAL_MINUTES..HeartbeatConfig.MAX_INTERVAL_MINUTES
+            ) {
+                Toast.makeText(this, "5~1440분 사이로 입력해 주세요.", Toast.LENGTH_LONG).show()
+            } else {
+                GuardState.setHeartbeatIntervalMinutes(this, minutes)
+                Toast.makeText(this, "주기를 ${minutes}분으로 저장했어요.", Toast.LENGTH_SHORT)
+                    .show()
+                showCommonSettings()
+            }
+        })
+        layout.addView(heartbeatCard)
+
+        // Children: add here only; per-child settings live on P02/P04.
+        layout.addView(sectionLabel("등록된 자녀 (${state.children.size}명)"))
+        for (child in state.children) {
+            val c = card()
+            c.addView(
+                text(
+                    "● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${child.colorName}",
+                    18f, COLOR_INK, bold = true,
+                ),
+            )
+            c.addView(secondaryButton("수정") { childEditDialog(child) }.withBottomMargin(8))
+            c.addView(secondaryButton("삭제") {
+                if (state.children.size <= 1) {
+                    Toast.makeText(this, "자녀가 한 명은 있어야 해요.", Toast.LENGTH_LONG).show()
+                    return@secondaryButton
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("${child.name} 삭제")
+                    .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
+                    .setPositiveButton("삭제") { _, _ ->
+                        saveFamilyAdmin(familyAdmin().removeChild(child.id))
+                        showCommonSettings()
+                    }
+                    .setNegativeButton("취소", null).show()
+            })
+            layout.addView(c)
+        }
+        layout.addView(primaryButton("+ 아이 추가") { childEditDialog(null) }.withBottomMargin(16))
+
+        // Family name + PIN + update.
+        val nameCard = card()
+        val familyInput = labeledInput(nameCard, "우리 가족 이름", state.familyName, numeric = false)
+        val parentInput = labeledInput(
+            nameCard, "보호자 이름 (별명)", state.parentName, numeric = false, last = true,
+        )
+        layout.addView(nameCard)
+        layout.addView(primaryButton("가족 이름 저장") {
+            saveFamilyAdmin(
+                familyAdmin().copy(
+                    familyName = familyInput.text.toString().trim().ifBlank { "우리 가족" }.take(20),
+                    parentName = parentInput.text.toString().trim().ifBlank { "부모님" }.take(20),
+                ),
+            )
+            Toast.makeText(this, "저장했어요.", Toast.LENGTH_SHORT).show()
+            showCommonSettings()
         }.withBottomMargin(12))
-        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        layout.addView(secondaryButton("부모 PIN 변경") { changePinDialog() }.withBottomMargin(12))
+        layout.addView(
+            secondaryButton("업데이트 확인") { checkForUpdate(manual = true) }
+                .withBottomMargin(12),
+        )
+        layout.addView(
+            text(
+                "버전 ${AppUpdater.currentVersionName(this)}",
+                14f, COLOR_MUTED, center = true,
+            ).withBottomMargin(12),
+        )
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
         setContentView(screenWithBottom(layout, null))
+    }
+
+    private fun changePinDialog() {
+        val input = EditText(this).apply {
+            hint = "새 PIN 6자리"
+            inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            gravity = Gravity.CENTER; textSize = 24f
+        }
+        AlertDialog.Builder(this)
+            .setTitle("부모 PIN 변경")
+            .setMessage("새 6자리 PIN을 입력해 주세요.")
+            .setView(input)
+            .setPositiveButton("변경") { _, _ ->
+                val pin = input.text.toString().trim()
+                if (!ParentPin.isValidFormat(pin)) {
+                    Toast.makeText(this, "PIN은 숫자 6자리예요.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val salt = System.currentTimeMillis().toString()
+                prefs().edit().putString(KEY_PIN_SALT, salt)
+                    .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt))
+                    .putInt(KEY_PIN_FAILS, 0).apply()
+                Toast.makeText(this, "PIN을 바꿨어요.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("취소", null).show()
     }
 
     /** Child device: mint a pairing code and poll for parent approval. */
@@ -625,7 +1124,7 @@ class MainActivity : Activity() {
                     this, input.text.toString(), device, state.children,
                 ) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    if (result.ok) showParentHome()
+                    if (result.ok) (afterParentDialog ?: { showParentHome() })()
                 }
             }
             .setNegativeButton("취소", null).show()
@@ -648,7 +1147,7 @@ class MainActivity : Activity() {
             .setPositiveButton("저장") { _, _ ->
                 if (FirebaseSync.setFamilyId(this, input.text.toString())) {
                     Toast.makeText(this, "가족 ID를 저장했어요.", Toast.LENGTH_SHORT).show()
-                    showParentHome()
+                    (afterParentDialog ?: { showParentHome() })()
                 } else {
                     Toast.makeText(
                         this, "가족 ID 형식이 맞지 않아요.", Toast.LENGTH_LONG,
@@ -743,18 +1242,18 @@ class MainActivity : Activity() {
                 },
         )
         header.addView(
-            mascot(R.drawable.mascot_cheer, COLOR_MINT_BG, sizeDp = 54).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply {
+            mascot(R.drawable.mascot_cheer, COLOR_MINT_BG, sizeDp = 44).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                     rightMargin = dp(10)
                 }
             },
         )
         header.addView(textButton("그만하기") { confirmQuit() })
         layout.addView(header.withBottomMargin(10))
-        layout.addView(progressBar(queueIndex + 1, queue.size).withBottomMargin(20))
+        layout.addView(progressBar(queueIndex + 1, queue.size).withBottomMargin(12))
 
         // Prompt card.
-        val promptCard = card()
+        val promptCard = card().apply { setPadding(dp(16), dp(14), dp(16), dp(14)) }
         if (question.unit.isNotBlank()) {
             promptCard.addView(chip(question.unit).withBottomMargin(12))
         }
@@ -771,7 +1270,8 @@ class MainActivity : Activity() {
             }.withBottomMargin(12))
         }
         layout.addView(
-            secondaryButton("🔊  문제 읽어주기") { speak(question) }.withBottomMargin(24),
+            compactButton("🔊  문제 읽어주기", heightDp = 44) { speak(question) }
+                .withBottomMargin(14),
         )
 
         // Answer area.
@@ -808,7 +1308,7 @@ class MainActivity : Activity() {
             QuestionKind.CHOICE -> {
                 layout.addView(sectionLabel("답을 골라요"))
                 val choiceViews = mutableListOf<TextView>()
-                for (choice in question.choices) {
+                fun makeChoice(choice: String): TextView {
                     val choiceView = choiceCard(choice) {
                         selectedChoice = choice
                         for (other in choiceViews) {
@@ -817,7 +1317,33 @@ class MainActivity : Activity() {
                         }
                     }
                     choiceViews.add(choiceView)
-                    layout.addView(choiceView.withBottomMargin(12))
+                    return choiceView
+                }
+                if (ChoiceLayout.columnsFor(question.choices) == 2) {
+                    // Short choices: 2x2 grid, far less scroll (C03).
+                    question.choices.chunked(2).forEach { rowChoices ->
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                        }
+                        rowChoices.forEachIndexed { i, choice ->
+                            row.addView(
+                                makeChoice(choice).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                                        .apply { if (i == 0) rightMargin = dp(8) }
+                                },
+                            )
+                        }
+                        if (rowChoices.size == 1) {
+                            row.addView(View(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                            })
+                        }
+                        layout.addView(row.withBottomMargin(8))
+                    }
+                } else {
+                    for (choice in question.choices) {
+                        layout.addView(makeChoice(choice).withBottomMargin(8))
+                    }
                 }
             }
             QuestionKind.SHORT -> {
@@ -1155,60 +1681,8 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showFamilyAdmin() {
-        screen = Screen.PARENT_SUB
-        stopSpeaking(); onHome = false
-        val state = familyAdmin()
-        val layout = screenLayout(); testBanner(layout)
-        layout.addView(text("가족·자녀 관리 (P01)", 26f, COLOR_INK, bold = true).withBottomMargin(8))
-        layout.addView(
-            text(
-                "공동 보호자 합류 코드는 Firebase 연결 단계에서 발급돼요. " +
-                    "지금은 이 기기에 가족·자녀 정보를 저장하고, 같은 구조로 서버에 옮깁니다.",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(16),
-        )
-        val nameCard = card()
-        val familyInput = labeledInput(nameCard, "우리 가족 이름", state.familyName, numeric = false)
-        val parentInput = labeledInput(nameCard, "보호자 이름 (별명)", state.parentName, numeric = false, last = true)
-        layout.addView(nameCard)
-        layout.addView(primaryButton("가족 이름 저장") {
-            saveFamilyAdmin(
-                familyAdmin().copy(
-                    familyName = familyInput.text.toString().trim().ifBlank { "우리 가족" }.take(20),
-                    parentName = parentInput.text.toString().trim().ifBlank { "부모님" }.take(20),
-                ),
-            )
-            Toast.makeText(this, "저장했어요.", Toast.LENGTH_SHORT).show()
-            showFamilyAdmin()
-        }.withBottomMargin(16))
-        layout.addView(sectionLabel("등록된 자녀 (${state.children.size}명)"))
-        for (child in state.children) {
-            val c = card()
-            c.addView(text("● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${child.colorName}", 18f, COLOR_INK, bold = true))
-            c.addView(secondaryButton("수정") { childEditDialog(child) }.withBottomMargin(8))
-            c.addView(secondaryButton("${child.name} 정책 (P04)") { showChildPolicy(child.id) }.withBottomMargin(8))
-            c.addView(secondaryButton("삭제") {
-                if (state.children.size <= 1) {
-                    Toast.makeText(this, "자녀가 한 명은 있어야 해요.", Toast.LENGTH_LONG).show()
-                    return@secondaryButton
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("${child.name} 삭제")
-                    .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
-                    .setPositiveButton("삭제") { _, _ ->
-                        saveFamilyAdmin(familyAdmin().removeChild(child.id))
-                        showFamilyAdmin()
-                    }
-                    .setNegativeButton("취소", null).show()
-            })
-            layout.addView(c)
-        }
-        layout.addView(primaryButton("+ 자녀 추가") { childEditDialog(null) }.withBottomMargin(12))
-        layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
-        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
-        setContentView(screenWithBottom(layout, null))
-    }
+    /** P01 child/family admin now lives inside P08 common settings. */
+    private fun showFamilyAdmin() = showCommonSettings()
 
     private fun childEditDialog(existing: ManagedChild?) {
         val form = LinearLayout(this).apply {
@@ -1373,21 +1847,63 @@ class MainActivity : Activity() {
             )
         }
         layout.addView(form)
+        layout.addView(sectionLabel("지난번 남은 시간 이월 (매일 06:00 정산)"))
+        val carryCard = card()
+        carryCard.addView(
+            text(
+                "오늘 문제를 끝까지 풀면, 남은 시간(기본+보너스)의 비율만큼이 " +
+                    "지난번 남은 시간으로 넘어가요. 못 풀면 오늘 시간은 사라지고 " +
+                    "지난번 남은 시간은 그대로예요.",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        val carrySwitch = Switch(this).apply {
+            text = "이월 사용"; textSize = 17f
+            isChecked = child.carryoverConfig.enabled
+        }
+        carryCard.addView(carrySwitch)
+        val ratioInput = labeledInput(
+            carryCard, "이월 비율 % (0~100)", child.carryoverConfig.ratioPercent.toString(),
+        )
+        val minScoreInput = labeledInput(
+            carryCard, "최소 점수 조건 (비우면 끔)",
+            child.carryoverConfig.minScorePercent?.toString() ?: "",
+            last = true,
+        )
+        layout.addView(carryCard)
+        layout.addView(sectionLabel("보상 방식 (가족 공통)"))
+        val rewardCard = card()
+        rewardCard.addView(
+            text(
+                ParentHomeModel.rewardSummary(loadRewardSettings()) +
+                    " · ${child.name} 난이도 ${child.level}",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        rewardCard.addView(compactButton("보상 방식·값 설정") { showParent() })
+        layout.addView(rewardCard)
         layout.addView(primaryButton("정책 저장") {
             val values = inputs.map {
                 it.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 0
             }
+            val carryover = CarryoverConfig(
+                enabled = carrySwitch.isChecked,
+                ratioPercent = ratioInput.text.toString().toIntOrNull()
+                    ?.coerceIn(0, 100) ?: child.carryoverConfig.ratioPercent,
+                minScorePercent = minScoreInput.text.toString().trim()
+                    .toIntOrNull()?.coerceIn(0, 100),
+            )
             saveFamilyAdmin(
                 familyAdmin().updateChildPolicy(
                     childId, values,
                     updatedBy = familyAdmin().parentName,
                     nowMs = System.currentTimeMillis(),
+                    carryoverConfig = carryover,
                 ),
             )
             Toast.makeText(this, "저장했어요. 변경 이력에 남겼어요.", Toast.LENGTH_SHORT).show()
             showChildPolicy(childId)
         }.withBottomMargin(12))
-        layout.addView(secondaryButton("보상 방식·값 설정") { showParent() }.withBottomMargin(12))
         layout.addView(sectionLabel("변경 이력"))
         val history = state.historyFor(childId)
         if (history.isEmpty()) {
@@ -1429,17 +1945,6 @@ class MainActivity : Activity() {
             ).apply { setLineSpacing(0f, 1.35f) }.withBottomMargin(20),
         )
 
-        layout.addView(sectionLabel("테스트 모드"))
-        val testCard = card()
-        testCard.addView(text("정식 빌드에도 두되, 부모 인증 뒤 이 설정에서만 켤 수 있어요. 켜면 페어링 없이 부모↔자녀 전환을 테스트할 수 있고, 화면에 테스트 모드가 표시돼요.", 15f, COLOR_MUTED))
-        val testSwitch = Switch(this).apply {
-            text = "무페어링 테스트 모드"; textSize = 17f; isChecked = testMode()
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(KEY_TEST_MODE, checked).apply()
-                Toast.makeText(this@MainActivity, if (checked) "테스트 모드를 켰어요." else "테스트 모드를 껐어요.", Toast.LENGTH_SHORT).show()
-            }
-        }
-        testCard.addView(testSwitch); layout.addView(testCard)
         layout.addView(sectionLabel("보상 방식"))
         val modeCard = card()
         val modeGroup = RadioGroup(this)
@@ -1799,6 +2304,24 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
+    /** Compact chip button for P02 boxes / C03 (36-44dp, touch-safe). */
+    private fun compactButton(
+        label: String,
+        heightDp: Int = 40,
+        onClick: () -> Unit,
+    ): Button = Button(this).apply {
+        text = label
+        textSize = 15f
+        isAllCaps = false
+        setTextColor(COLOR_PRIMARY)
+        setTypeface(typeface, Typeface.BOLD)
+        background = ripple(COLOR_CARD, COLOR_BORDER, 999)
+        minHeight = dp(heightDp)
+        stateListAnimator = null
+        layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp))
+        setOnClickListener { onClick() }
+    }
+
     private fun textButton(label: String, onClick: () -> Unit): TextView =
         TextView(this).apply {
             text = label
@@ -1814,10 +2337,10 @@ class MainActivity : Activity() {
     private fun choiceCard(choice: String, onClick: () -> Unit): TextView =
         TextView(this).apply {
             tag = choice
-            textSize = 20f
-            minHeight = dp(64)
+            textSize = 18f
+            minHeight = dp(56)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(16))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             isClickable = true
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -1830,9 +2353,9 @@ class MainActivity : Activity() {
         view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
         view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
         view.background = if (selected) {
-            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 20, strokeDp = 2)
+            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 16, strokeDp = 2)
         } else {
-            rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
+            rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
         }
     }
 
@@ -1965,6 +2488,7 @@ class MainActivity : Activity() {
         private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
         private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
         private const val KEY_FAMILY_ADMIN = "family_admin_v1"
+        private const val KEY_LAST_SELECTED_CHILD = "last_selected_child_id"
 
         private val COLOR_BG = Color.parseColor("#FFF8F0")
         private val COLOR_CARD = Color.WHITE

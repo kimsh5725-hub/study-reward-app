@@ -1,0 +1,93 @@
+package com.kimsh5725.studyreward.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ParentHomeModelTest {
+
+    @Test
+    fun wrapIndexCirclesBothWays() {
+        assertEquals(0, ParentHomeModel.wrapIndex(0, 1, 1))
+        assertEquals(0, ParentHomeModel.wrapIndex(0, -1, 1))
+        assertEquals(1, ParentHomeModel.wrapIndex(0, 1, 2))
+        assertEquals(0, ParentHomeModel.wrapIndex(1, 1, 2))
+        assertEquals(1, ParentHomeModel.wrapIndex(0, -1, 2))
+        assertEquals(0, ParentHomeModel.wrapIndex(2, 1, 3))
+        assertEquals(2, ParentHomeModel.wrapIndex(0, -1, 3))
+        assertEquals(0, ParentHomeModel.wrapIndex(0, 1, 0))
+    }
+
+    @Test
+    fun selectionRepairsDeletedChild() {
+        assertEquals(
+            "b",
+            ParentHomeModel.correctedSelection(listOf("a", "b"), "b"),
+        )
+        assertEquals(
+            "a",
+            ParentHomeModel.correctedSelection(listOf("a", "b"), "deleted"),
+        )
+        assertEquals("a", ParentHomeModel.correctedSelection(listOf("a"), null))
+        assertNull(ParentHomeModel.correctedSelection(emptyList(), "a"))
+    }
+
+    @Test
+    fun todayStatsCountsOnlyThisChildsCompletedSessions() {
+        var ledger = RewardLedger()
+        ledger = ledger.credit(
+            "s1", "child-1", 20, 90, 10, 8, 1, false, 1_000L, "2026-12-23",
+        ).ledger
+        ledger = ledger.credit(
+            "s2", "child-1", 0, 50, 10, 4, 1, true, 2_000L, "2026-12-23",
+        ).ledger
+        ledger = ledger.credit(
+            "s3", "child-2", 30, 100, 10, 10, 0, false, 3_000L, "2026-12-23",
+        ).ledger
+        ledger = ledger.penalty(
+            "p1", "child-1", 10, 4_000L, "2026-12-23",
+        ).ledger
+        ledger = ledger.spend(
+            "settle-child-1-2026-12-22", "child-1", 5, 5_000L, "2026-12-22",
+        ).ledger
+        val stats = ParentHomeModel.todayStats(ledger, "child-1", "2026-12-23")
+        assertEquals(2, stats.sessions)
+        assertEquals(20, stats.questions)
+        assertEquals(14, stats.correct)
+        assertEquals(20, stats.creditedMinutes)
+        assertEquals("오늘 2회 · 20문제 · 정답 14 · +20분", stats.summary)
+        assertEquals(
+            "오늘 푼 문제가 아직 없어요",
+            ParentHomeModel.todayStats(ledger, "child-1", "2026-12-24").summary,
+        )
+    }
+
+    @Test
+    fun summaries() {
+        assertEquals("이월 꺼짐", ParentHomeModel.carryoverSummary(
+            CarryoverConfig(enabled = false),
+        ))
+        assertEquals("이월 50%", ParentHomeModel.carryoverSummary(CarryoverConfig()))
+        assertEquals(
+            "이월 50% · 점수 80↑",
+            ParentHomeModel.carryoverSummary(CarryoverConfig(minScorePercent = 80)),
+        )
+    }
+
+    @Test
+    fun anomalyCountOnlySuspiciousRecentEvents() {
+        val now = 100_000_000L
+        fun event(seq: Long, type: LockEventType, atMs: Long) =
+            LockEvent(seq, atMs, type)
+        val events = listOf(
+            event(1, LockEventType.LOCK_ON, now),
+            event(2, LockEventType.GUARD_ESCAPED, now),
+            event(3, LockEventType.ADMIN_DISABLED, now - 1_000),
+            event(4, LockEventType.CLOCK_JUMP, now - 48 * 60 * 60 * 1000L),
+        )
+        assertEquals(
+            2,
+            ParentHomeModel.anomalyCount(events, now - 24 * 60 * 60 * 1000L),
+        )
+    }
+}

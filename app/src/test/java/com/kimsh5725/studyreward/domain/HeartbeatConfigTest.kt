@@ -34,4 +34,13 @@ class HeartbeatConfigTest {
             Heartbeat.status(config, null, now),
         )
     }
+
+    @Test
+    fun graceMinutesStillNormal() {
+        val config = HeartbeatConfig(120)
+        val now = 10_000_000_000L
+        fun ago(minutes: Long) = now - minutes * 60_000L
+        assertEquals(HeartbeatStatus.NORMAL, Heartbeat.status(config, ago(125), now))
+        assertEquals(HeartbeatStatus.DELAYED, Heartbeat.status(config, ago(126), now))
+    }
 }

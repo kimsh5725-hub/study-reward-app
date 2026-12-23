@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward.guard
 
 import android.content.Context
+import com.kimsh5725.studyreward.domain.DailySettlement
 import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.domain.RewardLedger
@@ -26,22 +27,64 @@ object UsageMeter {
         val wallet: TimeWalletState,
         val ledger: RewardLedger,
         val dayKey: String,
+        /** 06:00 settlements that ran while loading this snapshot. */
+        val settlements: List<DailySettlement.SettlementEvent> = emptyList(),
     )
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Load + run the 06:00 refill if the reward day moved on. */
+    /**
+     * Load + run the 06:00 settlement/refill if the reward day moved
+     * on. Wallet and ledger are saved in one edit so a process death
+     * mid-settlement cannot persist one side without the other; an
+     * actual settlement commits synchronously.
+     */
     @Synchronized
     fun snapshot(context: Context, nowMs: Long = System.currentTimeMillis()): Snapshot {
         val prefs = prefs(context)
         val family = FamilyAdminState.deserialize(prefs.getString(KEY_FAMILY_ADMIN, null))
         val ledger = RewardLedger.deserialize(prefs.getString(KEY_REWARD_LEDGER, null))
         val dayKey = RewardDayKey.of(nowMs)
-        val wallet = TimeWalletState.deserialize(prefs.getString(KEY_TIME_WALLET, null))
-            .ensureDay(family, dayKey, RewardDayKey.weekdayIndex(nowMs))
-        prefs.edit().putString(KEY_TIME_WALLET, wallet.serialize()).apply()
-        return Snapshot(family, wallet, ledger, dayKey)
+        val result = DailySettlement.settleDay(
+            family = family,
+            wallet = TimeWalletState.deserialize(prefs.getString(KEY_TIME_WALLET, null)),
+            ledger = ledger,
+            newDayKey = dayKey,
+            weekdayIndex = RewardDayKey.weekdayIndex(nowMs),
+            nowMs = nowMs,
+        )
+        val editor = prefs.edit()
+            .putString(KEY_TIME_WALLET, result.wallet.serialize())
+            .putString(KEY_REWARD_LEDGER, result.ledger.serialize())
+        if (result.events.isEmpty()) editor.apply() else editor.commit()
+        return Snapshot(family, result.wallet, result.ledger, dayKey, result.events)
+    }
+
+    /**
+     * Parent bonus grant (P07): unified bonus pool + family history,
+     * saved together. The 06:00 carryover rule applies to it like any
+     * other bonus time (the grant dialog says so).
+     */
+    @Synchronized
+    fun grantBonus(
+        context: Context,
+        childId: String,
+        minutes: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val snap = snapshot(context, nowMs)
+        val wallet = snap.wallet.grantBonus(childId, minutes)
+        val family = snap.family.recordHistory(
+            childId = childId,
+            summary = "보너스 ${minutes}분 지급",
+            updatedBy = snap.family.parentName,
+            nowMs = nowMs,
+        )
+        prefs(context).edit()
+            .putString(KEY_TIME_WALLET, wallet.serialize())
+            .putString(KEY_FAMILY_ADMIN, family.serialize())
+            .apply()
     }
 
     private fun save(context: Context, wallet: TimeWalletState, ledger: RewardLedger) {

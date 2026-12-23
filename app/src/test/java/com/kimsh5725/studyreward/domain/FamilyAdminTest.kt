@@ -93,4 +93,31 @@ class FamilyAdminTest {
         assertEquals(state.policyVersion, restored.policyVersion)
         assertEquals(2, FamilyAdminState.deserialize(null).children.size)
     }
+
+    @Test
+    fun carryoverConfigRoundTripsAndOldFormatDefaults() {
+        val state = FamilyAdminState(
+            children = listOf(
+                ManagedChild(
+                    "child-1", "민서", 2, 3, "coral",
+                    listOf(25, 25, 25, 25, 40, 60, 60),
+                    carryoverConfig = CarryoverConfig(
+                        enabled = true, ratioPercent = 30, minScorePercent = 80,
+                    ),
+                ),
+            ),
+        )
+        val restored = FamilyAdminState.deserialize(state.serialize())
+        assertEquals(
+            CarryoverConfig(true, 30, 80),
+            restored.child("child-1")!!.carryoverConfig,
+        )
+        val old = "F|우리 가족|부모님|1\n" +
+            "C|child-1|민서|2|3|coral|25,25,25,25,40,60,60|600|0"
+        val fromOld = FamilyAdminState.deserialize(old)
+        assertEquals(
+            CarryoverConfig(),
+            fromOld.child("child-1")!!.carryoverConfig,
+        )
+    }
 }

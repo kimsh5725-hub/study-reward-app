@@ -33,6 +33,9 @@ object GuardState {
     private const val KEY_ACTIVE_DEVICE = "active_device_id"
     private const val KEY_METER_REMAINDER_SEC = "meter_remainder_sec"
     private const val KEY_METER_DAY_KEY = "meter_day_key"
+    private const val KEY_HEARTBEAT_INTERVAL_MIN = "heartbeat_interval_min"
+    private const val KEY_HEARTBEAT_APPLIED_MIN = "heartbeat_applied_min"
+    private const val KEY_HEARTBEAT_APPLIED_AT = "heartbeat_applied_at"
     private const val MAX_QUEUED_EVENTS = 500
 
     private fun prefs(context: Context) =
@@ -154,6 +157,43 @@ object GuardState {
 
     fun lastHeartbeatAt(context: Context): Long =
         prefs(context).getLong(KEY_HEARTBEAT_AT, 0)
+
+    /**
+     * Parent-set heartbeat interval (P08), stored on this device and
+     * applied by the guard service. Until server sync lands this is
+     * honestly "this device" state, never shown as a remote child's.
+     */
+    fun heartbeatIntervalMinutes(context: Context): Int =
+        prefs(context).getInt(
+            KEY_HEARTBEAT_INTERVAL_MIN,
+            com.kimsh5725.studyreward.domain.HeartbeatConfig.DEFAULT_INTERVAL_MINUTES,
+        ).coerceIn(
+            com.kimsh5725.studyreward.domain.HeartbeatConfig.MIN_INTERVAL_MINUTES,
+            com.kimsh5725.studyreward.domain.HeartbeatConfig.MAX_INTERVAL_MINUTES,
+        )
+
+    fun setHeartbeatIntervalMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt(
+            KEY_HEARTBEAT_INTERVAL_MIN,
+            minutes.coerceIn(
+                com.kimsh5725.studyreward.domain.HeartbeatConfig.MIN_INTERVAL_MINUTES,
+                com.kimsh5725.studyreward.domain.HeartbeatConfig.MAX_INTERVAL_MINUTES,
+            ),
+        ).apply()
+    }
+
+    /** Interval the guard service actually applied, and when. */
+    fun heartbeatApplied(context: Context): Pair<Int, Long> =
+        prefs(context).getInt(KEY_HEARTBEAT_APPLIED_MIN, 0) to
+            prefs(context).getLong(KEY_HEARTBEAT_APPLIED_AT, 0)
+
+    fun recordHeartbeatApplied(context: Context, minutes: Int, atMs: Long) {
+        if (heartbeatApplied(context).first == minutes) return
+        prefs(context).edit()
+            .putInt(KEY_HEARTBEAT_APPLIED_MIN, minutes)
+            .putLong(KEY_HEARTBEAT_APPLIED_AT, atMs)
+            .apply()
+    }
 
     fun events(context: Context): List<LockEvent> =
         (prefs(context).getString(KEY_LOG, "") ?: "")

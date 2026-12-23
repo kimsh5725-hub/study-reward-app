@@ -39,13 +39,17 @@ data class HeartbeatConfig(
 
 enum class HeartbeatStatus { NORMAL, DELAYED, UNVERIFIABLE }
 
+/** Grace past one interval before a ping counts as delayed (SCREEN_PLAN P02). */
+const val HEARTBEAT_GRACE_MINUTES = 5
+
 object Heartbeat {
 
     /**
      * Classify liveness from the last ping. [lastHeartbeatAtMs] null
      * (never heard from the device) is unverifiable, not normal.
      * Within one interval is normal; past one interval but within
-     * [HeartbeatConfig.unverifiableAfterMinutes] is delayed; beyond
+     * [HeartbeatConfig.unverifiableAfterMinutes] is delayed (one interval
+     * plus [HEARTBEAT_GRACE_MINUTES] of grace still counts as normal); beyond
      * that the parent home must show "확인 불가 · 마지막 확인 HH:MM"
      * instead of stale numbers.
      */
@@ -57,7 +61,7 @@ object Heartbeat {
         if (lastHeartbeatAtMs == null) return HeartbeatStatus.UNVERIFIABLE
         val silentMinutes = (nowMs - lastHeartbeatAtMs) / 60_000L
         return when {
-            silentMinutes <= config.intervalMinutes -> HeartbeatStatus.NORMAL
+            silentMinutes <= config.intervalMinutes + HEARTBEAT_GRACE_MINUTES -> HeartbeatStatus.NORMAL
             silentMinutes <= config.unverifiableAfterMinutes -> HeartbeatStatus.DELAYED
             else -> HeartbeatStatus.UNVERIFIABLE
         }

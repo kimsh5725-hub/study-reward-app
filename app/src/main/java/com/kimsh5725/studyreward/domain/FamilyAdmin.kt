@@ -32,6 +32,8 @@ data class ManagedChild(
     val baseMinutesByWeekday: List<Int>,
     val childWideBonusSec: Int = 0,
     val childDeviceBonusSec: Int = 0,
+    /** 06:00 leftover-time carryover rule for this child (P04). */
+    val carryoverConfig: CarryoverConfig = CarryoverConfig(),
 ) {
     init {
         require(id.isNotBlank() && '|' !in id && '\n' !in id) { "bad child id" }
@@ -181,9 +183,13 @@ data class FamilyAdminState(
         updatedBy: String,
         nowMs: Long,
         config: FamilyAdminConfig = FamilyAdminConfig(),
+        carryoverConfig: CarryoverConfig? = null,
     ): FamilyAdminState {
         val before = child(id) ?: return this
-        val after = before.copy(baseMinutesByWeekday = baseMinutesByWeekday)
+        val after = before.copy(
+            baseMinutesByWeekday = baseMinutesByWeekday,
+            carryoverConfig = carryoverConfig ?: before.carryoverConfig,
+        )
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
         val changes = days.indices
             .filter { before.baseMinutesByWeekday[it] != baseMinutesByWeekday[it] }
@@ -194,7 +200,15 @@ data class FamilyAdminState(
             childId = id,
             updatedBy = updatedBy.ifBlank { parentName },
             updatedAtMs = nowMs,
-            summary = changes.ifBlank { "정책 확인(변경 없음)" },
+            summary = listOf(
+                changes,
+                if (after.carryoverConfig != before.carryoverConfig) {
+                    "이월 " + ParentHomeModel.carryoverSummary(after.carryoverConfig)
+                } else {
+                    ""
+                },
+            ).filter { it.isNotBlank() }.joinToString(", ")
+                .ifBlank { "정책 확인(변경 없음)" },
         )
         return copy(
             children = children.map { if (it.id == id) after else it },
@@ -202,6 +216,26 @@ data class FamilyAdminState(
             policyVersion = policyVersion + 1,
         )
     }
+
+    /** Append one family-history line (bonus grants, settlements). */
+    fun recordHistory(
+        childId: String,
+        summary: String,
+        updatedBy: String,
+        nowMs: Long,
+        config: FamilyAdminConfig = FamilyAdminConfig(),
+    ): FamilyAdminState = copy(
+        history = (
+            listOf(
+                PolicyHistoryEntry(
+                    childId = childId,
+                    updatedBy = updatedBy.ifBlank { parentName },
+                    updatedAtMs = nowMs,
+                    summary = summary,
+                ),
+            ) + history
+            ).take(config.historyLimit),
+    )
 
     fun historyFor(childId: String): List<PolicyHistoryEntry> =
         history.filter { it.childId == childId }
@@ -242,6 +276,8 @@ data class FamilyAdminState(
             lines += listOf(
                 "C", c.id, clean(c.name), c.grade, c.level, c.colorName,
                 c.baseMinutesByWeekday.joinToString(","), c.childWideBonusSec, c.childDeviceBonusSec,
+                if (c.carryoverConfig.enabled) 1 else 0, c.carryoverConfig.ratioPercent,
+                c.carryoverConfig.minScorePercent?.toString() ?: "",
             ).joinToString("|")
         }
         for (d in devices) {
@@ -306,13 +342,24 @@ data class FamilyAdminState(
                             parentName = p[2].ifBlank { parentName }
                             policyVersion = p[3].toInt().coerceAtLeast(1)
                         }
-                        "C" -> if (p.size == 9) {
+                        // 9 fields = pre-carryover-config format (defaults apply).
+                        "C" -> if (p.size == 9 || p.size == 12) {
                             children += ManagedChild(
                                 id = p[1], name = p[2], grade = p[3].toInt(),
                                 level = p[4].toInt(), colorName = p[5],
                                 baseMinutesByWeekday = p[6].split(",").map { it.toInt() },
                                 childWideBonusSec = p[7].toInt(),
                                 childDeviceBonusSec = p[8].toInt(),
+                                carryoverConfig = if (p.size == 12) {
+                                    CarryoverConfig(
+                                        enabled = p[9] == "1",
+                                        ratioPercent = p[10].toInt().coerceIn(0, 100),
+                                        minScorePercent = p[11].toIntOrNull()
+                                            ?.coerceIn(0, 100),
+                                    )
+                                } else {
+                                    CarryoverConfig()
+                                },
                             )
                         }
                         "D" -> if (p.size == 9) {

@@ -39,6 +39,11 @@ class LockGuardService : AccessibilityService() {
         override fun run() {
             val now = System.currentTimeMillis()
             GuardState.heartbeat(this@LockGuardService, now)
+            GuardState.recordHeartbeatApplied(
+                this@LockGuardService,
+                GuardState.heartbeatIntervalMinutes(this@LockGuardService),
+                now,
+            )
             val pkg = rootInActiveWindow?.packageName?.toString()
             if (pkg != null && pkg != lastForegroundPkg) {
                 onForeground(pkg)
@@ -181,6 +186,25 @@ class LockGuardService : AccessibilityService() {
                 )
             }
             GuardState.setMeterRemainderSec(this, 0, todayKey)
+            // 06:00 settlement/refill may have created time while the
+            // lock was up: re-read through the snapshot (which runs
+            // the settlement) and unlock when usable time exists.
+            if (GuardState.isLocked(this)) {
+                val childId = GuardState.activeChildId(this)
+                val deviceId = GuardState.activeDeviceId(this)
+                if (childId != null && deviceId != null) {
+                    val snap = UsageMeter.snapshot(this, nowMs)
+                    val usable = snap.wallet.usableRemainingSec(
+                        childId = childId,
+                        deviceId = deviceId,
+                        rewardBalanceMinutes = snap.ledger.balanceMinutes(childId),
+                        deviceCommonUsable = UsageMeter.deviceCommonUsable(
+                            snap, childId, deviceId,
+                        ),
+                    )
+                    if (usable > 0) GuardState.setLocked(this, false)
+                }
+            }
         }
         if (pkg == null || previousElapsed == 0L) return
         if (GuardState.isLocked(this)) return

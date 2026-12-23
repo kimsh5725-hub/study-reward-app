@@ -49,6 +49,12 @@ data class ChildWallet(
     val carriedRemainingSec: Int = 0,
     val carryoverPenaltySec: Int = 0,
     val usedTodaySec: Int = 0,
+    /**
+     * True once the one-time settlement migration ran for this child
+     * (legacy bonus/ledger balance moved 100% into carried time).
+     * Wallets created after the feature start migrated.
+     */
+    val settlementMigrated: Boolean = false,
 )
 
 data class DeviceWallet(
@@ -106,6 +112,7 @@ data class TimeWalletState(
                         baseGrantedSec = grant,
                         childWideBonusSec = managed.childWideBonusSec.coerceAtLeast(0),
                         childDeviceBonusSec = managed.childDeviceBonusSec.coerceAtLeast(0),
+                        settlementMigrated = true,
                     ),
                 )
             } else if (existing.dayKey != dayKey) {
@@ -319,6 +326,21 @@ data class TimeWalletState(
         )
     }
 
+    /** Parent bonus grant (P07): lands in the unified bonus pool. */
+    fun grantBonus(childId: String, minutes: Int): TimeWalletState {
+        require(minutes > 0) { "minutes must be > 0" }
+        if (child(childId) == null) error("unknown child $childId")
+        return copy(
+            children = children.map {
+                if (it.childId == childId) {
+                    it.copy(childWideBonusSec = it.childWideBonusSec + minutes * 60)
+                } else {
+                    it
+                }
+            },
+        )
+    }
+
     data class PenaltyResult(
         val wallet: TimeWalletState,
         val todaySec: Int,
@@ -358,6 +380,7 @@ data class TimeWalletState(
                 "C", c.childId, c.dayKey, c.baseRemainingSec, c.baseGrantedSec,
                 c.childWideBonusSec, c.childDeviceBonusSec, c.carryoverPenaltySec,
                 c.usedTodaySec, c.carriedRemainingSec,
+                if (c.settlementMigrated) 1 else 0,
             ).joinToString("|")
         }
         for (d in devices) {
@@ -389,8 +412,8 @@ data class TimeWalletState(
                 try {
                     when (p.firstOrNull()) {
                         "S" -> if (p.size == 2) nextSeq = p[1].toLong().coerceAtLeast(1)
-                        // 9 fields = pre-carried-pool format.
-                        "C" -> if (p.size == 9 || p.size == 10) {
+                        // 9 = pre-carried, 10 = pre-settlement-migration.
+                        "C" -> if (p.size in 9..11) {
                             children += ChildWallet(
                                 childId = p[1], dayKey = p[2],
                                 baseRemainingSec = p[3].toInt(),
@@ -400,7 +423,9 @@ data class TimeWalletState(
                                 carryoverPenaltySec = p[7].toInt(),
                                 usedTodaySec = p[8].toInt(),
                                 carriedRemainingSec =
-                                    if (p.size == 10) p[9].toInt() else 0,
+                                    if (p.size >= 10) p[9].toInt() else 0,
+                                settlementMigrated =
+                                    p.size == 11 && p[10] == "1",
                             )
                         }
                         "D" -> if (p.size == 4) {

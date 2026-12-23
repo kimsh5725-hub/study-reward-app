@@ -1,0 +1,98 @@
+package com.kimsh5725.studyreward.domain
+
+/**
+ * Pure model behind the P02 parent home (SCREEN_PLAN §5 P02, 2026-12-23):
+ * circular child-card pager math, selection repair, today's quiz
+ * summary, setting summaries and the "확인할 일" anomaly count. Kept
+ * free of Android views so the rules are unit-testable; MainActivity
+ * only renders what this returns.
+ */
+object ParentHomeModel {
+
+    /**
+     * Circular pager index: last -> first and first -> last wrap, two
+     * children alternate in either direction, one child stays put.
+     */
+    fun wrapIndex(current: Int, delta: Int, size: Int): Int {
+        if (size <= 0) return 0
+        val start = ((current % size) + size) % size
+        return ((start + delta) % size + size) % size
+    }
+
+    /**
+     * Selection to show: the remembered child when it still exists,
+     * otherwise the first child (deleted-child repair). Null only when
+     * there are no children at all (EMPTY state).
+     */
+    fun correctedSelection(childIds: List<String>, selectedId: String?): String? =
+        when {
+            childIds.isEmpty() -> null
+            selectedId != null && selectedId in childIds -> selectedId
+            else -> childIds.first()
+        }
+
+    data class TodayStats(
+        val sessions: Int,
+        val questions: Int,
+        val correct: Int,
+        val creditedMinutes: Int,
+    ) {
+        val summary: String
+            get() = if (sessions == 0) {
+                "오늘 푼 문제가 아직 없어요"
+            } else {
+                "오늘 ${sessions}회 · ${questions}문제 · 정답 ${correct} · " +
+                    "+${creditedMinutes}분"
+            }
+    }
+
+    /**
+     * Today's completed sessions for one child: CREDIT entries with
+     * questions (practice included). Penalty/settlement SPEND entries
+     * never count; other children never leak in (childId scope).
+     */
+    fun todayStats(ledger: RewardLedger, childId: String, dayKey: String): TodayStats {
+        val entries = ledger.entries.filter {
+            it.childId == childId && it.dayKey == dayKey &&
+                it.kind == RewardEntryKind.CREDIT && it.totalQuestions > 0
+        }
+        return TodayStats(
+            sessions = entries.size,
+            questions = entries.sumOf { it.totalQuestions },
+            correct = entries.sumOf { it.firstCorrect + it.retryCorrect },
+            creditedMinutes = entries.sumOf { it.creditedMinutes },
+        )
+    }
+
+    fun carryoverSummary(config: CarryoverConfig): String = when {
+        !config.enabled -> "이월 꺼짐"
+        config.minScorePercent != null ->
+            "이월 ${config.ratioPercent}% · 점수 ${config.minScorePercent}↑"
+        else -> "이월 ${config.ratioPercent}%"
+    }
+
+    /** One-line reward-mode summary; the mode itself is family-common. */
+    fun rewardSummary(settings: ParentRewardSettings): String {
+        val mode = when (settings.mode) {
+            RewardCalculator.RewardMode.PER_POINT -> "점수 비례"
+            RewardCalculator.RewardMode.THRESHOLD -> "최소 점수"
+            RewardCalculator.RewardMode.SCORE_BANDS -> "점수 구간"
+            RewardCalculator.RewardMode.MIXED_LONGEST -> "혼합(가장 긴 시간)"
+        }
+        val cap = settings.capMinutesPerAttempt?.let { " · 1회 최대 ${it}분" } ?: ""
+        return "보상 방식 $mode$cap (가족 공통)"
+    }
+
+    /** Lock-log types that belong in the parent's "확인할 일" queue. */
+    private val ANOMALY_TYPES = setOf(
+        LockEventType.GUARD_ESCAPED,
+        LockEventType.ADMIN_DISABLED,
+        LockEventType.PERM_REVOKED,
+        LockEventType.CLOCK_JUMP,
+        LockEventType.UNVERIFIABLE_GAP,
+    )
+
+    /** 이상 의심 count since [sinceMs]; ordinary lock on/off excluded. */
+    fun anomalyCount(events: List<LockEvent>, sinceMs: Long): Int =
+        events.count { it.type in ANOMALY_TYPES && it.atMs >= sinceMs }
+}
