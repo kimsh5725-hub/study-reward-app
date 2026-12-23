@@ -23,7 +23,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # 시크릿이 있을 때만 주입한다(포크 PR 등 시크릿 없는 빌드는 그대로 통과).
+      # 값·내용은 절대 출력하지 않고 주입 여부와 바이트 수만 남긴다.
+      - name: Inject google-services.json from secret
+        env:
+          STUDY_GOOGLE_SERVICES_JSON_B64: ${{ secrets.STUDY_GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STUDY_GOOGLE_SERVICES_JSON_B64:-}" ]; then
+            echo "STUDY_GOOGLE_SERVICES_JSON_B64 is not available; skipping google-services.json injection."
+            exit 0
+          fi
+          printf '%s' "$STUDY_GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          chmod 600 app/google-services.json
+          echo "google-services.json injected ($(wc -c < app/google-services.json) bytes)."
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Assemble debug
         run: gradle :app:assembleDebug --stacktrace
+      - name: Delete google-services.json
+        if: always()
+        run: |
+          rm -f app/google-services.json
+          echo "google-services.json removed (if present)."

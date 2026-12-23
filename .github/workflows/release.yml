@@ -71,6 +71,20 @@ jobs:
           echo "STUDY_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "키스토어를 러너 임시 경로에 준비했습니다."
 
+      # 시크릿이 있을 때만 주입한다. 값·내용은 절대 출력하지 않고 주입 여부와 바이트 수만 남긴다.
+      - name: Inject google-services.json from secret
+        env:
+          STUDY_GOOGLE_SERVICES_JSON_B64: ${{ secrets.STUDY_GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STUDY_GOOGLE_SERVICES_JSON_B64:-}" ]; then
+            echo "STUDY_GOOGLE_SERVICES_JSON_B64 is not available; skipping google-services.json injection."
+            exit 0
+          fi
+          printf '%s' "$STUDY_GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          chmod 600 app/google-services.json
+          echo "google-services.json injected ($(wc -c < app/google-services.json) bytes)."
+
       - name: Test and assemble signed release
         env:
           STUDY_KEYSTORE_PASSWORD: ${{ secrets.STUDY_KEYSTORE_PASSWORD }}
@@ -112,3 +126,9 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/study-release.jks"
           echo "러너 임시 키스토어를 삭제했습니다."
+
+      - name: Delete google-services.json
+        if: always()
+        run: |
+          rm -f app/google-services.json
+          echo "google-services.json removed (if present)."
