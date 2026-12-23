@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="풀고놀이 · 부모"
+            android:text="다풀고 · 부모"
             android:textColor="#1F2937"
             android:textSize="16sp"
             android:textStyle="bold" />

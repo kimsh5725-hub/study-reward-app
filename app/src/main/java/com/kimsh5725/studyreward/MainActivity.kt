@@ -325,7 +325,7 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle("새 버전이 있어요")
                         .setMessage(
-                            "풀고놀이 ${info.version.versionName} 버전으로 업데이트할 수 있어요. " +
+                            "다풀고 ${info.version.versionName} 버전으로 업데이트할 수 있어요. " +
                                 "다운로드가 끝나면 설치 화면이 열려요.",
                         )
                         .setPositiveButton("지금 업데이트") { _, _ ->
@@ -378,7 +378,7 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = true; previewChildId = null
         val layout = screenLayout()
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 140))
-        layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
+        layout.addView(text("다풀고", 36f, COLOR_INK, bold = true, center = true))
         layout.addView(
             text(
                 "처음 오셨네요! 이 기기는 누구 기기예요?\n한 번 정하면 이 기기는 계속 그 화면으로 열려요.",
@@ -735,7 +735,7 @@ class MainActivity : Activity() {
         val layout = screenLayout()
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 110))
         layout.addView(
-            text("풀고놀이 기본 설명", 26f, COLOR_INK, bold = true, center = true)
+            text("다풀고 기본 설명", 26f, COLOR_INK, bold = true, center = true)
                 .withBottomMargin(12),
         )
         val guide = card()
@@ -1010,7 +1010,7 @@ class MainActivity : Activity() {
         val layout = screenLayout()
         previewBanner(layout)
         layout.addView(
-            text("풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
+            text("다풀고 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
                 .apply { gravity = Gravity.END },
         )
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
@@ -1077,7 +1077,7 @@ class MainActivity : Activity() {
             )
             adminNotice.addView(
                 text(
-                    "부모님이 켜 주시면 이 기기에서 풀고놀이를 지울 수 없어요.",
+                    "부모님이 켜 주시면 이 기기에서 다풀고를 지울 수 없어요.",
                     14f, COLOR_MUTED,
                 ).withBottomMargin(8),
             )
@@ -2803,7 +2803,7 @@ class MainActivity : Activity() {
         val layout = screenLayout()
 
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 140))
-        layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
+        layout.addView(text("다풀고", 36f, COLOR_INK, bold = true, center = true))
         layout.addView(
             text(
                 "문제를 풀면 보상 시간을 받을 수 있어요",
@@ -4165,7 +4165,7 @@ class MainActivity : Activity() {
                 )
                 .putExtra(
                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "풀고놀이를 지우지 못하게 막아요. 부모님이 언제든 끌 수 있어요.",
+                    "다풀고를 지우지 못하게 막아요. 부모님이 언제든 끌 수 있어요.",
                 ),
         )
     }

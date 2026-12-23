@@ -38,7 +38,7 @@ object RemainingTimeNotification {
         val notification = builder
             .setSmallIcon(R.drawable.ic_stat_remaining)
             .setContentTitle("$childName 남은 시간 ${TimePools.format(totalSec)}")
-            .setContentText("풀고놀이에서 문제를 풀면 시간이 늘어나요.")
+            .setContentText("다풀고에서 문제를 풀면 시간이 늘어나요.")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pending)

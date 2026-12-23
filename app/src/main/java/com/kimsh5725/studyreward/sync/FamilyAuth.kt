@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -145,6 +146,9 @@ object FamilyAuth {
         prefs(context).getString(KEY_PARENT_JOIN_CODE, null)
             ?.takeIf { ParentJoinCode.isValid(it) }
 
+    @Volatile
+    private var signInInFlight = false
+
     fun signInParent(activity: Activity, onDone: (Result) -> Unit) {
         if (!FirebaseSync.isConfigured(activity)) {
             onDone(Result(false, "이 빌드에는 Firebase 설정이 없어요."))
@@ -153,6 +157,13 @@ object FamilyAuth {
         if (isParentSignedIn(activity)) {
             onDone(Result(true, "이미 부모 계정으로 로그인돼 있어요."))
             return
+        }
+        // Double-tap / re-render must not launch the Google sheet twice.
+        if (signInInFlight) return
+        signInInFlight = true
+        val finish: (Result) -> Unit = { result ->
+            signInInFlight = false
+            onDone(result)
         }
         val provider = OAuthProvider.newBuilder("google.com")
             .setScopes(listOf("email", "profile"))
@@ -163,7 +174,7 @@ object FamilyAuth {
         if (anonymous != null) {
             anonymous.startActivityForLinkWithProvider(activity, provider)
                 .addOnSuccessListener {
-                    onDone(Result(true, "부모 Google 계정을 연결했어요."))
+                    finish(Result(true, "부모 Google 계정을 연결했어요."))
                 }
                 .addOnFailureListener { e ->
                     // The Google account is already a Firebase user of
@@ -173,24 +184,42 @@ object FamilyAuth {
                     if ((e as? FirebaseAuthException)?.errorCode ==
                         "ERROR_CREDENTIAL_ALREADY_IN_USE"
                     ) {
+                        // Reuse the credential from the sheet the user
+                        // just completed; launching a second sign-in
+                        // sheet here is what made Google login appear
+                        // twice. Only fall back to a new sheet when the
+                        // collision carries no credential.
+                        val credential =
+                            (e as? FirebaseAuthUserCollisionException)
+                                ?.updatedCredential
+                        if (credential != null) {
+                            auth.signInWithCredential(credential)
+                                .addOnSuccessListener {
+                                    finish(Result(true, "부모 Google 계정으로 로그인했어요."))
+                                }
+                                .addOnFailureListener { e2 ->
+                                    finish(Result(false, "로그인에 실패했어요: ${friendlyError(e2)}"))
+                                }
+                        } else {
                         auth.startActivityForSignInWithProvider(activity, provider)
                             .addOnSuccessListener {
-                                onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
+                                finish(Result(true, "부모 Google 계정으로 로그인했어요."))
                             }
                             .addOnFailureListener { e2 ->
-                                onDone(Result(false, "로그인에 실패했어요: ${friendlyError(e2)}"))
+                                finish(Result(false, "로그인에 실패했어요: ${friendlyError(e2)}"))
                             }
+                        }
                     } else {
-                        onDone(Result(false, "로그인에 실패했어요: ${friendlyError(e)}"))
+                        finish(Result(false, "로그인에 실패했어요: ${friendlyError(e)}"))
                     }
                 }
         } else {
             auth.startActivityForSignInWithProvider(activity, provider)
                 .addOnSuccessListener {
-                    onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
+                    finish(Result(true, "부모 Google 계정으로 로그인했어요."))
                 }
                 .addOnFailureListener { e ->
-                    onDone(Result(false, "로그인에 실패했어요: ${friendlyError(e)}"))
+                    finish(Result(false, "로그인에 실패했어요: ${friendlyError(e)}"))
                 }
         }
     }

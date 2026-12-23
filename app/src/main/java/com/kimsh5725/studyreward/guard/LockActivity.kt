@@ -126,7 +126,7 @@ class LockActivity : Activity() {
         }
 
         layout.addView(text(
-            "풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, muted = true,
+            "다풀고 v${AppUpdater.currentVersionName(this)}", 12f, muted = true,
         ))
         // Mascot on a soft round halo.
         layout.addView(FrameLayout(this).apply {

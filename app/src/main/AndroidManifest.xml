@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:label="풀고놀이"
+        android:label="다풀고"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -38,7 +38,7 @@
         <service
             android:name=".guard.LockGuardService"
             android:exported="true"
-            android:label="풀고놀이 잠금"
+            android:label="다풀고 잠금"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -54,7 +54,7 @@
         <receiver
             android:name=".guard.StudyDeviceAdminReceiver"
             android:exported="true"
-            android:label="풀고놀이 삭제 방지"
+            android:label="다풀고 삭제 방지"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"
