@@ -40,8 +40,9 @@ data class ManagedChild(
         require(name.isNotBlank()) { "child name required" }
         require(grade in 1..6) { "grade must be 1..6" }
         require(level in 1..5) { "level must be 1..5" }
-        require(baseMinutesByWeekday.size == 7 && baseMinutesByWeekday.all { it in 0..600 }) {
-            "baseMinutesByWeekday must be 7 values in 0..600"
+        // No practical cap below a full day (user 2026-12-24): 0..1439.
+        require(baseMinutesByWeekday.size == 7 && baseMinutesByWeekday.all { it in 0..1439 }) {
+            "baseMinutesByWeekday must be 7 values in 0..1439"
         }
     }
 
@@ -148,8 +149,9 @@ data class FamilyAdminState(
         val used = children.map { it.colorName }.toSet()
         val color = config.profileColors.firstOrNull { it !in used }
             ?: config.profileColors[children.size % config.profileColors.size]
-        val base = if (grade <= 2) listOf(20, 20, 20, 20, 30, 60, 60)
-        else listOf(40, 40, 40, 40, 50, 60, 60)
+        // Initial base time (user 2026-12-24): Mon-Thu 60, Fri 90,
+        // Sat-Sun 120, regardless of grade.
+        val base = DEFAULT_BASE_MINUTES
         return copy(children = children + ManagedChild(id, name.trim(), grade, level, color, base))
     }
 
@@ -299,6 +301,9 @@ data class FamilyAdminState(
     }
 
     companion object {
+        /** Mon..Sun initial base minutes for a new child (2026-12-24). */
+        val DEFAULT_BASE_MINUTES = listOf(60, 60, 60, 60, 90, 120, 120)
+
         val NO_DEVICE = DeviceProfile(
             id = "no-device",
             name = "연결된 기기 없음",
@@ -312,11 +317,11 @@ data class FamilyAdminState(
             children = listOf(
                 ManagedChild(
                     "child-1", "민서", 2, 3, "coral",
-                    listOf(25, 25, 25, 25, 40, 60, 60), childWideBonusSec = 10 * 60,
+                    DEFAULT_BASE_MINUTES, childWideBonusSec = 10 * 60,
                 ),
                 ManagedChild(
                     "child-2", "서연", 1, 1, "mint",
-                    listOf(20, 20, 20, 20, 30, 60, 60), childWideBonusSec = 5 * 60,
+                    DEFAULT_BASE_MINUTES, childWideBonusSec = 5 * 60,
                 ),
             ),
             devices = listOf(

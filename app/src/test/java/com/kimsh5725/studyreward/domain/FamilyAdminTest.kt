@@ -12,31 +12,31 @@ class FamilyAdminTest {
         val state = FamilyAdminState.sample()
         assertEquals(listOf("child-1", "child-2"), state.children.map { it.id })
         assertTrue(state.devices.last().isShared)
-        // Wednesday (index 2) keeps the previous sample gauge values.
-        assertEquals(25 * 60, state.children[0].toChildProfile(2).baseRemainingSec)
-        assertEquals(20 * 60, state.children[1].toChildProfile(2).baseRemainingSec)
+        // Wednesday (index 2) uses the initial base time (2026-12-24).
+        assertEquals(60 * 60, state.children[0].toChildProfile(2).baseRemainingSec)
+        assertEquals(60 * 60, state.children[1].toChildProfile(2).baseRemainingSec)
     }
 
     @Test
-    fun addChildAssignsUnusedColourAndGradeDefaults() {
+    fun addChildAssignsUnusedColourAndInitialBaseTime() {
         val state = FamilyAdminState.sample().addChild("child-3", "하준", 4, 2)
         val added = state.child("child-3")!!
         assertEquals("sky", added.colorName)
-        assertEquals(listOf(40, 40, 40, 40, 50, 60, 60), added.baseMinutesByWeekday)
+        assertEquals(listOf(60, 60, 60, 60, 90, 120, 120), added.baseMinutesByWeekday)
     }
 
     @Test
     fun policyUpdateRecordsHistoryAndBumpsVersion() {
         val before = FamilyAdminState.sample()
         val after = before.updateChildPolicy(
-            "child-1", listOf(30, 25, 25, 25, 40, 60, 60),
+            "child-1", listOf(70, 60, 60, 60, 90, 120, 120),
             updatedBy = "엄마", nowMs = 1_000L,
         )
         assertEquals(before.policyVersion + 1, after.policyVersion)
-        assertEquals(30, after.child("child-1")!!.baseMinutesOn(0))
+        assertEquals(70, after.child("child-1")!!.baseMinutesOn(0))
         val history = after.historyFor("child-1")
         assertEquals(1, history.size)
-        assertTrue(history.single().summary.contains("월 기본 25→30분"))
+        assertTrue(history.single().summary.contains("월 기본 60→70분"))
     }
 
     @Test

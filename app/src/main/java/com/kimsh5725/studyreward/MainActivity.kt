@@ -497,8 +497,7 @@ class MainActivity : Activity() {
                 )
                 pairCard.addView(secondaryButton(
                     if (pending == null) "페어링 코드 받기" else "새 코드 받기",
-                ) {                    FamilyAuth.createPairingRequest(
-                        this, deviceNameInput.text.toString().trim().ifBlank { "자녀 기기" },
+                ) {                    FamilyAuth.createPairingRequest(                        this, deviceNameInput.text.toString().trim().ifBlank { "자녀 기기" },
                     ) { status ->
                         Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
                         showChildOnboarding()
@@ -997,8 +996,7 @@ class MainActivity : Activity() {
         val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
         if (previewChildId == null) {
             if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=                android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
                 requestPermissions(
                     arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4104,
@@ -1497,8 +1495,7 @@ class MainActivity : Activity() {
         }
         prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()
         val index = family.children.indexOfFirst { it.id == selectedId }
-        val managed = family.children[index]
-        fun move(delta: Int) {
+        val managed = family.children[index]        fun move(delta: Int) {
             val next = family.children[
                 ParentHomeModel.wrapIndex(index, delta, family.children.size)
             ]
@@ -1997,8 +1994,7 @@ class MainActivity : Activity() {
                 FamilyAuth.signInParent(this) { result ->
                     if (!result.ok) {
                         Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    } else {
-                        val current = familyAdmin()
+                    } else {                        val current = familyAdmin()
                         FamilyAuth.ensureFamily(this, current.familyName, current.children) { fam ->
                             Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
                             showCommonSettings()
@@ -2497,8 +2493,7 @@ class MainActivity : Activity() {
 
     /**
      * Parent: enter the child device's code and approve it.
-     * Profile rule (user, 2026-12-23): if no child is registered
-     * yet, this popup creates the profile; if children exist, pick
+     * Profile rule (user, 2026-12-23): if no child is registered     * yet, this popup creates the profile; if children exist, pick
      * among them (multi-select for shared devices) or create a new
      * profile. Grade/level are button chips, never typed. Nothing
      * is saved locally until approval succeeds: on failure/cancel
@@ -2997,8 +2992,7 @@ class MainActivity : Activity() {
             if (question.answer.trim().toDoubleOrNull() != null) {
                 inputType = InputType.TYPE_CLASS_NUMBER or
                     InputType.TYPE_NUMBER_FLAG_DECIMAL or
-                    InputType.TYPE_NUMBER_FLAG_SIGNED
-            }
+                    InputType.TYPE_NUMBER_FLAG_SIGNED            }
         }
         val unitInputs = mutableListOf<EditText>()
         var activeInput: EditText? = null
@@ -3497,8 +3491,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, home))
     }
 
-    /** Unit-split answers are stored joined with "|"; show them with labels. */
-    private fun formatAnswer(question: Question, answer: String): String {
+    /** Unit-split answers are stored joined with "|"; show them with labels. */    private fun formatAnswer(question: Question, answer: String): String {
         if (question.kind != QuestionKind.UNIT_SPLIT || !answer.contains('|')) {
             return answer
         }
@@ -3692,7 +3685,7 @@ class MainActivity : Activity() {
             sectionLabelWithHelp(
                 "요일별 기본 시간 (분)", "요일별 기본 시간",
                 "문제를 안 풀어도 매일 기본으로 주는 시간이에요.\n\n" +
-                    "예시: 평일 20분, 주말 60분으로 두면 토요일 아침에 60분부터 시작해요.",
+                    "예시: 평일 60분, 주말 120분으로 두면 토요일 아침에 120분부터 시작해요.",
             ),
         )
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
@@ -3701,7 +3694,9 @@ class MainActivity : Activity() {
             presetStepperInput(
                 form, "${days[index]}요일",
                 child.baseMinutesByWeekday[index].toString(),
-                presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
+                // 60/90/120 presets, 10-minute steps, up to just
+                // under 24h (user 2026-12-24).
+                presets = listOf(60, 90, 120), step = 10, max = 1430, suffix = "분",
                 last = index == days.lastIndex,
             )
         }
@@ -3749,7 +3744,7 @@ class MainActivity : Activity() {
         layout.addView(rewardCard)
         layout.addView(primaryButton("정책 저장") {
             val values = inputs.map {
-                it.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 0
+                it.text.toString().toIntOrNull()?.coerceIn(0, 1439) ?: 0
             }
             val carryover = CarryoverConfig(
                 enabled = carrySwitch.isChecked,
@@ -3997,8 +3992,7 @@ class MainActivity : Activity() {
         RewardLedger.deserialize(prefs().getString(KEY_REWARD_LEDGER, null))
 
     private fun saveRewardLedger(ledger: RewardLedger) {
-        prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()
-    }
+        prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()    }
 
     // ---------- reward settings ----------
 
@@ -4497,8 +4491,7 @@ class MainActivity : Activity() {
         }
         fun addChip(v: Int?, labelText: String) {
             val btn = compactButton(labelText, heightDp = 28) { setVal(v) }
-            btn.textSize = 12f
-            btn.layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+            btn.textSize = 12f            btn.layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
                 if (chipViews.isNotEmpty()) leftMargin = dp(4)
             }
             chipViews.add(v to btn); chips.addView(btn)
