@@ -330,6 +330,19 @@ class MainActivity : Activity() {
             c.addView(secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(managed.id, managed.name) })
             layout.addView(c)
         }
+        val pendingSync = SyncPlan.pendingCount(
+            ledger = ledger,
+            wallet = snap.wallet,
+            lockEvents = GuardState.events(this),
+            deviceId = GuardState.activeDeviceId(this) ?: "",
+        )
+        layout.addView(
+            text(
+                "Firebase 연결 전 · 동기화 대기 ${pendingSync}건 " +
+                    "(원장·사용 델타·잠금 로그는 이 기기에 안전하게 쌓이고 있어요)",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
         layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
         layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
         layout.addView(sectionLabel("보상 원장 (최근 기록)"))

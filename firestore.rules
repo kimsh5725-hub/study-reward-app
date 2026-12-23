@@ -54,6 +54,52 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // P01/P03/P04 managed state: members read, parents write.
+      match /children/{childId} {
+        allow read: if isMember(familyId);
+        allow create, update: if isParent(familyId);
+        allow delete: if false;
+      }
+
+      match /devices/{deviceId} {
+        allow read: if isMember(familyId);
+        allow create, update: if isParent(familyId);
+        allow delete: if false;
+      }
+
+      // Append-only reward ledger (CREDIT/SPEND/PENALTY). Parents
+      // record credit/penalty; a child device may only append its
+      // own SPEND entries from usage metering. Never editable.
+      match /ledger/{entryId} {
+        allow read: if isMember(familyId);
+        allow create: if isParent(familyId)
+          || (isChild(familyId)
+            && request.resource.data.kind == 'spend'
+            && request.resource.data.creditedMinutes is int
+            && request.resource.data.creditedMinutes >= 0);
+        allow update, delete: if false;
+      }
+
+      // 1-minute usage deltas (SCREEN_PLAN 6.2b), idempotent by
+      // document id (usage-{deviceId}-{seq}).
+      match /usageLedger/{dateKey}/deltas/{deltaId} {
+        allow read: if isMember(familyId);
+        allow create: if isMember(familyId)
+          && request.resource.data.seq is int
+          && request.resource.data.requestedSec is int
+          && request.resource.data.requestedSec > 0;
+        allow update, delete: if false;
+      }
+
+      // Hash-chained lock events, append-only.
+      match /lockLogs/{logId} {
+        allow read: if isMember(familyId);
+        allow create: if isMember(familyId)
+          && request.resource.data.seq is int
+          && request.resource.data.hash is string;
+        allow update, delete: if false;
+      }
+
       match /ticketLedger/{entryId} {
         allow read: if isMember(familyId);
         // Balance changes are confirmed by a parent only.
