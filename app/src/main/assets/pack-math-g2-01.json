@@ -1,0 +1,2702 @@
+{
+  "schemaVersion": "1.0",
+  "packId": "pack-math-g2-01",
+  "title": "풀고놀이 첫 번째 수학 문제팩 (초2→초3)",
+  "subject": "math",
+  "gradeRange": [
+    "G2",
+    "G3"
+  ],
+  "levels": [
+    {
+      "level": 1,
+      "label": "초2 기본 복습",
+      "grade": "G2"
+    },
+    {
+      "level": 2,
+      "label": "초2 응용",
+      "grade": "G2"
+    },
+    {
+      "level": 3,
+      "label": "초2 심화·초3 진입",
+      "grade": "G2"
+    },
+    {
+      "level": 4,
+      "label": "초3 기본",
+      "grade": "G3"
+    },
+    {
+      "level": 5,
+      "label": "초3 도전·문장제 응용",
+      "grade": "G3"
+    }
+  ],
+  "generatedAt": "2026-12-23",
+  "sourcePolicy": "Public 저장소 배포 전제. 개인 이름·학교명·연락처 없음. 인물은 민수·영희·지우·서준 같은 일반 가명만 사용. 외부 교재·EBS 원문 없음. template=계산식 생성, ai_inspired=교육과정 단원·유형을 참고해 새로 창작한 생활 문장제.",
+  "gradingPolicy": {
+    "appliesTo": "unit_split",
+    "allowEquivalentCarry": false,
+    "carryHint": true,
+    "trimLeadingZeros": true,
+    "allBlankAction": "block",
+    "singleBlankAsZero": true,
+    "rangeRules": [
+      {
+        "key": "분",
+        "min": 0,
+        "maxExclusive": 60
+      },
+      {
+        "key": "cm",
+        "min": 0,
+        "maxExclusive": 100
+      },
+      {
+        "key": "g",
+        "min": 0,
+        "maxExclusive": 1000
+      },
+      {
+        "key": "mL",
+        "min": 0,
+        "maxExclusive": 1000
+      }
+    ],
+    "notes": "unit_split 은 표준 정규형만 정답으로 인정한다. 예: [ ]시간 [ ]분 에 1, 90 은 오답이며(allowEquivalentCarry=false) 오답 처리 전에 단위 환산 힌트를 띄운다(carryHint=true). 칸 값 \"05\" 는 앞자리 0을 지워 5로 읽고(trimLeadingZeros=true), 한 칸만 비면 0으로 보며(singleBlankAsZero=true), 모든 칸이 비어 있으면 제출을 막는다(allBlankAction=\"block\")."
+  },
+  "questions": [
+    {
+      "id": "math-g2-01-001",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "234 + 152를 계산한 값은 얼마일까요?",
+      "choices": [
+        "376",
+        "386",
+        "286",
+        "396"
+      ],
+      "answer": "386",
+      "solutionSteps": [
+        "백의 자리: 200 + 100 = 300",
+        "십의 자리: 30 + 50 = 80",
+        "일의 자리: 4 + 2 = 6",
+        "300 + 80 + 6 = 386 → 답: 386"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 세 자리 수의 덧셈(받아올림 없음)"
+    },
+    {
+      "id": "math-g2-01-002",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "786 - 243을 계산한 값은 얼마일까요?",
+      "choices": [
+        "543",
+        "533",
+        "643",
+        "553"
+      ],
+      "answer": "543",
+      "solutionSteps": [
+        "백의 자리: 700 - 200 = 500",
+        "십의 자리: 80 - 40 = 40",
+        "일의 자리: 6 - 3 = 3",
+        "500 + 40 + 3 = 543 → 답: 543"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 세 자리 수의 뺄셈(받아내림 없음)"
+    },
+    {
+      "id": "math-g2-01-003",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "3 × 6은 얼마일까요?",
+      "choices": [
+        "18",
+        "15",
+        "21",
+        "12"
+      ],
+      "answer": "18",
+      "solutionSteps": [
+        "3을 6번 더하면 3 + 3 + 3 + 3 + 3 + 3 = 18",
+        "따라서 3 × 6 = 18 → 답: 18"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 곱셈구구 - 3단"
+    },
+    {
+      "id": "math-g2-01-004",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "choice",
+      "prompt": "종이 한 장을 똑같이 4조각으로 나누었습니다. 그중 1조각은 전체의 얼마일까요?",
+      "choices": [
+        "1/4",
+        "1/3",
+        "2/4",
+        "4/1"
+      ],
+      "answer": "1/4",
+      "solutionSteps": [
+        "전체를 똑같이 4로 나누었으므로 분모는 4입니다.",
+        "그중 1조각이므로 분자는 1입니다.",
+        "분수로 나타내면 1/4 → 답: 1/4"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 분수 - 똑같이 나눈 것 중 한 부분"
+    },
+    {
+      "id": "math-g2-01-005",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "choice",
+      "prompt": "1kg은 몇 g일까요?",
+      "choices": [
+        "1000",
+        "100",
+        "10",
+        "10000"
+      ],
+      "answer": "1000",
+      "solutionSteps": [
+        "1kg은 1000g과 같습니다.",
+        "따라서 1kg = 1000g → 답: 1000"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 무게 - kg과 g의 관계"
+    },
+    {
+      "id": "math-g2-01-006",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "short",
+      "prompt": "468 + 215를 계산하세요.",
+      "answer": "683",
+      "solutionSteps": [
+        "백의 자리: 400 + 200 = 600",
+        "십의 자리: 60 + 10 = 70",
+        "일의 자리: 8 + 5 = 13",
+        "600 + 70 + 13 = 683 → 답: 683"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 세 자리 수의 덧셈"
+    },
+    {
+      "id": "math-g2-01-007",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "5 × 7을 계산하세요.",
+      "answer": "35",
+      "solutionSteps": [
+        "5를 7번 더하면 5 + 5 + 5 + 5 + 5 + 5 + 5 = 35",
+        "따라서 5 × 7 = 35 → 답: 35"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 곱셈구구 - 5단"
+    },
+    {
+      "id": "math-g2-01-008",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "12 ÷ 3을 계산하세요.",
+      "answer": "4",
+      "solutionSteps": [
+        "3 × 4 = 12이므로 12를 3으로 나누면 4입니다.",
+        "따라서 12 ÷ 3 = 4 → 답: 4"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 나눗셈 - 곱셈구구를 이용한 나눗셈"
+    },
+    {
+      "id": "math-g2-01-009",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "규칙 찾기",
+      "kind": "short",
+      "prompt": "3, 6, 9, 12, □에서 □에 들어갈 수는 얼마일까요?",
+      "answer": "15",
+      "solutionSteps": [
+        "앞의 수에 3을 더하면 다음 수가 됩니다.",
+        "12 + 3 = 15",
+        "따라서 □ = 15 → 답: 15"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 규칙 찾기 - 일정하게 더해지는 규칙"
+    },
+    {
+      "id": "math-g2-01-010",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "short",
+      "prompt": "1시간은 몇 분일까요?",
+      "answer": "60",
+      "solutionSteps": [
+        "1시간은 60분과 같습니다.",
+        "따라서 1시간 = 60분 → 답: 60"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 시각과 시간 - 시간과 분의 관계"
+    },
+    {
+      "id": "math-g2-01-011",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "choice",
+      "prompt": "지우는 오후 2시 10분에 숙제를 시작해서 오후 2시 40분에 숙제를 끝냈습니다. 숙제를 하는 데 몇 분이 걸렸을까요?",
+      "choices": [
+        "30",
+        "20",
+        "40",
+        "50"
+      ],
+      "answer": "30",
+      "solutionSteps": [
+        "오후 2시 10분에서 오후 2시 40분까지는 분침이 30칸 움직였습니다.",
+        "40 - 10 = 30분입니다.",
+        "따라서 숙제를 하는 데 30분이 걸렸습니다 → 답: 30"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 같은 시 안에서의 경과 시간 문장제"
+    },
+    {
+      "id": "math-g2-01-012",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "choice",
+      "prompt": "민수의 연필은 15cm, 영희의 연필은 9cm입니다. 두 연필의 길이의 차는 몇 cm일까요?",
+      "choices": [
+        "6",
+        "5",
+        "7",
+        "24"
+      ],
+      "answer": "6",
+      "solutionSteps": [
+        "긴 연필의 길이에서 짧은 연필의 길이를 뺍니다.",
+        "15 - 9 = 6",
+        "따라서 두 연필의 길이 차는 6cm → 답: 6"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 길이 - cm 단위 길이의 차"
+    },
+    {
+      "id": "math-g2-01-013",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "choice",
+      "prompt": "우유 한 팩에 200mL씩 들어 있습니다. 5팩에 들어 있는 우유는 모두 몇 mL일까요?",
+      "choices": [
+        "1000",
+        "700",
+        "250",
+        "10000"
+      ],
+      "answer": "1000",
+      "solutionSteps": [
+        "한 팩에 200mL씩 5팩이므로 200을 5번 더합니다.",
+        "200 × 5 = 1000",
+        "따라서 모두 1000mL → 답: 1000"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 들이 - mL 단위 같은 양의 반복"
+    },
+    {
+      "id": "math-g2-01-014",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "한 봉지에 사과가 4개씩 들어 있습니다. 5봉지에 사과는 모두 몇 개일까요?",
+      "answer": "20",
+      "solutionSteps": [
+        "4개씩 5봉지이므로 4 × 5를 계산합니다.",
+        "4 × 5 = 20",
+        "따라서 사과는 모두 20개 → 답: 20"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 곱셈구구 - 같은 수씩 묶음 문장제"
+    },
+    {
+      "id": "math-g2-01-015",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "사탕 18개를 3명에게 똑같이 나누어 주면 한 사람은 몇 개씩 받을까요?",
+      "answer": "6",
+      "solutionSteps": [
+        "18개를 3명이 똑같이 나누므로 18 ÷ 3을 계산합니다.",
+        "3 × 6 = 18이므로 18 ÷ 3 = 6",
+        "따라서 한 사람은 6개씩 받습니다 → 답: 6"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 나눗셈 - 똑같이 나누기 문장제"
+    },
+    {
+      "id": "math-g2-01-016",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "영희가 어제 저녁 7시 30분에 잠들어 오늘 아침 7시에 일어났습니다. 몇 시간 몇 분 잤을까요?",
+      "answer": "11시간 30분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "11"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "30"
+        }
+      ],
+      "solutionSteps": [
+        "저녁 7시 30분부터 밤 12시까지는 4시간 30분입니다.",
+        "밤 12시부터 아침 7시까지는 7시간입니다.",
+        "4시간 30분 + 7시간 = 11시간 30분 → 답: 11시간 30분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 저녁에서 다음 날 아침까지의 경과 시간"
+    },
+    {
+      "id": "math-g2-01-017",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "민수는 끈을 1m 20cm, 영희는 95cm 이어 붙였습니다. 이어 붙인 끈은 모두 몇 m 몇 cm일까요?",
+      "answer": "2m 15cm",
+      "unitFields": [
+        {
+          "key": "m",
+          "label": "m",
+          "answer": "2"
+        },
+        {
+          "key": "cm",
+          "label": "cm",
+          "answer": "15"
+        }
+      ],
+      "solutionSteps": [
+        "1m 20cm를 cm로 바꾸면 100 + 20 = 120cm입니다.",
+        "120cm + 95cm = 215cm입니다.",
+        "215cm는 2m 15cm입니다. → 답: 2m 15cm"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 길이 - m와 cm를 합치고 바꾸기"
+    },
+    {
+      "id": "math-g2-01-018",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "지우가 주스 1L 200mL를 마시고, 서준이가 600mL를 마셨습니다. 두 사람이 마신 주스는 모두 몇 L 몇 mL일까요?",
+      "answer": "1L 800mL",
+      "unitFields": [
+        {
+          "key": "L",
+          "label": "L",
+          "answer": "1"
+        },
+        {
+          "key": "mL",
+          "label": "mL",
+          "answer": "800"
+        }
+      ],
+      "solutionSteps": [
+        "1L 200mL를 mL로 바꾸면 1000 + 200 = 1200mL입니다.",
+        "1200mL + 600mL = 1800mL입니다.",
+        "1800mL는 1L 800mL입니다. → 답: 1L 800mL"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 들이 - L와 mL를 합치고 바꾸기"
+    },
+    {
+      "id": "math-g2-01-019",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "쌀 한 봉지가 1kg 500g입니다. 여기에 700g을 더 넣으면 모두 몇 kg 몇 g일까요?",
+      "answer": "2kg 200g",
+      "unitFields": [
+        {
+          "key": "kg",
+          "label": "kg",
+          "answer": "2"
+        },
+        {
+          "key": "g",
+          "label": "g",
+          "answer": "200"
+        }
+      ],
+      "solutionSteps": [
+        "1kg 500g을 g으로 바꾸면 1000 + 500 = 1500g입니다.",
+        "1500g + 700g = 2200g입니다.",
+        "2200g은 2kg 200g입니다. → 답: 2kg 200g"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 무게 - kg와 g를 합치고 바꾸기"
+    },
+    {
+      "id": "math-g2-01-020",
+      "packId": "pack-math-g2-01",
+      "level": 1,
+      "grade": 2,
+      "difficulty": 2,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "서준이는 오후 4시 50분부터 오후 6시 20분까지 피아노를 쳤습니다. 피아노를 친 시간은 몇 시간 몇 분일까요?",
+      "answer": "1시간 30분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "1"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "30"
+        }
+      ],
+      "solutionSteps": [
+        "오후 4시 50분부터 오후 5시까지는 10분입니다.",
+        "오후 5시부터 오후 6시 20분까지는 1시간 20분입니다.",
+        "10분 + 1시간 20분 = 1시간 30분 → 답: 1시간 30분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 시를 넘어가는 경과 시간"
+    },
+    {
+      "id": "math-g2-01-021",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "476 + 258을 계산한 값은 얼마일까요?",
+      "choices": [
+        "634",
+        "734",
+        "724",
+        "744"
+      ],
+      "answer": "734",
+      "solutionSteps": [
+        "일의 자리: 6 + 8 = 14, 4를 쓰고 십의 자리로 1을 올립니다.",
+        "십의 자리: 7 + 5 + 1 = 13, 3을 쓰고 백의 자리로 1을 올립니다.",
+        "백의 자리: 4 + 2 + 1 = 7",
+        "따라서 476 + 258 = 734 → 답: 734"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 세 자리 수의 덧셈(받아올림 있음)"
+    },
+    {
+      "id": "math-g2-01-022",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "6 × 8은 얼마일까요?",
+      "choices": [
+        "42",
+        "48",
+        "54",
+        "56"
+      ],
+      "answer": "48",
+      "solutionSteps": [
+        "6을 8번 더한 값은 48입니다.",
+        "6 × 8 = 48 → 답: 48"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 곱셈구구 - 6단"
+    },
+    {
+      "id": "math-g2-01-023",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "7 × 9는 얼마일까요?",
+      "choices": [
+        "56",
+        "72",
+        "63",
+        "64"
+      ],
+      "answer": "63",
+      "solutionSteps": [
+        "7을 9번 더한 값은 63입니다.",
+        "7 × 9 = 63 → 답: 63"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 곱셈구구 - 7단"
+    },
+    {
+      "id": "math-g2-01-024",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "choice",
+      "prompt": "35 ÷ 5를 계산한 값은 얼마일까요?",
+      "choices": [
+        "6",
+        "7",
+        "8",
+        "5"
+      ],
+      "answer": "7",
+      "solutionSteps": [
+        "5 × 7 = 35이므로 35 ÷ 5 = 7입니다.",
+        "따라서 35 ÷ 5 = 7 → 답: 7"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 나눗셈 - 곱셈구구를 이용한 나눗셈"
+    },
+    {
+      "id": "math-g2-01-025",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "규칙 찾기",
+      "kind": "choice",
+      "prompt": "1, 4, 7, 10, □에서 □에 들어갈 수는 얼마일까요?",
+      "choices": [
+        "12",
+        "13",
+        "14",
+        "11"
+      ],
+      "answer": "13",
+      "solutionSteps": [
+        "앞의 수에 3을 더하면 다음 수가 됩니다.",
+        "10 + 3 = 13",
+        "따라서 □ = 13 → 답: 13"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 규칙 찾기 - 일정하게 더해지는 규칙"
+    },
+    {
+      "id": "math-g2-01-026",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "short",
+      "prompt": "803 - 467을 계산하세요.",
+      "answer": "336",
+      "solutionSteps": [
+        "일의 자리: 3에서 7을 뺄 수 없으므로 십의 자리를 빌려 13 - 7 = 6입니다.",
+        "십의 자리는 0이어서 백의 자리를 빌려 9가 되고, 9 - 6 = 3입니다.",
+        "백의 자리: 7 - 4 = 3입니다.",
+        "따라서 803 - 467 = 336 → 답: 336"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 받아내림이 두 번 있는 뺄셈"
+    },
+    {
+      "id": "math-g2-01-027",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "9 × 4를 계산하세요.",
+      "answer": "36",
+      "solutionSteps": [
+        "9를 4번 더하면 36입니다.",
+        "9 × 4 = 36 → 답: 36"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 곱셈구구 - 9단"
+    },
+    {
+      "id": "math-g2-01-028",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "short",
+      "prompt": "2m 30cm는 몇 cm일까요?",
+      "answer": "230",
+      "solutionSteps": [
+        "1m는 100cm입니다.",
+        "2m는 200cm이고, 200 + 30 = 230cm입니다.",
+        "따라서 2m 30cm = 230cm → 답: 230"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 길이 - m를 cm로 바꾸기"
+    },
+    {
+      "id": "math-g2-01-029",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "short",
+      "prompt": "분모가 4이고 분자가 3인 분수를 분수 꼴로 쓰세요.",
+      "answer": "3/4",
+      "solutionSteps": [
+        "분모는 아래에 쓰는 수이므로 4입니다.",
+        "분자는 위에 쓰는 수이므로 3입니다.",
+        "따라서 분수는 3/4 → 답: 3/4"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 분수 - 분자와 분모의 뜻"
+    },
+    {
+      "id": "math-g2-01-030",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "short",
+      "prompt": "3kg은 몇 g일까요?",
+      "answer": "3000",
+      "solutionSteps": [
+        "1kg은 1000g입니다.",
+        "1000 × 3 = 3000",
+        "따라서 3kg = 3000g → 답: 3000"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 무게 - kg을 g으로 바꾸기"
+    },
+    {
+      "id": "math-g2-01-031",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "choice",
+      "prompt": "민수는 오후 1시 25분부터 오후 3시 10분까지 축구를 했습니다. 축구를 하고 있던 시간은 모두 몇 분일까요?",
+      "choices": [
+        "95",
+        "105",
+        "85",
+        "115"
+      ],
+      "answer": "105",
+      "solutionSteps": [
+        "오후 1시 25분부터 오후 2시 25분까지는 60분입니다.",
+        "오후 2시 25분부터 오후 3시 10분까지는 45분입니다.",
+        "60 + 45 = 105분입니다. → 답: 105"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 분으로 나타내는 경과 시간 문장제"
+    },
+    {
+      "id": "math-g2-01-032",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "choice",
+      "prompt": "한 변의 길이가 8cm인 정사각형 모양 종이의 네 변의 길이를 모두 더하면 몇 cm일까요?",
+      "choices": [
+        "32",
+        "24",
+        "16",
+        "36"
+      ],
+      "answer": "32",
+      "solutionSteps": [
+        "정사각형은 길이가 같은 네 변이 있습니다.",
+        "8cm인 변이 4개이므로 8 × 4를 계산합니다.",
+        "8 × 4 = 32 → 답: 32"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 길이·곱셈구구 - 같은 길이의 반복 문장제"
+    },
+    {
+      "id": "math-g2-01-033",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "choice",
+      "prompt": "피자 한 판을 똑같이 8조각으로 나누었습니다. 그중 3조각을 먹었다면, 먹은 피자는 전체의 얼마일까요?",
+      "choices": [
+        "3/8",
+        "5/8",
+        "1/8",
+        "8/3"
+      ],
+      "answer": "3/8",
+      "solutionSteps": [
+        "전체를 8조각으로 나누었으므로 분모는 8입니다.",
+        "그중 3조각을 먹었으므로 분자는 3입니다.",
+        "따라서 전체의 3/8을 먹었습니다. → 답: 3/8"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 분수 - 전체와 부분의 관계 문장제"
+    },
+    {
+      "id": "math-g2-01-034",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "short",
+      "prompt": "영희는 용돈 500원을 받아서 235원짜리 공책을 샀습니다. 남은 돈은 몇 원일까요?",
+      "answer": "265",
+      "solutionSteps": [
+        "받은 돈에서 쓴 돈을 뺍니다.",
+        "500 - 235 = 265",
+        "따라서 남은 돈은 265원 → 답: 265"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 받아내림이 있는 뺄셈 실생활"
+    },
+    {
+      "id": "math-g2-01-035",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "지우는 사탕 24개를 자기와 친구 3명, 모두 4명에게 똑같이 나누었습니다. 한 사람은 몇 개씩 받을까요?",
+      "answer": "6",
+      "solutionSteps": [
+        "모두 4명에게 똑같이 나누므로 24 ÷ 4를 계산합니다.",
+        "4 × 6 = 24이므로 24 ÷ 4 = 6입니다.",
+        "따라서 한 사람은 6개씩 받습니다 → 답: 6"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 나눗셈 - 똑같이 나누기 응용 문장제"
+    },
+    {
+      "id": "math-g2-01-036",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "서준이는 오후 1시 40분에 집을 나서서 오후 3시 5분에 도서관에 도착했습니다. 길에서 걸린 시간은 몇 시간 몇 분일까요?",
+      "answer": "1시간 25분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "1"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "25"
+        }
+      ],
+      "solutionSteps": [
+        "오후 1시 40분부터 오후 2시까지는 20분입니다.",
+        "오후 2시부터 오후 3시 5분까지는 1시간 5분입니다.",
+        "20분 + 1시간 5분 = 1시간 25분 → 답: 1시간 25분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 시를 넘는 경과 시간 문장제"
+    },
+    {
+      "id": "math-g2-01-037",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "영희는 오전 8시 20분부터 오전 11시 10분까지 놀이터에서 놀았습니다. 논 시간은 몇 시간 몇 분일까요?",
+      "answer": "2시간 50분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "2"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "50"
+        }
+      ],
+      "solutionSteps": [
+        "오전 8시 20분부터 오전 10시 20분까지는 2시간입니다.",
+        "오전 10시 20분부터 오전 11시 10분까지는 50분입니다.",
+        "2시간 + 50분 = 2시간 50분 → 답: 2시간 50분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 두 시각 사이의 경과 시간"
+    },
+    {
+      "id": "math-g2-01-038",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "가방에 달린 끈의 길이가 2m 40cm입니다. 여기서 80cm를 잘라 냈습니다. 남은 끈은 몇 m 몇 cm일까요?",
+      "answer": "1m 60cm",
+      "unitFields": [
+        {
+          "key": "m",
+          "label": "m",
+          "answer": "1"
+        },
+        {
+          "key": "cm",
+          "label": "cm",
+          "answer": "60"
+        }
+      ],
+      "solutionSteps": [
+        "2m 40cm를 cm로 바꾸면 200 + 40 = 240cm입니다.",
+        "240 - 80 = 160cm입니다.",
+        "160cm는 1m 60cm입니다. → 답: 1m 60cm"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 길이 - m와 cm 단위 뺄셈"
+    },
+    {
+      "id": "math-g2-01-039",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "수박 한 개의 무게는 3kg 400g입니다. 접시에 올리기 위해 500g을 덜어 냈습니다. 남은 수박의 무게는 몇 kg 몇 g일까요?",
+      "answer": "2kg 900g",
+      "unitFields": [
+        {
+          "key": "kg",
+          "label": "kg",
+          "answer": "2"
+        },
+        {
+          "key": "g",
+          "label": "g",
+          "answer": "900"
+        }
+      ],
+      "solutionSteps": [
+        "3kg 400g을 g으로 바꾸면 3000 + 400 = 3400g입니다.",
+        "3400 - 500 = 2900g입니다.",
+        "2900g은 2kg 900g입니다. → 답: 2kg 900g"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 무게 - kg와 g 단위 뺄셈"
+    },
+    {
+      "id": "math-g2-01-040",
+      "packId": "pack-math-g2-01",
+      "level": 2,
+      "grade": 2,
+      "difficulty": 4,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "민수는 단추 두 개를 이어 붙였습니다. 한 단추는 2cm 6mm, 다른 단추는 3cm 7mm입니다. 이어 붙인 길이는 모두 몇 cm 몇 mm일까요?",
+      "answer": "6cm 3mm",
+      "unitFields": [
+        {
+          "key": "cm",
+          "label": "cm",
+          "answer": "6"
+        },
+        {
+          "key": "mm",
+          "label": "mm",
+          "answer": "3"
+        }
+      ],
+      "solutionSteps": [
+        "2cm 6mm는 20 + 6 = 26mm입니다.",
+        "3cm 7mm는 30 + 7 = 37mm입니다.",
+        "26 + 37 = 63mm이고, 63mm는 6cm 3mm입니다. → 답: 6cm 3mm"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 길이 - cm와 mm 단위 합치기"
+    },
+    {
+      "id": "math-g2-01-041",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "645 + 287을 계산한 값은 얼마일까요?",
+      "choices": [
+        "832",
+        "932",
+        "922",
+        "942"
+      ],
+      "answer": "932",
+      "solutionSteps": [
+        "일의 자리: 5 + 7 = 12, 2를 쓰고 1을 올립니다.",
+        "십의 자리: 4 + 8 + 1 = 13, 3을 쓰고 1을 올립니다.",
+        "백의 자리: 6 + 2 + 1 = 9",
+        "따라서 645 + 287 = 932 → 답: 932"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 세 자리 수의 덧셈 심화"
+    },
+    {
+      "id": "math-g2-01-042",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "23 × 3을 계산한 값은 얼마일까요?",
+      "choices": [
+        "63",
+        "69",
+        "66",
+        "79"
+      ],
+      "answer": "69",
+      "solutionSteps": [
+        "23을 3번 더하면 23 + 23 + 23 = 69입니다.",
+        "따라서 23 × 3 = 69 → 답: 69"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수) 진입"
+    },
+    {
+      "id": "math-g2-01-043",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "choice",
+      "prompt": "47을 6으로 나누었을 때 몫은 얼마일까요?",
+      "choices": [
+        "6",
+        "7",
+        "8",
+        "5"
+      ],
+      "answer": "7",
+      "solutionSteps": [
+        "6에 7을 곱하면 42이고, 6에 8을 곱하면 48이므로 47은 7번까지 들어갑니다.",
+        "몫은 7입니다. → 답: 7"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 나눗셈 - 몫 구하기"
+    },
+    {
+      "id": "math-g2-01-044",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "choice",
+      "prompt": "1시간 45분과 2시간 30분을 모두 분으로 나타내면 몇 분일까요?",
+      "choices": [
+        "235",
+        "245",
+        "255",
+        "415"
+      ],
+      "answer": "255",
+      "solutionSteps": [
+        "1시간 45분 = 60 + 45 = 105분입니다.",
+        "2시간 30분 = 120 + 30 = 150분입니다.",
+        "105 + 150 = 255분입니다. → 답: 255"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 시각과 시간 - 시간을 분으로 바꾸어 더하기"
+    },
+    {
+      "id": "math-g2-01-045",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "choice",
+      "prompt": "다음 중 진분수는 어느 것일까요?",
+      "choices": [
+        "3/5",
+        "5/3",
+        "4/4",
+        "7/2"
+      ],
+      "answer": "3/5",
+      "solutionSteps": [
+        "진분수는 분자가 분모보다 작은 분수입니다.",
+        "3/5은 분자 3이 분모 5보다 작습니다.",
+        "따라서 진분수는 3/5 → 답: 3/5"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 분수 - 진분수의 뜻"
+    },
+    {
+      "id": "math-g2-01-046",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "12 × 4를 계산하세요.",
+      "answer": "48",
+      "solutionSteps": [
+        "12를 4번 더하면 12 + 12 + 12 + 12 = 48입니다.",
+        "12 × 4 = 48 → 답: 48"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수)"
+    },
+    {
+      "id": "math-g2-01-047",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "66 ÷ 7의 나머지는 얼마일까요?",
+      "answer": "3",
+      "solutionSteps": [
+        "66 = 7 × 9 + 3입니다.",
+        "따라서 나머지는 3 → 답: 3"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 나눗셈 - 나머지 구하기"
+    },
+    {
+      "id": "math-g2-01-048",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "short",
+      "prompt": "4km 500m는 몇 m일까요?",
+      "answer": "4500",
+      "solutionSteps": [
+        "1km는 1000m입니다.",
+        "4km는 4000m이고, 4000 + 500 = 4500m입니다.",
+        "따라서 4km 500m = 4500m → 답: 4500"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 길이 - km를 m로 바꾸기"
+    },
+    {
+      "id": "math-g2-01-049",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "short",
+      "prompt": "5kg 250g은 몇 g일까요?",
+      "answer": "5250",
+      "solutionSteps": [
+        "1kg은 1000g입니다.",
+        "5kg은 5000g이고, 5000 + 250 = 5250g입니다.",
+        "따라서 5kg 250g = 5250g → 답: 5250"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 무게 - kg와 g을 g으로 바꾸기"
+    },
+    {
+      "id": "math-g2-01-050",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "규칙 찾기",
+      "kind": "short",
+      "prompt": "2, 5, 11, 23, □에서 □에 들어갈 수는 얼마일까요?",
+      "answer": "47",
+      "solutionSteps": [
+        "2 × 2 + 1 = 5, 5 × 2 + 1 = 11, 11 × 2 + 1 = 23입니다.",
+        "23 × 2 + 1 = 47",
+        "따라서 □ = 47 → 답: 47"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초2 규칙 찾기 - 두 배 하고 1 더하기 규칙"
+    },
+    {
+      "id": "math-g2-01-051",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "도서관에 책이 428권 있었습니다. 오늘 275권을 새로 들여왔습니다. 지금 도서관에 있는 책은 모두 몇 권일까요?",
+      "choices": [
+        "693",
+        "703",
+        "713",
+        "603"
+      ],
+      "answer": "703",
+      "solutionSteps": [
+        "428 + 275를 계산합니다.",
+        "일의 자리 8 + 5 = 13(1 올림), 십의 자리 2 + 7 + 1 = 10(1 올림), 백의 자리 4 + 2 + 1 = 7입니다.",
+        "따라서 428 + 275 = 703 → 답: 703"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 덧셈과 뺄셈 - 받아올림 두 번이 있는 실생활 문장제"
+    },
+    {
+      "id": "math-g2-01-052",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "한 상자에 음료수가 12캔씩 들어 있습니다. 5상자에 들어 있는 음료수는 모두 몇 캔일까요?",
+      "choices": [
+        "55",
+        "60",
+        "65",
+        "50"
+      ],
+      "answer": "60",
+      "solutionSteps": [
+        "12캔씩 5상자이므로 12 × 5를 계산합니다.",
+        "12 × 5 = 60",
+        "따라서 모두 60캔 → 답: 60"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수) 문장제"
+    },
+    {
+      "id": "math-g2-01-053",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "choice",
+      "prompt": "초콜릿 한 개를 똑같이 7조각으로 나누었습니다. 3조각을 먹었다면 남은 초콜릿은 전체의 얼마일까요?",
+      "choices": [
+        "4/7",
+        "3/7",
+        "7/4",
+        "1/7"
+      ],
+      "answer": "4/7",
+      "solutionSteps": [
+        "전체 7조각 중 3조각을 먹었으므로 남은 것은 7 - 3 = 4조각입니다.",
+        "전체를 7로 나눈 것 중 4조각이므로 4/7입니다.",
+        "따라서 남은 초콜릿은 전체의 4/7 → 답: 4/7"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 분수 - 남은 부분을 분수로 나타내기"
+    },
+    {
+      "id": "math-g2-01-054",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "short",
+      "prompt": "지우는 오후 9시에 잠이 들어 다음 날 오전 6시에 일어났습니다. 몇 시간 잤을까요?",
+      "answer": "9",
+      "solutionSteps": [
+        "오후 9시부터 밤 12시까지는 3시간입니다.",
+        "밤 12시부터 오전 6시까지는 6시간입니다.",
+        "3 + 6 = 9시간입니다. → 답: 9"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 시각과 시간 - 밤에서 아침까지의 경과 시간 문장제"
+    },
+    {
+      "id": "math-g2-01-055",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "short",
+      "prompt": "텀블러에 물이 2L 300mL 담겨 있었습니다. 그중 900mL를 마셨습니다. 남은 물은 몇 mL일까요?",
+      "answer": "1400",
+      "solutionSteps": [
+        "2L 300mL를 mL로 바꾸면 2000 + 300 = 2300mL입니다.",
+        "2300 - 900 = 1400mL입니다.",
+        "따라서 남은 물은 1400mL → 답: 1400"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초2 들이 - L와 mL를 mL 단위로 바꾸어 빼기 문장제"
+    },
+    {
+      "id": "math-g2-01-056",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "민수는 밤 10시 50분부터 다음 날 아침 1시 20분까지 비행기를 타고 갔습니다. 비행기를 탄 시간은 몇 시간 몇 분일까요?",
+      "answer": "2시간 30분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "2"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "30"
+        }
+      ],
+      "solutionSteps": [
+        "밤 10시 50분부터 밤 12시까지는 1시간 10분입니다.",
+        "밤 12시부터 아침 1시 20분까지는 1시간 20분입니다.",
+        "1시간 10분 + 1시간 20분 = 2시간 30분 → 답: 2시간 30분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 시각과 시간 - 자정을 넘는 경과 시간"
+    },
+    {
+      "id": "math-g2-01-057",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "영희는 오후 11시 30분에 숙제를 시작해 다음 날 오전 1시 10분에 끝냈습니다. 숙제를 한 시간은 몇 시간 몇 분일까요?",
+      "answer": "1시간 40분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "1"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "40"
+        }
+      ],
+      "solutionSteps": [
+        "오후 11시 30분부터 밤 12시까지는 30분입니다.",
+        "밤 12시부터 오전 1시 10분까지는 1시간 10분입니다.",
+        "30분 + 1시간 10분 = 1시간 40분 → 답: 1시간 40분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 시각과 시간 - 자정을 넘는 경과 시간 응용"
+    },
+    {
+      "id": "math-g2-01-058",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "도서관에서 학교까지의 거리는 2km 300m이고, 학교에서 집까지의 거리는 1km 850m입니다. 도서관에서 학교를 거쳐 집까지의 거리는 모두 몇 km 몇 m일까요?",
+      "answer": "4km 150m",
+      "unitFields": [
+        {
+          "key": "km",
+          "label": "km",
+          "answer": "4"
+        },
+        {
+          "key": "m",
+          "label": "m",
+          "answer": "150"
+        }
+      ],
+      "solutionSteps": [
+        "2km 300m = 2300m, 1km 850m = 1850m입니다.",
+        "2300 + 1850 = 4150m입니다.",
+        "4150m는 4km 150m입니다. → 답: 4km 150m"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 길이 - km와 m 단위 합치기"
+    },
+    {
+      "id": "math-g2-01-059",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "주스통에 주스가 3L 200mL 있었습니다. 오늘 1L 700mL를 마셨습니다. 남은 주스는 몇 L 몇 mL일까요?",
+      "answer": "1L 500mL",
+      "unitFields": [
+        {
+          "key": "L",
+          "label": "L",
+          "answer": "1"
+        },
+        {
+          "key": "mL",
+          "label": "mL",
+          "answer": "500"
+        }
+      ],
+      "solutionSteps": [
+        "3L 200mL = 3200mL, 1L 700mL = 1700mL입니다.",
+        "3200 - 1700 = 1500mL입니다.",
+        "1500mL는 1L 500mL입니다. → 답: 1L 500mL"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 들이 - L와 mL 단위 뺄셈"
+    },
+    {
+      "id": "math-g2-01-060",
+      "packId": "pack-math-g2-01",
+      "level": 3,
+      "grade": 2,
+      "difficulty": 6,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "밀가루 4kg 500g 중에서 2kg 800g을 사용했습니다. 남은 밀가루는 몇 kg 몇 g일까요?",
+      "answer": "1kg 700g",
+      "unitFields": [
+        {
+          "key": "kg",
+          "label": "kg",
+          "answer": "1"
+        },
+        {
+          "key": "g",
+          "label": "g",
+          "answer": "700"
+        }
+      ],
+      "solutionSteps": [
+        "4kg 500g = 4500g, 2kg 800g = 2800g입니다.",
+        "4500 - 2800 = 1700g입니다.",
+        "1700g은 1kg 700g입니다. → 답: 1kg 700g"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 무게 - kg와 g 단위 뺄셈"
+    },
+    {
+      "id": "math-g2-01-061",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "856 + 789를 계산한 값은 얼마일까요?",
+      "choices": [
+        "1545",
+        "1645",
+        "1635",
+        "1655"
+      ],
+      "answer": "1645",
+      "solutionSteps": [
+        "일의 자리: 6 + 9 = 15, 5를 쓰고 1을 올립니다.",
+        "십의 자리: 5 + 8 + 1 = 14, 4를 쓰고 1을 올립니다.",
+        "백의 자리: 8 + 7 + 1 = 16",
+        "따라서 856 + 789 = 1645 → 답: 1645"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 덧셈과 뺄셈 - 세 자리 수의 덧셈(천의 자리 올림)"
+    },
+    {
+      "id": "math-g2-01-062",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "24 × 3을 계산한 값은 얼마일까요?",
+      "choices": [
+        "62",
+        "72",
+        "78",
+        "64"
+      ],
+      "answer": "72",
+      "solutionSteps": [
+        "24를 3번 더하면 24 + 24 + 24 = 72입니다.",
+        "따라서 24 × 3 = 72 → 답: 72"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수)"
+    },
+    {
+      "id": "math-g2-01-063",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "choice",
+      "prompt": "84 ÷ 4를 계산한 값은 얼마일까요?",
+      "choices": [
+        "22",
+        "21",
+        "12",
+        "20"
+      ],
+      "answer": "21",
+      "solutionSteps": [
+        "4 × 20 = 80이고 남은 4는 4 × 1이므로 몫은 20 + 1 = 21입니다.",
+        "따라서 84 ÷ 4 = 21 → 답: 21"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 나눗셈 - (두 자리 수)÷(한 자리 수)"
+    },
+    {
+      "id": "math-g2-01-064",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "소수 기초",
+      "kind": "choice",
+      "prompt": "0.1이 7개인 수는 얼마일까요?",
+      "choices": [
+        "0.07",
+        "0.7",
+        "7",
+        "0.17"
+      ],
+      "answer": "0.7",
+      "solutionSteps": [
+        "0.1이 7개이면 0.1 × 7 = 0.7입니다.",
+        "따라서 0.1이 7개인 수는 0.7 → 답: 0.7"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 분수와 소수 - 소수 한 자리 수의 뜻"
+    },
+    {
+      "id": "math-g2-01-065",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "choice",
+      "prompt": "다음 중 가분수는 어느 것일까요?",
+      "choices": [
+        "3/5",
+        "1/2",
+        "7/4",
+        "5/8"
+      ],
+      "answer": "7/4",
+      "solutionSteps": [
+        "가분수는 분자가 분모와 같거나 분모보다 큰 분수입니다.",
+        "7/4은 분자 7이 분모 4보다 큽니다.",
+        "따라서 가분수는 7/4 → 답: 7/4"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 분수 - 가분수의 뜻"
+    },
+    {
+      "id": "math-g2-01-066",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "short",
+      "prompt": "904 - 578을 계산하세요.",
+      "answer": "326",
+      "solutionSteps": [
+        "일의 자리: 4에서 8을 뺄 수 없어 14 - 8 = 6입니다(십의 자리에서 빌림).",
+        "십의 자리는 0이어서 백의 자리를 빌려 9가 되고, 9 - 7 = 2입니다.",
+        "백의 자리: 8 - 5 = 3입니다.",
+        "따라서 904 - 578 = 326 → 답: 326"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 뺄셈 - 받아내림이 두 번 있는 뺄셈"
+    },
+    {
+      "id": "math-g2-01-067",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "43 × 3을 계산하세요.",
+      "answer": "129",
+      "solutionSteps": [
+        "40 × 3 = 120이고 3 × 3 = 9입니다.",
+        "120 + 9 = 129",
+        "따라서 43 × 3 = 129 → 답: 129"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수)"
+    },
+    {
+      "id": "math-g2-01-068",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "72 ÷ 6을 계산하세요.",
+      "answer": "12",
+      "solutionSteps": [
+        "6 × 10 = 60이고 72 - 60 = 12, 6 × 2 = 12이므로 몫은 10 + 2 = 12입니다.",
+        "따라서 72 ÷ 6 = 12 → 답: 12"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 나눗셈 - (두 자리 수)÷(한 자리 수)"
+    },
+    {
+      "id": "math-g2-01-069",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "소수 기초",
+      "kind": "short",
+      "prompt": "0.3 + 0.4를 계산하세요.",
+      "answer": "0.7",
+      "solutionSteps": [
+        "0.1이 3개와 0.1이 4개를 합하면 0.1이 7개입니다.",
+        "0.1 × 7 = 0.7",
+        "따라서 0.3 + 0.4 = 0.7 → 답: 0.7"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 소수 - 소수 한 자리 수의 덧셈"
+    },
+    {
+      "id": "math-g2-01-070",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "short",
+      "prompt": "3km 40m는 몇 m일까요?",
+      "answer": "3040",
+      "solutionSteps": [
+        "3km는 3000m입니다.",
+        "3000 + 40 = 3040m입니다.",
+        "따라서 3km 40m = 3040m → 답: 3040"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 길이 - km와 m를 m로 바꾸기"
+    },
+    {
+      "id": "math-g2-01-071",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "한 상자에 연필이 15자루씩 들어 있습니다. 4상자에 들어 있는 연필은 모두 몇 자루일까요?",
+      "choices": [
+        "55",
+        "60",
+        "65",
+        "75"
+      ],
+      "answer": "60",
+      "solutionSteps": [
+        "15자루씩 4상자이므로 15 × 4를 계산합니다.",
+        "15 × 4 = 60",
+        "따라서 모두 60자루 → 답: 60"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수) 문장제"
+    },
+    {
+      "id": "math-g2-01-072",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "choice",
+      "prompt": "사탕 96개를 6명에게 똑같이 나누어 주면 한 사람은 몇 개씩 받을까요?",
+      "choices": [
+        "15",
+        "16",
+        "17",
+        "14"
+      ],
+      "answer": "16",
+      "solutionSteps": [
+        "96 ÷ 6을 계산합니다.",
+        "6 × 10 = 60, 96 - 60 = 36, 6 × 6 = 36이므로 96 ÷ 6 = 16입니다.",
+        "따라서 한 사람은 16개씩 받습니다 → 답: 16"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 나눗셈 - (두 자리 수)÷(한 자리 수) 문장제"
+    },
+    {
+      "id": "math-g2-01-073",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "choice",
+      "prompt": "영화가 오후 2시 20분에 시작해서 오후 4시 5분에 끝났습니다. 영화를 본 시간은 몇 분일까요?",
+      "choices": [
+        "95",
+        "105",
+        "115",
+        "85"
+      ],
+      "answer": "105",
+      "solutionSteps": [
+        "오후 2시 20분부터 오후 3시 20분까지는 60분입니다.",
+        "오후 3시 20분부터 오후 4시 5분까지는 45분입니다.",
+        "60 + 45 = 105분입니다. → 답: 105"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 시각과 시간 - 경과 시간을 분으로 나타내기"
+    },
+    {
+      "id": "math-g2-01-074",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "지우는 하루에 영어 단어를 25개씩 3일 동안 외웠습니다. 외운 영어 단어는 모두 몇 개일까요?",
+      "answer": "75",
+      "solutionSteps": [
+        "25개씩 3일이므로 25 × 3을 계산합니다.",
+        "25 × 3 = 75",
+        "따라서 모두 75개 → 답: 75"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수) 문장제"
+    },
+    {
+      "id": "math-g2-01-075",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "short",
+      "prompt": "공책 350원짜리 2권과 지우개 200원짜리 1개를 샀습니다. 모두 얼마일까요?",
+      "answer": "900",
+      "solutionSteps": [
+        "공책 2권의 값은 350 × 2 = 700원입니다.",
+        "700 + 200 = 900원입니다.",
+        "따라서 모두 900원 → 답: 900"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 덧셈과 뺄셈 - 여러 번의 덧셈·곱셈 실생활"
+    },
+    {
+      "id": "math-g2-01-076",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "민수는 오전 9시 40분에 출발해서 오후 1시 15분에 도착했습니다. 걸린 시간은 몇 시간 몇 분일까요?",
+      "answer": "3시간 35분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "3"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "35"
+        }
+      ],
+      "solutionSteps": [
+        "오전 9시 40분부터 오전 10시까지는 20분입니다.",
+        "오전 10시부터 오후 1시 15분까지는 3시간 15분입니다.",
+        "20분 + 3시간 15분 = 3시간 35분 → 답: 3시간 35분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 시각과 시간 - 오전에서 오후로 이어지는 경과 시간"
+    },
+    {
+      "id": "math-g2-01-077",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "집에서 할머니 댁까지는 3km 600m입니다. 할머니 댁에서 시장까지는 1km 700m입니다. 집에서 시장까지 가는 길은 모두 몇 km 몇 m일까요?",
+      "answer": "5km 300m",
+      "unitFields": [
+        {
+          "key": "km",
+          "label": "km",
+          "answer": "5"
+        },
+        {
+          "key": "m",
+          "label": "m",
+          "answer": "300"
+        }
+      ],
+      "solutionSteps": [
+        "3km 600m = 3600m, 1km 700m = 1700m입니다.",
+        "3600 + 1700 = 5300m입니다.",
+        "5300m는 5km 300m입니다. → 답: 5km 300m"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 길이 - km와 m 단위 합치기 응용"
+    },
+    {
+      "id": "math-g2-01-078",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "상자에 담긴 사과의 무게는 5kg 200g입니다. 상자 무게가 800g일 때 사과만의 무게는 몇 kg 몇 g일까요?",
+      "answer": "4kg 400g",
+      "unitFields": [
+        {
+          "key": "kg",
+          "label": "kg",
+          "answer": "4"
+        },
+        {
+          "key": "g",
+          "label": "g",
+          "answer": "400"
+        }
+      ],
+      "solutionSteps": [
+        "5kg 200g을 g으로 바꾸면 5200g입니다.",
+        "5200 - 800 = 4400g입니다.",
+        "4400g은 4kg 400g입니다. → 답: 4kg 400g"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 무게 - kg와 g 단위 뺄셈 문장제"
+    },
+    {
+      "id": "math-g2-01-079",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "물통에 물이 4L 250mL 들어 있습니다. 여기에 2L 900mL를 더 부으면 물은 모두 몇 L 몇 mL일까요?",
+      "answer": "7L 150mL",
+      "unitFields": [
+        {
+          "key": "L",
+          "label": "L",
+          "answer": "7"
+        },
+        {
+          "key": "mL",
+          "label": "mL",
+          "answer": "150"
+        }
+      ],
+      "solutionSteps": [
+        "4L 250mL = 4250mL, 2L 900mL = 2900mL입니다.",
+        "4250 + 2900 = 7150mL입니다.",
+        "7150mL는 7L 150mL입니다. → 답: 7L 150mL"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 들이 - L와 mL 단위 합치기"
+    },
+    {
+      "id": "math-g2-01-080",
+      "packId": "pack-math-g2-01",
+      "level": 4,
+      "grade": 3,
+      "difficulty": 8,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "종이테이프 한 장의 길이는 8cm 4mm입니다. 3장을 이어 붙이면 모두 몇 cm 몇 mm일까요?",
+      "answer": "25cm 2mm",
+      "unitFields": [
+        {
+          "key": "cm",
+          "label": "cm",
+          "answer": "25"
+        },
+        {
+          "key": "mm",
+          "label": "mm",
+          "answer": "2"
+        }
+      ],
+      "solutionSteps": [
+        "8cm 4mm = 84mm입니다.",
+        "84 × 3 = 252mm입니다.",
+        "252mm는 25cm 2mm입니다. → 답: 25cm 2mm"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 길이 - cm와 mm 단위 곱셈 응용"
+    },
+    {
+      "id": "math-g2-01-081",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "678 + 589를 계산한 값은 얼마일까요?",
+      "choices": [
+        "1267",
+        "1167",
+        "1257",
+        "1277"
+      ],
+      "answer": "1267",
+      "solutionSteps": [
+        "일의 자리: 8 + 9 = 17, 7을 쓰고 1을 올립니다.",
+        "십의 자리: 7 + 8 + 1 = 16, 6을 쓰고 1을 올립니다.",
+        "백의 자리: 6 + 5 + 1 = 12",
+        "따라서 678 + 589 = 1267 → 답: 1267"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 덧셈과 뺄셈 - 세 자리 수의 덧셈 도전"
+    },
+    {
+      "id": "math-g2-01-082",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "27 × 6을 계산한 값은 얼마일까요?",
+      "choices": [
+        "152",
+        "162",
+        "172",
+        "164"
+      ],
+      "answer": "162",
+      "solutionSteps": [
+        "20 × 6 = 120, 7 × 6 = 42입니다.",
+        "120 + 42 = 162",
+        "따라서 27 × 6 = 162 → 답: 162"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수) 도전"
+    },
+    {
+      "id": "math-g2-01-083",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "choice",
+      "prompt": "95를 7로 나누었을 때 몫은 얼마일까요?",
+      "choices": [
+        "14",
+        "13",
+        "12",
+        "15"
+      ],
+      "answer": "13",
+      "solutionSteps": [
+        "7 × 13 = 91이고 7 × 14 = 98이므로 95는 13번까지 들어갑니다.",
+        "몫은 13입니다. → 답: 13"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 나눗셈 - (두 자리 수)÷(한 자리 수) 몫 구하기"
+    },
+    {
+      "id": "math-g2-01-084",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "소수 기초",
+      "kind": "choice",
+      "prompt": "0.8 - 0.3을 계산한 값은 얼마일까요?",
+      "choices": [
+        "0.6",
+        "0.5",
+        "0.4",
+        "0.11"
+      ],
+      "answer": "0.5",
+      "solutionSteps": [
+        "0.1이 8개에서 0.1이 3개를 빼면 0.1이 5개입니다.",
+        "0.1 × 5 = 0.5",
+        "따라서 0.8 - 0.3 = 0.5 → 답: 0.5"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 소수 - 소수 한 자리 수의 뺄셈"
+    },
+    {
+      "id": "math-g2-01-085",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "규칙 찾기",
+      "kind": "choice",
+      "prompt": "1, 3, 6, 10, 15, □에서 □에 들어갈 수는 얼마일까요?",
+      "choices": [
+        "20",
+        "21",
+        "22",
+        "18"
+      ],
+      "answer": "21",
+      "solutionSteps": [
+        "1에서 3은 2만큼, 3에서 6은 3만큼, 6에서 10은 4만큼, 10에서 15는 5만큼 커집니다.",
+        "더하는 수가 2, 3, 4, 5로 하나씩 커지므로 다음에는 6을 더합니다.",
+        "15 + 6 = 21 → 답: 21"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 규칙 찾기 - 늘어나는 수가 커지는 규칙"
+    },
+    {
+      "id": "math-g2-01-086",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "short",
+      "prompt": "3/7 + 2/7을 계산하세요. (분수로 쓰세요.)",
+      "answer": "5/7",
+      "solutionSteps": [
+        "분모가 같으므로 분자끼리 더합니다.",
+        "3 + 2 = 5이므로 3/7 + 2/7 = 5/7입니다.",
+        "답: 5/7"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 분수 - 같은 분모의 분수 덧셈"
+    },
+    {
+      "id": "math-g2-01-087",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "short",
+      "prompt": "48 × 5를 계산하세요.",
+      "answer": "240",
+      "solutionSteps": [
+        "40 × 5 = 200, 8 × 5 = 40입니다.",
+        "200 + 40 = 240",
+        "따라서 48 × 5 = 240 → 답: 240"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 곱셈 - (두 자리 수)×(한 자리 수) 도전"
+    },
+    {
+      "id": "math-g2-01-088",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "83 ÷ 5의 나머지는 얼마일까요?",
+      "answer": "3",
+      "solutionSteps": [
+        "83 = 5 × 16 + 3입니다.",
+        "따라서 나머지는 3 → 답: 3"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 나눗셈 - 나머지 구하기 도전"
+    },
+    {
+      "id": "math-g2-01-089",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "short",
+      "prompt": "2시간 45분은 몇 분일까요?",
+      "answer": "165",
+      "solutionSteps": [
+        "2시간 = 2 × 60 = 120분입니다.",
+        "120 + 45 = 165분입니다.",
+        "따라서 2시간 45분 = 165분 → 답: 165"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 시각과 시간 - 시간을 분으로 바꾸기"
+    },
+    {
+      "id": "math-g2-01-090",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "short",
+      "prompt": "7L 300mL에서 2L 800mL를 빼면 몇 mL일까요?",
+      "answer": "4500",
+      "solutionSteps": [
+        "7L 300mL = 7300mL입니다.",
+        "2L 800mL = 2800mL입니다.",
+        "7300 - 2800 = 4500mL → 답: 4500"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "template",
+      "source_note": "2022 개정 초3 들이 - L와 mL 단위 뺄셈"
+    },
+    {
+      "id": "math-g2-01-091",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "세 자리 수 덧셈·뺄셈",
+      "kind": "choice",
+      "prompt": "문구점에 공책이 520권 있었습니다. 오전에 238권을 팔고 오후에 167권을 더 팔았습니다. 남은 공책은 몇 권일까요?",
+      "choices": [
+        "115",
+        "125",
+        "105",
+        "135"
+      ],
+      "answer": "115",
+      "solutionSteps": [
+        "처음에 있던 책에서 오전에 판 238권을 뺍니다: 520 - 238 = 282권.",
+        "오후에 판 167권을 더 뺍니다: 282 - 167 = 115권.",
+        "따라서 남은 공책은 115권 → 답: 115"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 덧셈과 뺄셈 - 두 번 빼기의 실생활 문장제"
+    },
+    {
+      "id": "math-g2-01-092",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "곱셈구구",
+      "kind": "choice",
+      "prompt": "한 상자에 귤이 24개씩 들어 있습니다. 7상자를 샀는데 그중 30개를 먹었습니다. 남은 귤은 모두 몇 개일까요?",
+      "choices": [
+        "138",
+        "128",
+        "148",
+        "168"
+      ],
+      "answer": "138",
+      "solutionSteps": [
+        "귤의 전체 개수는 24 × 7 = 168개입니다.",
+        "먹은 30개를 빼면 168 - 30 = 138개입니다.",
+        "따라서 남은 귤은 138개 → 답: 138"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 곱셈 - 곱셈과 뺄셈이 섞인 문장제"
+    },
+    {
+      "id": "math-g2-01-093",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "분수 기초",
+      "kind": "choice",
+      "prompt": "케이크 한 개를 똑같이 8조각으로 잘랐습니다. 민수는 3조각, 영희는 2조각을 먹었습니다. 두 사람이 먹은 케이크는 전체의 얼마일까요?",
+      "choices": [
+        "4/8",
+        "5/8",
+        "6/8",
+        "3/8"
+      ],
+      "answer": "5/8",
+      "solutionSteps": [
+        "두 사람이 먹은 조각은 3 + 2 = 5조각입니다.",
+        "전체를 8조각으로 나눈 것 중 5조각이므로 5/8입니다.",
+        "따라서 전체의 5/8 → 답: 5/8"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 분수 - 같은 분모의 분수 합치기 문장제"
+    },
+    {
+      "id": "math-g2-01-094",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "나눗셈 기초",
+      "kind": "short",
+      "prompt": "학생 78명이 버스 6대에 똑같이 나누어 탔습니다. 버스 한 대에는 몇 명씩 탔을까요?",
+      "answer": "13",
+      "solutionSteps": [
+        "78 ÷ 6을 계산합니다.",
+        "6 × 10 = 60, 78 - 60 = 18, 6 × 3 = 18이므로 78 ÷ 6 = 13입니다.",
+        "따라서 버스 한 대에는 13명씩 탔습니다 → 답: 13"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 나눗셈 - (두 자리 수)÷(한 자리 수) 문장제"
+    },
+    {
+      "id": "math-g2-01-095",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "short",
+      "prompt": "하루에 물을 2L씩 마시면 일주일 동안 마시는 물은 모두 몇 L일까요?",
+      "answer": "14",
+      "solutionSteps": [
+        "일주일은 7일입니다.",
+        "2L씩 7일이므로 2 × 7 = 14L입니다.",
+        "따라서 일주일 동안 14L를 마십니다 → 답: 14"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 들이 - L 단위 곱셈 문장제"
+    },
+    {
+      "id": "math-g2-01-096",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "민수는 어제 저녁 10시 40분에 잠들어 오늘 아침 6시 55분에 일어났습니다. 몇 시간 몇 분을 잤을까요?",
+      "answer": "8시간 15분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "8"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "15"
+        }
+      ],
+      "solutionSteps": [
+        "밤 10시 40분부터 밤 12시까지는 1시간 20분입니다.",
+        "밤 12시부터 아침 6시 55분까지는 6시간 55분입니다.",
+        "1시간 20분 + 6시간 55분 = 7시간 75분 = 8시간 15분 → 답: 8시간 15분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 시각과 시간 - 자정을 넘어가고 분이 60을 넘는 경과 시간"
+    },
+    {
+      "id": "math-g2-01-097",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "시각과 시간",
+      "kind": "unit_split",
+      "prompt": "영희는 오후 2시 50분부터 오후 5시 20분까지 미술 학원에 있었습니다. 학원에 있던 시간은 몇 시간 몇 분일까요?",
+      "answer": "2시간 30분",
+      "unitFields": [
+        {
+          "key": "시간",
+          "label": "시간",
+          "answer": "2"
+        },
+        {
+          "key": "분",
+          "label": "분",
+          "answer": "30"
+        }
+      ],
+      "solutionSteps": [
+        "오후 2시 50분부터 오후 3시까지는 10분입니다.",
+        "오후 3시부터 오후 5시 20분까지는 2시간 20분입니다.",
+        "10분 + 2시간 20분 = 2시간 30분 → 답: 2시간 30분"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 시각과 시간 - 경과 시간 문장제"
+    },
+    {
+      "id": "math-g2-01-098",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "길이",
+      "kind": "unit_split",
+      "prompt": "민수는 한 걸음에 72cm씩 80걸음을 걸었습니다. 걸은 거리는 모두 몇 m 몇 cm일까요?",
+      "answer": "57m 60cm",
+      "unitFields": [
+        {
+          "key": "m",
+          "label": "m",
+          "answer": "57"
+        },
+        {
+          "key": "cm",
+          "label": "cm",
+          "answer": "60"
+        }
+      ],
+      "solutionSteps": [
+        "72 × 80 = 5760cm입니다.",
+        "5760cm를 m와 cm로 바꾸면 57m 60cm입니다.",
+        "따라서 걸은 거리는 57m 60cm → 답: 57m 60cm"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 길이 - 길이의 곱셈을 m와 cm로 나타내기"
+    },
+    {
+      "id": "math-g2-01-099",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "시장에서 사과 상자를 샀습니다. 사과는 한 개에 250g씩 14개 들어 있고, 빈 상자의 무게는 600g입니다. 빈 상자를 포함해 모두 몇 kg 몇 g일까요?",
+      "answer": "4kg 100g",
+      "unitFields": [
+        {
+          "key": "kg",
+          "label": "kg",
+          "answer": "4"
+        },
+        {
+          "key": "g",
+          "label": "g",
+          "answer": "100"
+        }
+      ],
+      "solutionSteps": [
+        "사과만의 무게는 250 × 14 = 3500g입니다.",
+        "상자 무게를 더하면 3500 + 600 = 4100g입니다.",
+        "4100g은 4kg 100g입니다. → 답: 4kg 100g"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 무게 - 무게의 곱셈과 합치기 문장제"
+    },
+    {
+      "id": "math-g2-01-100",
+      "packId": "pack-math-g2-01",
+      "level": 5,
+      "grade": 3,
+      "difficulty": 10,
+      "subject": "math",
+      "topic": "무게·들이",
+      "kind": "unit_split",
+      "prompt": "우유 한 개에 200mL씩 들어 있습니다. 12개를 사면 모두 몇 L 몇 mL일까요?",
+      "answer": "2L 400mL",
+      "unitFields": [
+        {
+          "key": "L",
+          "label": "L",
+          "answer": "2"
+        },
+        {
+          "key": "mL",
+          "label": "mL",
+          "answer": "400"
+        }
+      ],
+      "solutionSteps": [
+        "200 × 12 = 2400mL입니다.",
+        "2400mL는 2L 400mL입니다.",
+        "따라서 모두 2L 400mL → 답: 2L 400mL"
+      ],
+      "independentlyVerified": true,
+      "lifecycle": "active",
+      "source_type": "ai_inspired",
+      "source_note": "2022 개정 초3 들이 - 들이의 곱셈을 L와 mL로 나타내기"
+    }
+  ]
+}
