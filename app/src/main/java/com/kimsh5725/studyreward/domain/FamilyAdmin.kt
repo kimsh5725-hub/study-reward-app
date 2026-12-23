@@ -160,9 +160,8 @@ data class FamilyAdminState(
 
     /** Removing a child also unlinks devices; a device left with no child is dropped. */
     fun removeChild(id: String): FamilyAdminState {
-        // Local flow always needs one profile; P01 empty state arrives
-        // with Firebase onboarding, so the last child cannot be removed.
-        if (children.size <= 1) return this
+        // The last child may be removed too: the parent home then
+        // shows the empty child card with the pairing button.
         return copy(
         children = children.filterNot { it.id == id },
         devices = devices.mapNotNull { device ->
@@ -267,6 +266,11 @@ data class FamilyAdminState(
         if (it.id == deviceId) it.copy(revoked = true, pairingCode = null, pairingExpiresAtMs = 0L)
         else it
     })
+
+
+    /** Pairing release = delete: the device leaves the list at once. */
+    fun removeDevice(deviceId: String): FamilyAdminState =
+        copy(devices = devices.filterNot { it.id == deviceId })
 
     fun serialize(): String {
         fun clean(value: String): String = value.replace('|', ' ').replace('\n', ' ').trim()
@@ -380,7 +384,14 @@ data class FamilyAdminState(
                     // Skip the corrupt line; the rest of the family survives.
                 }
             }
-            if (children.isEmpty()) return sample()
+            // A saved family with no children yet (parent onboarding
+            // finished before pairing) must stay empty; only truly
+            // absent/malformed data falls back to the sample.
+            if (children.isEmpty() &&
+                raw.lineSequence().none { it.startsWith("F|") }
+            ) {
+                return sample()
+            }
             val validDevices = devices.filter { d -> d.childIds.all { id -> children.any { it.id == id } } }
             return FamilyAdminState(familyName, parentName, children, validDevices, history, policyVersion)
         }

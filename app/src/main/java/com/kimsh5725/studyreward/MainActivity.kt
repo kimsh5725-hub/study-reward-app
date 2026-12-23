@@ -11,7 +11,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.text.InputFilter
 import android.text.InputType
@@ -117,7 +119,12 @@ class MainActivity : Activity() {
             FamilyAuth.isParentSignedIn(this) -> ROLE_PARENT
             else -> null
         }
-        if (inferred != null) setDeviceRole(inferred)
+        if (inferred != null) {
+            setDeviceRole(inferred)
+            // Already paired / signed in: established install, so the
+            // first-run onboarding must not be forced on it.
+            prefs().edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
+        }
         return inferred
     }
     private fun setDeviceRole(role: String) {
@@ -138,21 +145,44 @@ class MainActivity : Activity() {
         return device.isShared
     }
     /** Entry point: route by this device's fixed role. */
+    private fun onboardingDone(): Boolean =
+        prefs().getBoolean(KEY_ONBOARDING_DONE, false)
+
+    private fun finishOnboarding() {
+        prefs().edit().putBoolean(KEY_ONBOARDING_DONE, true)
+            .remove(KEY_ONBOARDING_STEP).apply()
+    }
+
     private fun showDeviceHome() {
         previewChildId = null
-        when (deviceRole()) {
+        val role = deviceRole()
+        if (role != null && !onboardingDone()) {
+            val established = FamilyAuth.pairedDeviceId(this) != null ||
+                FamilyAuth.isParentSignedIn(this)
+            if (established) {
+                finishOnboarding()
+            } else {
+                // Killed mid-onboarding: resume where it stopped.
+                when (prefs().getString(KEY_ONBOARDING_STEP, null)) {
+                    STEP_CHILD_GUIDE -> { showOnboardingGuide(child = true); return }
+                    STEP_PARENT_FAMILY -> { showParentFamilyRegister(); return }
+                    STEP_PARENT_GUIDE -> { showOnboardingGuide(child = false); return }
+                    else -> {
+                        if (role == ROLE_CHILD) showChildOnboarding()
+                        else showParentOnboarding()
+                        return
+                    }
+                }
+            }
+        }
+        when (role) {
             ROLE_PARENT -> { parentSessionOnChildDevice = false; showParentHome() }
             ROLE_CHILD -> {
                 parentSessionOnChildDevice = false
-                if (FamilyAuth.pairedDeviceId(this) == null &&
-                    !childProfileRegistered()
-                ) {
-                    // First run as a child device: register the child
-                    // profile / this device before the child home.
-                    showChildProfileRegistration()
-                } else if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                if (thisDeviceShared() && familyAdmin().children.size > 1) {
                     showProfileSelect()
-                } else showChildHome()
+                }
+                else showChildHome()
             }
             else -> showDeviceSetup()
         }
@@ -170,7 +200,8 @@ class MainActivity : Activity() {
 
     private fun activeChild(): ChildProfile {
         val state = familyAdmin()
-        val child = state.child(activeChildId) ?: state.children.first()
+        val child = state.child(activeChildId) ?: state.children.firstOrNull()
+            ?: return SampleFamily.children[0]
         activeChildId = child.id
         return child.toChildProfile(weekdayIndex())
     }
@@ -350,30 +381,19 @@ class MainActivity : Activity() {
         layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
         layout.addView(
             text(
-                "이 기기는 누구 기기예요?\n한 번 정하면 이 기기는 계속 그 화면으로 열려요.",
+                "처음 오셨네요! 이 기기는 누구 기기예요?\n한 번 정하면 이 기기는 계속 그 화면으로 열려요.",
                 17f, COLOR_MUTED, center = true,
             ).withBottomMargin(24),
         )
-        layout.addView(primaryButton("부모 기기예요") {
-            parentGate {
-                setDeviceRole(ROLE_PARENT)
-                parentSessionOnChildDevice = false
-                showParentHome()
-            }
-        }.withBottomMargin(12))
-        layout.addView(secondaryButton("아이예요 · 자녀 기기") {
-            // Register the child profile / this device first
-            // (v0.10.13); the role is fixed when registration finishes
-            // so Back can still return here.
+        layout.addView(primaryButton("🧒 아이에요") {
+            setDeviceRole(ROLE_CHILD)
             parentSessionOnChildDevice = false
-            if (FamilyAuth.pairedDeviceId(this) != null &&
-                childProfileRegistered()
-            ) {
-                setDeviceRole(ROLE_CHILD)
-                showChildHome()
-            } else {
-                showChildProfileRegistration()
-            }
+            showChildOnboarding()
+        }.withBottomMargin(12))
+        layout.addView(secondaryButton("👨‍👩‍👧 부모에요") {
+            setDeviceRole(ROLE_PARENT)
+            parentSessionOnChildDevice = false
+            showParentOnboarding()
         }.withBottomMargin(12))
         layout.addView(
             text(
@@ -385,133 +405,378 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
+    /** Untouched sample state (nothing saved yet) starts onboarding
+     * from a truly empty family, so no sample child survives. */
+    private fun onboardingBaseState(): FamilyAdminState =
+        if (prefs().getString(KEY_FAMILY_ADMIN, null) == null) {
+            FamilyAdminState()
+        } else {
+            familyAdmin()
+        }
+
     /**
-     * First-run child setup (v0.10.13, user direction): choosing
-     * "아이예요" lands here, not on the child home. Register the child
-     * profile (name/grade/level, same fields as the parent child-add
-     * form) and this device, then continue to pairing so a parent can
-     * approve this device. An already-registered local profile can be
-     * picked instead of creating a duplicate.
+     * Child onboarding, one screen (user flow): 프로필 등록 (or 자녀
+     * 기기 등록 when the profile already exists on the parent side),
+     * then 부모 기기 페어링 right below it on the same screen.
      */
-    private fun showChildProfileRegistration() {
-        RemainingTimeNotification.cancel(this)
-        screen = Screen.CHILD_PAIRING
-        stopSpeaking(); onHome = false; previewChildId = null
+    private fun showChildOnboarding() {
+        screen = Screen.ROLE_SELECT
+        stopSpeaking(); onHome = true; previewChildId = null
+        prefs().edit().putString(KEY_ONBOARDING_STEP, STEP_CHILD_PROFILE).apply()
+        val layout = screenLayout()
+        layout.addView(text("아이 기기 설정", 26f, COLOR_INK, bold = true).withBottomMargin(6))
+        layout.addView(
+            text("1. 프로필 등록 → 2. 부모 기기 페어링 → 3. 기본 설명", 14f, COLOR_MUTED)
+                .withBottomMargin(14),
+        )
+        val existingId = prefs().getString(KEY_ONBOARDING_CHILD_ID, null)
+        val existing = existingId?.let { familyAdmin().child(it) }
+        val profileCard = card()
+        profileCard.addView(text("1. 아이 프로필 등록", 18f, COLOR_INK, bold = true))
+        val nameInput = labeledInput(
+            profileCard, "이름 (별명)", existing?.name ?: "", numeric = false,
+        )
+        val gradeInput = labeledInput(
+            profileCard, "학년 (초1~초6 숫자)", (existing?.grade ?: 1).toString(),
+        )
+        val levelInput = labeledInput(
+            profileCard, "난이도 (1~5)", (existing?.level ?: 1).toString(), last = true,
+        )
+        profileCard.addView(primaryButton(
+            if (existing == null) "프로필 등록" else "프로필 저장",
+        ) {
+            val childName = nameInput.text.toString().trim()
+            if (childName.isBlank()) {
+                Toast.makeText(this, "이름을 입력해 주세요.", Toast.LENGTH_LONG).show()
+                return@primaryButton
+            }
+            val grade = gradeInput.text.toString().toIntOrNull()?.coerceIn(1, 6) ?: 1
+            val level = levelInput.text.toString().toIntOrNull()?.coerceIn(1, 5) ?: 1
+            val base = onboardingBaseState()
+            val updated = if (existing != null && base.child(existing.id) != null) {
+                base.updateChildBasic(existing.id, childName, grade, level)
+            } else {
+                val id = "child-" + UUID.randomUUID().toString().take(8)
+                prefs().edit().putString(KEY_ONBOARDING_CHILD_ID, id).apply()
+                activeChildId = id
+                base.addChild(id, childName, grade, level)
+            }
+            if (existing != null) activeChildId = existing.id
+            saveFamilyAdmin(updated)
+            prefs().edit().putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
+            Toast.makeText(this, "프로필을 등록했어요. 아래에서 부모 기기와 연결해 주세요.", Toast.LENGTH_LONG).show()
+            showChildOnboarding()
+        }.withBottomMargin(8))
+        profileCard.addView(
+            text(
+                "이미 부모님 앱에 프로필이 있으면 등록을 건너뛰고 " +
+                    "아래 자녀 기기 등록(페어링)만 해도 돼요.",
+                13f, COLOR_MUTED,
+            ),
+        )
+        layout.addView(profileCard)
+
+        // 2. Pairing on the same screen.
+        val pairCard = card()
+        pairCard.addView(text("2. 부모 기기 페어링 (자녀 기기 등록)", 18f, COLOR_INK, bold = true))
+        val paired = FamilyAuth.pairedDeviceId(this)
+        val familyId = FirebaseSync.familyId(this)
+        when {
+            !FirebaseSync.isConfigured(this) ->
+                pairCard.addView(
+                    text("이 빌드에는 Firebase 설정이 없어요.", 15f, COLOR_MUTED)
+                        .withBottomMargin(8),
+                )
+            paired != null && familyId != null ->
+                pairCard.addView(
+                    text("✅ 부모 기기와 연결됐어요.", 16f, COLOR_MINT, bold = true)
+                        .withBottomMargin(8),
+                )
+            else -> {
+                val pending = FamilyAuth.pendingPairingCode(this)
+                if (pending != null) {
+                    pairCard.addView(
+                        text("부모님 앱에 이 코드를 입력해 달라고 하세요", 15f, COLOR_MUTED, center = true),
+                    )
+                    pairCard.addView(
+                        text(pending, 44f, COLOR_PRIMARY, bold = true, center = true)
+                            .withBottomMargin(10),
+                    )
+                    pairCard.addView(primaryButton("승인 확인") {
+                        FamilyAuth.checkPairing(this) { status ->
+                            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                            if (status.approved) {
+                                adoptPairedChildIds(status.childIds, status.deviceId)
+                            }
+                            if (FamilyAuth.pairedDeviceId(this) != null) {
+                                showOnboardingGuide(child = true)
+                            } else {
+                                showChildOnboarding()
+                            }
+                        }
+                    }.withBottomMargin(8))
+                }
+                val deviceNameInput = labeledInput(
+                    pairCard, "이 기기 이름",
+                    existing?.let { "${it.name} 기기" } ?: "자녀 기기",
+                    numeric = false, last = true,
+                )
+                pairCard.addView(secondaryButton(
+                    if (pending == null) "페어링 코드 받기" else "새 코드 받기",
+                ) {
+                    FamilyAuth.createPairingRequest(
+                        this, deviceNameInput.text.toString().trim().ifBlank { "자녀 기기" },
+                    ) { status ->
+                        Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                        showChildOnboarding()
+                    }
+                })
+            }
+        }
+        layout.addView(pairCard)
+        if (paired != null && familyId != null) {
+            layout.addView(primaryButton("다음: 기본 설명") {
+                showOnboardingGuide(child = true)
+            }.withBottomMargin(8))
+        }
+        layout.addView(textButton("부모님 연결은 나중에 할게요") {
+            showOnboardingGuide(child = true)
+        })
+        layout.addView(textButton("← 처음으로") { showDeviceSetup() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /** Parent onboarding step 1: Google 로그인. */
+    private fun showParentOnboarding() {
+        screen = Screen.ROLE_SELECT
+        stopSpeaking(); onHome = true; previewChildId = null
+        prefs().edit().putString(KEY_ONBOARDING_STEP, STEP_PARENT_LOGIN).apply()
+        val layout = screenLayout()
+        layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
+        layout.addView(text("부모 기기 설정", 26f, COLOR_INK, bold = true, center = true))
+        layout.addView(
+            text(
+                "1. 구글 로그인 → 2. 가족 등록 → 3. 기본 설명 → 부모 홈\n" +
+                    "로그인하면 가족을 만들고 자녀 기기를 승인할 수 있어요.",
+                15f, COLOR_MUTED, center = true,
+            ).withBottomMargin(20),
+        )
+        if (FamilyAuth.isParentSignedIn(this)) {
+            layout.addView(
+                text(
+                    "✅ 로그인됨" +
+                        (FamilyAuth.parentDisplayName(this)?.let { " · $it" } ?: ""),
+                    16f, COLOR_MINT, bold = true, center = true,
+                ).withBottomMargin(12),
+            )
+            layout.addView(primaryButton("다음: 가족 등록") {
+                showParentFamilyRegister()
+            }.withBottomMargin(8))
+        } else {
+            layout.addView(primaryButton("부모 Google 로그인") {
+                FamilyAuth.signInParent(this) { result ->
+                    if (!result.ok) {
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    } else {
+                        showParentFamilyRegister()
+                    }
+                }
+            }.withBottomMargin(8))
+            if (!FirebaseSync.isConfigured(this)) {
+                layout.addView(
+                    text(
+                        "이 빌드에는 Firebase 설정이 없어 로그인이 안 돼요. " +
+                            "가족 등록만 먼저 해 둘 수 있어요.",
+                        14f, COLOR_MUTED, center = true,
+                    ).withBottomMargin(8),
+                )
+                layout.addView(secondaryButton("로그인 없이 가족 등록으로") {
+                    showParentFamilyRegister()
+                }.withBottomMargin(8))
+            }
+        }
+        layout.addView(textButton("← 처음으로") { showDeviceSetup() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /** Parent onboarding step 2: 가족 등록 + 아빠에요/엄마에요 + PIN. */
+    private fun showParentFamilyRegister() {
+        screen = Screen.ROLE_SELECT
+        stopSpeaking(); onHome = true; previewChildId = null
+        prefs().edit().putString(KEY_ONBOARDING_STEP, STEP_PARENT_FAMILY).apply()
+        val layout = screenLayout()
+        layout.addView(text("가족 등록", 26f, COLOR_INK, bold = true).withBottomMargin(14))
+        val base = onboardingBaseState()
+        val form = card()
+        val familyInput = labeledInput(
+            form, "우리 가족 이름", base.familyName, numeric = false, last = true,
+        )
+        layout.addView(form)
+        layout.addView(sectionLabel("나는 누구예요?"))
+        var parentKind = prefs().getString(KEY_PARENT_KIND, null)
+        val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val kindButtons = mutableMapOf<String, Button>()
+        fun renderKind() {
+            for ((kind, button) in kindButtons) {
+                val selected = kind == parentKind
+                button.setTextColor(if (selected) Color.WHITE else COLOR_PRIMARY)
+                button.background = ripple(
+                    if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 14,
+                )
+            }
+        }
+        for ((index, kind) in listOf("아빠", "엄마").withIndex()) {
+            if (index > 0) kindRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+            })
+            val button = secondaryButton("${kind}에요") {
+                parentKind = kind
+                prefs().edit().putString(KEY_PARENT_KIND, kind).apply()
+                renderKind()
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f) }
+            kindButtons[kind] = button
+            kindRow.addView(button)
+        }
+        renderKind()
+        layout.addView(kindRow.withBottomMargin(14))
+        val pinSet = prefs().getString(KEY_PIN_HASH, null) != null
+        layout.addView(
+            text(
+                if (pinSet) "부모 PIN이 설정돼 있어요. 자녀 기기에서 부모 설정을 열 때 써요."
+                else "부모 PIN 6자리를 정해 주세요. 자녀 기기에서 부모 설정을 열 때 써요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        layout.addView(secondaryButton(if (pinSet) "부모 PIN 다시 설정" else "부모 PIN 설정하기") {
+            parentGate { showParentFamilyRegister() }
+        }.withBottomMargin(14))
+        layout.addView(primaryButton("가족 등록하고 다음으로") {
+            val kind = parentKind
+            if (kind == null) {
+                Toast.makeText(this, "아빠에요/엄마에요 중 하나를 골라 주세요.", Toast.LENGTH_LONG).show()
+                return@primaryButton
+            }
+            if (prefs().getString(KEY_PIN_HASH, null) == null) {
+                Toast.makeText(this, "부모 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
+                return@primaryButton
+            }
+            val updated = onboardingBaseState().copy(
+                familyName = familyInput.text.toString().trim()
+                    .ifBlank { "우리 가족" }.take(20),
+                parentName = kind,
+            )
+            saveFamilyAdmin(updated)
+            if (FamilyAuth.isParentSignedIn(this)) {
+                FamilyAuth.ensureFamily(this, updated.familyName, updated.children) { fam ->
+                    Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
+                    showOnboardingGuide(child = false)
+                }
+            } else {
+                showOnboardingGuide(child = false)
+            }
+        }.withBottomMargin(8))
+        layout.addView(textButton("← 처음으로") { showDeviceSetup() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * One-page 기본 설명 + 필요한 권한 (user flow). Child also turns
+     * on 삭제 방지 here; parent gets needed permissions but no
+     * deletion protection (2026-12-23 correction).
+     */
+    private fun showOnboardingGuide(child: Boolean) {
+        screen = Screen.ROLE_SELECT
+        stopSpeaking(); onHome = true; previewChildId = null
+        prefs().edit().putString(
+            KEY_ONBOARDING_STEP, if (child) STEP_CHILD_GUIDE else STEP_PARENT_GUIDE,
+        ).apply()
         val layout = screenLayout()
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 110))
         layout.addView(
-            text("아이 프로필 등록", 28f, COLOR_INK, bold = true, center = true)
-                .withBottomMargin(8),
+            text("풀고놀이 기본 설명", 26f, COLOR_INK, bold = true, center = true)
+                .withBottomMargin(12),
         )
-        layout.addView(
+        val guide = card()
+        val lines = if (child) {
+            listOf(
+                "📚 문제를 풀면 놀 수 있는 시간이 늘어나요.",
+                "⏰ 시간이 다 되면 잠금 화면이 나와요. 문제를 더 풀거나 부모님께 메시지로 부탁할 수 있어요.",
+                "💬 부모님께 보낸 메시지는 부모님 앱에 알림으로 가고, 답장이나 보너스 시간이 올 수 있어요.",
+                "🔒 부모님 설정은 부모님 PIN을 눌러야 열려요.",
+            )
+        } else {
+            listOf(
+                "📚 자녀가 문제를 풀면 놀 수 있는 시간이 늘어나요. 기본 시간·보상은 부모 홈에서 정해요.",
+                "💬 자녀가 시간 요청 메시지를 보내면 이 앱에 알림이 와요. 바로 답장하거나 보너스 버튼으로 시간을 줄 수 있어요.",
+                "📱 자녀 기기는 부모 홈의 자녀 카드에서 페어링 코드로 연결해요.",
+                "🔒 자녀 기기의 부모 설정은 PIN을 눌러야 열려요.",
+            )
+        }
+        for (line in lines) {
+            guide.addView(text(line, 15f, COLOR_INK).withBottomMargin(10))
+        }
+        layout.addView(guide)
+        layout.addView(sectionLabel("필요한 권한 켜기"))
+        val permCard = card()
+        permCard.addView(
             text(
-                "이 기기를 쓸 아이 프로필을 등록해 주세요.\n" +
-                    "등록하면 부모님 기기와 연결하는 페어링 코드 화면으로 넘어가요.",
-                15f, COLOR_MUTED, center = true,
-            ).withBottomMargin(16),
-        )
-        val state = familyAdmin()
-        // Fresh installs deserialize to the sample family; those are
-        // not registered profiles and must not be offered as such.
-        val hasSavedFamily = prefs().contains(KEY_FAMILY_ADMIN)
-        if (hasSavedFamily && state.children.isNotEmpty()) {
-            layout.addView(sectionLabel("이미 등록된 프로필"))
-            for (child in state.children) {
-                layout.addView(
-                    secondaryButton("● ${child.name} · ${child.gradeLabel} 프로필로 계속하기") {
-                        activeChildId = child.id
-                        prefs().edit()
-                            .putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
-                        setDeviceRole(ROLE_CHILD)
-                        parentSessionOnChildDevice = false
-                        if (FamilyAuth.pairedDeviceId(this) == null) {
-                            showChildPairing()
-                        } else {
-                            showChildHome()
-                        }
-                    }.withBottomMargin(10),
-                )
-            }
-            layout.addView(sectionLabel("새 아이 프로필 등록"))
-        }
-        val form = card()
-        val nameInput = labeledInput(form, "아이 이름 (별명)", "", numeric = false)
-        val gradeInput = labeledInput(form, "학년 (초1~초6 숫자)", "1")
-        val levelInput = labeledInput(form, "난이도 (1~5)", "1")
-        val deviceNameInput = labeledInput(
-            form, "이 기기 이름 (예: 거실 태블릿, 비우면 자동)", "",
-            numeric = false, last = true,
-        )
-        layout.addView(form)
-        val typeCard = card()
-        typeCard.addView(text("기기 종류", 15f, COLOR_MUTED, bold = true))
-        val typeGroup = RadioGroup(this)
-        for ((value, label) in listOf("phone" to "📱 폰", "tablet" to "📲 태블릿")) {
-            typeGroup.addView(RadioButton(this).apply {
-                text = label; textSize = 17f; tag = value
-                isChecked = value == "tablet"; minHeight = dp(52)
-            })
-        }
-        typeCard.addView(typeGroup)
-        layout.addView(typeCard)
-        layout.addView(
-            primaryButton("프로필 등록하고 부모와 연결하기") {
-                val childName = nameInput.text.toString().trim()
-                if (childName.isBlank()) {
-                    Toast.makeText(this, "아이 이름을 입력해 주세요.", Toast.LENGTH_LONG)
-                        .show()
-                    return@primaryButton
-                }
-                val grade = gradeInput.text.toString().toIntOrNull()
-                    ?.coerceIn(1, 6) ?: 1
-                val level = levelInput.text.toString().toIntOrNull()
-                    ?.coerceIn(1, 5) ?: 1
-                val childId = "child-" + UUID.randomUUID().toString().take(8)
-                val deviceType = (typeGroup.findViewById<RadioButton>(
-                    typeGroup.checkedRadioButtonId,
-                )?.tag as? String) ?: "tablet"
-                val deviceName = deviceNameInput.text.toString().trim()
-                    .ifBlank { "$childName 기기" }.take(16)
-                val device = ManagedDevice(
-                    id = "device-" + UUID.randomUUID().toString().take(8),
-                    name = deviceName, deviceType = deviceType,
-                    childIds = listOf(childId),
-                )
-                val base = if (prefs().contains(KEY_FAMILY_ADMIN)) {
-                    familyAdmin()
+                if (child) {
+                    "알림은 부모님 답장·보너스를 받는 데, 잠금 권한은 시간이 " +
+                        "다 됐을 때 잠그는 데 필요해요."
                 } else {
-                    // Drop the sample family on first real registration.
-                    FamilyAdminState()
-                }
-                saveFamilyAdmin(
-                    base.addChild(childId, childName, grade, level)
-                        .addDevice(device),
+                    "알림은 자녀 메시지 요청을 바로 받는 데 필요해요."
+                },
+                14f, COLOR_MUTED,
+            ).withBottomMargin(10),
+        )
+        permCard.addView(secondaryButton("🔔 알림 허용하기") {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4106,
                 )
-                activeChildId = childId
-                activeDeviceId = device.id
-                GuardState.setActiveProfile(this, childId, device.id)
-                prefs().edit()
-                    .putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
-                setDeviceRole(ROLE_CHILD)
-                parentSessionOnChildDevice = false
-                Toast.makeText(
-                    this, "${childName} 프로필을 등록했어요.", Toast.LENGTH_SHORT,
-                ).show()
-                if (FamilyAuth.pairedDeviceId(this) == null) {
-                    showChildPairing()
+            } else {
+                Toast.makeText(this, "이 기기에서는 따로 허용할 필요가 없어요.", Toast.LENGTH_SHORT).show()
+            }
+        }.withBottomMargin(8))
+        if (child) {
+            permCard.addView(secondaryButton("🔒 잠금·사용 시간 권한 켜기") {
+                startActivity(Intent(this, GuardSettingsActivity::class.java))
+            }.withBottomMargin(8))
+        } else {
+            permCard.addView(secondaryButton("⬇️ 앱 업데이트 설치 허용하기") {
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName"),
+                        ),
+                    )
+                }.onFailure {
+                    Toast.makeText(this, "설정 화면을 열지 못했어요.", Toast.LENGTH_LONG).show()
+                }
+            }.withBottomMargin(8))
+        }
+        layout.addView(permCard)
+        if (child) {
+            layout.addView(deletionProtectionCard(childDevice = true))
+        }
+        layout.addView(primaryButton(if (child) "다음: 자녀 홈으로" else "다음: 부모 홈으로") {
+            finishOnboarding()
+            if (child) {
+                if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                    showProfileSelect()
                 } else {
                     showChildHome()
                 }
-            }.withBottomMargin(12),
-        )
-        layout.addView(
-            secondaryButton("역할 다시 고르기") {
-                clearDeviceRole()
-                showDeviceSetup()
-            }.withBottomMargin(12),
-        )
+            } else {
+                ensureParentRequestListener()
+                showParentHome()
+            }
+        }.withBottomMargin(8))
+        layout.addView(textButton("← 처음으로") { showDeviceSetup() })
         setContentView(screenWithBottom(layout, null))
     }
+
     /** Pretty PIN pad (v0.10.6): dots + in-dialog keypad, no system
      * keyboard. onComplete returns true to dismiss, false to clear. */
     private fun showPinPad(title: String, onComplete: (String) -> Boolean) {
@@ -1171,7 +1436,13 @@ class MainActivity : Activity() {
                 text("아직 등록된 자녀가 없어요", 18f, COLOR_INK, bold = true, center = true)
                     .withBottomMargin(12),
             )
-            empty.addView(primaryButton("⚙️ 공통 설정에서 아이 추가") { showCommonSettings() })
+            empty.addView(
+                primaryButton("📱 자녀 기기 페어링하기") {
+                    afterParentDialog = { showParentHome() }
+                    approvePairingDialog()
+                }.withBottomMargin(8),
+            )
+            empty.addView(secondaryButton("+ 아이 추가") { childEditDialog(null) })
             layout.addView(empty)
             setContentView(screenWithBottom(layout, null))
             return
@@ -1597,30 +1868,85 @@ class MainActivity : Activity() {
      * only child-add entry point), family name, PIN, update check.
      * Child-scoped settings stay on the P02 card -> P04 path.
      */
+
+    /** Small "?" that opens an explanation popup (user direction:
+     * settings buttons stay short, explanations live behind "?"). */
+    private fun helpIcon(title: String, body: String): TextView =
+        TextView(this).apply {
+            text = "?"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(COLOR_PRIMARY_DARK)
+            gravity = Gravity.CENTER
+            background = ripple(COLOR_SELECTED_BG, COLOR_BORDER, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            contentDescription = "$title 설명 보기"
+            isClickable = true
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(title)
+                    .setMessage(body)
+                    .setPositiveButton("알겠어요", null)
+                    .show()
+            }
+        }
+
+    /** Card/section title row with a trailing "?" help icon. */
+    private fun titleWithHelp(
+        title: String,
+        helpTitle: String,
+        helpBody: String,
+        size: Float = 18f,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
+        }
+        addView(
+            text(title, size, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        addView(helpIcon(helpTitle, helpBody))
+    }
+
+    private fun sectionLabelWithHelp(
+        title: String,
+        helpTitle: String,
+        helpBody: String,
+    ): LinearLayout = titleWithHelp(title, helpTitle, helpBody, size = 16f)
+
     private fun showCommonSettings() {
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
-        val snap = UsageMeter.snapshot(this)
         val layout = screenLayout()
-        layout.addView(text("⚙️ 공통 설정 (P08)", 22f, COLOR_INK, bold = true).withBottomMargin(10))
+        layout.addView(text("⚙️ 공통 설정", 22f, COLOR_INK, bold = true).withBottomMargin(10))
 
         // Account + family link.
         val familyId = FirebaseSync.familyId(this)
         val accountCard = card()
-        accountCard.addView(text("부모 계정 · 가족 연결", 18f, COLOR_INK, bold = true))
+        accountCard.addView(
+            titleWithHelp(
+                "부모 계정 · 가족 연결", "부모 계정 · 가족 연결",
+                "구글 로그인으로 가족을 만들면 자녀 기기 페어링을 승인하고 " +
+                    "자녀의 시간 요청 메시지를 받을 수 있어요.\n\n" +
+                    "예시: 자녀 태블릿에 뜬 6자리 코드를 여기서 승인하면 " +
+                    "그 기기가 우리 가족으로 연결돼요.",
+            ),
+        )
         val accountStatus = when {
-            !FirebaseSync.isConfigured(this) ->
-                "Firebase 설정 없는 빌드예요. 로그인·페어링은 설정이 들어간 빌드에서 동작해요."
+            !FirebaseSync.isConfigured(this) -> "Firebase 설정 없는 빌드예요."
             FamilyAuth.isParentSignedIn(this) ->
                 "부모 로그인됨" +
                     (FamilyAuth.parentDisplayName(this)?.let { " · $it" } ?: "") +
                     (if (familyId != null) " · 가족 연결됨" else " · 가족 생성 전")
-            else -> "부모 Google 로그인이 필요해요. 로그인하면 가족을 만들고 자녀 기기를 승인할 수 있어요."
+            else -> "부모 Google 로그인이 필요해요."
         }
         accountCard.addView(text(accountStatus, 15f, COLOR_MUTED).withBottomMargin(8))
         if (!FamilyAuth.isParentSignedIn(this)) {
-            accountCard.addView(primaryButton("부모 Google 로그인 + 가족 만들기") {
+            accountCard.addView(primaryButton("부모 Google 로그인") {
                 FamilyAuth.signInParent(this) { result ->
                     if (!result.ok) {
                         Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
@@ -1643,39 +1969,204 @@ class MainActivity : Activity() {
                     }
                 }.withBottomMargin(8))
             }
-            accountCard.addView(secondaryButton("자녀 기기 페어링 코드 승인") {
+            accountCard.addView(primaryButton("📱 자녀 기기 페어링") {
                 afterParentDialog = { showCommonSettings() }
                 approvePairingDialog()
             }.withBottomMargin(8))
-            accountCard.addView(secondaryButton("부모 로그아웃") {
+            accountCard.addView(secondaryButton("로그아웃") {
                 FamilyAuth.signOutParent(this) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     showCommonSettings()
                 }
-            }.withBottomMargin(8))
+            })
         }
-        accountCard.addView(
-            secondaryButton(if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기") {
-                afterParentDialog = { showCommonSettings() }
-                familyIdDialog()
-            },
-        )
         layout.addView(accountCard)
 
-        // Sync.
+        layout.addView(
+            secondaryButton("기기·페어링 · 등록 ${state.devices.count { !it.revoked }}대") {
+                showDeviceAdmin()
+            }.withBottomMargin(12),
+        )
+        layout.addView(
+            secondaryButton("잠금·권한 설정") {
+                startActivity(Intent(this, GuardSettingsActivity::class.java))
+            }.withBottomMargin(12),
+        )
+
+        // Children: add here only; per-child settings live on the child card.
+        layout.addView(
+            sectionLabelWithHelp(
+                "등록된 자녀 (${state.children.size}명)", "등록된 자녀",
+                "자녀 프로필을 추가·수정·삭제해요. 요일별 기본 시간과 " +
+                    "보상 같은 정책은 부모 홈의 자녀 카드에서 바꿔요.\n\n" +
+                    "예시: 학년이 올라가면 여기서 학년·난이도를 올려 주세요.",
+            ),
+        )
+        for (child in state.children) {
+            val c = card()
+            c.addView(
+                text(
+                    "● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${colorLabel(child.colorName)}",
+                    18f, COLOR_INK, bold = true,
+                ).withBottomMargin(8),
+            )
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(
+                compactButton("수정") { childEditDialog(child) }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+                },
+            )
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+            })
+            row.addView(
+                compactButton("삭제") {
+                    AlertDialog.Builder(this)
+                        .setTitle("${child.name} 삭제")
+                        .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
+                        .setPositiveButton("삭제") { _, _ ->
+                            saveFamilyAdmin(familyAdmin().removeChild(child.id))
+                            showCommonSettings()
+                        }
+                        .setNegativeButton("취소", null).show()
+                }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) },
+            )
+            c.addView(row)
+            layout.addView(c)
+        }
+        layout.addView(primaryButton("+ 아이 추가") { childEditDialog(null) }.withBottomMargin(16))
+
+        // Family name.
+        val nameCard = card()
+        nameCard.addView(
+            titleWithHelp(
+                "가족 이름", "가족 이름",
+                "부모 홈 인사말과 가족 표시에 써요.\n\n" +
+                    "예시: 보호자 이름을 '아빠'로 두면 \"안녕하세요, 아빠님\"으로 나와요.",
+            ),
+        )
+        val familyInput = labeledInput(nameCard, "우리 가족 이름", state.familyName, numeric = false)
+        val parentInput = labeledInput(
+            nameCard, "보호자 이름 (별명)", state.parentName, numeric = false, last = true,
+        )
+        layout.addView(nameCard)
+        layout.addView(primaryButton("가족 이름 저장") {
+            saveFamilyAdmin(
+                familyAdmin().copy(
+                    familyName = familyInput.text.toString().trim().ifBlank { "우리 가족" }.take(20),
+                    parentName = parentInput.text.toString().trim().ifBlank { "부모님" }.take(20),
+                ),
+            )
+            Toast.makeText(this, "저장했어요.", Toast.LENGTH_SHORT).show()
+            showCommonSettings()
+        }.withBottomMargin(12))
+        layout.addView(
+            secondaryButton("업데이트 확인") { checkForUpdate(manual = true) }
+                .withBottomMargin(12),
+        )
+        layout.addView(
+            secondaryButton("🛠️ 개발자 설정") { showDeveloperSettings() }
+                .withBottomMargin(16),
+        )
+
+        // Rarely touched: PIN change + device role change live at the
+        // very bottom (user direction 2026-12-23). No app-deletion
+        // protection here: that is a child-device-only setting.
+        layout.addView(sectionLabel("아주 가끔 쓰는 설정"))
+        layout.addView(secondaryButton("부모 PIN 변경") { changePinDialog() }.withBottomMargin(12))
+        val roleCard = card()
+        val role = deviceRole()
+        roleCard.addView(
+            titleWithHelp(
+                "이 기기 역할", "이 기기 역할",
+                "부모 기기는 열면 부모 화면, 자녀 기기는 열면 자녀 화면이 나와요. " +
+                    "기기를 다른 용도로 바꿀 때만 여기서 바꿔요.\n\n" +
+                    "예시: 쓰던 태블릿을 동생에게 물려줄 때 자녀 기기로 바꿔요. " +
+                    "기록과 연결은 지워지지 않아요.",
+            ),
+        )
+        roleCard.addView(
+            text(
+                when (role) {
+                    ROLE_CHILD -> "지금은 자녀 기기예요."
+                    ROLE_PARENT -> "지금은 부모 기기예요."
+                    else -> "아직 정해지지 않았어요."
+                },
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        if (role != null) {
+            val other = if (role == ROLE_CHILD) ROLE_PARENT else ROLE_CHILD
+            val otherLabel = if (other == ROLE_CHILD) "자녀 기기로 바꾸기" else "부모 기기로 바꾸기"
+            roleCard.addView(secondaryButton(otherLabel) {
+                AlertDialog.Builder(this)
+                    .setTitle(otherLabel)
+                    .setMessage(
+                        "이 기기를 " +
+                            (if (other == ROLE_CHILD) "자녀" else "부모") +
+                            " 기기로 바꿀까요? 초기 설정부터 다시 진행해요. " +
+                            "기록과 연결은 지워지지 않아요.",
+                    )
+                    .setPositiveButton("바꾸기") { _, _ ->
+                        setDeviceRole(other)
+                        prefs().edit().putBoolean(KEY_ONBOARDING_DONE, false)
+                            .remove(KEY_ONBOARDING_STEP).apply()
+                        parentSessionOnChildDevice = false
+                        showDeviceHome()
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            })
+        }
+        layout.addView(roleCard)
+        layout.addView(
+            text(
+                "버전 ${AppUpdater.currentVersionName(this)}",
+                14f, COLOR_MUTED, center = true,
+            ).withBottomMargin(12),
+        )
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * Developer/check buttons (sync, family ID, heartbeat) live apart
+     * from everyday parent settings (user direction 2026-12-23).
+     */
+    private fun showDeveloperSettings() {
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val snap = UsageMeter.snapshot(this)
+        val familyId = FirebaseSync.familyId(this)
+        val layout = screenLayout()
+        layout.addView(text("🛠️ 개발자 설정", 22f, COLOR_INK, bold = true).withBottomMargin(10))
+        layout.addView(
+            text(
+                "개발·점검 과정에서 쓰는 버튼이에요. 평소에는 안 눌러도 돼요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
+
         val pendingSync = pendingSyncCount(snap)
         val syncCard = card()
-        syncCard.addView(text("동기화", 18f, COLOR_INK, bold = true))
+        syncCard.addView(
+            titleWithHelp(
+                "동기화", "동기화",
+                "이 기기에 쌓인 학습·사용 기록을 가족으로 올려요. " +
+                    "보통은 자동으로 올라가니, 대기 건수가 안 줄 때만 눌러 보세요.\n\n" +
+                    "예시: 동기화 대기 3건이면 아직 안 올라간 기록이 3건 있다는 뜻이에요.",
+            ),
+        )
         val syncStatus = when {
             !FirebaseSync.isConfigured(this) ->
-                "Firebase 설정 없는 빌드 · 동기화 대기 ${pendingSync}건 " +
-                    "(기록은 이 기기에 안전하게 쌓이고 있어요)"
+                "Firebase 설정 없는 빌드 · 동기화 대기 ${pendingSync}건"
             familyId == null ->
                 "Firebase 연결됨 · 가족 연결 전 · 동기화 대기 ${pendingSync}건"
             else ->
-                "Firebase 동기화 대기 ${pendingSync}건" +
+                "동기화 대기 ${pendingSync}건" +
                     if (FirebaseSync.lastSyncMs(this) > 0) {
-                        " · 마지막 동기화 " + SimpleDateFormat(                            "MM/dd HH:mm", Locale.KOREAN,
+                        " · 마지막 동기화 " + SimpleDateFormat(
+                            "MM/dd HH:mm", Locale.KOREAN,
                         ).format(Date(FirebaseSync.lastSyncMs(this)))
                     } else {
                         ""
@@ -1702,86 +2193,39 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
                 FirebaseSync.uploadPending(this, docs) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    showCommonSettings()
+                    showDeveloperSettings()
                 }
             }
         })
         layout.addView(syncCard)
 
-        // Devices / pairing.
-        layout.addView(
-            secondaryButton("기기·페어링 코드 (P03) · 등록 ${state.devices.size}대") {
-                showDeviceAdmin()
-            }.withBottomMargin(12),
+        val familyCard = card()
+        familyCard.addView(
+            titleWithHelp(
+                "가족 ID", "가족 ID",
+                "페어링이 안 될 때 쓰는 임시 연결이에요. 비우고 저장하면 " +
+                    "연결이 해제돼요. 동기화 대기 기록은 지워지지 않아요.",
+            ),
         )
-        layout.addView(
-            secondaryButton("잠금·권한·타임라인 (C02/P06)") {
-                startActivity(Intent(this, GuardSettingsActivity::class.java))
-            }.withBottomMargin(12),
+        familyCard.addView(
+            secondaryButton(if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기") {
+                afterParentDialog = { showDeveloperSettings() }
+                familyIdDialog()
+            },
         )
+        layout.addView(familyCard)
 
-        // This device's fixed role. Changing it is the only way to
-        // repurpose a device; there is no everyday mode switch.
-        val roleCard = card()
-        val role = deviceRole()
-        roleCard.addView(text("이 기기 역할", 18f, COLOR_INK, bold = true))
-        roleCard.addView(
-            text(
-                when (role) {
-                    ROLE_CHILD -> "자녀 기기예요. 앱을 열면 자녀 화면이 나와요. " +
-                        "부모 화면은 자녀 화면 아래 '부모님 설정'에서 PIN 확인 후 잠깐만 열려요."
-                    ROLE_PARENT -> "부모 기기예요. 앱을 열면 부모 화면이 나와요. " +
-                        "아이 화면은 '아이 화면 보기' 미리보기로만 봐요."
-                    else -> "아직 정해지지 않았어요."
-                },
-                15f, COLOR_MUTED,
-            ).withBottomMargin(8),
-        )
-        if (role != null) {
-            val other = if (role == ROLE_CHILD) ROLE_PARENT else ROLE_CHILD
-            val otherLabel = if (other == ROLE_CHILD) "자녀 기기로 바꾸기" else "부모 기기로 바꾸기"
-            roleCard.addView(secondaryButton(otherLabel) {
-                AlertDialog.Builder(this)
-                    .setTitle(otherLabel)
-                    .setMessage(
-                        "이 기기를 " +
-                            (if (other == ROLE_CHILD) "자녀" else "부모") +
-                            " 기기로 바꿀까요? 기록과 연결은 지워지지 않아요.",
-                    )
-                    .setPositiveButton("바꾸기") { _, _ ->
-                        setDeviceRole(other)
-                        if (other == ROLE_CHILD &&
-                            FamilyAuth.pairedDeviceId(this) == null &&
-                            !childProfileRegistered()
-                        ) {
-                            parentSessionOnChildDevice = false
-                            showChildProfileRegistration()
-                        } else {
-                            showDeviceHome()
-                        }
-                    }
-                    .setNegativeButton("취소", null)
-                    .show()
-            })
-        }
-        layout.addView(roleCard)
-
-        // Deletion protection (this device only; child devices get
-        // their own step on the pairing screen / child home).
-        layout.addView(deletionProtectionCard(childDevice = false))
-
-        // Heartbeat interval.
         val heartbeatCard = card()
-        heartbeatCard.addView(text("생존 확인 주기", 18f, COLOR_INK, bold = true))
+        heartbeatCard.addView(
+            titleWithHelp(
+                "생존 확인 주기", "생존 확인 주기",
+                "자녀 기기가 살아 있는지 확인하는 간격이에요. " +
+                    "기준 시간 넘게 소식이 없으면 확인 불가로 표시돼요(자동 벌점 없음).\n\n" +
+                    "예시: 30분 주기면 90분 넘게 공백일 때 확인 불가예요.",
+            ),
+        )
         heartbeatCard.addView(text(heartbeatLine(), 15f, COLOR_MUTED).withBottomMargin(4))
         val interval = GuardState.heartbeatIntervalMinutes(this)
-        heartbeatCard.addView(
-            text(
-                "확인 불가 기준: ${HeartbeatConfig(interval).unverifiableAfterMinutes}분 " +
-                    "이상 공백 (자동 벌점 없음)",
-                14f, COLOR_MUTED,
-            ).withBottomMargin(10),
-        )
         val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((presetIndex, preset) in HeartbeatConfig.PRESET_MINUTES.withIndex()) {
             presetRow.addView(
@@ -1789,7 +2233,7 @@ class MainActivity : Activity() {
                     GuardState.setHeartbeatIntervalMinutes(this, preset)
                     Toast.makeText(this, "주기를 ${preset}분으로 저장했어요.", Toast.LENGTH_SHORT)
                         .show()
-                    showCommonSettings()
+                    showDeveloperSettings()
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
                         .apply {
@@ -1801,7 +2245,8 @@ class MainActivity : Activity() {
             )
         }
         heartbeatCard.addView(presetRow.withBottomMargin(8))
-        val customInput = labeledInput(            heartbeatCard, "직접 입력 (분, 5~1440)", interval.toString(), last = true,
+        val customInput = labeledInput(
+            heartbeatCard, "직접 입력 (분, 5~1440)", interval.toString(), last = true,
         )
         heartbeatCard.addView(secondaryButton("주기 저장") {
             val minutes = customInput.text.toString().toIntOrNull()
@@ -1813,69 +2258,17 @@ class MainActivity : Activity() {
                 GuardState.setHeartbeatIntervalMinutes(this, minutes)
                 Toast.makeText(this, "주기를 ${minutes}분으로 저장했어요.", Toast.LENGTH_SHORT)
                     .show()
-                showCommonSettings()
+                showDeveloperSettings()
             }
         })
         layout.addView(heartbeatCard)
-
-        // Children: add here only; per-child settings live on P02/P04.
-        layout.addView(sectionLabel("등록된 자녀 (${state.children.size}명)"))
-        for (child in state.children) {
-            val c = card()
-            c.addView(
-                text(
-                    "● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${colorLabel(child.colorName)}",
-                    18f, COLOR_INK, bold = true,
-                ),
-            )
-            c.addView(secondaryButton("수정") { childEditDialog(child) }.withBottomMargin(8))
-            c.addView(secondaryButton("삭제") {
-                if (state.children.size <= 1) {
-                    Toast.makeText(this, "자녀가 한 명은 있어야 해요.", Toast.LENGTH_LONG).show()
-                    return@secondaryButton
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("${child.name} 삭제")
-                    .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
-                    .setPositiveButton("삭제") { _, _ ->
-                        saveFamilyAdmin(familyAdmin().removeChild(child.id))
-                        showCommonSettings()
-                    }
-                    .setNegativeButton("취소", null).show()
-            })
-            layout.addView(c)
-        }
-        layout.addView(primaryButton("+ 아이 추가") { childEditDialog(null) }.withBottomMargin(16))
-
-        // Family name + PIN + update.
-        val nameCard = card()
-        val familyInput = labeledInput(nameCard, "우리 가족 이름", state.familyName, numeric = false)
-        val parentInput = labeledInput(
-            nameCard, "보호자 이름 (별명)", state.parentName, numeric = false, last = true,
-        )
-        layout.addView(nameCard)
-        layout.addView(primaryButton("가족 이름 저장") {
-            saveFamilyAdmin(
-                familyAdmin().copy(
-                    familyName = familyInput.text.toString().trim().ifBlank { "우리 가족" }.take(20),
-                    parentName = parentInput.text.toString().trim().ifBlank { "부모님" }.take(20),
-                ),
-            )
-            Toast.makeText(this, "저장했어요.", Toast.LENGTH_SHORT).show()
-            showCommonSettings()
-        }.withBottomMargin(12))
-        layout.addView(secondaryButton("부모 PIN 변경") { changePinDialog() }.withBottomMargin(12))
-        layout.addView(
-            secondaryButton("업데이트 확인") { checkForUpdate(manual = true) }
-                .withBottomMargin(12),
-        )
         layout.addView(
             text(
                 "버전 ${AppUpdater.currentVersionName(this)}",
                 14f, COLOR_MUTED, center = true,
             ).withBottomMargin(12),
         )
-        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        layout.addView(secondaryButton("공통 설정으로") { showCommonSettings() })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -1971,39 +2364,80 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    /** Parent: enter the child device's code and pick its registered device. */
+    /**
+     * Parent: enter the child device's code and approve it. Works
+     * even with no child/device registered yet (empty child card on
+     * the parent home): the child profile and device are created
+     * here first, then the code is approved against them.
+     */
     private fun approvePairingDialog() {
         val state = familyAdmin()
-        if (state.devices.isEmpty()) {
-            Toast.makeText(this, "먼저 기기·페어링(P03)에서 기기를 등록해 주세요.", Toast.LENGTH_LONG).show()
-            return
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
         }
-        val input = EditText(this).apply {
+        val codeInput = EditText(this).apply {
             hint = "자녀 기기 코드 6자리"
             inputType = InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(InputFilter.LengthFilter(6))
             gravity = Gravity.CENTER; textSize = 24f
         }
-        val deviceNames = state.devices.map { device ->
+        form.addView(codeInput)
+        val childNameInput = if (state.children.isEmpty()) {
+            labeledInput(form, "아이 이름 (별명)", "", numeric = false, last = true)
+        } else {
+            null
+        }
+        val usableDevices = state.devices.filter { !it.revoked }
+        val deviceNames = usableDevices.map { device ->
             val names = device.childIds.mapNotNull { state.child(it)?.name }.joinToString(", ")
             "${device.name} ($names)"
         }.toTypedArray()
         var selected = 0
-        AlertDialog.Builder(this)
-            .setTitle("자녀 기기 페어링 승인")
-            .setMessage("자녀 기기에 뜬 6자리 코드를 입력하고, 어떤 기기인지 골라 주세요.")
-            .setView(input)
-            .setSingleChoiceItems(deviceNames, 0) { _, which -> selected = which }
+        val builder = AlertDialog.Builder(this)
+            .setTitle("자녀 기기 페어링")
+            .setMessage("자녀 기기에 뜬 6자리 코드를 입력해 주세요.")
+            .setView(form)
             .setPositiveButton("승인") { _, _ ->
-                val device = state.devices[selected]
+                var current = familyAdmin()
+                val device = if (usableDevices.isNotEmpty()) {
+                    usableDevices[selected]
+                } else {
+                    val childId = if (current.children.isEmpty()) {
+                        val name = childNameInput?.text?.toString()?.trim().orEmpty()
+                        if (name.isBlank()) {
+                            Toast.makeText(
+                                this, "아이 이름을 입력해 주세요.", Toast.LENGTH_LONG,
+                            ).show()
+                            return@setPositiveButton
+                        }
+                        val id = "child-" + UUID.randomUUID().toString().take(8)
+                        current = current.addChild(id, name, 1, 1)
+                        id
+                    } else {
+                        current.children.first().id
+                    }
+                    val created = ManagedDevice(
+                        id = "device-" + UUID.randomUUID().toString().take(8),
+                        name = "자녀 기기", deviceType = "tablet",
+                        childIds = listOf(childId),
+                    )
+                    current = current.addDevice(created)
+                    saveFamilyAdmin(current)
+                    created
+                }
                 FamilyAuth.approvePairing(
-                    this, input.text.toString(), device, state.children,
+                    this, codeInput.text.toString(), device, current.children,
                 ) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     if (result.ok) (afterParentDialog ?: { showParentHome() })()
                 }
             }
-            .setNegativeButton("취소", null).show()
+            .setNegativeButton("취소", null)
+        if (deviceNames.isNotEmpty()) {
+            builder.setSingleChoiceItems(deviceNames, 0) { _, which -> selected = which }
+        }
+        builder.show()
     }
 
     /** Manual family link (kept for recovery; pairing sets the id itself). */
@@ -2497,8 +2931,7 @@ class MainActivity : Activity() {
                 // Score stays hidden until after the retry decision (DESIGN 9.4).
                 val layout = screenLayout()
                 layout.addView(mascot(R.drawable.mascot_retry, COLOR_MINT_BG, sizeDp = 124))
-                layout.addView(
-                    text(
+                layout.addView(                    text(
                         "틀린 문제가 ${wrong.size}개 있어요",
                         26f,
                         COLOR_INK,
@@ -2827,18 +3260,19 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val now = System.currentTimeMillis()
         val layout = screenLayout()
-        layout.addView(text("기기·페어링 코드 (P03)", 26f, COLOR_INK, bold = true).withBottomMargin(8))
+        layout.addView(text("기기·페어링", 26f, COLOR_INK, bold = true).withBottomMargin(8))
         layout.addView(
-            text(
-                "여기서 기기를 등록해 두면, 자녀 기기가 받은 페어링 코드를 부모 홈에서 " +
-                    "승인할 때 이 기기로 연결돼요. 아래 로컬 코드는 기기 구분용 표시예요.",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(16),
+            sectionLabelWithHelp(
+                "등록된 기기", "기기·페어링",
+                "자녀 기기를 등록해 두면 페어링 코드 승인 때 이 기기로 연결돼요.\n\n" +
+                    "연결 해제를 누르면 목록에서 바로 삭제돼요. " +
+                    "학습 기록과 남은 시간은 지워지지 않아요.",
+            ),
         )
-        if (state.devices.isEmpty()) {
+        if (state.devices.none { !it.revoked }) {
             layout.addView(text("아직 등록한 기기가 없어요.", 16f, COLOR_MUTED).withBottomMargin(12))
         }
-        for (device in state.devices) {
+        for (device in state.devices.filter { !it.revoked }) {
             val names = device.childIds.mapNotNull { state.child(it)?.name }.joinToString(", ")
             val pairing = when (device.pairingState(now)) {
                 PairingState.PENDING -> {
@@ -2862,16 +3296,19 @@ class MainActivity : Activity() {
             if (device.isShared) {
                 c.addView(text("공용 기기라 사후 증빙 촬영이 켜지는 구성이에요.", 14f, COLOR_MUTED))
             }
-            c.addView(secondaryButton("6자리 코드 다시 발급") {
+            c.addView(secondaryButton("코드 다시 발급") {
                 saveFamilyAdmin(familyAdmin().issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()))
                 showDeviceAdmin()
             }.withBottomMargin(8))
-            c.addView(secondaryButton("연결 해제") {
+            c.addView(secondaryButton("연결 해제·삭제") {
                 AlertDialog.Builder(this)
-                    .setTitle("${device.name} 연결 해제")
-                    .setMessage("이 기기의 연결을 해제할까요? 학습 기록과 잔액은 남아요.")
-                    .setPositiveButton("해제") { _, _ ->
-                        saveFamilyAdmin(familyAdmin().revokeDevice(device.id))
+                    .setTitle("${device.name} 연결 해제·삭제")
+                    .setMessage(
+                        "해제하면 이 기기는 목록에서 바로 삭제돼요. " +
+                            "학습 기록과 남은 시간은 남아요.",
+                    )
+                    .setPositiveButton("해제·삭제") { _, _ ->
+                        saveFamilyAdmin(familyAdmin().removeDevice(device.id))
                         showDeviceAdmin()
                     }
                     .setNegativeButton("취소", null).show()
@@ -2897,7 +3334,7 @@ class MainActivity : Activity() {
             }.also { form.addView(it) }
         }
         layout.addView(form)
-        layout.addView(primaryButton("기기 등록 + 6자리 코드 발급") {
+        layout.addView(primaryButton("기기 등록") {
             val name = deviceName.text.toString().trim()
             val childIds = checks.filter { it.isChecked }.map { it.tag as String }
             if (name.isBlank() || childIds.isEmpty()) {
@@ -2928,7 +3365,13 @@ class MainActivity : Activity() {
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
         layout.addView(text("${child.name} 정책", 22f, COLOR_INK, bold = true).withBottomMargin(10))
-        layout.addView(sectionLabel("요일별 기본 시간 (분)"))
+        layout.addView(
+            sectionLabelWithHelp(
+                "요일별 기본 시간 (분)", "요일별 기본 시간",
+                "문제를 안 풀어도 매일 기본으로 주는 시간이에요.\n\n" +
+                    "예시: 평일 20분, 주말 60분으로 두면 토요일 아침에 60분부터 시작해요.",
+            ),
+        )
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
         val form = card()
         val inputs = days.indices.map { index ->
@@ -2940,7 +3383,14 @@ class MainActivity : Activity() {
             )
         }
         layout.addView(form)
-        layout.addView(sectionLabel("지난번 남은 시간 이월 (매일 06:00 정산)"))
+        layout.addView(
+            sectionLabelWithHelp(
+                "지난번 남은 시간 이월", "남은 시간 이월",
+                "어제 안 쓰고 남은 시간의 일부를 오늘로 넘겨요. 매일 06:00에 정산해요.\n\n" +
+                    "예시: 어제 20분이 남고 이월 비율 50%면 오늘 10분이 더해져요. " +
+                    "최소 점수 조건을 두면 그 점수를 넘긴 날만 이월돼요.",
+            ),
+        )
         val carryCard = card()
         val carrySwitch = Switch(this).apply {
             text = "이월 사용"; textSize = 17f
@@ -2957,7 +3407,13 @@ class MainActivity : Activity() {
             presets = listOf(60, 70, 80, 90), step = 5, max = 100, allowOff = true, last = true,
         )
         layout.addView(carryCard)
-        layout.addView(sectionLabel("보상 방식 (가족 공통)"))
+        layout.addView(
+            sectionLabelWithHelp(
+                "보상 방식 (가족 공통)", "보상 방식",
+                "문제를 풀었을 때 시간을 어떻게 줄지 정해요. 가족 공통이라 " +
+                    "모든 자녀에게 같은 방식이 적용돼요.",
+            ),
+        )
         val rewardCard = card()
         rewardCard.addView(
             text(
@@ -3023,7 +3479,14 @@ class MainActivity : Activity() {
         )
         header.addView(textButton("처음으로") { showHome() })
         layout.addView(header.withBottomMargin(8))
-        layout.addView(sectionLabel("보상 방식"))
+        layout.addView(
+            sectionLabelWithHelp(
+                "보상 방식", "보상 방식",
+                "① 점수 비례: 점수만큼 시간. ② 최소 점수: 기준을 넘기면 정해진 시간. " +
+                    "③ 구간별: 점수 구간마다 다른 시간. ④ 혼합: ①②③ 중 가장 긴 시간.\n\n" +
+                    "예시: 1점당 1분이면 80점에 80분이에요.",
+            ),
+        )
         val modeCard = card()
         val modeGroup = RadioGroup(this)
         val modes = listOf(
@@ -3048,7 +3511,13 @@ class MainActivity : Activity() {
         modeCard.addView(modeGroup)
         layout.addView(modeCard)
 
-        layout.addView(sectionLabel("보상 값"))
+        layout.addView(
+            sectionLabelWithHelp(
+                "보상 값", "보상 값",
+                "고른 보상 방식에 쓰는 숫자예요. 1회 최대 분을 비우면 제한이 없어요.\n\n" +
+                    "예시: 구간 표 90:60,70:30 은 90점 이상 60분, 70점 이상 30분이에요.",
+            ),
+        )
         val valuesCard = card()
         val minutesPerPoint = labeledInput(
             valuesCard,
@@ -3082,7 +3551,13 @@ class MainActivity : Activity() {
         )
         layout.addView(valuesCard)
 
-        layout.addView(sectionLabel("100점 스페셜 보너스 · 용돈"))
+        layout.addView(
+            sectionLabelWithHelp(
+                "100점 스페셜 보너스 · 용돈", "스페셜 보너스 · 용돈",
+                "100점을 받으면 시간·용돈을 추가로 줘요. 용돈은 점수에 비례해 쌓여요.\n\n" +
+                    "예시: 용돈 1점당 10원이면 80점에 800원이 쌓여요.",
+            ),
+        )
         val bonusCard = card()
         val perfectSwitch = Switch(this).apply {
             text = "100점 스페셜 보너스 사용"; textSize = 16f
@@ -3326,11 +3801,7 @@ class MainActivity : Activity() {
         val adminCard = card()
         adminCard.addView(text("앱 삭제 방지", 18f, COLOR_INK, bold = true))
         val adminActive = deletionProtectionOn()
-        val scope = if (childDevice) {
-            "이 자녀 기기에서 켜야 이 기기에서 삭제가 막혀요. "
-        } else {
-            "이 기기 기준이에요. 자녀 기기는 그 기기에서 따로 켜야 해요. "
-        }
+        val scope = "이 자녀 기기에서 켜야 이 기기에서 삭제가 막혀요. "
         adminCard.addView(
             text(
                 scope + if (adminActive) {
@@ -3497,8 +3968,7 @@ class MainActivity : Activity() {
         return track
     }
 
-    private fun primaryButton(label: String, onClick: () -> Unit): Button =        Button(this).apply {
-            text = label
+    private fun primaryButton(label: String, onClick: () -> Unit): Button =        Button(this).apply {            text = label
             textSize = 16f
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -3774,6 +4244,15 @@ class MainActivity : Activity() {
         private const val KEY_QUESTIONS_PER_RUN = "questions_per_run"
         private const val KEY_DEVICE_ROLE = "device_role"
         private const val KEY_CHILD_PROFILE_REGISTERED = "child_profile_registered"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_ONBOARDING_STEP = "onboarding_step"
+        private const val KEY_ONBOARDING_CHILD_ID = "onboarding_child_id"
+        private const val KEY_PARENT_KIND = "parent_kind"
+        private const val STEP_CHILD_PROFILE = "child_profile"
+        private const val STEP_CHILD_GUIDE = "child_guide"
+        private const val STEP_PARENT_LOGIN = "parent_login"
+        private const val STEP_PARENT_FAMILY = "parent_family"
+        private const val STEP_PARENT_GUIDE = "parent_guide"
         private const val ROLE_PARENT = "parent"
         private const val ROLE_CHILD = "child"
         private const val KEY_PIN_HASH = "parent_pin_hash"
