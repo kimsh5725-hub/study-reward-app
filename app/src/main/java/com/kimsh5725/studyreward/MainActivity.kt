@@ -2439,13 +2439,13 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout(); testBanner(layout)
-        layout.addView(text("${child.name} 정책", 26f, COLOR_INK, bold = true).withBottomMargin(14))
+        layout.addView(text("${child.name} 정책", 22f, COLOR_INK, bold = true).withBottomMargin(10))
         layout.addView(sectionLabel("요일별 기본 시간 (분)"))
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
         val form = card()
         val inputs = days.indices.map { index ->
             presetStepperInput(
-                form, "${days[index]}요일 기본 시간 (분)",
+                form, "${days[index]}요일",
                 child.baseMinutesByWeekday[index].toString(),
                 presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
                 last = index == days.lastIndex,
@@ -3117,7 +3117,7 @@ class MainActivity : Activity() {
         return input
     }
 
-    /** Preset chips + -/+ stepper + direct typing (v0.10.4 compact parent UI).
+    /** Preset chips + -/+ stepper + direct typing (v0.10.10 tighter parent UI).
      * Returns the EditText so existing save handlers stay unchanged. */
     private fun presetStepperInput(
         parent: LinearLayout, label: String, value: String,
@@ -3127,32 +3127,34 @@ class MainActivity : Activity() {
         // One row: label | - | value | +  (v0.10.6), presets below as
         // small chips with the current value filled.
         val input = EditText(this).apply {
-            setText(value); textSize = 16f; setTextColor(COLOR_INK)
+            setText(value); textSize = 14f; setTextColor(COLOR_INK)
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = rounded(COLOR_BG, COLOR_BORDER, 12)
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            background = rounded(COLOR_BG, COLOR_BORDER, 10)
+            setPadding(dp(2), dp(4), dp(2), dp(4))
             inputType = InputType.TYPE_CLASS_NUMBER
-            layoutParams = LinearLayout.LayoutParams(dp(72), dp(42))
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(34)).apply {
+                leftMargin = dp(4); rightMargin = dp(4)
+            }
         }
         fun setVal(v: Int?) { input.setText(v?.coerceIn(min, max)?.toString() ?: "") }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(text(label, 15f, COLOR_INK, bold = true).apply {
+        row.addView(text(label, 14f, COLOR_INK, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
-        row.addView(compactButton("−", heightDp = 42) {
+        row.addView(compactButton("−", heightDp = 34) {
             setVal((input.text.toString().toIntOrNull() ?: min) - step)
-        }.apply { layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)) })
+        }.apply { textSize = 15f; layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)) })
         row.addView(input)
-        row.addView(compactButton("+", heightDp = 42) {
+        row.addView(compactButton("+", heightDp = 34) {
             setVal((input.text.toString().toIntOrNull() ?: min) + step)
-        }.apply { layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)) })
+        }.apply { textSize = 15f; layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)) })
         if (suffix.isNotEmpty()) row.addView(text(suffix, 13f, COLOR_MUTED).apply {
             setPadding(dp(4), 0, 0, 0)
         })
-        parent.addView(row.withBottomMargin(6))
+        parent.addView(row.withBottomMargin(4))
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val chipViews = mutableListOf<Pair<Int?, Button>>()
         fun renderChips() {
@@ -3167,9 +3169,10 @@ class MainActivity : Activity() {
             }
         }
         fun addChip(v: Int?, labelText: String) {
-            val btn = compactButton(labelText, heightDp = 34) { setVal(v) }
-            btn.layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
-                if (chipViews.isNotEmpty()) leftMargin = dp(6)
+            val btn = compactButton(labelText, heightDp = 28) { setVal(v) }
+            btn.textSize = 12f
+            btn.layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+                if (chipViews.isNotEmpty()) leftMargin = dp(4)
             }
             chipViews.add(v to btn); chips.addView(btn)
         }
@@ -3181,7 +3184,7 @@ class MainActivity : Activity() {
             override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
         })
         renderChips()
-        parent.addView(chips.withBottomMargin(if (last) 4 else 14))
+        parent.addView(chips.withBottomMargin(if (last) 2 else 10))
         return input
     }
 
