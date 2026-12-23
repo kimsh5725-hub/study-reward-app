@@ -211,8 +211,12 @@ service cloud.firestore {
     // request can be approved exactly once (status pending->approved,
     // authUid immutable).
     match /pairingRequests/{code} {
+      // resource == null: probing a not-yet-minted code must not error
+      // out as PERMISSION_DENIED (the app no longer reads first, but
+      // keep the rule total so a future existence check is safe).
       allow read: if signedIn()
-        && (resource.data.authUid == request.auth.uid || isNonAnonymous());
+        && (resource == null
+          || resource.data.authUid == request.auth.uid || isNonAnonymous());
       allow create: if signedIn()
         && request.resource.data.authUid == request.auth.uid
         && request.resource.data.status == 'pending'

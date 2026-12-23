@@ -372,7 +372,8 @@ class LockActivity : Activity() {
             for (rowKeys in rows) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    // Fixed height, same clipping fix as MainActivity PIN pad.
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
                         bottomMargin = dp(10)
                     }
                 }
@@ -407,6 +408,10 @@ class LockActivity : Activity() {
             .create()
         dialog.window?.setBackgroundDrawable(rounded(BG, 28))
         dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

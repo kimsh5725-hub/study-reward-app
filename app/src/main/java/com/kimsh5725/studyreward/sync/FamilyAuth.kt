@@ -300,39 +300,38 @@ object FamilyAuth {
         val db = FirebaseFirestore.getInstance()
         val ref = db.collection("pairingRequests").document(code)
         val nowMs = System.currentTimeMillis()
-        db.runTransaction { tx ->
-            if (tx.get(ref).exists()) {
-                false
-            } else {
-                tx.set(
-                    ref,
-                    mapOf(
-                        "authUid" to uid,
-                        "deviceLabel" to deviceLabel.take(40),
-                        "status" to "pending",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "expiresAtMs" to nowMs + PairingCode.TTL_MS,
-                    ),
-                )
-                true
-            }
-        }.addOnSuccessListener { created ->
-            if (created) {
-                prefs(context).edit().putString(KEY_PAIRING_CODE, code).apply()
-                onDone(
-                    PairingStatus(
-                        false,
-                        "부모님 기기에서 이 코드를 입력해 승인해 주세요. 10분 동안 유효해요.",
-                        code = code,
-                    ),
-                )
-            } else if (attemptsLeft > 1) {
+        // Create-only via a plain set(), never a transaction get():
+        // reading a not-yet-existing pairingRequests doc is denied by
+        // the rules (resource is null), which surfaced on the child
+        // tablet as PERMISSION_DENIED before any write happened
+        // (2026-12-23). If the code collides with an existing request,
+        // the update rules (authUid immutable, owner may only cancel)
+        // deny the set, and we retry with a fresh code.
+        ref.set(
+            mapOf(
+                "authUid" to uid,
+                "deviceLabel" to deviceLabel.take(40),
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "expiresAtMs" to nowMs + PairingCode.TTL_MS,
+            ),
+        ).addOnSuccessListener {
+            prefs(context).edit().putString(KEY_PAIRING_CODE, code).apply()
+            onDone(
+                PairingStatus(
+                    false,
+                    "부모님 기기에서 이 코드를 입력해 승인해 주세요. 10분 동안 유효해요.",
+                    code = code,
+                ),
+            )
+        }.addOnFailureListener { e ->
+            val denied = (e as? FirebaseFirestoreException)?.code ==
+                FirebaseFirestoreException.Code.PERMISSION_DENIED
+            if (denied && attemptsLeft > 1) {
                 mintCode(context, uid, deviceLabel, attemptsLeft - 1, onDone)
             } else {
-                onDone(PairingStatus(false, "코드를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요."))
+                onDone(PairingStatus(false, "페어링 요청에 실패했어요: ${friendlyError(e)}"))
             }
-        }.addOnFailureListener { e ->
-            onDone(PairingStatus(false, "페어링 요청에 실패했어요: ${friendlyError(e)}"))
         }
     }
 

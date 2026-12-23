@@ -344,11 +344,14 @@ class MainActivity : Activity() {
         for (rowKeys in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+                // Fixed row height: WRAP_CONTENT rows inside an
+                // AlertDialog custom view were clipped after row 1
+                // on device (v0.10.6 screenshot), hiding 4-9/0.
+                layoutParams = LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(10) }
             }
             for ((index, key) in rowKeys.withIndex()) {
                 if (index > 0) row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(10), -2)
+                    layoutParams = LinearLayout.LayoutParams(dp(10), dp(58))
                 })
                 row.addView(TextView(this).apply {
                     text = key
@@ -373,9 +376,25 @@ class MainActivity : Activity() {
             }
             root.addView(row)
         }
-        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog = showSizedDialog(root)
+    }
+
+    /**
+     * AlertDialog with a custom view clipped the PIN keypad after the
+     * first row on device (v0.10.6): wrap in a ScrollView and size the
+     * window to content (92% width, WRAP height) so every row shows.
+     */
+    private fun showSizedDialog(root: LinearLayout): AlertDialog {
+        val dialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(root) })
+            .create()
         dialog.window?.setBackgroundDrawable(rounded(COLOR_BG, null, 28))
         dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        return dialog
     }
 
     private fun parentGate(onSuccess: () -> Unit) {
@@ -1085,9 +1104,7 @@ class MainActivity : Activity() {
         }.withBottomMargin(8))
         root.addView(secondaryButton("취소") { dialog.dismiss() })
         render()
-        dialog = AlertDialog.Builder(this).setView(root).create()
-        dialog.window?.setBackgroundDrawable(rounded(COLOR_BG, null, 28))
-        dialog.show()
+        dialog = showSizedDialog(root)
     }
 
     /** P06 minimum: this child's ledger history + penalty entry. */
