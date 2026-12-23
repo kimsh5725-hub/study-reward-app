@@ -86,12 +86,58 @@ class MainActivity : Activity() {
     private var onHome = true
     private var screen: Screen = Screen.ROLE_SELECT
     private var previewChildId: String? = null
+    /** Parent temporarily in settings on a child device (PIN-gated). */
+    private var parentSessionOnChildDevice = false
     private var activeChildId: String = SampleFamily.children[0].id
     private var activeDeviceId: String = SampleFamily.devices[1].id
     /** Where pairing/family-id dialogs return to (P02 or P08). */
     private var afterParentDialog: (() -> Unit)? = null
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private fun testMode() = prefs().getBoolean(KEY_TEST_MODE, false)
+
+    /**
+     * This device's fixed role (v0.10.12): a parent device always opens
+     * the parent home and a child device always opens the child home.
+     * There is no in-app parent<->child switch anymore; the role is
+     * chosen once at setup (or changed in parent settings after PIN).
+     * Existing installs are inferred once: a paired device is a child
+     * device, a parent-signed-in unpaired device is a parent device.
+     */
+    private fun deviceRole(): String? {
+        prefs().getString(KEY_DEVICE_ROLE, null)?.let { return it }
+        val inferred = when {
+            FamilyAuth.pairedDeviceId(this) != null -> ROLE_CHILD
+            FamilyAuth.isParentSignedIn(this) -> ROLE_PARENT
+            else -> null
+        }
+        if (inferred != null) setDeviceRole(inferred)
+        return inferred
+    }
+    private fun setDeviceRole(role: String) {
+        prefs().edit().putString(KEY_DEVICE_ROLE, role).apply()
+    }
+    private fun isChildDevice() = deviceRole() == ROLE_CHILD
+    /** Shared (multi-child) only when THIS device is the shared one. */
+    private fun thisDeviceShared(): Boolean {
+        val pairedId = FamilyAuth.pairedDeviceId(this)
+        val device = familyAdmin().devices.firstOrNull { it.id == pairedId }
+            ?: return activeDevice().isShared
+        return device.isShared
+    }
+    /** Entry point: route by this device's fixed role. */
+    private fun showDeviceHome() {
+        previewChildId = null
+        when (deviceRole()) {
+            ROLE_PARENT -> { parentSessionOnChildDevice = false; showParentHome() }
+            ROLE_CHILD -> {
+                parentSessionOnChildDevice = false
+                if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                    showProfileSelect()
+                }
+                else showChildHome()
+            }
+            else -> showDeviceSetup()
+        }
+    }
 
     /** P01/P03/P04 local state; sample family until the parent edits it. */
     private fun familyAdmin(): FamilyAdminState =
@@ -127,7 +173,7 @@ class MainActivity : Activity() {
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tuneTts(Locale.KOREA)
         }
-        if (!handleWidgetIntent(intent)) showRoleSelect()
+        if (!handleWidgetIntent(intent)) showDeviceHome()
         // Child-device identity for Firebase sync. No-op in builds
         // without google-services.json; failures stay silent here and
         // surface only on the parent sync action (docs/FIREBASE.md).
@@ -165,14 +211,18 @@ class MainActivity : Activity() {
                 true
             }
             WidgetUpdater.ACTION_OPEN_PARENT_CHILD -> {
-                showRoleSelect()
-                parentGate {
+                fun open() {
                     if (childId != null && familyAdmin().child(childId) != null) {
                         prefs().edit()
                             .putString(KEY_LAST_SELECTED_CHILD, childId).apply()
                     }
                     showParentHome()
                 }
+                // On a child device the parent area stays PIN-gated.
+                if (isChildDevice()) {
+                    showChildHome()
+                    parentGate { parentSessionOnChildDevice = true; open() }
+                } else open()
                 true
             }
             else -> false
@@ -204,7 +254,7 @@ class MainActivity : Activity() {
                 previewChildId = null
                 showParentHome()
             }
-            BackAction.TO_ROLE_SELECT -> showRoleSelect()
+            BackAction.TO_ROLE_SELECT -> showDeviceHome()
             BackAction.TO_CHILD_HOME -> showChildHome()
             BackAction.CONFIRM_ABANDON_QUIZ -> AlertDialog.Builder(this)
                 .setTitle("그만할까요?")
@@ -261,15 +311,6 @@ class MainActivity : Activity() {
     // ---------- screens ----------
 
 
-    private fun testBanner(layout: LinearLayout) {
-        if (!testMode()) return
-        val bar = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
-        bar.addView(text("테스트 모드 · 페어링 없이 전환 중", 15f, COLOR_ACCENT_INK, bold = true))
-        bar.addView(secondaryButton("부모 ↔ 자녀 전환") {
-            if (previewChildId != null || onHome) showParentHome() else showChildHome()
-        })
-        layout.addView(bar)
-    }
     private fun previewBanner(layout: LinearLayout) {
         val id = previewChildId ?: return
         val child = familyAdmin().child(id) ?: return
@@ -278,19 +319,39 @@ class MainActivity : Activity() {
         bar.addView(secondaryButton("← 부모 화면으로 돌아가기") { previewChildId = null; showParentHome() })
         layout.addView(bar)
     }
-    private fun showRoleSelect() {
+    /** First-run only: fix this device as a parent or a child device. */
+    private fun showDeviceSetup() {
         RemainingTimeNotification.cancel(this)
         screen = Screen.ROLE_SELECT
         stopSpeaking(); onHome = true; previewChildId = null
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 140))
         layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
-        layout.addView(text("누가 사용할까요?", 18f, COLOR_MUTED, center = true).withBottomMargin(24))
-        layout.addView(primaryButton("부모예요") { parentGate { showParentHome() } }.withBottomMargin(12))
-        layout.addView(secondaryButton("아이예요") {
-            if (testMode()) showProfileSelect() else showChildHome()
+        layout.addView(
+            text(
+                "이 기기는 누구 기기예요?\n한 번 정하면 이 기기는 계속 그 화면으로 열려요.",
+                17f, COLOR_MUTED, center = true,
+            ).withBottomMargin(24),
+        )
+        layout.addView(primaryButton("부모 기기예요") {
+            parentGate {
+                setDeviceRole(ROLE_PARENT)
+                parentSessionOnChildDevice = false
+                showParentHome()
+            }
         }.withBottomMargin(12))
-        layout.addView(secondaryButton("자녀 기기 페어링") { showChildPairing() }.withBottomMargin(12))
+        layout.addView(secondaryButton("자녀 기기예요") {
+            setDeviceRole(ROLE_CHILD)
+            parentSessionOnChildDevice = false
+            if (FamilyAuth.pairedDeviceId(this) == null) showChildPairing()
+            else showChildHome()
+        }.withBottomMargin(12))
+        layout.addView(
+            text(
+                "잘못 골라도 부모님 설정(PIN 확인)에서 기기 역할을 바꿀 수 있어요.",
+                14f, COLOR_MUTED, center = true,
+            ).withBottomMargin(12),
+        )
         layout.addView(text("버전 ${AppUpdater.currentVersionName(this)}", 14f, COLOR_MUTED, center = true))
         setContentView(screenWithBottom(layout, null))
     }
@@ -429,7 +490,7 @@ class MainActivity : Activity() {
     private fun showProfileSelect() {
         screen = Screen.PROFILE_SELECT
         onHome = false
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(text("누구인가요?", 28f, COLOR_INK, bold = true).withBottomMargin(16))
         for (child in familyAdmin().children) {
             layout.addView(primaryButton("● ${child.name} · ${child.gradeLabel}") {
@@ -438,7 +499,6 @@ class MainActivity : Activity() {
                 WidgetUpdater.refreshAll(this)
             }.withBottomMargin(12))
         }
-        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
         setContentView(screenWithBottom(layout, null))
     }
     private fun showChildHome() {
@@ -472,7 +532,6 @@ class MainActivity : Activity() {
             RemainingTimeNotification.update(this, child.name, totalSec)
         }
         val layout = screenLayout()
-        if (previewChildId == null) testBanner(layout)
         previewBanner(layout)
         layout.addView(
             text("풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
@@ -561,8 +620,21 @@ class MainActivity : Activity() {
             } else {
                 layout.addView(text("부모와 연결됨", 14f, COLOR_MUTED, center = true).withBottomMargin(12))
             }
-            layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
-            layout.addView(secondaryButton("부모 모드") { parentGate { showParentHome() } }.withBottomMargin(12))
+            if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
+            }
+            layout.addView(
+                text("부모님 설정", 14f, COLOR_MUTED, center = true).apply {
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    isClickable = true
+                    setOnClickListener {
+                        parentGate {
+                            parentSessionOnChildDevice = true
+                            showParentHome()
+                        }
+                    }
+                }.withBottomMargin(12),
+            )
             layout.addView(secondaryButton("잠금 화면 미리보기") {
                 startActivity(
                     Intent(this, LockActivity::class.java)
@@ -729,7 +801,7 @@ class MainActivity : Activity() {
         RemainingTimeNotification.cancel(this)
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         val family = familyAdmin()
         val snap = UsageMeter.snapshot(this)
         val ledger = snap.ledger
@@ -980,7 +1052,11 @@ class MainActivity : Activity() {
                 text("지금 처리할 요청은 없어요", 15f, COLOR_MUTED).withBottomMargin(12),
             )
         }
-        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        if (parentSessionOnChildDevice) {
+            layout.addView(secondaryButton("부모 설정 끝내기 (자녀 화면으로)") {
+                showDeviceHome()
+            })
+        }
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -1115,7 +1191,7 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val family = familyAdmin()
         val child = family.child(childId) ?: run { showParentHome(); return }
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(text("${child.name} 이력", 26f, COLOR_INK, bold = true).withBottomMargin(12))
         val entries = loadRewardLedger().entries
             .filter { it.childId == childId }
@@ -1179,7 +1255,7 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val snap = UsageMeter.snapshot(this)
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(text("⚙️ 공통 설정 (P08)", 22f, COLOR_INK, bold = true).withBottomMargin(10))
 
         // Account + family link.
@@ -1297,29 +1373,50 @@ class MainActivity : Activity() {
             }.withBottomMargin(12),
         )
 
-        // Test mode (parent-auth only, per SCREEN_PLAN §3.4).
-        val testCard = card()
-        testCard.addView(text("테스트 모드", 18f, COLOR_INK, bold = true))
-        testCard.addView(
+        // This device's fixed role. Changing it is the only way to
+        // repurpose a device; there is no everyday mode switch.
+        val roleCard = card()
+        val role = deviceRole()
+        roleCard.addView(text("이 기기 역할", 18f, COLOR_INK, bold = true))
+        roleCard.addView(
             text(
-                "정식 빌드에도 두되, 부모 인증 뒤 이 설정에서만 켤 수 있어요. " +
-                    "켜면 페어링 없이 부모↔자녀 전환을 테스트할 수 있고, 화면에 테스트 모드가 표시돼요.",
+                when (role) {
+                    ROLE_CHILD -> "자녀 기기예요. 앱을 열면 자녀 화면이 나와요. " +
+                        "부모 화면은 자녀 화면 아래 '부모님 설정'에서 PIN 확인 후 잠깐만 열려요."
+                    ROLE_PARENT -> "부모 기기예요. 앱을 열면 부모 화면이 나와요. " +
+                        "아이 화면은 '아이 화면 보기' 미리보기로만 봐요."
+                    else -> "아직 정해지지 않았어요."
+                },
                 15f, COLOR_MUTED,
             ).withBottomMargin(8),
         )
-        testCard.addView(Switch(this).apply {
-            text = "무페어링 테스트 모드"; textSize = 17f; isChecked = testMode()
-            setOnCheckedChangeListener { _, checked ->
-                prefs().edit().putBoolean(KEY_TEST_MODE, checked).apply()
-                Toast.makeText(
-                    this@MainActivity,
-                    if (checked) "테스트 모드를 켰어요." else "테스트 모드를 껐어요.",
-                    Toast.LENGTH_SHORT,
-                ).show()
-                showCommonSettings()
-            }
-        })
-        layout.addView(testCard)
+        if (role != null) {
+            val other = if (role == ROLE_CHILD) ROLE_PARENT else ROLE_CHILD
+            val otherLabel = if (other == ROLE_CHILD) "자녀 기기로 바꾸기" else "부모 기기로 바꾸기"
+            roleCard.addView(secondaryButton(otherLabel) {
+                AlertDialog.Builder(this)
+                    .setTitle(otherLabel)
+                    .setMessage(
+                        "이 기기를 " +
+                            (if (other == ROLE_CHILD) "자녀" else "부모") +
+                            " 기기로 바꿀까요? 기록과 연결은 지워지지 않아요.",
+                    )
+                    .setPositiveButton("바꾸기") { _, _ ->
+                        setDeviceRole(other)
+                        if (other == ROLE_CHILD &&
+                            FamilyAuth.pairedDeviceId(this) == null
+                        ) {
+                            parentSessionOnChildDevice = false
+                            showChildPairing()
+                        } else {
+                            showDeviceHome()
+                        }
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            })
+        }
+        layout.addView(roleCard)
 
         // Deletion protection (this device only; child devices get
         // their own step on the pairing screen / child home).
@@ -1449,7 +1546,7 @@ class MainActivity : Activity() {
     private fun showChildPairing() {
         screen = Screen.CHILD_PAIRING
         stopSpeaking(); onHome = false
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(text("자녀 기기 페어링", 26f, COLOR_INK, bold = true).withBottomMargin(8))
         val paired = FamilyAuth.pairedDeviceId(this)
         val familyId = FirebaseSync.familyId(this)
@@ -1483,7 +1580,7 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(deletionProtectionCard(childDevice = true))
-        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        layout.addView(secondaryButton("자녀 홈으로") { showChildHome() })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -2342,7 +2439,7 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val now = System.currentTimeMillis()
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(text("기기·페어링 코드 (P03)", 26f, COLOR_INK, bold = true).withBottomMargin(8))
         layout.addView(
             text(
@@ -2442,7 +2539,7 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
-        val layout = screenLayout(); testBanner(layout)
+        val layout = screenLayout()
         layout.addView(text("${child.name} 정책", 22f, COLOR_INK, bold = true).withBottomMargin(10))
         layout.addView(sectionLabel("요일별 기본 시간 (분)"))
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
@@ -3288,7 +3385,9 @@ class MainActivity : Activity() {
     companion object {
         private const val QUESTIONS_PER_RUN = 10
         private const val KEY_QUESTIONS_PER_RUN = "questions_per_run"
-        private const val KEY_TEST_MODE = "test_mode"
+        private const val KEY_DEVICE_ROLE = "device_role"
+        private const val ROLE_PARENT = "parent"
+        private const val ROLE_CHILD = "child"
         private const val KEY_PIN_HASH = "parent_pin_hash"
         private const val KEY_PIN_SALT = "parent_pin_salt"
         private const val KEY_PIN_FAILS = "parent_pin_fails"
