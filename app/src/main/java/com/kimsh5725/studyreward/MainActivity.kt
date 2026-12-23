@@ -34,7 +34,10 @@ import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
 import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Local MVP (2026-12-23): problem-pack JSON from assets, child quiz flow
@@ -56,6 +59,7 @@ class MainActivity : Activity() {
     private var ttsReady = false
 
     private var session: QuizSession? = null
+    private var sessionId: String = ""
     private var queue: List<Question> = emptyList()
     private var queueIndex = 0
     private var retryPhase = false
@@ -223,7 +227,8 @@ class MainActivity : Activity() {
     private fun showChildHome() {
         stopSpeaking(); onHome = true
         val child = activeChild(); val device = activeDevice()
-        val totalSec = TimePools.totalRemainingSec(child, device)
+        val rewardBalanceMin = loadRewardLedger().balanceMinutes(child.id)
+        val totalSec = TimePools.totalRemainingSec(child, device) + rewardBalanceMin * 60
         val layout = screenLayout(); testBanner(layout); previewBanner(layout)
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
         layout.addView(text("● ${child.name} · ${device.name}", 22f, COLOR_INK, bold = true, center = true))
@@ -233,6 +238,7 @@ class MainActivity : Activity() {
         gauge.addView(infoRow("기본 시간", TimePools.format(child.baseRemainingSec)))
         gauge.addView(infoRow("자녀 보너스", TimePools.format(child.childWideBonusSec)))
         gauge.addView(infoRow("기기 공용 보너스", TimePools.format(device.bonusRemainingSec)))
+        gauge.addView(infoRow("문제 보상 잔액", TimePools.format(rewardBalanceMin * 60)))
         gauge.addView(text("게이지는 기기 공용까지 포함한 전체 풀 합산이에요. 보너스 시간은 앱 제한 없이 잔액만 차감돼요.", 14f, COLOR_MUTED))
         layout.addView(gauge)
         if (previewChildId != null) {
@@ -255,14 +261,33 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val layout = screenLayout(); testBanner(layout)
         layout.addView(text("부모 홈", 28f, COLOR_INK, bold = true).withBottomMargin(16))
+        val ledger = loadRewardLedger()
         for (child in SampleFamily.children) {
             val device = SampleFamily.devices.first { child.id in it.childIds }
+            val balanceMin = ledger.balanceMinutes(child.id)
             val c = card()
-            c.addView(text("● ${child.name} · ${child.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device))}", 18f, COLOR_INK, bold = true))
+            c.addView(text("● ${child.name} · ${child.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device) + balanceMin * 60)}", 18f, COLOR_INK, bold = true))
+            c.addView(infoRow("문제 보상 잔액", "${balanceMin}분"))
+            c.addView(infoRow("오늘 적립", "${ledger.creditedOn(child.id, todayKey())}분"))
             c.addView(secondaryButton("아이 화면 보기") {
                 previewChildId = child.id; activeChildId = child.id; showChildHome()
             })
             layout.addView(c)
+        }
+        layout.addView(sectionLabel("보상 원장 (최근 기록)"))
+        val recent = ledger.recent()
+        if (recent.isEmpty()) {
+            layout.addView(text("아직 문제 풀이 기록이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
+        } else {
+            for (entry in recent) {
+                val name = SampleFamily.children.firstOrNull { it.id == entry.childId }?.name ?: entry.childId
+                val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN).format(Date(entry.createdAtMs))
+                val kind = if (entry.practice) "연습(미지급)" else "+${entry.creditedMinutes}분"
+                layout.addView(
+                    text("$whenText · $name · ${entry.score}점 (${entry.firstCorrect}+${entry.retryCorrect}/${entry.totalQuestions}) · $kind", 15f, COLOR_MUTED)
+                        .withBottomMargin(6),
+                )
+            }
         }
         layout.addView(primaryButton("보상·정책 설정") { showParent() }.withBottomMargin(12))
         layout.addView(secondaryButton("잠금·권한·타임라인 (C02/P06)") {
@@ -328,6 +353,7 @@ class MainActivity : Activity() {
 
     private fun startQuiz() {
         val picked = questions.shuffled().take(QUESTIONS_PER_RUN)
+        sessionId = UUID.randomUUID().toString()
         session = QuizSession(picked)
         queue = picked
         queueIndex = 0
@@ -587,7 +613,29 @@ class MainActivity : Activity() {
         val result = current.result()
         val settings = loadRewardSettings()
         val rewardEligible = current.questions.all { it.isRewardEligible }
-        val rewardMinutes = if (previewChildId != null) 0 else if (rewardEligible) settings.earnedMinutes(result.score) else 0
+        val computedMinutes = if (rewardEligible) settings.earnedMinutes(result.score) else 0
+        // Credit exactly once per session (sessionId is the idempotency key):
+        // re-entering this screen returns the existing entry instead of
+        // double-crediting. Parent preview records nothing at all.
+        val creditedEntry = if (previewChildId != null || sessionId.isBlank()) {
+            null
+        } else {
+            val outcome = loadRewardLedger().credit(
+                sessionId = sessionId,
+                childId = activeChildId,
+                computedMinutes = computedMinutes,
+                score = result.score,
+                totalQuestions = result.total,
+                firstCorrect = result.firstCorrect,
+                retryCorrect = result.retryCorrect,
+                practice = !rewardEligible,
+                createdAtMs = System.currentTimeMillis(),
+                dayKey = todayKey(),
+            )
+            if (outcome is RewardLedger.CreditResult.Credited) saveRewardLedger(outcome.ledger)
+            outcome.entry
+        }
+        val rewardMinutes = creditedEntry?.creditedMinutes ?: 0
 
         val layout = screenLayout()
         val encouragement = when {
@@ -645,6 +693,14 @@ class MainActivity : Activity() {
             rewardMinutes == 0 -> rewardCard.addView(
                 text(
                     "부모 모드에서 보상 규칙을 설정하면 보상 시간이 계산돼요.",
+                    15f,
+                    COLOR_ACCENT_INK,
+                    center = true,
+                ),
+            )
+            else -> rewardCard.addView(
+                text(
+                    "보상 잔액에 적립됐어요. 지금 잔액 ${loadRewardLedger().balanceMinutes(activeChildId)}분",
                     15f,
                     COLOR_ACCENT_INK,
                     center = true,
@@ -856,6 +912,18 @@ class MainActivity : Activity() {
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
         }
         setContentView(screenWithBottom(layout, save))
+    }
+
+    // ---------- reward ledger ----------
+
+    private fun todayKey(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(Date())
+
+    private fun loadRewardLedger(): RewardLedger =
+        RewardLedger.deserialize(prefs().getString(KEY_REWARD_LEDGER, null))
+
+    private fun saveRewardLedger(ledger: RewardLedger) {
+        prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()
     }
 
     // ---------- reward settings ----------
@@ -1251,6 +1319,7 @@ class MainActivity : Activity() {
         private const val KEY_THRESHOLD_MINUTES = "threshold_minutes"
         private const val KEY_SCORE_BANDS = "score_bands"
         private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
+        private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
 
         private val COLOR_BG = Color.parseColor("#FFF8F0")
         private val COLOR_CARD = Color.WHITE
