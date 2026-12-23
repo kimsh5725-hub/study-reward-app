@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -21,6 +22,7 @@ import com.kimsh5725.studyreward.domain.QuestionKind
 import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
 import com.kimsh5725.studyreward.domain.Subject
+import com.kimsh5725.studyreward.update.AppUpdater
 import java.util.Locale
 
 /**
@@ -51,6 +53,38 @@ class MainActivity : Activity() {
             if (ttsReady) tts?.language = Locale.KOREAN
         }
         showHome()
+        // Silent update check on launch; only speaks up when a newer
+        // GitHub Release exists (docs/RELEASE.md).
+        checkForUpdate(manual = false)
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        AppUpdater.check(this) { result ->
+            when (result) {
+                is AppUpdater.CheckResult.Available -> {
+                    val info = result.info
+                    AlertDialog.Builder(this)
+                        .setTitle("새 버전이 있어요")
+                        .setMessage(
+                            "풀고놀이 ${info.version.versionName} 버전으로 업데이트할 수 있어요. " +
+                                "다운로드가 끝나면 설치 화면이 열려요.",
+                        )
+                        .setPositiveButton("지금 업데이트") { _, _ ->
+                            AppUpdater.downloadAndInstall(this, info) { message ->
+                                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        .setNegativeButton("나중에", null)
+                        .show()
+                }
+                AppUpdater.CheckResult.UpToDate -> if (manual) {
+                    Toast.makeText(this, "이미 최신 버전이에요.", Toast.LENGTH_SHORT).show()
+                }
+                is AppUpdater.CheckResult.Failed -> if (manual) {
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -73,6 +107,8 @@ class MainActivity : Activity() {
             layout.addView(button("문제 풀기 시작") { startQuiz() })
         }
         layout.addView(button("부모 모드") { showParent() })
+        layout.addView(body("버전 ${AppUpdater.currentVersionName(this)}"))
+        layout.addView(button("업데이트 확인") { checkForUpdate(manual = true) })
         setContentView(scroll(layout))
     }
 

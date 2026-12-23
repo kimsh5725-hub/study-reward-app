@@ -11,13 +11,32 @@ android {
         applicationId = "com.kimsh5725.studyreward"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
+        // Bump both for every distributed build; the in-app updater compares
+        // versionCode only.
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    // Release signing key lives outside the repository (DESIGN.md). CI
+    // provides it through environment variables; without them the release
+    // build stays unsigned and must not be distributed.
+    val keystorePath = System.getenv("STUDY_KEYSTORE_PATH")
+    signingConfigs {
+        if (!keystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("STUDY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("STUDY_KEY_ALIAS")
+                keyPassword = System.getenv("STUDY_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     compileOptions {
