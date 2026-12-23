@@ -49,11 +49,15 @@
 - 규칙 게시는 에뮬레이터 규칙 테스트를 거친 뒤에만 한다. 아직
   게시하지 않았다.
 
-## 워크플로 주입 (피클 담당 — MCP 푸시는 workflows 경로 차단)
+## 워크플로 주입 (적용 완료)
 
-릴리즈/CI 빌드에 실제 설정을 넣으려면 빌드 전에 시크릿을 풀고
-끝나면 지워야 한다. `android-ci.yml`·`release.yml`의 빌드 스텝
-앞뒤에 아래를 넣는다(아티팩트·로그에 남기지 않는다).
+`android-ci.yml`·`release.yml`의 테스트/빌드 스텝 앞에 시크릿 주입,
+뒤에 `if: always()` 삭제 스텝이 들어가 있다.
+- `STUDY_GOOGLE_SERVICES_JSON_B64`가 비어 있으면(포크 PR 등) 주입을
+  건너뛰고 빌드는 그대로 진행한다.
+- 로그에는 주입 여부와 바이트 수만 남기고 값·내용은 출력하지 않는다.
+- `app/google-services.json`은 `.gitignore` 대상이며 작업이 끝나면
+  러너에서 삭제된다.
 
 ```yaml
       - name: Inject google-services.json from secret
@@ -62,24 +66,23 @@
         run: |
           set -euo pipefail
           if [ -z "${STUDY_GOOGLE_SERVICES_JSON_B64:-}" ]; then
-            echo "STUDY_GOOGLE_SERVICES_JSON_B64 시크릿이 비어 있습니다."
-            exit 1
+            echo "STUDY_GOOGLE_SERVICES_JSON_B64 is not available; skipping google-services.json injection."
+            exit 0
           fi
           printf '%s' "$STUDY_GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
           chmod 600 app/google-services.json
+          echo "google-services.json injected ($(wc -c < app/google-services.json) bytes)."
       # ... 기존 테스트/빌드 스텝 ...
       - name: Delete google-services.json
         if: always()
-        run: rm -f app/google-services.json
+        run: |
+          rm -f app/google-services.json
+          echo "google-services.json removed (if present)."
 ```
-
-이 주입이 들어가기 전 릴리즈 APK는 Firebase 설정 없이 동작한다
-(앱은 정상 실행되고 동기화만 꺼진다).
 
 ## 남은 것
 
-1. 워크플로 주입(위) 후 릴리즈 빌드에서 설정 포함 확인.
-2. 에뮬레이터 규칙 테스트 → `firestore.rules` 게시.
-3. 부모 Google 로그인 + 가족 생성, 페어링 승인 흐름
+1. 에뮬레이터 규칙 테스트 → `firestore.rules` 게시.
+2. 부모 Google 로그인 + 가족 생성, 페어링 승인 흐름
    (승인 시 childUids·devices.authUid 기록, 가족 ID 자동 저장).
-4. attempts 동기화와 CREDIT 정산 경로(자녀 기기 CREDIT 대기 해소).
+3. attempts 동기화와 CREDIT 정산 경로(자녀 기기 CREDIT 대기 해소).
