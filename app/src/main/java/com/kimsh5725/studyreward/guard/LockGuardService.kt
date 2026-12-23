@@ -10,6 +10,7 @@ import com.kimsh5725.studyreward.domain.GuardPolicy as Policy
 import com.kimsh5725.studyreward.domain.GuardAction
 import com.kimsh5725.studyreward.domain.GuardPolicy
 import com.kimsh5725.studyreward.domain.LockEventType
+import com.kimsh5725.studyreward.domain.RewardDayKey
 
 /**
  * Soft-lock watchdog (DESIGN.md §9.10, SCREEN_PLAN.md §6.8).
@@ -31,7 +32,8 @@ class LockGuardService : AccessibilityService() {
     private var lastForegroundPkg: String? = null
     private var gracePkg: String? = null
     private var graceStartedAtMs = 0L
-    private var lastMeterTickMs = 0L
+    private var lastMeterElapsedMs = 0L
+    private var lastWallMs = 0L
 
     private val poll = object : Runnable {
         override fun run() {
@@ -148,14 +150,44 @@ class LockGuardService : AccessibilityService() {
      * Allowed apps and this app never consume time.
      */
     private fun meterUsage(pkg: String?, nowMs: Long) {
-        val previousTick = lastMeterTickMs
-        lastMeterTickMs = nowMs
-        if (pkg == null || previousTick == 0L) return
+        // Monotonic clock: wall-clock jumps must not over/under-charge.
+        val elapsedNowMs = android.os.SystemClock.elapsedRealtime()
+        val previousElapsed = lastMeterElapsedMs
+        val previousWall = lastWallMs
+        lastMeterElapsedMs = elapsedNowMs
+        lastWallMs = nowMs
+        if (previousElapsed != 0L && previousWall != 0L) {
+            val expectedWall = previousWall + (elapsedNowMs - previousElapsed)
+            if (kotlin.math.abs(nowMs - expectedWall) > 5 * 60 * 1000L) {
+                GuardState.appendEvent(this, LockEventType.CLOCK_JUMP, atMs = nowMs)
+            }
+        }
+        // 06:00 reset boundary: flush the sub-minute remainder against
+        // the previous reward day before today's pool is touched.
+        val todayKey = RewardDayKey.of(nowMs)
+        val meterDayKey = GuardState.meterDayKey(this)
+        if (meterDayKey != null && meterDayKey != todayKey) {
+            val pending = GuardState.meterRemainderSec(this)
+            if (pending > 0 && GuardState.activeChildId(this) != null &&
+                !GuardState.isLocked(this)
+            ) {
+                UsageMeter.drawDelta(
+                    context = this,
+                    pkg = pkg ?: "",
+                    windowStartMs = nowMs - pending * 1000L,
+                    windowEndMs = nowMs,
+                    seconds = pending,
+                    chargeDayKey = meterDayKey,
+                )
+            }
+            GuardState.setMeterRemainderSec(this, 0, todayKey)
+        }
+        if (pkg == null || previousElapsed == 0L) return
         if (GuardState.isLocked(this)) return
         if (pkg == packageName) return
         if (pkg in GuardState.effectiveAllowedPackages(this)) return
         if (GuardState.activeChildId(this) == null) return
-        val elapsedSec = ((nowMs - previousTick) / 1000).toInt().coerceIn(0, 10)
+        val elapsedSec = ((elapsedNowMs - previousElapsed) / 1000).toInt().coerceIn(0, 10)
         if (elapsedSec <= 0) return
         var remainder = GuardState.meterRemainderSec(this) + elapsedSec
         while (remainder >= UsageMeter.config.deltaSec) {
@@ -167,7 +199,7 @@ class LockGuardService : AccessibilityService() {
                 windowEndMs = nowMs,
             ) ?: break
             if (remaining <= 0) {
-                GuardState.setMeterRemainderSec(this, 0)
+                GuardState.setMeterRemainderSec(this, 0, todayKey)
                 GuardState.setLocked(this, true)
                 Toast.makeText(
                     this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
@@ -176,7 +208,7 @@ class LockGuardService : AccessibilityService() {
                 return
             }
         }
-        GuardState.setMeterRemainderSec(this, remainder)
+        GuardState.setMeterRemainderSec(this, remainder, todayKey)
     }
 
     private fun showLock() {

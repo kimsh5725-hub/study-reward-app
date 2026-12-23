@@ -79,6 +79,13 @@ class TimeWalletTest {
         assertEquals(60, first.delta.childWideSec)
         assertEquals(2, first.ledger.balanceMinutes("child-1"))
         assertEquals(1, first.ledger.spentOn("child-1", "2026-12-23"))
+        // SPEND idempotency key carries dayKey + delta bucket id.
+        assertTrue(
+            first.ledger.entries.any {
+                it.kind == RewardEntryKind.SPEND &&
+                    it.sessionId == "spend-2026-12-23-" + first.delta.id
+            },
+        )
         val second = first.wallet.draw(
             "child-1", "device-1", true, 60, "com.example.game",
             60_000, 120_000, "2026-12-23", first.ledger,

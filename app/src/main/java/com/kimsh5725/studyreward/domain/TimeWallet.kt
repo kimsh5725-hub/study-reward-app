@@ -193,7 +193,7 @@ data class TimeWalletState(
             val spendMinutes = (ledgerSec + 59) / 60
             changeSec = spendMinutes * 60 - ledgerSec
             val outcome = ledger.spend(
-                spendId = "spend-$deltaId",
+                spendId = "spend-$dayKey-$deltaId",
                 childId = childId,
                 minutes = spendMinutes,
                 createdAtMs = windowEndMs,

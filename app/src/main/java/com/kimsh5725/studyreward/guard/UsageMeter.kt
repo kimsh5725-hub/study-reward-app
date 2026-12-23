@@ -80,16 +80,39 @@ object UsageMeter {
         pkg: String,
         windowStartMs: Long,
         windowEndMs: Long,
+        seconds: Int = config.deltaSec,
+        chargeDayKey: String? = null,
     ): Int? {
         val childId = GuardState.activeChildId(context) ?: return null
         val deviceId = GuardState.activeDeviceId(context) ?: return null
-        val snap = snapshot(context, windowEndMs)
+        // Reset-boundary flush charges the previous reward day: load
+        // the wallet as of that day so the 06:00 refill has not yet
+        // replaced yesterday's base pool.
+        val snap = if (chargeDayKey == null) {
+            snapshot(context, windowEndMs)
+        } else {
+            val prefs = prefs(context)
+            val family = FamilyAdminState.deserialize(prefs.getString(KEY_FAMILY_ADMIN, null))
+            val wallet = TimeWalletState.deserialize(prefs.getString(KEY_TIME_WALLET, null))
+            if (wallet.child(childId)?.dayKey == chargeDayKey) {
+                Snapshot(
+                    family = family,
+                    wallet = wallet,
+                    ledger = RewardLedger.deserialize(prefs.getString(KEY_REWARD_LEDGER, null)),
+                    dayKey = chargeDayKey,
+                )
+            } else {
+                // Refill already ran; charge today rather than
+                // mislabeling a deduction from the new base pool.
+                snapshot(context, windowEndMs)
+            }
+        }
         if (snap.wallet.child(childId) == null) return null
         val result = snap.wallet.draw(
             childId = childId,
             deviceId = deviceId,
             deviceCommonUsable = deviceCommonUsable(snap, childId, deviceId),
-            seconds = config.deltaSec,
+            seconds = seconds,
             pkg = pkg,
             windowStartMs = windowStartMs,
             windowEndMs = windowEndMs,

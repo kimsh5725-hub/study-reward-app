@@ -32,6 +32,7 @@ object GuardState {
     private const val KEY_ACTIVE_CHILD = "active_child_id"
     private const val KEY_ACTIVE_DEVICE = "active_device_id"
     private const val KEY_METER_REMAINDER_SEC = "meter_remainder_sec"
+    private const val KEY_METER_DAY_KEY = "meter_day_key"
     private const val MAX_QUEUED_EVENTS = 500
 
     private fun prefs(context: Context) =
@@ -120,6 +121,13 @@ object GuardState {
             .apply()
     }
 
+    fun clearActiveProfile(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_ACTIVE_CHILD)
+            .remove(KEY_ACTIVE_DEVICE)
+            .apply()
+    }
+
     fun activeChildId(context: Context): String? =
         prefs(context).getString(KEY_ACTIVE_CHILD, null)
 
@@ -130,9 +138,15 @@ object GuardState {
     fun meterRemainderSec(context: Context): Int =
         prefs(context).getInt(KEY_METER_REMAINDER_SEC, 0)
 
-    fun setMeterRemainderSec(context: Context, seconds: Int) {
-        prefs(context).edit().putInt(KEY_METER_REMAINDER_SEC, seconds.coerceAtLeast(0)).apply()
+    fun setMeterRemainderSec(context: Context, seconds: Int, dayKey: String? = null) {
+        val editor = prefs(context).edit()
+            .putInt(KEY_METER_REMAINDER_SEC, seconds.coerceAtLeast(0))
+        if (dayKey != null) editor.putString(KEY_METER_DAY_KEY, dayKey)
+        editor.apply()
     }
+
+    fun meterDayKey(context: Context): String? =
+        prefs(context).getString(KEY_METER_DAY_KEY, null)
 
     fun heartbeat(context: Context, atMs: Long) {
         prefs(context).edit().putLong(KEY_HEARTBEAT_AT, atMs).apply()

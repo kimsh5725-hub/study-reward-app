@@ -251,9 +251,14 @@ class MainActivity : Activity() {
     private fun showChildHome() {
         stopSpeaking(); onHome = true
         val child = activeChild(); val device = activeDevice()
-        // Metering charges this profile; preview never sets it.
+        // Metering charges this profile; preview never sets it, and
+        // the no-device placeholder must never be charged.
         if (previewChildId == null) {
-            GuardState.setActiveProfile(this, child.id, device.id)
+            if (device.id == FamilyAdminState.NO_DEVICE.id) {
+                GuardState.clearActiveProfile(this)
+            } else {
+                GuardState.setActiveProfile(this, child.id, device.id)
+            }
         }
         val snap = UsageMeter.snapshot(this)
         val walletChild = snap.wallet.child(child.id)
