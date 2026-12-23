@@ -107,7 +107,7 @@ object FamilyAuth {
                     if ((e as? FirebaseAuthException)?.errorCode ==
                         "ERROR_CREDENTIAL_ALREADY_IN_USE"
                     ) {
-                        auth.signInWithProvider(activity, provider)
+                        auth.startActivityForSignInWithProvider(activity, provider)
                             .addOnSuccessListener {
                                 onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
                             }
@@ -119,7 +119,7 @@ object FamilyAuth {
                     }
                 }
         } else {
-            auth.signInWithProvider(activity, provider)
+            auth.startActivityForSignInWithProvider(activity, provider)
                 .addOnSuccessListener {
                     onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
                 }
