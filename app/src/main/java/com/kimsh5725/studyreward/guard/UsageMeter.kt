@@ -58,16 +58,23 @@ object UsageMeter {
         return shared || (walletDevice?.bonusAutoDrawForPersonal ?: true)
     }
 
+    /**
+     * Child/parent total: the child's own time only (base + unified
+     * bonus + leftover). Device temporary-open time is separate and
+     * never added in.
+     */
     fun remainingTotalSec(
         snapshot: Snapshot,
         childId: String,
         deviceId: String,
-    ): Int = snapshot.wallet.totalRemainingSec(
+    ): Int = snapshot.wallet.personalRemainingSec(
         childId = childId,
-        deviceId = deviceId,
         rewardBalanceMinutes = snapshot.ledger.balanceMinutes(childId),
-        deviceCommonUsable = deviceCommonUsable(snapshot, childId, deviceId),
     )
+
+    /** Device temporary-open seconds left; 0 means "show nothing". */
+    fun deviceOpenRemainingSec(snapshot: Snapshot, deviceId: String): Int =
+        snapshot.wallet.deviceOpenRemainingSec(deviceId)
 
     /**
      * Charge one metering delta for restricted-app use.

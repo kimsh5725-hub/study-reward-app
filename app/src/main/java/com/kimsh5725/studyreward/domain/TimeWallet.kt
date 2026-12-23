@@ -3,15 +3,25 @@ package com.kimsh5725.studyreward.domain
 /**
  * Local time wallet + 1-minute usage deltas (SCREEN_PLAN §6.1/§6.2b).
  *
+ * Child-facing model (confirmed 2026-12-23): a child's own time is
+ * base time + one unified bonus balance (parent grants, problem
+ * rewards and random grants all land in the same bonus pool) +
+ * leftover time from before ("지난번 남은 시간", [ChildWallet.carriedRemainingSec]).
+ * Device bonus is NOT child time: it only opens that one device for a
+ * while, so it is never added into the child's total.
+ *
  * Pools, in draw order (waterfall):
- *  1. today's base time (refilled at [RewardLedgerConfig.resetHour],
+ *  1. device temporary-open time (only when usable for this profile;
+ *     while it lasts, the child's own time is preserved untouched)
+ *  2. today's base time (refilled at [RewardLedgerConfig.resetHour],
  *     carry-over penalty deducted first, never rolls over)
- *  2. child+device bonus (narrowest)
- *  3. device-common bonus (only when usable for this profile)
- *  4. child-wide bonus: the static pool here plus the reward-ledger
- *     balance (CREDIT-SPEND minutes). Drawing from the ledger part
- *     appends an idempotent SPEND entry; a sub-minute remainder is
- *     returned to the static pool as change so seconds stay exact.
+ *  3. unified bonus: child+device bonus (narrowest), then the static
+ *     child-wide pool plus the reward-ledger balance (CREDIT-SPEND
+ *     minutes). Drawing from the ledger part appends an idempotent
+ *     SPEND entry; a sub-minute remainder is returned to the static
+ *     pool as change so seconds stay exact.
+ *  4. leftover time from before (carried), only after today's pools
+ *     are empty.
  *
  * Every draw appends a [UsageDelta] (deviceId+seq idempotency key),
  * which is exactly the pending-delta queue the Firebase step uploads
@@ -35,6 +45,8 @@ data class ChildWallet(
     val baseGrantedSec: Int,
     val childWideBonusSec: Int = 0,
     val childDeviceBonusSec: Int = 0,
+    /** Leftover time from before ("지난번 남은 시간"); drawn last. */
+    val carriedRemainingSec: Int = 0,
     val carryoverPenaltySec: Int = 0,
     val usedTodaySec: Int = 0,
 )
@@ -59,8 +71,10 @@ data class UsageDelta(
     val childDeviceSec: Int,
     val deviceCommonSec: Int,
     val childWideSec: Int,
+    val carriedSec: Int = 0,
 ) {
-    val appliedSec: Int get() = baseSec + childDeviceSec + deviceCommonSec + childWideSec
+    val appliedSec: Int
+        get() = baseSec + childDeviceSec + deviceCommonSec + childWideSec + carriedSec
     val insufficientSec: Int get() = (requestedSec - appliedSec).coerceAtLeast(0)
 }
 
@@ -128,24 +142,67 @@ data class TimeWalletState(
         return state
     }
 
+    /** Child-facing breakdown: base + unified bonus + leftover. */
+    data class ChildTimeBreakdown(
+        val baseSec: Int,
+        val bonusSec: Int,
+        val carriedSec: Int,
+    ) {
+        val totalSec: Int get() = baseSec + bonusSec + carriedSec
+    }
+
+    fun childTimeBreakdown(childId: String, rewardBalanceMinutes: Int): ChildTimeBreakdown {
+        val child = child(childId) ?: return ChildTimeBreakdown(0, 0, 0)
+        return ChildTimeBreakdown(
+            baseSec = child.baseRemainingSec.coerceAtLeast(0),
+            bonusSec = child.childDeviceBonusSec.coerceAtLeast(0) +
+                child.childWideBonusSec.coerceAtLeast(0) +
+                rewardBalanceMinutes.coerceAtLeast(0) * 60,
+            carriedSec = child.carriedRemainingSec.coerceAtLeast(0),
+        )
+    }
+
+    /**
+     * The child's own remaining time. Device temporary-open time is
+     * deliberately excluded: it is not the child's balance.
+     */
+    fun personalRemainingSec(childId: String, rewardBalanceMinutes: Int): Int =
+        childTimeBreakdown(childId, rewardBalanceMinutes).totalSec
+
+    /** Temporary-open time left on this device alone (0 = hidden). */
+    fun deviceOpenRemainingSec(deviceId: String): Int =
+        (device(deviceId)?.bonusRemainingSec ?: 0).coerceAtLeast(0)
+
+    /**
+     * Time the device may stay unlocked: the child's own time plus,
+     * when usable for this profile, the device temporary-open time.
+     * Lock decisions use this; child/parent totals use
+     * [personalRemainingSec].
+     */
+    fun usableRemainingSec(
+        childId: String,
+        deviceId: String,
+        rewardBalanceMinutes: Int,
+        deviceCommonUsable: Boolean,
+    ): Int = personalRemainingSec(childId, rewardBalanceMinutes) +
+        if (deviceCommonUsable) deviceOpenRemainingSec(deviceId) else 0
+
+    /** Kept for callers that show the child's total: personal only. */
     fun totalRemainingSec(
         childId: String,
         deviceId: String,
         rewardBalanceMinutes: Int,
         deviceCommonUsable: Boolean,
-    ): Int {
-        val child = child(childId) ?: return 0
-        var total = child.baseRemainingSec + child.childDeviceBonusSec +
-            child.childWideBonusSec + rewardBalanceMinutes.coerceAtLeast(0) * 60
-        if (deviceCommonUsable) total += device(deviceId)?.bonusRemainingSec ?: 0
-        return total.coerceAtLeast(0)
-    }
+    ): Int = personalRemainingSec(childId, rewardBalanceMinutes)
 
     data class DrawResult(
         val wallet: TimeWalletState,
         val ledger: RewardLedger,
         val delta: UsageDelta,
+        /** Personal + device-open: what lock decisions check. */
         val remainingTotalSec: Int,
+        val remainingPersonalSec: Int,
+        val remainingDeviceOpenSec: Int,
     )
 
     /** Draw [seconds] through the §6.1 waterfall; clamped at zero. */
@@ -166,16 +223,21 @@ data class TimeWalletState(
         val device = device(deviceId) ?: DeviceWallet(deviceId)
         var remaining = seconds
 
-        val baseSec = minOf(remaining, child.baseRemainingSec.coerceAtLeast(0))
-        remaining -= baseSec
-        val childDeviceSec = minOf(remaining, child.childDeviceBonusSec.coerceAtLeast(0))
-        remaining -= childDeviceSec
+        // Device temporary-open time is spent first and alone: while
+        // it lasts, the child's own time does not decrease. When it
+        // reaches zero mid-draw, the rest falls through to personal
+        // pools (auto-return to personal mode); with no personal
+        // time left, remainingTotalSec hits 0 and the guard locks.
         val deviceCommonSec = if (deviceCommonUsable) {
             minOf(remaining, device.bonusRemainingSec.coerceAtLeast(0))
         } else {
             0
         }
         remaining -= deviceCommonSec
+        val baseSec = minOf(remaining, child.baseRemainingSec.coerceAtLeast(0))
+        remaining -= baseSec
+        val childDeviceSec = minOf(remaining, child.childDeviceBonusSec.coerceAtLeast(0))
+        remaining -= childDeviceSec
 
         // Child-wide: static seconds first, then reward-ledger minutes.
         val staticSec = minOf(remaining, child.childWideBonusSec.coerceAtLeast(0))
@@ -184,6 +246,10 @@ data class TimeWalletState(
         val ledgerSec = minOf(remaining, ledgerBalanceMin * 60)
         remaining -= ledgerSec
         val childWideSec = staticSec + ledgerSec
+        // Leftover time from before is touched only once today's
+        // base + bonus are empty.
+        val carriedSec = minOf(remaining, child.carriedRemainingSec.coerceAtLeast(0))
+        remaining -= carriedSec
 
         val seq = nextSeq
         val deltaId = "usage-$deviceId-$seq"
@@ -216,12 +282,15 @@ data class TimeWalletState(
             childDeviceSec = childDeviceSec,
             deviceCommonSec = deviceCommonSec,
             childWideSec = childWideSec,
+            carriedSec = carriedSec,
         )
         val newChild = child.copy(
             baseRemainingSec = child.baseRemainingSec - baseSec,
             childDeviceBonusSec = child.childDeviceBonusSec - childDeviceSec,
             childWideBonusSec = child.childWideBonusSec - staticSec + changeSec,
-            usedTodaySec = child.usedTodaySec + delta.appliedSec,
+            carriedRemainingSec = child.carriedRemainingSec - carriedSec,
+            // Device-open seconds are not the child's usage.
+            usedTodaySec = child.usedTodaySec + delta.appliedSec - deviceCommonSec,
         )
         val newDevice = device.copy(
             bonusRemainingSec = device.bonusRemainingSec - deviceCommonSec,
@@ -240,9 +309,13 @@ data class TimeWalletState(
             wallet = wallet,
             ledger = newLedger,
             delta = delta,
-            remainingTotalSec = wallet.totalRemainingSec(
+            remainingTotalSec = wallet.usableRemainingSec(
                 childId, deviceId, newLedger.balanceMinutes(childId), deviceCommonUsable,
             ),
+            remainingPersonalSec = wallet.personalRemainingSec(
+                childId, newLedger.balanceMinutes(childId),
+            ),
+            remainingDeviceOpenSec = wallet.deviceOpenRemainingSec(deviceId),
         )
     }
 
@@ -284,7 +357,7 @@ data class TimeWalletState(
             lines += listOf(
                 "C", c.childId, c.dayKey, c.baseRemainingSec, c.baseGrantedSec,
                 c.childWideBonusSec, c.childDeviceBonusSec, c.carryoverPenaltySec,
-                c.usedTodaySec,
+                c.usedTodaySec, c.carriedRemainingSec,
             ).joinToString("|")
         }
         for (d in devices) {
@@ -297,7 +370,7 @@ data class TimeWalletState(
             lines += listOf(
                 "U", u.id, u.childId, u.deviceId, u.dayKey, u.seq, u.pkg,
                 u.windowStartMs, u.windowEndMs, u.requestedSec, u.baseSec,
-                u.childDeviceSec, u.deviceCommonSec, u.childWideSec,
+                u.childDeviceSec, u.deviceCommonSec, u.childWideSec, u.carriedSec,
             ).joinToString("|")
         }
         return lines.joinToString("\n")
@@ -316,7 +389,8 @@ data class TimeWalletState(
                 try {
                     when (p.firstOrNull()) {
                         "S" -> if (p.size == 2) nextSeq = p[1].toLong().coerceAtLeast(1)
-                        "C" -> if (p.size == 9) {
+                        // 9 fields = pre-carried-pool format.
+                        "C" -> if (p.size == 9 || p.size == 10) {
                             children += ChildWallet(
                                 childId = p[1], dayKey = p[2],
                                 baseRemainingSec = p[3].toInt(),
@@ -325,6 +399,8 @@ data class TimeWalletState(
                                 childDeviceBonusSec = p[6].toInt(),
                                 carryoverPenaltySec = p[7].toInt(),
                                 usedTodaySec = p[8].toInt(),
+                                carriedRemainingSec =
+                                    if (p.size == 10) p[9].toInt() else 0,
                             )
                         }
                         "D" -> if (p.size == 4) {
@@ -334,7 +410,8 @@ data class TimeWalletState(
                                 bonusAutoDrawForPersonal = p[3] == "1",
                             )
                         }
-                        "U" -> if (p.size == 14) {
+                        // 14 fields = pre-carried-pool format.
+                        "U" -> if (p.size == 14 || p.size == 15) {
                             deltas += UsageDelta(
                                 id = p[1], childId = p[2], deviceId = p[3],
                                 dayKey = p[4], seq = p[5].toLong(), pkg = p[6],
@@ -345,6 +422,7 @@ data class TimeWalletState(
                                 childDeviceSec = p[11].toInt(),
                                 deviceCommonSec = p[12].toInt(),
                                 childWideSec = p[13].toInt(),
+                                carriedSec = if (p.size == 15) p[14].toInt() else 0,
                             )
                         }
                     }

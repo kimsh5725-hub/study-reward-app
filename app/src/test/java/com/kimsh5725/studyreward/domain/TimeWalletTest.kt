@@ -32,7 +32,7 @@ class TimeWalletTest {
         TimeWalletState().ensureDay(f, "2026-12-23", weekdayIndex = 2)
 
     @Test
-    fun drawFollowsWaterfallBaseThenNarrowThenCommonThenWide() {
+    fun drawSpendsDeviceOpenFirstThenBaseThenBonus() {
         val wallet = seeded(
             family(baseMin = 1, childWideSec = 60, childDeviceSec = 60, deviceBonusSec = 60),
         )
@@ -42,12 +42,15 @@ class TimeWalletTest {
             windowStartMs = 0, windowEndMs = 180_000,
             dayKey = "2026-12-23", ledger = RewardLedger(),
         )
+        assertEquals(60, result.delta.deviceCommonSec)
         assertEquals(60, result.delta.baseSec)
         assertEquals(60, result.delta.childDeviceSec)
-        assertEquals(60, result.delta.deviceCommonSec)
         assertEquals(0, result.delta.childWideSec)
         assertEquals(60, result.remainingTotalSec)
-        assertEquals(180, result.wallet.child("child-1")!!.usedTodaySec)
+        assertEquals(60, result.remainingPersonalSec)
+        assertEquals(0, result.remainingDeviceOpenSec)
+        // Device-open seconds are not the child's usage.
+        assertEquals(120, result.wallet.child("child-1")!!.usedTodaySec)
     }
 
     @Test
@@ -166,5 +169,74 @@ class TimeWalletTest {
         assertEquals(wallet.devices, restored.devices)
         assertEquals(wallet.deltas, restored.deltas)
         assertEquals(wallet.nextSeq, restored.nextSeq)
+    }
+
+    @Test
+    fun deviceOpenPreservesPersonalTimeAndIsNotChildBalance() {
+        // Base 25min + bonus 10min, device temporary-open 30min.
+        val wallet = seeded(
+            family(baseMin = 25, childWideSec = 10 * 60, deviceBonusSec = 30 * 60),
+        )
+        // Child total excludes the device-open 30min.
+        assertEquals(35 * 60, wallet.personalRemainingSec("child-1", 0))
+        assertEquals(30 * 60, wallet.deviceOpenRemainingSec("device-1"))
+        assertEquals(
+            65 * 60,
+            wallet.usableRemainingSec("child-1", "device-1", 0, deviceCommonUsable = true),
+        )
+        val result = wallet.draw(
+            "child-1", "device-1", true, 60, "com.example.game",
+            0, 60_000, "2026-12-23", RewardLedger(),
+        )
+        assertEquals(60, result.delta.deviceCommonSec)
+        assertEquals(0, result.delta.baseSec)
+        assertEquals(35 * 60, result.remainingPersonalSec)
+        assertEquals(29 * 60, result.remainingDeviceOpenSec)
+        assertEquals(0, result.wallet.child("child-1")!!.usedTodaySec)
+    }
+
+    @Test
+    fun bonusBreakdownUnifiesGrantRewardAndRandomPools() {
+        val wallet = seeded(
+            family(baseMin = 25, childWideSec = 10 * 60, childDeviceSec = 5 * 60),
+        )
+        // Reward-ledger balance (problem/random/parent-request grants)
+        // joins the same bonus row instead of a separate balance.
+        val breakdown = wallet.childTimeBreakdown("child-1", rewardBalanceMinutes = 7)
+        assertEquals(25 * 60, breakdown.baseSec)
+        assertEquals(22 * 60, breakdown.bonusSec)
+        assertEquals(0, breakdown.carriedSec)
+        assertEquals(breakdown.totalSec, wallet.personalRemainingSec("child-1", 7))
+    }
+
+    @Test
+    fun carriedLeftoverIsDrawnLast() {
+        val wallet = seeded(family(baseMin = 1, childWideSec = 60)).let {
+            it.copy(
+                children = it.children.map { c ->
+                    c.copy(carriedRemainingSec = 120)
+                },
+            )
+        }
+        val result = wallet.draw(
+            "child-1", "device-1", true, 180, "com.example.game",
+            0, 180_000, "2026-12-23", RewardLedger(),
+        )
+        assertEquals(60, result.delta.baseSec)
+        assertEquals(60, result.delta.childWideSec)
+        assertEquals(60, result.delta.carriedSec)
+        assertEquals(60, result.wallet.child("child-1")!!.carriedRemainingSec)
+        assertEquals(60, result.remainingPersonalSec)
+    }
+
+    @Test
+    fun oldSerializedWalletWithoutCarriedPoolStillLoads() {
+        val old = "S|2\nC|child-1|2026-12-23|1500|1500|600|0|0|0\n" +
+            "D|device-1|1800|1\n" +
+            "U|usage-device-1-1|child-1|device-1|2026-12-23|1|com.example.game|0|60000|60|60|0|0|0"
+        val restored = TimeWalletState.deserialize(old)
+        assertEquals(0, restored.child("child-1")!!.carriedRemainingSec)
+        assertEquals(1800, restored.deviceOpenRemainingSec("device-1"))
+        assertEquals(60, restored.deltas.single().appliedSec)
     }
 }

@@ -310,18 +310,27 @@ class MainActivity : Activity() {
         layout.addView(text("● ${child.name} · ${device.name}", 22f, COLOR_INK, bold = true, center = true))
         layout.addView(text(if (device.deviceType == "tablet") "📲 태블릿 · 공용" else "📱 폰 · 개인", 15f, COLOR_MUTED, center = true).withBottomMargin(16))
         val gauge = card()
+        // Child's own time only: base + unified bonus (parent grant,
+        // problem reward and random grant are one balance) + leftover
+        // time from before. Device temporary-open time is separate.
+        val breakdown = snap.wallet.childTimeBreakdown(child.id, rewardBalanceMin)
         gauge.addView(text("남은 시간 ${TimePools.format(totalSec)}", 32f, COLOR_PRIMARY, bold = true, center = true))
-        gauge.addView(infoRow("기본 시간", TimePools.format(walletChild?.baseRemainingSec ?: child.baseRemainingSec)))
-        gauge.addView(infoRow("자녀 보너스", TimePools.format(walletChild?.childWideBonusSec ?: child.childWideBonusSec)))
-        gauge.addView(infoRow("자녀+기기 보너스", TimePools.format(walletChild?.childDeviceBonusSec ?: child.childDeviceBonusSec)))
-        gauge.addView(infoRow("기기 공용 보너스", TimePools.format(snap.wallet.device(device.id)?.bonusRemainingSec ?: device.bonusRemainingSec)))
-        gauge.addView(infoRow("문제 보상 잔액", TimePools.format(rewardBalanceMin * 60)))
+        gauge.addView(infoRow("기본시간", TimePools.format(breakdown.baseSec)))
+        gauge.addView(infoRow("보너스 시간", TimePools.format(breakdown.bonusSec)))
+        gauge.addView(infoRow("지난번 남은 시간", TimePools.format(breakdown.carriedSec)))
         gauge.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
         if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-            gauge.addView(infoRow("내일 이월 벌점", TimePools.format(walletChild!!.carryoverPenaltySec)))
+            gauge.addView(infoRow("내일 기본시간에서 빠질 시간", TimePools.format(walletChild!!.carryoverPenaltySec)))
         }
-        gauge.addView(text("게이지는 기기 공용까지 포함한 전체 풀 합산이에요. 보너스 시간은 앱 제한 없이 잔액만 차감돼요.", 14f, COLOR_MUTED))
+        gauge.addView(text("보너스 시간은 부모님께 받은 시간, 문제를 풀어 받은 시간, 랜덤으로 받은 시간을 합친 거예요.", 14f, COLOR_MUTED))
         layout.addView(gauge)
+        val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
+        if (deviceOpenSec > 0) {
+            val openCard = card()
+            openCard.addView(text("이 기기 임시 열림 ${TimePools.format(deviceOpenSec)} 남음", 18f, COLOR_INK, bold = true, center = true))
+            openCard.addView(text("이 기기만 잠깐 열려 있는 시간이라 내 시간은 줄지 않아요.", 14f, COLOR_MUTED, center = true))
+            layout.addView(openCard)
+        }
         if (previewChildId != null) {
             layout.addView(text("미리보기에서는 문제를 풀어볼 수 있지만 아이 기록·잔액에는 반영되지 않아요.", 15f, COLOR_MUTED).withBottomMargin(12))
         }
@@ -357,8 +366,14 @@ class MainActivity : Activity() {
             val walletChild = snap.wallet.child(managed.id)
             val c = card()
             c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(UsageMeter.remainingTotalSec(snap, managed.id, device.id))}", 18f, COLOR_INK, bold = true))
-            c.addView(infoRow("기본 시간 잔여", TimePools.format(walletChild?.baseRemainingSec ?: child.baseRemainingSec)))
-            c.addView(infoRow("문제 보상 잔액", "${balanceMin}분"))
+            val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
+            c.addView(infoRow("기본 시간 잔여", TimePools.format(breakdown.baseSec)))
+            c.addView(infoRow("보너스 시간 (부모 지급·문제 보상·랜덤 합산)", TimePools.format(breakdown.bonusSec)))
+            c.addView(infoRow("지난번 남은 시간 (이월 잔액)", TimePools.format(breakdown.carriedSec)))
+            val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
+            if (deviceOpenSec > 0) {
+                c.addView(infoRow("이 기기 임시 열림 (자녀 시간과 별도)", TimePools.format(deviceOpenSec)))
+            }
             c.addView(infoRow("오늘 적립", "${ledger.creditedOn(managed.id, todayKey())}분"))
             c.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
             c.addView(infoRow("오늘 기본 시간 (정책)", "${managed.baseMinutesOn(weekdayIndex())}분"))
@@ -497,8 +512,7 @@ class MainActivity : Activity() {
         )
         if (!adminActive) {
             adminCard.addView(primaryButton("삭제 방지 켜기") {
-                startActivity(
-                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                startActivity(                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                         .putExtra(
                             DevicePolicyManager.EXTRA_DEVICE_ADMIN,
                             StudyDeviceAdminReceiver.component(this),
@@ -997,8 +1011,7 @@ class MainActivity : Activity() {
                 if (result.score >= 70) R.drawable.mascot_happy else R.drawable.mascot_retry,
                 COLOR_PINK_BG,
                 sizeDp = 132,
-            ),
-        )
+            ),        )
         layout.addView(
             text(encouragement, 24f, COLOR_INK, bold = true, center = true)
                 .withBottomMargin(16),
@@ -1497,8 +1510,7 @@ class MainActivity : Activity() {
                 15f,
                 COLOR_MUTED,
             ).withBottomMargin(12),
-        )
-        val sourceList = LinearLayout(this).apply {
+        )        val sourceList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }

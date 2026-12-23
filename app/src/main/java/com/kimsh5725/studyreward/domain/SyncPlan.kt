@@ -77,6 +77,7 @@ object SyncPlan {
                     "childDeviceSec" to delta.childDeviceSec.toLong(),
                     "deviceCommonSec" to delta.deviceCommonSec.toLong(),
                     "childWideSec" to delta.childWideSec.toLong(),
+                    "carriedSec" to delta.carriedSec.toLong(),
                     "insufficientSec" to delta.insufficientSec.toLong(),
                 ),
             )
