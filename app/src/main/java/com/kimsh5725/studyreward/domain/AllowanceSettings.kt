@@ -63,7 +63,12 @@ data class AllowanceSettings(
      * reflected in [score]; [alreadyAccruedTodayWon] counts against the
      * parent-set daily cap, so repeated challenges cannot exceed it.
      */
-    fun accruedWon(score: Int, alreadyAccruedTodayWon: Int = 0): Int {
+    fun accruedWon(
+        score: Int,
+        alreadyAccruedTodayWon: Int = 0,
+        perfectBonusWon: Int = 0,
+        perfectBonusCapExempt: Boolean = false,
+    ): Int {
         require(score >= 0) { "score must be >= 0" }
         require(alreadyAccruedTodayWon >= 0) { "alreadyAccruedTodayWon must be >= 0" }
         if (!enabled) return 0
@@ -87,10 +92,34 @@ data class AllowanceSettings(
             AllowanceMode.SCORE_BANDS -> banded
             AllowanceMode.MIXED_LARGEST -> maxOf(perPoint, threshold, banded)
         }
+        if (perfectBonusCapExempt) {
+            capWonPerAttempt?.let { accrued = minOf(accrued, it) }
+            capWonPerDay?.let {
+                accrued = minOf(accrued, maxOf(0, it - alreadyAccruedTodayWon))
+            }
+            return accrued + perfectBonusWon.coerceAtLeast(0)
+        }
+        accrued += perfectBonusWon.coerceAtLeast(0)
         capWonPerAttempt?.let { accrued = minOf(accrued, it) }
         capWonPerDay?.let {
             accrued = minOf(accrued, maxOf(0, it - alreadyAccruedTodayWon))
         }
         return accrued
+    }
+
+    /** (smallest positive, largest) won one attempt can accrue today. */
+    fun expectedRangeWon(
+        alreadyAccruedTodayWon: Int = 0,
+        perfectBonusWon: Int = 0,
+        perfectBonusCapExempt: Boolean = false,
+    ): Pair<Int, Int> {
+        if (!enabled) return 0 to 0
+        val values = (0..100).map { accruedWon(it, alreadyAccruedTodayWon) }
+        val perfect = accruedWon(
+            100, alreadyAccruedTodayWon, perfectBonusWon, perfectBonusCapExempt,
+        )
+        val max = maxOf(values.maxOrNull() ?: 0, perfect)
+        val minPositive = values.filter { it > 0 }.minOrNull() ?: 0
+        return minPositive to max
     }
 }

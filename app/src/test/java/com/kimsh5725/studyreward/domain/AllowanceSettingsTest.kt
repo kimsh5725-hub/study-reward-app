@@ -50,6 +50,18 @@ class AllowanceSettingsTest {
     }
 
     @Test
+    fun perfectBonusWonRespectsCapsUnlessExempt() {
+        val capped = settings.copy(capWonPerAttempt = 1200)
+        // 100 * 10 = 1000 + 500 bonus bounded to 1200 inside the cap.
+        assertEquals(1200, capped.accruedWon(100, perfectBonusWon = 500))
+        assertEquals(
+            1500,
+            capped.accruedWon(100, perfectBonusWon = 500, perfectBonusCapExempt = true),
+        )
+        assertEquals(1500, capped.expectedRangeWon(perfectBonusWon = 500, perfectBonusCapExempt = true).second)
+    }
+
+    @Test
     fun unsetAmountAccruesNothing() {
         assertEquals(0, AllowanceSettings(enabled = true).accruedWon(score = 100))
     }

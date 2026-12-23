@@ -75,6 +75,8 @@ class MainActivity : Activity() {
     private var queue: List<Question> = emptyList()
     private var queueIndex = 0
     private var retryPhase = false
+    /** 제출 전 한 번 더 확인하기를 이미 거쳤는지 (v0.10.5). */
+    private var reviewDone = false
     private var selectedChoice: String? = null
     /** Live half-typed answer of the shown question, for draft save. */
     private var currentAnswerProvider: (() -> String)? = null
@@ -270,13 +272,8 @@ class MainActivity : Activity() {
         val id = previewChildId ?: return
         val child = familyAdmin().child(id) ?: return
         val bar = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
-        bar.addView(text("미리보기 중 (${child.name}) · 기록·잔액 반영 없음", 15f, COLOR_ACCENT_INK, bold = true))
-        for (c in familyAdmin().children) {
-            bar.addView(secondaryButton("${c.name} 화면 보기") {
-                previewChildId = c.id; activeChildId = c.id; showChildHome()
-            })
-        }
-        bar.addView(secondaryButton("부모 모드로 돌아가기") { previewChildId = null; showParentHome() })
+        bar.addView(text("미리보기 중 (${child.name}) · 보기 전용 · 기록·잔액 반영 없음", 15f, COLOR_ACCENT_INK, bold = true))
+        bar.addView(secondaryButton("← 부모 화면으로 돌아가기") { previewChildId = null; showParentHome() })
         layout.addView(bar)
     }
     private fun showRoleSelect() {
@@ -380,7 +377,9 @@ class MainActivity : Activity() {
             }
             RemainingTimeNotification.update(this, child.name, totalSec)
         }
-        val layout = screenLayout(); testBanner(layout); previewBanner(layout)
+        val layout = screenLayout()
+        if (previewChildId == null) testBanner(layout)
+        previewBanner(layout)
         layout.addView(
             text("풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
                 .apply { gravity = Gravity.END },
@@ -435,8 +434,9 @@ class MainActivity : Activity() {
             openCard.addView(text("이 기기만 잠깐 열려 있는 시간이라 내 시간은 줄지 않아요.", 14f, COLOR_MUTED, center = true))
             layout.addView(openCard)
         }
+        layout.addView(todayStudyCard(child.id, snap.ledger))
         if (previewChildId != null) {
-            layout.addView(text("미리보기에서는 문제를 풀어볼 수 있지만 아이 기록·잔액에는 반영되지 않아요.", 15f, COLOR_MUTED).withBottomMargin(12))
+            layout.addView(text("미리보기에서는 보기만 할 수 있어요. 아이 기록·잔액에는 반영되지 않아요.", 15f, COLOR_MUTED).withBottomMargin(12))
         }
         // Deletion protection lives on the child device, so surface it
         // here (parent PIN required to enable), not only in P08.
@@ -460,16 +460,23 @@ class MainActivity : Activity() {
             )
             layout.addView(adminNotice)
         }
-        layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
         if (previewChildId == null) {
+            if (FamilyAuth.pairedDeviceId(this) == null ||
+                FirebaseSync.familyId(this) == null
+            ) {
+                layout.addView(secondaryButton("부모와 연결하기") { showChildPairing() }.withBottomMargin(12))
+            } else {
+                layout.addView(text("부모와 연결됨", 14f, COLOR_MUTED, center = true).withBottomMargin(12))
+            }
+            layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
             layout.addView(secondaryButton("부모 모드") { parentGate { showParentHome() } }.withBottomMargin(12))
+            layout.addView(secondaryButton("잠금 화면 미리보기") {
+                startActivity(
+                    Intent(this, LockActivity::class.java)
+                        .putExtra(LockActivity.EXTRA_PREVIEW, true),
+                )
+            }.withBottomMargin(12))
         }
-        layout.addView(secondaryButton("잠금 화면 미리보기 (C05)") {
-            startActivity(
-                Intent(this, LockActivity::class.java)
-                    .putExtra(LockActivity.EXTRA_PREVIEW, true),
-            )
-        }.withBottomMargin(12))
         val draft = if (previewChildId == null) loadQuizDraft(child.id) else null
         if (draft != null && questions.isNotEmpty()) {
             layout.addView(
@@ -479,6 +486,7 @@ class MainActivity : Activity() {
             )
         }
         val start = when {
+            previewChildId != null -> null
             questions.isEmpty() -> null
             draft != null -> primaryButton(
                 "▶  이어서 풀기 (${draft.progressLabel})",
@@ -487,6 +495,136 @@ class MainActivity : Activity() {
         }
         setContentView(screenWithBottom(layout, start))
     }
+
+    private fun loadStudyHistory(): StudyHistory =
+        StudyHistory.deserialize(prefs().getString(KEY_STUDY_HISTORY, null))
+
+    private fun saveStudyHistory(history: StudyHistory) {
+        prefs().edit().putString(KEY_STUDY_HISTORY, history.serialize()).apply()
+    }
+
+    private fun loadAllowanceSettings(): AllowanceSettings {
+        val prefs = prefs()
+        return AllowanceSettings(
+            enabled = prefs.getBoolean(KEY_ALLOWANCE_ENABLED, false),
+            mode = AllowanceSettings.AllowanceMode.PER_POINT,
+            wonPerPoint = prefs.getString(KEY_ALLOWANCE_WON_PER_POINT, "")
+                ?.toDoubleOrNull()?.takeIf { it >= 0 },
+            capWonPerAttempt = prefs.getString(KEY_ALLOWANCE_CAP, "")
+                ?.toIntOrNull()?.takeIf { it >= 0 },
+        )
+    }
+
+    /**
+     * 자녀 홈 "오늘의 공부" 카드 (v0.10.5): 풀기 전 기대 보상 범위,
+     * 오늘 이력, 틀린 문제 보기. 기록은 로컬 저장이라 재시작 후에도
+     * 남는다. 부모 미리보기에서는 버튼 없이 보기만 한다.
+     */
+    private fun todayStudyCard(childId: String, ledger: RewardLedger): LinearLayout {
+        val card = card()
+        card.addView(text("📚 오늘의 공부", 19f, COLOR_INK, bold = true).withBottomMargin(8))
+        val settings = loadRewardSettings()
+        val earnedToday = ledger.creditedOn(childId, todayKey())
+        val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
+        if (maxMin > 0) {
+            card.addView(text(
+                if (minMin == maxMin) "문제를 풀면 +${maxMin}분 받을 수 있어요"
+                else "문제를 풀면 +${minMin}~${maxMin}분 · 100점이면 최대 +${maxMin}분",
+                16f, COLOR_INK, bold = true,
+            ).withBottomMargin(4))
+        } else {
+            card.addView(text("보상 규칙이 아직 설정되지 않았어요", 15f, COLOR_MUTED).withBottomMargin(4))
+        }
+        val allowance = loadAllowanceSettings()
+        if (allowance.enabled) {
+            val history0 = loadStudyHistory()
+            val (minWon, maxWon) = allowance.expectedRangeWon(
+                history0.allowanceAccruedOn(childId, todayKey()),
+                perfectBonusWon = if (settings.perfectBonusEnabled) settings.perfectBonusWon else 0,
+                perfectBonusCapExempt = settings.perfectBonusCapExempt,
+            )
+            if (maxWon > 0) {
+                card.addView(text(
+                    "용돈도 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원 쌓여요" +
+                        " (잔액 ${"%,d".format(history0.allowanceBalanceWon(childId))}원)",
+                    15f, COLOR_MUTED,
+                ).withBottomMargin(4))
+            }
+        }
+        if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
+            card.addView(text(
+                "💯 100점 스페셜 +${settings.perfectBonusMinutes}분! " +
+                    "처음에 전부 맞히면 받아요. 꼼꼼히 검산해요",
+                15f, COLOR_ACCENT_INK, bold = true,
+            ).withBottomMargin(8))
+        }
+        val history = loadStudyHistory()
+        val today = history.today(childId, todayKey())
+        if (today.isEmpty()) {
+            card.addView(text("오늘 푼 문제가 아직 없어요", 15f, COLOR_MUTED))
+        } else {
+            val recent = today.last()
+            card.addView(text(
+                "오늘 ${today.size}회 · 최근 ${recent.score}점 (+${recent.creditedMinutes}분" +
+                    if (recent.allowanceWon > 0) " · +${"%,d".format(recent.allowanceWon)}원" else "" +
+                    ")",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(6))
+            val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
+            for (record in today) {
+                card.addView(text(
+                    "${timeFormat.format(Date(record.createdAtMs))} · ${record.score}점 · " +
+                        "${record.firstCorrect}/${record.totalQuestions}개 처음에 정답 · " +
+                        "+${record.creditedMinutes}분" +
+                        if (record.perfectBonusMinutes > 0) " (스페셜 +${record.perfectBonusMinutes}분 포함)" else "",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(4))
+            }
+            val wrongCount = history.todayWrongCount(childId, todayKey())
+            if (wrongCount == 0) {
+                card.addView(text("틀린 문제 없음 · 완벽해요! 🎉", 15f, COLOR_SUCCESS, bold = true))
+            } else if (previewChildId == null) {
+                card.addView(compactButton("틀린 문제 보기 (${wrongCount}개)", heightDp = 44) {
+                    showTodayWrong(childId)
+                })
+            } else {
+                card.addView(text("오늘 틀린 문제 ${wrongCount}개", 15f, COLOR_MUTED))
+            }
+        }
+        return card
+    }
+
+    /** 오늘 틀린 문제만 모아 문제·내 답·정답·풀이를 보여준다. */
+    private fun showTodayWrong(childId: String) {
+        screen = Screen.RESULT
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        layout.addView(text("오늘 틀린 문제", 24f, COLOR_INK, bold = true).withBottomMargin(12))
+        val byId = questions.associateBy { it.id }
+        var shown = 0
+        for (record in loadStudyHistory().today(childId, todayKey())) {
+            for (questionId in record.wrongQuestionIds) {
+                val question = byId[questionId] ?: continue
+                shown++
+                val item = card()
+                item.addView(text(question.prompt, 18f, COLOR_INK, bold = true).withBottomMargin(8))
+                val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]
+                if (mine != null) {
+                    item.addView(text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED).withBottomMargin(4))
+                }
+                item.addView(text("정답: ${formatAnswer(question, question.answer)}", 17f, COLOR_SUCCESS, bold = true).withBottomMargin(8))
+                for (step in question.solutionSteps) {
+                    item.addView(text("· $step", 15f, COLOR_MUTED))
+                }
+                layout.addView(item)
+            }
+        }
+        if (shown == 0) {
+            layout.addView(text("오늘 틀린 문제가 없어요. 완벽해요! 🎉", 17f, COLOR_INK, center = true))
+        }
+        setContentView(screenWithBottom(layout, primaryButton("자녀 홈으로") { showChildHome() }))
+    }
+
     /**
      * P02 parent home (2026-12-23 rework): one child card at a time in
      * a circular pager (swipe, arrows, tappable dots; selection kept
@@ -1309,6 +1447,7 @@ class MainActivity : Activity() {
         queue = picked
         queueIndex = 0
         retryPhase = false
+        reviewDone = false
         pendingDraftInput = null
         showQuestion()
         saveQuizDraft()
@@ -1382,7 +1521,12 @@ class MainActivity : Activity() {
         stopSpeaking()
         onHome = false
         val question = queue[queueIndex]
-        val draftInput = pendingDraftInput
+        // Revisiting from the pre-submit review prefills the saved answer.
+        val draftInput = pendingDraftInput ?: if (retryPhase) {
+            session?.retryAnswer(question.id)
+        } else {
+            session?.firstAnswer(question.id)
+        }
         pendingDraftInput = null
         selectedChoice = if (question.kind == QuestionKind.CHOICE) {
             draftInput?.takeIf { it in question.choices }
@@ -1619,7 +1763,9 @@ class MainActivity : Activity() {
             } else {
                 current.answerFirst(question.id, answer)
             }
-            if (last) {
+            if (last && !retryPhase && !reviewDone) {
+                showReviewCheck()
+            } else if (last) {
                 finishPass()
             } else {
                 queueIndex++
@@ -1630,6 +1776,59 @@ class MainActivity : Activity() {
             }
         }
         setContentView(screenWithBottom(layout, next))
+    }
+
+    /**
+     * 제출 전 한 번 더 확인하기 (v0.10.5): 첫 시도 제출 직전에 내 답을
+     * 모아 보여주고, 문제로 돌아가 고칠 수 있게 한다. 강제로 막지 않으며
+     * 이대로 제출도 가능하다. 100점 스페셜은 첫 시도 기준임을 알린다.
+     */
+    private fun showReviewCheck() {
+        stopSpeaking()
+        val current = session ?: return
+        val layout = screenLayout()
+        layout.addView(text("한 번 더 확인하기", 26f, COLOR_INK, bold = true).withBottomMargin(8))
+        val settings = loadRewardSettings()
+        layout.addView(text(
+            "제출하면 점수가 정해져요. 답을 다시 보고 고칠 수 있어요." +
+                if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
+                    " 처음에 전부 맞히면 💯 스페셜 +${settings.perfectBonusMinutes}분!"
+                } else {
+                    ""
+                },
+            16f, COLOR_MUTED,
+        ).withBottomMargin(12))
+        for ((index, question) in current.questions.withIndex()) {
+            val item = card()
+            item.addView(text("${index + 1}. ${question.prompt}", 17f, COLOR_INK, bold = true).withBottomMargin(6))
+            val mine = current.firstAnswer(question.id)
+            item.addView(text(
+                if (mine.isNullOrBlank()) "내 답: 아직 없어요" else "내 답: ${formatAnswer(question, mine)}",
+                16f, if (mine.isNullOrBlank()) COLOR_DANGER else COLOR_MUTED,
+            ).withBottomMargin(8))
+            item.addView(compactButton("이 문제 다시 보기", heightDp = 44) {
+                queue = current.questions
+                queueIndex = index
+                retryPhase = false
+                pendingDraftInput = null
+                currentAnswerProvider = null
+                showQuestion()
+            })
+            layout.addView(item)
+        }
+        layout.addView(secondaryButton("처음 문제부터 다시 보기") {
+            queue = current.questions
+            queueIndex = 0
+            retryPhase = false
+            pendingDraftInput = null
+            currentAnswerProvider = null
+            showQuestion()
+        }.withBottomMargin(12))
+        val submit = primaryButton("이대로 제출하기") {
+            reviewDone = true
+            finishPass()
+        }
+        setContentView(screenWithBottom(layout, submit))
     }
 
     private fun confirmQuit() {
@@ -1700,14 +1899,37 @@ class MainActivity : Activity() {
         val result = current.result()
         val settings = loadRewardSettings()
         val rewardEligible = current.questions.all { it.isRewardEligible }
-        val computedMinutes = if (rewardEligible) settings.earnedMinutes(result.score) else 0
+        val ledgerBefore = loadRewardLedger()
+        val breakdown = if (rewardEligible) {
+            settings.breakdown(
+                score = result.score,
+                alreadyEarnedTodayMinutes = ledgerBefore.creditedOn(activeChildId, todayKey()),
+                firstCorrect = result.firstCorrect,
+                totalQuestions = result.total,
+            )
+        } else {
+            ParentRewardSettings.Breakdown(0, 0, perfectAchieved = false)
+        }
+        val computedMinutes = breakdown.totalMinutes
+        val allowanceSettings = loadAllowanceSettings()
+        val historyBefore = loadStudyHistory()
+        val allowanceWon = if (rewardEligible && previewChildId == null) {
+            allowanceSettings.accruedWon(
+                score = result.score,
+                alreadyAccruedTodayWon = historyBefore.allowanceAccruedOn(activeChildId, todayKey()),
+                perfectBonusWon = if (breakdown.perfectAchieved) settings.perfectBonusWon else 0,
+                perfectBonusCapExempt = settings.perfectBonusCapExempt,
+            )
+        } else {
+            0
+        }
         // Credit exactly once per session (sessionId is the idempotency key):
         // re-entering this screen returns the existing entry instead of
         // double-crediting. Parent preview records nothing at all.
         val creditedEntry = if (previewChildId != null || sessionId.isBlank()) {
             null
         } else {
-            val outcome = loadRewardLedger().credit(
+            val outcome = ledgerBefore.credit(
                 sessionId = sessionId,
                 childId = activeChildId,
                 computedMinutes = computedMinutes,
@@ -1726,6 +1948,29 @@ class MainActivity : Activity() {
             outcome.entry
         }
         val rewardMinutes = creditedEntry?.creditedMinutes ?: 0
+        if (previewChildId == null && sessionId.isNotBlank()) {
+            saveStudyHistory(
+                historyBefore.add(
+                    StudyRecord(
+                        sessionId = sessionId,
+                        childId = activeChildId,
+                        dayKey = todayKey(),
+                        createdAtMs = System.currentTimeMillis(),
+                        score = result.score,
+                        totalQuestions = result.total,
+                        firstCorrect = result.firstCorrect,
+                        retryCorrect = result.retryCorrect,
+                        creditedMinutes = rewardMinutes,
+                        allowanceWon = allowanceWon,
+                        perfectBonusMinutes = breakdown.perfectBonusMinutes,
+                        perfectBonusWon = if (breakdown.perfectAchieved) settings.perfectBonusWon else 0,
+                        wrongQuestionIds = current.wrongQuestions().map { it.id },
+                        firstAnswers = current.firstAnswersSnapshot(),
+                        retryAnswers = current.retryAnswersSnapshot(),
+                    ),
+                ),
+            )
+        }
 
         val layout = screenLayout()
         val encouragement = when {
@@ -1796,6 +2041,19 @@ class MainActivity : Activity() {
                     center = true,
                 ),
             )
+        }
+        if (breakdown.perfectAchieved && breakdown.perfectBonusMinutes > 0) {
+            rewardCard.addView(text(
+                "💯 100점 스페셜 보너스 +${breakdown.perfectBonusMinutes}분! " +
+                    "처음에 전부 맞혔어요 (기본 ${breakdown.baseMinutes}분 + 스페셜)",
+                16f, COLOR_ACCENT_INK, bold = true, center = true,
+            ))
+        }
+        if (allowanceWon > 0) {
+            rewardCard.addView(text(
+                "용돈 +${"%,d".format(allowanceWon)}원 적립됐어요",
+                16f, COLOR_ACCENT_INK, bold = true, center = true,
+            ))
         }
         layout.addView(rewardCard)
 
@@ -2209,6 +2467,49 @@ class MainActivity : Activity() {
         )
         layout.addView(valuesCard)
 
+        layout.addView(sectionLabel("100점 스페셜 보너스 · 용돈"))
+        val bonusCard = card()
+        bonusCard.addView(text(
+            "첫 시도에 전부 맞히면(다시 풀기 제외) 스페셜 보너스를 줘요. 꼼꼼히 검산하게 하는 장치예요.",
+            15f, COLOR_MUTED,
+        ).withBottomMargin(8))
+        val perfectSwitch = Switch(this).apply {
+            text = "100점 스페셜 보너스 사용"; textSize = 16f
+            isChecked = prefs.getBoolean(KEY_PERFECT_ENABLED, true)
+        }
+        bonusCard.addView(perfectSwitch)
+        val perfectMinutes = presetStepperInput(
+            bonusCard, "스페셜 추가 시간",
+            prefs.getInt(KEY_PERFECT_MINUTES, 10).toString(),
+            presets = listOf(0, 5, 10, 15, 20), step = 5, suffix = "분",
+        )
+        val perfectWon = presetStepperInput(
+            bonusCard, "스페셜 추가 용돈 (용돈 켰을 때만)",
+            prefs.getInt(KEY_PERFECT_WON, 0).toString(),
+            presets = listOf(0, 500, 1000), step = 100, max = 100000, suffix = "원",
+        )
+        val perfectCapExemptSwitch = Switch(this).apply {
+            text = "상한을 넘어도 스페셜 보너스 지급"; textSize = 16f
+            isChecked = prefs.getBoolean(KEY_PERFECT_CAP_EXEMPT, false)
+        }
+        bonusCard.addView(perfectCapExemptSwitch)
+        val allowanceSwitch = Switch(this).apply {
+            text = "용돈 적립 사용 (점수 비례)"; textSize = 16f
+            isChecked = prefs.getBoolean(KEY_ALLOWANCE_ENABLED, false)
+        }
+        bonusCard.addView(allowanceSwitch)
+        val allowanceWonPerPoint = labeledInput(
+            bonusCard, "용돈 1점당 원 (예: 10)",
+            prefs.getString(KEY_ALLOWANCE_WON_PER_POINT, "") ?: "",
+        )
+        val allowanceCap = presetStepperInput(
+            bonusCard, "용돈 1회 최대 원 (비우면 제한 없음)",
+            prefs.getString(KEY_ALLOWANCE_CAP, "") ?: "",
+            presets = listOf(500, 1000, 2000), step = 100, max = 100000,
+            suffix = "원", allowOff = true, last = true,
+        )
+        layout.addView(bonusCard)
+
         // Source tags are parent-only and long (one row per question), so
         // they start collapsed instead of pushing the settings off screen.
         layout.addView(sectionLabel("문항 출처 태그 (부모 전용)"))
@@ -2265,6 +2566,13 @@ class MainActivity : Activity() {
                 .putString(KEY_SCORE_BANDS, scoreBands.text.toString().trim())
                 .putString(KEY_CAP_MINUTES, capMinutes.text.toString().trim())
                 .putInt(KEY_QUESTIONS_PER_RUN, questionsPerRun.text.toString().toIntOrNull()?.coerceIn(1, 30) ?: QUESTIONS_PER_RUN)
+                .putBoolean(KEY_PERFECT_ENABLED, perfectSwitch.isChecked)
+                .putInt(KEY_PERFECT_MINUTES, perfectMinutes.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 10)
+                .putInt(KEY_PERFECT_WON, perfectWon.text.toString().toIntOrNull()?.coerceIn(0, 100000) ?: 0)
+                .putBoolean(KEY_PERFECT_CAP_EXEMPT, perfectCapExemptSwitch.isChecked)
+                .putBoolean(KEY_ALLOWANCE_ENABLED, allowanceSwitch.isChecked)
+                .putString(KEY_ALLOWANCE_WON_PER_POINT, allowanceWonPerPoint.text.toString().trim())
+                .putString(KEY_ALLOWANCE_CAP, allowanceCap.text.toString().trim())
                 .apply()
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
         }
@@ -2322,6 +2630,10 @@ class MainActivity : Activity() {
             scoreBands = bands,
             capMinutesPerAttempt = prefs.getString(KEY_CAP_MINUTES, "")
                 ?.toIntOrNull()?.takeIf { it >= 0 },
+            perfectBonusEnabled = prefs.getBoolean(KEY_PERFECT_ENABLED, true),
+            perfectBonusMinutes = prefs.getInt(KEY_PERFECT_MINUTES, 10).coerceAtLeast(0),
+            perfectBonusWon = prefs.getInt(KEY_PERFECT_WON, 0).coerceAtLeast(0),
+            perfectBonusCapExempt = prefs.getBoolean(KEY_PERFECT_CAP_EXEMPT, false),
         )
     }
 
@@ -2816,6 +3128,14 @@ class MainActivity : Activity() {
         private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
         private const val KEY_FAMILY_ADMIN = "family_admin_v1"
         private const val KEY_LAST_SELECTED_CHILD = "last_selected_child_id"
+        private const val KEY_STUDY_HISTORY = "study_history_v1"
+        private const val KEY_PERFECT_ENABLED = "perfect_bonus_enabled"
+        private const val KEY_PERFECT_MINUTES = "perfect_bonus_minutes"
+        private const val KEY_PERFECT_WON = "perfect_bonus_won"
+        private const val KEY_PERFECT_CAP_EXEMPT = "perfect_bonus_cap_exempt"
+        private const val KEY_ALLOWANCE_ENABLED = "allowance_enabled"
+        private const val KEY_ALLOWANCE_WON_PER_POINT = "allowance_won_per_point"
+        private const val KEY_ALLOWANCE_CAP = "allowance_cap_per_attempt"
 
         private val COLOR_BG = Color.parseColor("#FFF8F0")
         private val COLOR_CARD = Color.WHITE

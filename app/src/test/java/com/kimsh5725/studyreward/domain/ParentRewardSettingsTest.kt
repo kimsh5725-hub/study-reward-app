@@ -60,6 +60,39 @@ class ParentRewardSettingsTest {
     }
 
     @Test
+    fun perfectBonusOnlyOnFirstPassAllCorrect() {
+        // Default ON +10: 100 * 0.5 = 50 base + 10 bonus.
+        val perfect = settings.breakdown(100, firstCorrect = 5, totalQuestions = 5)
+        assertEquals(50, perfect.baseMinutes)
+        assertEquals(10, perfect.perfectBonusMinutes)
+        assertEquals(60, perfect.totalMinutes)
+        // Retry-fixed to 100 earns no bonus.
+        val retried = settings.breakdown(100, firstCorrect = 4, totalQuestions = 5)
+        assertEquals(0, retried.perfectBonusMinutes)
+        // Parent can turn it off.
+        val off = settings.copy(perfectBonusEnabled = false)
+            .breakdown(100, firstCorrect = 5, totalQuestions = 5)
+        assertEquals(50, off.totalMinutes)
+    }
+
+    @Test
+    fun perfectBonusCapHandling() {
+        val capped = settings.copy(capMinutesPerAttempt = 55)
+        // Inside cap by default: 50 + 10 bounded to 55.
+        assertEquals(55, capped.breakdown(100, firstCorrect = 5, totalQuestions = 5).totalMinutes)
+        // Cap-exempt pays the bonus on top.
+        val exempt = capped.copy(perfectBonusCapExempt = true)
+        assertEquals(60, exempt.breakdown(100, firstCorrect = 5, totalQuestions = 5).totalMinutes)
+    }
+
+    @Test
+    fun expectedRangeIncludesPerfectBonus() {
+        val (min, max) = settings.expectedRangeMinutes()
+        assertEquals(60, max)
+        assertEquals(true, min in 1..60)
+    }
+
+    @Test
     fun dailyCapLimitsEarning() {
         val capped = settings.copy(capMinutesPerDay = 40)
         assertEquals(35, capped.earnedMinutes(score = 70, alreadyEarnedTodayMinutes = 0))

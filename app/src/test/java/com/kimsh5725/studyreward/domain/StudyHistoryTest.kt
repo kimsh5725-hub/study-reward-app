@@ -1,0 +1,41 @@
+package com.kimsh5725.studyreward.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class StudyHistoryTest {
+
+    private fun record(id: String, day: String = "2026-12-23") = StudyRecord(
+        sessionId = id, childId = "child-a", dayKey = day,
+        createdAtMs = 1000L, score = 80, totalQuestions = 5,
+        firstCorrect = 3, retryCorrect = 1, creditedMinutes = 20,
+        allowanceWon = 300, perfectBonusMinutes = 0, perfectBonusWon = 0,
+        wrongQuestionIds = listOf("q2", "q4"),
+        firstAnswers = mapOf("q2" to "1|2", "q4" to "답;예시=값"),
+        retryAnswers = mapOf("q2" to "3"),
+    )
+
+    @Test
+    fun roundTripKeepsAnswersAndWrongIds() {
+        val history = StudyHistory().add(record("s1"))
+        val restored = StudyHistory.deserialize(history.serialize())
+        assertEquals(history.records, restored.records)
+        assertEquals(2, restored.todayWrongCount("child-a", "2026-12-23"))
+        assertEquals(300, restored.allowanceBalanceWon("child-a"))
+    }
+
+    @Test
+    fun addIsIdempotentAndTodayIsScoped() {
+        val history = StudyHistory().add(record("s1")).add(record("s1"))
+            .add(record("s2", day = "2026-12-22"))
+        assertEquals(2, history.records.size)
+        assertEquals(1, history.today("child-a", "2026-12-23").size)
+        assertEquals(0, history.today("child-b", "2026-12-23").size)
+    }
+
+    @Test
+    fun malformedLinesAreSkipped() {
+        val raw = "broken|line\n" + StudyHistory().add(record("s1")).serialize()
+        assertEquals(1, StudyHistory.deserialize(raw).records.size)
+    }
+}

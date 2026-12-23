@@ -1,0 +1,112 @@
+package com.kimsh5725.studyreward.domain
+
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * Local study history (v0.10.5): one record per finished session so the
+ * child home "오늘의 공부" card, today's history and the wrong-question
+ * view survive an app restart. The reward ledger keeps balances; this
+ * keeps what was actually answered. Parent preview sessions are never
+ * recorded (caller decides). Idempotent by sessionId, append-only.
+ */
+data class StudyRecord(
+    val sessionId: String,
+    val childId: String,
+    val dayKey: String,
+    val createdAtMs: Long,
+    val score: Int,
+    val totalQuestions: Int,
+    val firstCorrect: Int,
+    val retryCorrect: Int,
+    val creditedMinutes: Int,
+    val allowanceWon: Int,
+    val perfectBonusMinutes: Int,
+    val perfectBonusWon: Int,
+    /** Questions wrong on the first pass, in quiz order. */
+    val wrongQuestionIds: List<String>,
+    val firstAnswers: Map<String, String>,
+    val retryAnswers: Map<String, String>,
+) {
+    init {
+        require(sessionId.isNotBlank() && '|' !in sessionId && '\n' !in sessionId) { "bad sessionId" }
+        require(childId.isNotBlank() && '|' !in childId && '\n' !in childId) { "bad childId" }
+        require(score in 0..100) { "score out of range" }
+    }
+
+    val perfect: Boolean get() = totalQuestions > 0 && firstCorrect == totalQuestions
+}
+
+data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
+
+    /** Append once per session; re-entering the result screen is a no-op. */
+    fun add(record: StudyRecord): StudyHistory =
+        if (records.any { it.sessionId == record.sessionId }) this
+        else copy(records = records + record)
+
+    fun today(childId: String, dayKey: String): List<StudyRecord> =
+        records.filter { it.childId == childId && it.dayKey == dayKey }
+            .sortedBy { it.createdAtMs }
+
+    fun todayWrongCount(childId: String, dayKey: String): Int =
+        today(childId, dayKey).sumOf { it.wrongQuestionIds.size }
+
+    /** Allowance balance accrued locally for one child (all days). */
+    fun allowanceBalanceWon(childId: String): Int =
+        records.filter { it.childId == childId }.sumOf { it.allowanceWon }
+
+    fun allowanceAccruedOn(childId: String, dayKey: String): Int =
+        today(childId, dayKey).sumOf { it.allowanceWon }
+
+    fun serialize(): String = records.joinToString("\n") { r ->
+        listOf(
+            r.sessionId, r.childId, r.dayKey, r.createdAtMs, r.score,
+            r.totalQuestions, r.firstCorrect, r.retryCorrect,
+            r.creditedMinutes, r.allowanceWon, r.perfectBonusMinutes,
+            r.perfectBonusWon, r.wrongQuestionIds.joinToString(","),
+            encodeAnswers(r.firstAnswers), encodeAnswers(r.retryAnswers),
+        ).joinToString("|")
+    }
+
+    companion object {
+        private fun encodeAnswers(answers: Map<String, String>): String =
+            answers.entries.joinToString(";") { (id, answer) ->
+                "$id=${URLEncoder.encode(answer, "UTF-8")}"
+            }
+
+        private fun decodeAnswers(raw: String): Map<String, String> {
+            if (raw.isBlank()) return emptyMap()
+            return raw.split(";").mapNotNull { entry ->
+                val eq = entry.indexOf('=')
+                if (eq <= 0) null
+                else entry.substring(0, eq) to
+                    URLDecoder.decode(entry.substring(eq + 1), "UTF-8")
+            }.toMap()
+        }
+
+        /** Malformed lines are skipped, never fatal. */
+        fun deserialize(raw: String?): StudyHistory {
+            if (raw.isNullOrBlank()) return StudyHistory()
+            val parsed = raw.lineSequence().mapNotNull { line ->
+                val p = line.split("|")
+                if (p.size != 15) return@mapNotNull null
+                try {
+                    StudyRecord(
+                        sessionId = p[0], childId = p[1], dayKey = p[2],
+                        createdAtMs = p[3].toLong(), score = p[4].toInt(),
+                        totalQuestions = p[5].toInt(), firstCorrect = p[6].toInt(),
+                        retryCorrect = p[7].toInt(), creditedMinutes = p[8].toInt(),
+                        allowanceWon = p[9].toInt(), perfectBonusMinutes = p[10].toInt(),
+                        perfectBonusWon = p[11].toInt(),
+                        wrongQuestionIds = p[12].split(",").filter { it.isNotBlank() },
+                        firstAnswers = decodeAnswers(p[13]),
+                        retryAnswers = decodeAnswers(p[14]),
+                    )
+                } catch (e: Exception) {
+                    null
+                }
+            }.toList()
+            return StudyHistory(parsed.distinctBy { it.sessionId })
+        }
+    }
+}
