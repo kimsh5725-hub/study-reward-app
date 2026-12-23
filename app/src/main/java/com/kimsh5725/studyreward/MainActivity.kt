@@ -45,6 +45,8 @@ import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.FamilyAuth
+import com.kimsh5725.studyreward.sync.FamilyMessages
+import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import java.text.SimpleDateFormat
@@ -92,6 +94,7 @@ class MainActivity : Activity() {
     private var activeDeviceId: String = SampleFamily.devices[1].id
     /** Where pairing/family-id dialogs return to (P02 or P08). */
     private var afterParentDialog: (() -> Unit)? = null
+    private var messageListener: ListenerRegistration? = null
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
@@ -178,6 +181,7 @@ class MainActivity : Activity() {
         // without google-services.json; failures stay silent here and
         // surface only on the parent sync action (docs/FIREBASE.md).
         FirebaseSync.ensureAnonymousAuth(this)
+        startParentMessageWatch()
         // Silent update check on launch; only speaks up when a newer
         // GitHub Release exists (docs/RELEASE.md).
         checkForUpdate(manual = false)
@@ -303,6 +307,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        messageListener?.remove()
+        messageListener = null
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
@@ -362,7 +368,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(COLOR_BG)
-            setPadding(dp(24), dp(20), dp(24), dp(12))
+            setPadding(dp(24), dp(20), dp(24), dp(20))
         }
         root.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 72))
         root.addView(text(title, 22f, COLOR_INK, bold = true, center = true))
@@ -410,11 +416,11 @@ class MainActivity : Activity() {
                 // Fixed row height: WRAP_CONTENT rows inside an
                 // AlertDialog custom view were clipped after row 1
                 // on device (v0.10.6 screenshot), hiding 4-9/0.
-                layoutParams = LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(10) }
+                layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) }
             }
             for ((index, key) in rowKeys.withIndex()) {
                 if (index > 0) row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(10), dp(58))
+                    layoutParams = LinearLayout.LayoutParams(dp(10), dp(52))
                 })
                 row.addView(TextView(this).apply {
                     text = key
@@ -430,7 +436,7 @@ class MainActivity : Activity() {
                     )
                     elevation = dp(2).toFloat()
                     isClickable = true
-                    layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
                     setOnClickListener { v ->
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         press(key)
@@ -449,7 +455,13 @@ class MainActivity : Activity() {
      */
     private fun showSizedDialog(root: LinearLayout): AlertDialog {
         val dialog = AlertDialog.Builder(this)
-            .setView(ScrollView(this).apply { addView(root) })
+            .setView(ScrollView(this).apply {
+                // Last-row shadow must not clip at the dialog edge
+                // (v0.10.9 screenshot: keypad bottom slightly cut).
+                clipToPadding = false
+                setPadding(0, 0, 0, dp(4))
+                addView(root)
+            })
             .create()
         dialog.window?.setBackgroundDrawable(rounded(COLOR_BG, null, 28))
         dialog.show()
@@ -531,6 +543,7 @@ class MainActivity : Activity() {
             }
             RemainingTimeNotification.update(this, child.name, totalSec)
         }
+        if (previewChildId == null) checkChildReplies(child.id)
         val layout = screenLayout()
         previewBanner(layout)
         layout.addView(
@@ -827,6 +840,24 @@ class MainActivity : Activity() {
         )
         layout.addView(header.withBottomMargin(14))
 
+        // 자녀 메시지 (v0.10.13): pending in-app requests from child
+        // devices, answered here with a reply and/or bonus buttons.
+        val messageBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        layout.addView(messageBox)
+        FamilyMessages.fetchRecent(this) { messages ->
+            val pending = messages.filter { it.pending }
+            if (pending.isEmpty() || screen != Screen.PARENT_HOME) {
+                return@fetchRecent
+            }
+            messageBox.removeAllViews()
+            messageBox.addView(sectionLabel("💬 자녀 메시지 ${pending.size}건"))
+            for (message in pending) {
+                messageBox.addView(parentMessageCard(message))
+            }
+        }
+
         val selectedId = ParentHomeModel.correctedSelection(
             family.children.map { it.id },
             prefs().getString(KEY_LAST_SELECTED_CHILD, null),
@@ -1098,6 +1129,142 @@ class MainActivity : Activity() {
             syncedIds = FirebaseSync.syncedIds(this),
             deviceId = syncDeviceId,
         )
+    }
+
+    /**
+     * Parent device: watch for new child messages while the app
+     * process is alive and post a heads-up notification. There is no
+     * FCM (that needs a server), so a message sent while the app is
+     * fully killed appears on next open instead.
+     */
+    private fun startParentMessageWatch() {
+        if (deviceRole() != ROLE_PARENT) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4105,
+            )
+        }
+        messageListener = FamilyMessages.listen(this) { messages ->
+            var arrived = false
+            for (message in messages) {
+                if (message.pending &&
+                    FamilyMessages.markSeenIfNew(this, message)
+                ) {
+                    FamilyMessages.notifyParent(this, message)
+                    arrived = true
+                }
+            }
+            if (arrived && screen == Screen.PARENT_HOME) showParentHome()
+        }
+    }
+
+    /** One pending child message with reply input + bonus buttons. */
+    private fun parentMessageCard(message: FamilyMessages.Message): LinearLayout {
+        val card = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        val timeText = if (message.createdAtMs > 0) {
+            SimpleDateFormat("HH:mm", Locale.KOREAN).format(Date(message.createdAtMs))
+        } else {
+            ""
+        }
+        card.addView(
+            text("${message.childName}의 메시지 $timeText", 16f, COLOR_INK, bold = true),
+        )
+        card.addView(text(message.text, 16f, COLOR_INK).withBottomMargin(10))
+        val replyInput = EditText(this).apply {
+            hint = "답장을 적어 주세요 (예: 조금만 더 놀아도 돼)"
+            textSize = 15f
+            minLines = 1
+            maxLines = 3
+            background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        card.addView(replyInput)
+        fun answer(bonusMinutes: Int) {
+            FamilyMessages.answer(
+                this, message, replyInput.text.toString(), bonusMinutes,
+            ) { result ->
+                Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                if (result.ok) {
+                    if (bonusMinutes > 0) {
+                        // Mirror the grant in this device's wallet so the
+                        // parent home total matches; the child device
+                        // applies its own copy from the message doc.
+                        // Marking applied prevents a double grant if this
+                        // same device later runs the child check.
+                        UsageMeter.grantBonus(this, message.childId, bonusMinutes)
+                        FamilyMessages.markBonusApplied(this, message.id)
+                        WidgetUpdater.refreshAll(this)
+                    }
+                    showParentHome()
+                }
+            }
+        }
+        card.addView(text("보너스 주기 (답장과 함께 보내요)", 13f, COLOR_MUTED).withBottomMargin(6))
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        for ((index, value) in listOf(10, 20, 30, 60, 90).withIndex()) {
+            if (index > 0) chipRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(6), -2)
+            })
+            chipRow.addView(
+                compactButton("+${value}분") { answer(value) }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                },
+            )
+        }
+        card.addView(chipRow)
+        card.addView(secondaryButton("답장만 보내기") { answer(0) }.withBottomMargin(4))
+        return card
+    }
+
+    /**
+     * Child device: apply a parent-granted bonus from an answered
+     * message exactly once and show the reply once. Runs on child
+     * home entry; the lock screen has its own live listener.
+     */
+    private fun checkChildReplies(childId: String) {
+        FamilyMessages.fetchRecent(this) { messages ->
+            for (message in messages) {
+                if (message.childId != childId || message.pending) continue
+                if (message.bonusMinutes > 0 &&
+                    !FamilyMessages.bonusApplied(this, message.id)
+                ) {
+                    FamilyMessages.markBonusApplied(this, message.id)
+                    FamilyMessages.markReplyShown(this, message.id)
+                    UsageMeter.grantBonus(this, childId, message.bonusMinutes)
+                    val reply = message.replyText.takeIf { it.isNotBlank() }
+                        ?.let { "\n$it" } ?: ""
+                    Toast.makeText(
+                        this,
+                        "부모님이 보너스 ${message.bonusMinutes}분을 주셨어요!$reply",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    if (screen == Screen.CHILD_HOME) showChildHome()
+                    return@fetchRecent
+                }
+                if (message.replyText.isNotBlank() &&
+                    !FamilyMessages.replyShown(this, message.id)
+                ) {
+                    FamilyMessages.markReplyShown(this, message.id)
+                    AlertDialog.Builder(this)
+                        .setTitle("부모님 답장")
+                        .setMessage(message.replyText)
+                        .setPositiveButton("확인", null)
+                        .show()
+                    return@fetchRecent
+                }
+            }
+        }
     }
 
     /**
