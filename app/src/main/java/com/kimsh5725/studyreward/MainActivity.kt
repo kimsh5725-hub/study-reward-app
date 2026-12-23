@@ -4790,8 +4790,14 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
+        // Keep the TextView type (withBottomMargin returns View,
+        // which has no .text -- that broke CI on 80153e2/198b13d).
         val valueText = text("${value}분", 28f, COLOR_PRIMARY, bold = true, center = true)
-            .withBottomMargin(8)
+            .apply {
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(8)
+                }
+            }
         form.addView(valueText)
         val slider = SeekBar(this).apply {
             max = 143
