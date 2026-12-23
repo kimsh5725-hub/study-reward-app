@@ -1036,18 +1036,18 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(COLOR_BG)
-            setPadding(dp(24), dp(20), dp(24), dp(16))
+            setPadding(dp(20), dp(16), dp(20), dp(14))
         }
-        root.addView(text("${childName} 보너스 지급", 22f, COLOR_INK, bold = true))
+        root.addView(text("${childName} 보너스 지급", 20f, COLOR_INK, bold = true))
         root.addView(
-            text("얼마를 줄까요?", 14f, COLOR_MUTED).withBottomMargin(14),
+            text("얼마를 줄까요?", 13f, COLOR_MUTED).withBottomMargin(8),
         )
-        val preview = text("", 30f, COLOR_PRIMARY_DARK, bold = true, center = true)
-        root.addView(preview.withBottomMargin(14))
+        val preview = text("", 26f, COLOR_PRIMARY_DARK, bold = true, center = true)
+        root.addView(preview.withBottomMargin(10))
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(8)
             }
         }
         val chipViews = mutableListOf<Pair<Int, TextView>>()
@@ -1061,17 +1061,17 @@ class MainActivity : Activity() {
                 )
             }
         }
-        for ((index, value) in listOf(5, 10, 20, 30, 60).withIndex()) {
+        for ((index, value) in listOf(10, 20, 30, 60, 90).withIndex()) {
             if (index > 0) chipRow.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(8), -2)
+                layoutParams = LinearLayout.LayoutParams(dp(6), -2)
             })
             val chipView = TextView(this).apply {
                 text = "${value}분"
-                textSize = 15f
+                textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 isClickable = true
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
                 setOnClickListener { minutes = value; render() }
             }
             chipViews += value to chipView
@@ -1081,18 +1081,18 @@ class MainActivity : Activity() {
         val stepperRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(16)
+                bottomMargin = dp(10)
             }
         }
         stepperRow.addView(secondaryButton("-5분") {
             minutes = (minutes - 5).coerceAtLeast(5); render()
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f) })
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
         stepperRow.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), -2)
+            layoutParams = LinearLayout.LayoutParams(dp(6), -2)
         })
         stepperRow.addView(secondaryButton("+5분") {
             minutes = (minutes + 5).coerceAtMost(180); render()
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f) })
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
         root.addView(stepperRow)
         lateinit var dialog: AlertDialog
         root.addView(primaryButton("보너스 지급하기") {
@@ -1180,7 +1180,7 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val snap = UsageMeter.snapshot(this)
         val layout = screenLayout(); testBanner(layout)
-        layout.addView(text("⚙️ 공통 설정 (P08)", 26f, COLOR_INK, bold = true).withBottomMargin(16))
+        layout.addView(text("⚙️ 공통 설정 (P08)", 22f, COLOR_INK, bold = true).withBottomMargin(10))
 
         // Account + family link.
         val familyId = FirebaseSync.familyId(this)
@@ -1229,13 +1229,13 @@ class MainActivity : Activity() {
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     showCommonSettings()
                 }
-            })
+            }.withBottomMargin(8))
         }
         accountCard.addView(
             secondaryButton(if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기") {
                 afterParentDialog = { showCommonSettings() }
                 familyIdDialog()
-            }.withBottomMargin(8),
+            },
         )
         layout.addView(accountCard)
 
@@ -1338,7 +1338,7 @@ class MainActivity : Activity() {
             ).withBottomMargin(10),
         )
         val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (preset in HeartbeatConfig.PRESET_MINUTES) {
+        for ((presetIndex, preset) in HeartbeatConfig.PRESET_MINUTES.withIndex()) {
             presetRow.addView(
                 compactButton("${preset}분") {
                     GuardState.setHeartbeatIntervalMinutes(this, preset)
@@ -1346,8 +1346,12 @@ class MainActivity : Activity() {
                         .show()
                     showCommonSettings()
                 }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                        .apply { rightMargin = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+                        .apply {
+                            if (presetIndex < HeartbeatConfig.PRESET_MINUTES.lastIndex) {
+                                rightMargin = dp(4)
+                            }
+                        }
                 },
             )
         }
@@ -2905,7 +2909,7 @@ class MainActivity : Activity() {
 
     private fun screenLayout(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        setPadding(dp(14), dp(14), dp(14), dp(14))
     }
 
     /** Scrollable content with the main action pinned at the bottom. */
@@ -2935,11 +2939,11 @@ class MainActivity : Activity() {
     private fun card(fill: Int = COLOR_CARD, stroke: Int = COLOR_BORDER): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(fill, stroke, 24)
+            background = rounded(fill, stroke, 20)
             elevation = dp(2).toFloat()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(8)
             }
         }
 
@@ -2958,9 +2962,9 @@ class MainActivity : Activity() {
     }
 
     private fun sectionLabel(value: String): TextView =
-        text(value, 14f, COLOR_MUTED, bold = true).apply {
+        text(value, 13f, COLOR_MUTED, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(6)
             }
         }
 
@@ -3011,35 +3015,35 @@ class MainActivity : Activity() {
 
     private fun primaryButton(label: String, onClick: () -> Unit): Button =        Button(this).apply {
             text = label
-            textSize = 17f
+            textSize = 16f
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_PRIMARY, null, 18)
-            minHeight = dp(52)
+            background = ripple(COLOR_PRIMARY, null, 14)
+            minHeight = dp(48)
             stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48))
             setOnClickListener { onClick() }
         }
 
     private fun secondaryButton(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 15f
+            textSize = 14f
             isAllCaps = false
             setTextColor(COLOR_PRIMARY)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_SELECTED_BG, null, 18)
-            minHeight = dp(44)
+            background = ripple(COLOR_SELECTED_BG, null, 14)
+            minHeight = dp(40)
             stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(44))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(40))
             setOnClickListener { onClick() }
         }
 
     /** Compact chip button for P02 boxes / C03 (36-44dp, touch-safe). */
     private fun compactButton(
         label: String,
-        heightDp: Int = 38,
+        heightDp: Int = 34,
         onClick: () -> Unit,
     ): Button = Button(this).apply {
         text = label

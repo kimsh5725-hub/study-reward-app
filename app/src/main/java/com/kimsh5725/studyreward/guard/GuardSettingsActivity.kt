@@ -4,11 +4,16 @@ import android.app.Activity
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -51,7 +56,7 @@ class GuardSettingsActivity : Activity() {
     private fun show() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(32), dp(20), dp(32))
+            setPadding(dp(14), dp(14), dp(14), dp(20))
             setBackgroundColor(Color.parseColor("#FFF8F0"))
         }
         layout.addView(title("잠금·권한 설정"))
@@ -63,24 +68,27 @@ class GuardSettingsActivity : Activity() {
     }
 
     private fun permissionSection(layout: LinearLayout) {
-        layout.addView(section("C02 권한"))
+        layout.addView(section("권한"))
+        val card = card()
         val accessibilityOn = isAccessibilityEnabled()
         val listenerOn = isNotificationListenerEnabled()
-        layout.addView(body("잠금 워치독(접근성): ${if (accessibilityOn) "켜짐" else "꺼짐 — 켜야 잠금이 강제돼요"}"))
-        layout.addView(button("접근성 설정 열기") {
+        card.addView(body("잠금 워치독(접근성): ${if (accessibilityOn) "켜짐 ✅" else "꺼짐 — 켜야 잠금이 강제돼요"}"))
+        card.addView(button("접근성 설정 열기") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        layout.addView(body("알림 클릭 확인: ${if (listenerOn) "켜짐" else "꺼짐 — 꺼져 있으면 전환 경로가 '기타'로 남아요"}"))
-        layout.addView(button("알림 접근 설정 열기") {
+        card.addView(body("알림 클릭 확인: ${if (listenerOn) "켜짐 ✅" else "꺼짐 — 꺼져 있으면 전환 경로가 '기타'로 남아요"}"))
+        card.addView(button("알림 접근 설정 열기") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+        layout.addView(card)
     }
 
     private fun lockTestSection(layout: LinearLayout) {
         layout.addView(section("잠금 테스트"))
+        val card = card()
         val locked = GuardState.isLocked(this)
-        layout.addView(body("현재 잠금 상태: ${if (locked) "잠김" else "풀림"}"))
-        layout.addView(button(if (locked) "잠금 끄기" else "잠금 켜고 C05 열기") {
+        card.addView(body("현재 잠금 상태: ${if (locked) "잠김 🔒" else "풀림"}"))
+        card.addView(button(if (locked) "잠금 끄기" else "잠금 켜고 잠금 화면 열기") {
             if (locked) {
                 GuardState.setLocked(this, false)
                 show()
@@ -89,40 +97,114 @@ class GuardSettingsActivity : Activity() {
                 startActivity(Intent(this, LockActivity::class.java))
             }
         })
+        layout.addView(card)
     }
 
     private fun appPickerSection(layout: LinearLayout) {
         layout.addView(section("허용 앱 · 만료 앱"))
         layout.addView(
-            body("허용 앱은 잠금 중에도 열 수 있어요. 만료 앱은 시간이 끝난 뒤 열면 몇 초 뒤 잠금으로 돌아와요."),
+            body("허용: 잠금 중에도 열 수 있어요. 만료 차단: 시간이 끝난 뒤 열면 몇 초 뒤 잠금으로 돌아와요."),
         )
         val allowed = GuardState.allowedPackages(this).toMutableSet()
         val expired = GuardState.expiredPackages(this).toMutableSet()
-        for ((label, pkg) in launcherApps()) {
-            layout.addView(body("$label"))
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(Switch(this).apply {
-                text = "허용"
-                isChecked = pkg in allowed
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) allowed.add(pkg) else allowed.remove(pkg)
-                    GuardState.setAllowedPackages(this@GuardSettingsActivity, allowed)
-                }
+        val card = card()
+        // Column header aligned with the two switch columns below.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        header.addView(headerLabel("앱", weight = true))
+        header.addView(headerLabel("허용"))
+        header.addView(headerLabel("만료 차단"))
+        card.addView(header)
+        val apps = launcherApps()
+        for ((index, entry) in apps.withIndex()) {
+            val (label, pkg) = entry
+            if (index > 0) card.addView(divider())
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            row.addView(TextView(this).apply {
+                text = label; textSize = 14f
+                setTextColor(Color.parseColor("#1F2937"))
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
-            row.addView(Switch(this).apply {
-                text = "만료 시 차단"
-                isChecked = pkg in expired
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) expired.add(pkg) else expired.remove(pkg)
-                    GuardState.setExpiredPackages(this@GuardSettingsActivity, expired)
-                }
+            row.addView(appSwitch("$label 허용", pkg in allowed) { checked ->
+                if (checked) allowed.add(pkg) else allowed.remove(pkg)
+                GuardState.setAllowedPackages(this@GuardSettingsActivity, allowed)
             })
-            layout.addView(row)
+            row.addView(appSwitch("$label 만료 시 차단", pkg in expired) { checked ->
+                if (checked) expired.add(pkg) else expired.remove(pkg)
+                GuardState.setExpiredPackages(this@GuardSettingsActivity, expired)
+            })
+            card.addView(row)
+        }
+        if (apps.isEmpty()) card.addView(body("표시할 앱이 없어요."))
+        layout.addView(card)
+    }
+
+    private fun headerLabel(value: String, weight: Boolean = false) = TextView(this).apply {
+        text = value; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.parseColor("#6B7280"))
+        gravity = if (weight) Gravity.START else Gravity.CENTER
+        layoutParams = if (weight) {
+            LinearLayout.LayoutParams(0, -2, 1f)
+        } else {
+            LinearLayout.LayoutParams(dp(64), -2)
+        }
+    }
+
+    private fun appSwitch(desc: String, checked: Boolean, onChange: (Boolean) -> Unit) =
+        Switch(this).apply {
+            contentDescription = desc
+            isChecked = checked
+            val states = arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(),
+            )
+            thumbTintList = ColorStateList(
+                states,
+                intArrayOf(Color.WHITE, Color.WHITE),
+            )
+            trackTintList = ColorStateList(
+                states,
+                intArrayOf(
+                    Color.parseColor("#FF7A59"),
+                    Color.parseColor("#E5E7EB"),
+                ),
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply {
+                gravity = Gravity.CENTER
+            }
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        }
+
+    private fun divider() = View(this).apply {
+        setBackgroundColor(Color.parseColor("#F3E2D3"))
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.WHITE)
+            setStroke(dp(1), Color.parseColor("#F3E2D3"))
+        }
+        elevation = dp(2).toFloat()
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
         }
     }
 
     private fun timelineSection(layout: LinearLayout) {
-        layout.addView(section("P06 기기 타임라인"))
+        layout.addView(section("기기 타임라인"))
         val events = GuardState.events(this)
         val heartbeatAt = GuardState.lastHeartbeatAt(this)
         val now = System.currentTimeMillis()
@@ -207,25 +289,43 @@ class GuardSettingsActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun title(value: String) = TextView(this).apply {
-        text = value; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.parseColor("#1F2937")); setPadding(0, dp(8), 0, dp(8))
+        text = value; textSize = 22f; typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.parseColor("#1F2937")); setPadding(0, dp(4), 0, dp(2))
     }
 
     private fun section(value: String) = TextView(this).apply {
-        text = value; textSize = 20f; typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.parseColor("#1F2937")); setPadding(0, dp(20), 0, dp(6))
+        text = value; textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.parseColor("#1F2937")); setPadding(0, dp(14), 0, dp(6))
     }
 
     private fun body(value: String) = TextView(this).apply {
-        text = value; textSize = 15f
-        setTextColor(Color.parseColor("#374151")); setPadding(0, dp(4), 0, dp(4))
+        text = value; textSize = 14f
+        setTextColor(Color.parseColor("#374151")); setPadding(0, dp(3), 0, dp(3))
     }
 
     private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label; textSize = 16f; gravity = Gravity.CENTER
+        text = label; textSize = 14f; gravity = Gravity.CENTER
+        isAllCaps = false
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.parseColor("#E85D3D"))
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.parseColor("#33FF7A59")),
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#FFF0E8"))
+            },
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.WHITE)
+            },
+        )
+        minHeight = dp(40); minimumHeight = dp(40)
+        stateListAnimator = null
         layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(52),
-        ).apply { topMargin = dp(8) }
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(40),
+        ).apply { topMargin = dp(6); bottomMargin = dp(2) }
         setOnClickListener {
             try {
                 onClick()
