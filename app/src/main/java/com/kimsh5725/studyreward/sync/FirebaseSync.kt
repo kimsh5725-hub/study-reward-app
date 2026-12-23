@@ -27,9 +27,8 @@ import com.kimsh5725.studyreward.domain.SyncDocument
  * Auth model (2026-12-23): child devices sign in anonymously; the
  * parent approves pairing by writing this uid into
  * families/{familyId}/devices/{deviceId}.authUid, and the rules check
- * that binding on every child write. Parent Google sign-in is a later
- * step and should link to this uid instead of replacing it where the
- * same device is used.
+ * that binding on every child write. Parent Google sign-in, family
+ * creation and pairing approval live in [FamilyAuth].
  */
 object FirebaseSync {
 
@@ -81,7 +80,7 @@ object FirebaseSync {
     fun familyId(context: Context): String? =
         prefs(context).getString(KEY_FAMILY_ID, null)?.takeIf { it.isNotBlank() }
 
-    /** Interim manual link until the pairing flow sets this itself. */
+    /** Manual link kept for recovery; pairing sets this itself. */
     fun setFamilyId(context: Context, familyId: String?): Boolean {
         val value = familyId?.trim().orEmpty()
         if (value.isNotEmpty() && ('/' in value || value.length > 128)) return false

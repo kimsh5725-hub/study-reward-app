@@ -1,0 +1,490 @@
+package com.kimsh5725.studyreward.sync
+
+import android.app.Activity
+import android.content.Context
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.OAuthProvider
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.kimsh5725.studyreward.domain.ManagedChild
+import com.kimsh5725.studyreward.domain.ManagedDevice
+import com.kimsh5725.studyreward.domain.PairingCode
+import java.util.UUID
+
+/**
+ * Parent Google sign-in, family creation and child-device pairing
+ * approval (docs/FIREBASE.md).
+ *
+ * Flow:
+ *  1. Parent signs in with Google. On a device that already holds the
+ *     anonymous child identity we LINK the Google credential to that
+ *     uid instead of replacing it, so an existing device binding
+ *     (devices/{id}.authUid) keeps working. Only when that Google
+ *     account already exists as its own Firebase user do we fall back
+ *     to a plain sign-in (the anonymous uid is then retired).
+ *  2. [ensureFamily] finds the parent's family through the
+ *     parentFamilies/{uid} pointer (a query over families/ cannot be
+ *     proven against the get()-based membership rules), or creates
+ *     families/{newId} with parentUids=[uid], childUids=[] exactly as
+ *     firestore.rules require, plus the pointer and children docs.
+ *  3. A child device (anonymous) creates pairingRequests/{6-digit}
+ *     carrying only its uid and a label. The parent enters the code,
+ *     picks which registered device it is, and [approvePairing]
+ *     writes childUids + devices/{deviceId}.authUid/childIds and
+ *     marks the request approved with the family/device ids. The
+ *     child polls [checkPairing] and stores both ids locally; from
+ *     then on its SPEND/usage/lock uploads satisfy the bound-device
+ *     rules. The code itself is short-lived (10 minutes) and grants
+ *     nothing until a signed-in parent approves it.
+ *
+ * Every entry point is a no-op with a Korean explanation when the
+ * build has no google-services.json, matching [FirebaseSync].
+ */
+object FamilyAuth {
+
+    private const val PREFS = "firebase_sync"
+    private const val KEY_PAIRED_DEVICE_ID = "paired_device_id"
+    private const val KEY_PAIRING_CODE = "pairing_code"
+
+    data class Result(val ok: Boolean, val message: String)
+
+    data class PairingStatus(
+        val approved: Boolean,
+        val message: String,
+        val code: String? = null,
+    )
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** True when a non-anonymous (Google) parent account is signed in. */
+    fun isParentSignedIn(context: Context): Boolean {
+        if (!FirebaseSync.isConfigured(context)) return false
+        val user = FirebaseAuth.getInstance().currentUser ?: return false
+        return !user.isAnonymous
+    }
+
+    fun parentDisplayName(context: Context): String? {
+        if (!isParentSignedIn(context)) return null
+        return FirebaseAuth.getInstance().currentUser?.displayName
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun pairedDeviceId(context: Context): String? =
+        prefs(context).getString(KEY_PAIRED_DEVICE_ID, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun pendingPairingCode(context: Context): String? =
+        prefs(context).getString(KEY_PAIRING_CODE, null)
+            ?.takeIf { PairingCode.isValid(it) }
+
+    fun signInParent(activity: Activity, onDone: (Result) -> Unit) {
+        if (!FirebaseSync.isConfigured(activity)) {
+            onDone(Result(false, "이 빌드에는 Firebase 설정이 없어요."))
+            return
+        }
+        if (isParentSignedIn(activity)) {
+            onDone(Result(true, "이미 부모 계정으로 로그인돼 있어요."))
+            return
+        }
+        val provider = OAuthProvider.newBuilder("google.com")
+            .setScopes(listOf("email", "profile"))
+            .addCustomParameter("prompt", "select_account")
+            .build()
+        val auth = FirebaseAuth.getInstance()
+        val anonymous = auth.currentUser?.takeIf { it.isAnonymous }
+        if (anonymous != null) {
+            anonymous.startActivityForLinkWithProvider(activity, provider)
+                .addOnSuccessListener {
+                    onDone(Result(true, "부모 Google 계정을 연결했어요."))
+                }
+                .addOnFailureListener { e ->
+                    // The Google account is already a Firebase user of
+                    // its own: linking is impossible, sign in as that
+                    // user instead (anonymous uid is retired; pairing
+                    // bindings for it must be re-approved).
+                    if ((e as? FirebaseAuthException)?.errorCode ==
+                        "ERROR_CREDENTIAL_ALREADY_IN_USE"
+                    ) {
+                        auth.signInWithProvider(activity, provider)
+                            .addOnSuccessListener {
+                                onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
+                            }
+                            .addOnFailureListener { e2 ->
+                                onDone(Result(false, "로그인에 실패했어요: ${e2.message}"))
+                            }
+                    } else {
+                        onDone(Result(false, "로그인에 실패했어요: ${e.message}"))
+                    }
+                }
+        } else {
+            auth.signInWithProvider(activity, provider)
+                .addOnSuccessListener {
+                    onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
+                }
+                .addOnFailureListener { e ->
+                    onDone(Result(false, "로그인에 실패했어요: ${e.message}"))
+                }
+        }
+    }
+
+    /**
+     * After parent sign-in: resolve or create this parent's family and
+     * store its id locally. Children docs are (re)written so a family
+     * created before a child was added still converges.
+     */
+    fun ensureFamily(
+        context: Context,
+        familyName: String,
+        children: List<ManagedChild>,
+        onDone: (Result) -> Unit,
+    ) {
+        if (!isParentSignedIn(context)) {
+            onDone(Result(false, "먼저 부모 Google 로그인이 필요해요."))
+            return
+        }
+        val uid = FirebaseAuth.getInstance().currentUser!!.uid
+        val db = FirebaseFirestore.getInstance()
+        db.collection("parentFamilies").document(uid).get()
+            .addOnSuccessListener { pointer ->
+                val knownId = pointer.getString("familyId")
+                    ?.takeIf { it.isNotBlank() }
+                if (knownId != null) {
+                    FirebaseSync.setFamilyId(context, knownId)
+                    writeChildren(db, knownId, children) {
+                        onDone(Result(true, "가족에 연결됐어요."))
+                    }
+                } else {
+                    createFamily(context, db, uid, familyName, children, onDone)
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "가족 정보를 확인하지 못했어요: ${e.message}"))
+            }
+    }
+
+    private fun createFamily(
+        context: Context,
+        db: FirebaseFirestore,
+        uid: String,
+        familyName: String,
+        children: List<ManagedChild>,
+        onDone: (Result) -> Unit,
+    ) {
+        val familyId = "family-" + UUID.randomUUID().toString()
+        val batch = db.batch()
+        batch.set(
+            db.collection("families").document(familyId),
+            mapOf(
+                "familyName" to familyName.ifBlank { "우리 가족" },
+                "parentUids" to listOf(uid),
+                "childUids" to emptyList<String>(),
+                "createdAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        batch.set(
+            db.collection("parentFamilies").document(uid),
+            mapOf(
+                "familyId" to familyId,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        batch.commit()
+            .addOnSuccessListener {
+                FirebaseSync.setFamilyId(context, familyId)
+                writeChildren(db, familyId, children) {
+                    onDone(Result(true, "가족을 만들었어요. 이제 자녀 기기를 페어링할 수 있어요."))
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "가족을 만들지 못했어요: ${e.message}"))
+            }
+    }
+
+    private fun writeChildren(
+        db: FirebaseFirestore,
+        familyId: String,
+        children: List<ManagedChild>,
+        onDone: () -> Unit,
+    ) {
+        if (children.isEmpty()) {
+            onDone()
+            return
+        }
+        val batch = db.batch()
+        for (child in children) {
+            batch.set(
+                db.collection("families").document(familyId)
+                    .collection("children").document(child.id),
+                mapOf(
+                    "name" to child.name,
+                    "grade" to child.grade.toLong(),
+                    "level" to child.level.toLong(),
+                    "colorName" to child.colorName,
+                    "baseMinutesByWeekday" to child.baseMinutesByWeekday.map { it.toLong() },
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        // Children docs are best-effort convergence; the family link
+        // itself already succeeded, so report success either way and
+        // let the next ensureFamily retry.
+        batch.commit()
+            .addOnSuccessListener { onDone() }
+            .addOnFailureListener { onDone() }
+    }
+
+    /**
+     * Child device: mint a pairing code. Refuses while a parent
+     * account is signed in, because the request must carry the
+     * anonymous uid that will later upload as the bound device.
+     */
+    fun createPairingRequest(
+        context: Context,
+        deviceLabel: String,
+        onDone: (PairingStatus) -> Unit,
+    ) {
+        if (!FirebaseSync.isConfigured(context)) {
+            onDone(PairingStatus(false, "이 빌드에는 Firebase 설정이 없어요."))
+            return
+        }
+        if (isParentSignedIn(context)) {
+            onDone(
+                PairingStatus(
+                    false,
+                    "부모 계정이 로그인된 기기예요. 자녀 기기에서 코드를 받아 주세요.",
+                ),
+            )
+            return
+        }
+        FirebaseSync.ensureAnonymousAuth(context) { uid ->
+            if (uid == null) {
+                onDone(PairingStatus(false, "Firebase 인증에 실패했어요. 네트워크를 확인해 주세요."))
+                return@ensureAnonymousAuth
+            }
+            mintCode(context, uid, deviceLabel, attemptsLeft = 5, onDone)
+        }
+    }
+
+    private fun mintCode(
+        context: Context,
+        uid: String,
+        deviceLabel: String,
+        attemptsLeft: Int,
+        onDone: (PairingStatus) -> Unit,
+    ) {
+        val code = PairingCode.generate()
+        val db = FirebaseFirestore.getInstance()
+        val ref = db.collection("pairingRequests").document(code)
+        val nowMs = System.currentTimeMillis()
+        db.runTransaction { tx ->
+            if (tx.get(ref).exists()) {
+                false
+            } else {
+                tx.set(
+                    ref,
+                    mapOf(
+                        "authUid" to uid,
+                        "deviceLabel" to deviceLabel.take(40),
+                        "status" to "pending",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "expiresAtMs" to nowMs + PairingCode.TTL_MS,
+                    ),
+                )
+                true
+            }
+        }.addOnSuccessListener { created ->
+            if (created) {
+                prefs(context).edit().putString(KEY_PAIRING_CODE, code).apply()
+                onDone(
+                    PairingStatus(
+                        false,
+                        "부모님 기기에서 이 코드를 입력해 승인해 주세요. 10분 동안 유효해요.",
+                        code = code,
+                    ),
+                )
+            } else if (attemptsLeft > 1) {
+                mintCode(context, uid, deviceLabel, attemptsLeft - 1, onDone)
+            } else {
+                onDone(PairingStatus(false, "코드를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요."))
+            }
+        }.addOnFailureListener { e ->
+            onDone(PairingStatus(false, "페어링 요청에 실패했어요: ${e.message}"))
+        }
+    }
+
+    /** Child device: has the parent approved our pending code yet? */
+    fun checkPairing(context: Context, onDone: (PairingStatus) -> Unit) {
+        val code = pendingPairingCode(context)
+        if (code == null) {
+            onDone(PairingStatus(false, "대기 중인 페어링 코드가 없어요."))
+            return
+        }
+        if (!FirebaseSync.isConfigured(context)) {
+            onDone(PairingStatus(false, "이 빌드에는 Firebase 설정이 없어요.", code))
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("pairingRequests").document(code).get()
+            .addOnSuccessListener { doc ->
+                when {
+                    !doc.exists() ->
+                        onDone(PairingStatus(false, "페어링 요청을 찾지 못했어요. 코드를 다시 받아 주세요.", code))
+                    doc.getString("status") == "approved" -> {
+                        val familyId = doc.getString("familyId")
+                        val deviceId = doc.getString("deviceId")
+                        if (familyId.isNullOrBlank() || deviceId.isNullOrBlank()) {
+                            onDone(PairingStatus(false, "승인 정보가 완전하지 않아요. 부모님께 다시 승인해 달라고 해 주세요.", code))
+                        } else {
+                            FirebaseSync.setFamilyId(context, familyId)
+                            prefs(context).edit()
+                                .putString(KEY_PAIRED_DEVICE_ID, deviceId)
+                                .remove(KEY_PAIRING_CODE)
+                                .apply()
+                            onDone(PairingStatus(true, "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요."))
+                        }
+                    }
+                    (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
+                        onDone(PairingStatus(false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code))
+                    else ->
+                        onDone(PairingStatus(false, "아직 승인 대기 중이에요.", code))
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(PairingStatus(false, "승인 여부를 확인하지 못했어요: ${e.message}", code))
+            }
+    }
+
+    /**
+     * Parent device: approve [code] as registered [device]. Writes
+     * the membership + device binding the rules check, in one batch.
+     */
+    fun approvePairing(
+        context: Context,
+        code: String,
+        device: ManagedDevice,
+        children: List<ManagedChild>,
+        onDone: (Result) -> Unit,
+    ) {
+        val normalized = code.trim()
+        if (!PairingCode.isValid(normalized)) {
+            onDone(Result(false, "코드는 숫자 6자리예요."))
+            return
+        }
+        if (!isParentSignedIn(context)) {
+            onDone(Result(false, "먼저 부모 Google 로그인이 필요해요."))
+            return
+        }
+        val familyId = FirebaseSync.familyId(context)
+        if (familyId == null) {
+            onDone(Result(false, "먼저 가족을 만들어 주세요."))
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val requestRef = db.collection("pairingRequests").document(normalized)
+        requestRef.get()
+            .addOnSuccessListener { request ->
+                val childUid = request.getString("authUid")
+                when {
+                    !request.exists() || childUid.isNullOrBlank() ->
+                        onDone(Result(false, "그 코드의 페어링 요청을 찾지 못했어요."))
+                    request.getString("status") != "pending" ->
+                        onDone(Result(false, "이미 처리된 코드예요. 자녀 기기에서 새 코드를 받아 주세요."))
+                    (request.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
+                        onDone(Result(false, "코드가 만료됐어요. 자녀 기기에서 새 코드를 받아 주세요."))
+                    else -> {
+                        val familyRef = db.collection("families").document(familyId)
+                        familyRef.get()
+                            .addOnSuccessListener { family ->
+                                @Suppress("UNCHECKED_CAST")
+                                val parentUids =
+                                    (family.get("parentUids") as? List<String>) ?: emptyList()
+                                @Suppress("UNCHECKED_CAST")
+                                val childUids =
+                                    (family.get("childUids") as? List<String>) ?: emptyList()
+                                val batch = db.batch()
+                                batch.update(
+                                    familyRef,
+                                    mapOf(
+                                        "parentUids" to parentUids,
+                                        "childUids" to (childUids + childUid).distinct(),
+                                    ),
+                                )
+                                batch.set(
+                                    familyRef.collection("devices").document(device.id),
+                                    mapOf(
+                                        "name" to device.name,
+                                        "deviceType" to device.deviceType,
+                                        "childIds" to device.childIds,
+                                        "authUid" to childUid,
+                                        "pairedAt" to FieldValue.serverTimestamp(),
+                                    ),
+                                )
+                                for (child in children.filter { it.id in device.childIds }) {
+                                    batch.set(
+                                        familyRef.collection("children").document(child.id),
+                                        mapOf(
+                                            "name" to child.name,
+                                            "grade" to child.grade.toLong(),
+                                            "level" to child.level.toLong(),
+                                            "colorName" to child.colorName,
+                                            "baseMinutesByWeekday" to
+                                                child.baseMinutesByWeekday.map { it.toLong() },
+                                            "updatedAt" to FieldValue.serverTimestamp(),
+                                        ),
+                                    )
+                                }
+                                batch.update(
+                                    requestRef,
+                                    mapOf(
+                                        "status" to "approved",
+                                        "familyId" to familyId,
+                                        "deviceId" to device.id,
+                                        "childIds" to device.childIds,
+                                        "approvedAt" to FieldValue.serverTimestamp(),
+                                    ),
+                                )
+                                batch.commit()
+                                    .addOnSuccessListener {
+                                        onDone(
+                                            Result(
+                                                true,
+                                                "${device.name} 페어링을 승인했어요. " +
+                                                    "자녀 기기에서 승인 확인을 눌러 주세요.",
+                                            ),
+                                        )
+                                    }
+                                    .addOnFailureListener { e ->
+                                        onDone(Result(false, "승인에 실패했어요: ${e.message}"))
+                                    }
+                            }
+                            .addOnFailureListener { e ->
+                                onDone(Result(false, "가족 정보를 읽지 못했어요: ${e.message}"))
+                            }
+                    }
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "페어링 요청을 읽지 못했어요: ${e.message}"))
+            }
+    }
+
+    /**
+     * Sign the parent out and return this device to a fresh anonymous
+     * identity. The family link stays stored; if this device was also
+     * a paired child device, its old binding no longer matches the
+     * new anonymous uid and pairing must be approved again.
+     */
+    fun signOutParent(context: Context, onDone: (Result) -> Unit) {
+        if (!FirebaseSync.isConfigured(context)) {
+            onDone(Result(false, "이 빌드에는 Firebase 설정이 없어요."))
+            return
+        }
+        FirebaseAuth.getInstance().signOut()
+        prefs(context).edit().remove(KEY_PAIRED_DEVICE_ID).apply()
+        FirebaseSync.ensureAnonymousAuth(context) {
+            onDone(Result(true, "부모 로그아웃했어요. 이 기기는 자녀 기기 신원으로 돌아갔어요."))
+        }
+    }
+}

@@ -37,6 +37,7 @@ import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
 import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
+import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -198,6 +199,7 @@ class MainActivity : Activity() {
         layout.addView(secondaryButton("아이예요") {
             if (testMode()) showProfileSelect() else showChildHome()
         }.withBottomMargin(12))
+        layout.addView(secondaryButton("자녀 기기 페어링") { showChildPairing() }.withBottomMargin(12))
         layout.addView(text("버전 ${AppUpdater.currentVersionName(this)}", 14f, COLOR_MUTED, center = true))
         setContentView(screenWithBottom(layout, null))
     }
@@ -262,7 +264,9 @@ class MainActivity : Activity() {
             if (device.id == FamilyAdminState.NO_DEVICE.id) {
                 GuardState.clearActiveProfile(this)
             } else {
-                GuardState.setActiveProfile(this, child.id, device.id)
+                GuardState.setActiveProfile(
+                    this, child.id, FamilyAuth.pairedDeviceId(this) ?: device.id,
+                )
             }
         }
         val snap = UsageMeter.snapshot(this)
@@ -335,7 +339,8 @@ class MainActivity : Activity() {
             c.addView(secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(managed.id, managed.name) })
             layout.addView(c)
         }
-        val syncDeviceId = GuardState.activeDeviceId(this) ?: activeDeviceId
+        val syncDeviceId = FamilyAuth.pairedDeviceId(this)
+            ?: GuardState.activeDeviceId(this) ?: activeDeviceId
         val pendingSync = SyncPlan.pendingCount(
             ledger = ledger,
             wallet = snap.wallet,
@@ -378,7 +383,8 @@ class MainActivity : Activity() {
                     ledger = now.ledger,
                     wallet = now.wallet,
                     lockEvents = GuardState.events(this),
-                    deviceId = GuardState.activeDeviceId(this) ?: activeDeviceId,
+                    deviceId = FamilyAuth.pairedDeviceId(this)
+                        ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
                     syncedIds = FirebaseSync.syncedIds(this),
                 )
                 Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
@@ -391,6 +397,53 @@ class MainActivity : Activity() {
         layout.addView(secondaryButton(
             if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기",
         ) { familyIdDialog() }.withBottomMargin(12))
+        val accountCard = card()
+        accountCard.addView(text("부모 계정 · 가족 연결", 18f, COLOR_INK, bold = true))
+        val accountStatus = when {
+            !FirebaseSync.isConfigured(this) ->
+                "Firebase 설정 없는 빌드예요. 로그인·페어링은 설정이 들어간 빌드에서 동작해요."
+            FamilyAuth.isParentSignedIn(this) ->
+                "부모 로그인됨" +
+                    (FamilyAuth.parentDisplayName(this)?.let { " · $it" } ?: "") +
+                    if (familyId != null) " · 가족 연결됨" else " · 가족 생성 전"
+            else -> "부모 Google 로그인이 필요해요. 로그인하면 가족을 만들고 자녀 기기를 승인할 수 있어요."
+        }
+        accountCard.addView(text(accountStatus, 15f, COLOR_MUTED).withBottomMargin(8))
+        if (!FamilyAuth.isParentSignedIn(this)) {
+            accountCard.addView(primaryButton("부모 Google 로그인 + 가족 만들기") {
+                FamilyAuth.signInParent(this) { result ->
+                    if (!result.ok) {
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    } else {
+                        val state = familyAdmin()
+                        FamilyAuth.ensureFamily(this, state.familyName, state.children) { fam ->
+                            Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
+                            showParentHome()
+                        }
+                    }
+                }
+            }.withBottomMargin(8))
+        } else {
+            if (familyId == null) {
+                accountCard.addView(primaryButton("가족 만들기") {
+                    val state = familyAdmin()
+                    FamilyAuth.ensureFamily(this, state.familyName, state.children) { fam ->
+                        Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
+                        showParentHome()
+                    }
+                }.withBottomMargin(8))
+            }
+            accountCard.addView(secondaryButton("자녀 기기 페어링 코드 승인") {
+                approvePairingDialog()
+            }.withBottomMargin(8))
+            accountCard.addView(secondaryButton("부모 로그아웃") {
+                FamilyAuth.signOutParent(this) { result ->
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    showParentHome()
+                }
+            })
+        }
+        layout.addView(accountCard)
         layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
         layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
         layout.addView(sectionLabel("보상 원장 (최근 기록)"))
@@ -421,7 +474,81 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    /** Interim manual family link until pairing sets the id itself. */
+    /** Child device: mint a pairing code and poll for parent approval. */
+    private fun showChildPairing() {
+        stopSpeaking(); onHome = false
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("자녀 기기 페어링", 26f, COLOR_INK, bold = true).withBottomMargin(8))
+        val paired = FamilyAuth.pairedDeviceId(this)
+        val familyId = FirebaseSync.familyId(this)
+        when {
+            !FirebaseSync.isConfigured(this) ->
+                layout.addView(text("이 빌드에는 Firebase 설정이 없어요.", 16f, COLOR_MUTED).withBottomMargin(12))
+            paired != null && familyId != null ->
+                layout.addView(
+                    text("이미 가족에 연결된 기기예요. 기록이 가족으로 동기화돼요.", 16f, COLOR_MUTED)
+                        .withBottomMargin(12),
+                )
+            else -> {
+                val pending = FamilyAuth.pendingPairingCode(this)
+                if (pending != null) {
+                    layout.addView(text("부모님께 이 코드를 알려 주세요", 16f, COLOR_MUTED, center = true))
+                    layout.addView(text(pending, 44f, COLOR_PRIMARY, bold = true, center = true).withBottomMargin(12))
+                    layout.addView(primaryButton("승인 확인") {
+                        FamilyAuth.checkPairing(this) { status ->
+                            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                            showChildPairing()
+                        }
+                    }.withBottomMargin(12))
+                }
+                layout.addView(secondaryButton(if (pending == null) "페어링 코드 받기" else "새 코드 받기") {
+                    val device = activeDevice()
+                    FamilyAuth.createPairingRequest(this, device.name) { status ->
+                        Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                        showChildPairing()
+                    }
+                }.withBottomMargin(12))
+            }
+        }
+        layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /** Parent: enter the child device's code and pick its registered device. */
+    private fun approvePairingDialog() {
+        val state = familyAdmin()
+        if (state.devices.isEmpty()) {
+            Toast.makeText(this, "먼저 기기·페어링(P03)에서 기기를 등록해 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val input = EditText(this).apply {
+            hint = "자녀 기기 코드 6자리"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            gravity = Gravity.CENTER; textSize = 24f
+        }
+        val deviceNames = state.devices.map { device ->
+            val names = device.childIds.mapNotNull { state.child(it)?.name }.joinToString(", ")
+            "${device.name} ($names)"
+        }.toTypedArray()
+        var selected = 0
+        AlertDialog.Builder(this)
+            .setTitle("자녀 기기 페어링 승인")
+            .setMessage("자녀 기기에 뜬 6자리 코드를 입력하고, 어떤 기기인지 골라 주세요.")
+            .setView(input)
+            .setSingleChoiceItems(deviceNames, 0) { _, which -> selected = which }
+            .setPositiveButton("승인") { _, _ ->
+                val device = state.devices[selected]
+                FamilyAuth.approvePairing(
+                    this, input.text.toString(), device, state.children,
+                ) { result ->
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    if (result.ok) showParentHome()
+                }
+            }
+            .setNegativeButton("취소", null).show()
+    }
+
+    /** Manual family link (kept for recovery; pairing sets the id itself). */
     private fun familyIdDialog() {
         val input = EditText(this).apply {
             hint = "가족 ID"
@@ -1035,8 +1162,8 @@ class MainActivity : Activity() {
         layout.addView(text("기기·페어링 코드 (P03)", 26f, COLOR_INK, bold = true).withBottomMargin(8))
         layout.addView(
             text(
-                "6자리 코드는 5분 동안 유효해요. 아이 기기 연결 확인은 Firebase 단계에서 붙고, " +
-                    "지금은 발급·만료·해제 상태까지 이 기기에 저장돼요.",
+                "여기서 기기를 등록해 두면, 자녀 기기가 받은 페어링 코드를 부모 홈에서 " +
+                    "승인할 때 이 기기로 연결돼요. 아래 로컬 코드는 기기 구분용 표시예요.",
                 15f, COLOR_MUTED,
             ).withBottomMargin(16),
         )

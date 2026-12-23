@@ -23,19 +23,38 @@
   - 업로드 문서에는 실행기가 `authUid`와 서버 시각 `uploadedAt`을
     붙인다(규칙이 검증). `SyncPlan` 자체는 순수하게 유지된다.
 - 부모 홈: 동기화 대기 건수(syncedIds 제외), 마지막 동기화 시각,
-  "지금 동기화" 버튼, 임시 "가족 ID 연결"(페어링 흐름 완성 전 수동
-  연결용. 비우면 해제, 대기 기록은 지워지지 않는다).
+  "지금 동기화" 버튼, "가족 ID 연결"(복구용 수동 연결. 비우면 해제,
+  대기 기록은 지워지지 않는다).
+- `sync/FamilyAuth.kt` + `domain/Pairing.kt` (v0.7.0): 부모 Google
+  로그인, 가족 생성, 자녀 기기 페어링 승인.
+  - 부모 로그인: 익명 uid가 있으면 Google 자격증명을 그 uid에
+    연결(link)해 기존 기기 바인딩을 유지하고, 이미 별도 Firebase
+    사용자로 존재하는 Google 계정이면 일반 로그인으로 폴백한다
+    (익명 uid 폐기 → 그 바인딩은 재승인 필요).
+  - 가족 생성/조회: `parentFamilies/{uid}` 포인터로 기존 가족을
+    찾고(멤버십 규칙이 get() 기반이라 families 쿼리는 증명 불가),
+    없으면 규칙이 요구하는 모양(parentUids=[본인], childUids=[])으로
+    `families/{id}`를 만들고 포인터와 children 문서를 함께 쓴다.
+  - 페어링: 자녀 기기(익명)가 `pairingRequests/{6자리}`를 만들고
+    (uid+라벨만, 10분 만료), 부모가 코드 입력+등록 기기 선택으로
+    승인하면 한 배치로 childUids 추가, `devices/{deviceId}`에
+    authUid·childIds 기록, 요청을 approved로 표시한다. 자녀 기기는
+    승인 확인 시 familyId·deviceId를 로컬에 저장하고, 이후 사용
+    델타·동기화의 deviceId는 승인된 기기를 우선한다.
 
 ## 인증·규칙 모델
 
-- 부모: Google Sign-In → `families/{familyId}.parentUids`.
-  (앱 내 Google 로그인 UI는 아직 없다. 같은 기기를 부모가 쓰면
-  익명 uid를 교체하지 말고 계정 연결(link)로 이어가는 방향.)
+- 부모: Google Sign-In → `families/{familyId}.parentUids`
+  (앱 내 로그인 UI 있음, 위 FamilyAuth 참조).
 - 자녀 기기: 익명 인증 → 페어링 코드 표시 → 부모 승인 시
   `families/{familyId}/devices/{deviceId}`에 `authUid`(자녀 uid)와
   `childIds`를 쓰고, 가족 문서 `childUids`에 uid를 추가한다.
   공유 태블릿 때문에 기기 문서는 단일 `childId`가 아니라
   `childIds` 목록이다(로컬 `ManagedDevice`와 같은 모양).
+- `parentFamilies/{uid}`는 본인만 읽고 쓰는 포인터로, 그 자체로는
+  가족 접근 권한을 주지 않는다. `pairingRequests/{code}`는 소유
+  익명 uid와 비익명(부모) 계정만 읽을 수 있고, 승인은 만료 전
+  pending 요청에 대해서만, authUid 변경 없이 가능하다.
 - `firestore.rules` 보강:
   - 자녀 쓰기(ledger SPEND·usageLedger·lockLogs)는
     `devices/{deviceId}.authUid == request.auth.uid`와
@@ -83,6 +102,9 @@
 ## 남은 것
 
 1. 에뮬레이터 규칙 테스트 → `firestore.rules` 게시.
-2. 부모 Google 로그인 + 가족 생성, 페어링 승인 흐름
-   (승인 시 childUids·devices.authUid 기록, 가족 ID 자동 저장).
+   (parentFamilies·pairingRequests 규칙이 v0.7.0에서 추가됐으므로
+   게시 전 테스트 범위에 포함할 것. 게시 전에는 로그인·가족 생성·
+   페어링이 규칙에 막힐 수 있다.)
+2. 실기기 확인: 부모 Google 로그인 → 가족 생성 → 자녀 기기 코드
+   발급 → 부모 승인 → 자녀 기기 승인 확인 → 동기화 업로드.
 3. attempts 동기화와 CREDIT 정산 경로(자녀 기기 CREDIT 대기 해소).

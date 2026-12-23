@@ -22,6 +22,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Parent accounts are Google sign-in; child devices are anonymous.
+    // A linked anonymous->Google account reports the Google provider.
+    function isNonAnonymous() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     function familyDoc(familyId) {
       return get(/databases/$(database)/documents/families/$(familyId)).data;
     }
@@ -180,6 +187,58 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+    }
+
+    // Parent -> family pointer, so a parent signing in on a new
+    // device finds their family without a query over families/ (the
+    // get()-based membership rules cannot prove such a query). The
+    // pointer grants nothing by itself: family rules still check
+    // parentUids. Only the owner can read or write their pointer.
+    match /parentFamilies/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if isNonAnonymous()
+        && request.auth.uid == uid
+        && request.resource.data.familyId is string
+        && request.resource.data.familyId.size() > 0
+        && request.resource.data.familyId.size() <= 128;
+      allow delete: if false;
+    }
+
+    // Child-device pairing: the anonymous device mints a 6-digit code
+    // (the document id) carrying only its uid; a signed-in parent who
+    // was shown the code approves it, which is what writes the real
+    // binding under families/. Codes expire after 10 minutes and a
+    // request can be approved exactly once (status pending->approved,
+    // authUid immutable).
+    match /pairingRequests/{code} {
+      allow read: if signedIn()
+        && (resource.data.authUid == request.auth.uid || isNonAnonymous());
+      allow create: if signedIn()
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAtMs is int
+        && request.resource.data.expiresAtMs > request.time.toMillis()
+        && request.resource.data.expiresAtMs <= request.time.toMillis() + 600000
+        && request.resource.data.deviceLabel is string
+        && request.resource.data.deviceLabel.size() <= 40;
+      allow update: if resource.data.status == 'pending'
+        && request.resource.data.authUid == resource.data.authUid
+        && (
+          // Owner cancels its own request.
+          (request.auth.uid == resource.data.authUid
+            && request.resource.data.status == 'cancelled')
+          // Parent approves an unexpired request.
+          || (isNonAnonymous()
+            && request.resource.data.status == 'approved'
+            && resource.data.expiresAtMs > request.time.toMillis()
+            && request.resource.data.familyId is string
+            && request.resource.data.deviceId is string
+            && request.resource.data.childIds is list
+            && request.resource.data.childIds.size() >= 1
+            && request.resource.data.childIds.size() <= 8)
+        );
+      allow delete: if false;
     }
 
     // Default deny for everything else.
