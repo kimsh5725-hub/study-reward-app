@@ -38,7 +38,7 @@ data class ProblemReadingSettings(
          */
         fun spokenText(problemText: String): String = problemText
             // Fractions first: 3/4 -> "4분의 3" (before any "/" rule).
-            .replace(Regex("(\d+)\s*/\s*(\d+)")) { m ->
+            .replace(Regex("(\\d+)\\s*/\\s*(\\d+)")) { m ->
                 "${m.groupValues[2]}분의 ${m.groupValues[1]}"
             }
             .replace("*", " 곱하기 ")
