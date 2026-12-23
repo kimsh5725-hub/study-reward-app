@@ -61,6 +61,27 @@ class FamilyAdminTest {
     }
 
     @Test
+    fun deviceProfileNeverFallsBackToSampleOrOtherChild() {
+        val sample = FamilyAdminState.sample()
+        // All devices revoked: 0-second placeholder, not the sample tablet (+30분).
+        val allRevoked = sample.copy(devices = sample.devices.map { it.copy(revoked = true) })
+        val none = allRevoked.deviceProfileFor("child-1", "device-tablet")
+        assertEquals("연결된 기기 없음", none.name)
+        assertEquals(0, none.bonusRemainingSec)
+        // Only child-2's device remains usable: child-1 must not borrow it.
+        val onlyOther = sample.copy(
+            devices = listOf(
+                sample.devices[0].copy(revoked = true),
+                sample.devices[1].copy(childIds = listOf("child-2")),
+            ),
+        )
+        assertEquals("연결된 기기 없음", onlyOther.deviceProfileFor("child-1").name)
+        assertEquals("device-tablet", onlyOther.deviceProfileFor("child-2").id)
+        // Preferred device is honoured only when linked to the child.
+        assertEquals("device-phone", sample.deviceProfileFor("child-1", "device-phone").id)
+    }
+
+    @Test
     fun serializeRoundTripAndCorruptLinesSkipped() {
         val state = FamilyAdminState.sample()
             .updateChildPolicy("child-2", listOf(20, 20, 30, 20, 30, 60, 60), "아빠", 2_000L)

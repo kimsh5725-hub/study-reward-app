@@ -26,9 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
-import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
-import com.kimsh5725.studyreward.guard.UsageMeter
 import com.kimsh5725.studyreward.domain.*
 import android.widget.Switch
 import com.kimsh5725.studyreward.domain.Question
@@ -92,14 +90,9 @@ class MainActivity : Activity() {
     }
 
     private fun activeDevice(): DeviceProfile {
-        val state = familyAdmin()
-        val usable = state.devices.filterNot { it.revoked }
-        val device = usable.firstOrNull { it.id == activeDeviceId && activeChildId in it.childIds }
-            ?: usable.firstOrNull { activeChildId in it.childIds }
-            ?: usable.firstOrNull()
-            ?: return SampleFamily.devices[1]
+        val device = familyAdmin().deviceProfileFor(activeChildId, activeDeviceId)
         activeDeviceId = device.id
-        return device.toDeviceProfile()
+        return device
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -256,29 +249,18 @@ class MainActivity : Activity() {
     private fun showChildHome() {
         stopSpeaking(); onHome = true
         val child = activeChild(); val device = activeDevice()
-        // Metering charges this profile; preview never sets it.
-        if (previewChildId == null) {
-            GuardState.setActiveProfile(this, child.id, device.id)
-        }
-        val snap = UsageMeter.snapshot(this)
-        val walletChild = snap.wallet.child(child.id)
-        val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
-        val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
+        val rewardBalanceMin = loadRewardLedger().balanceMinutes(child.id)
+        val totalSec = TimePools.totalRemainingSec(child, device) + rewardBalanceMin * 60
         val layout = screenLayout(); testBanner(layout); previewBanner(layout)
         layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
         layout.addView(text("● ${child.name} · ${device.name}", 22f, COLOR_INK, bold = true, center = true))
         layout.addView(text(if (device.deviceType == "tablet") "📲 태블릿 · 공용" else "📱 폰 · 개인", 15f, COLOR_MUTED, center = true).withBottomMargin(16))
         val gauge = card()
         gauge.addView(text("남은 시간 ${TimePools.format(totalSec)}", 32f, COLOR_PRIMARY, bold = true, center = true))
-        gauge.addView(infoRow("기본 시간", TimePools.format(walletChild?.baseRemainingSec ?: child.baseRemainingSec)))
-        gauge.addView(infoRow("자녀 보너스", TimePools.format(walletChild?.childWideBonusSec ?: child.childWideBonusSec)))
-        gauge.addView(infoRow("자녀+기기 보너스", TimePools.format(walletChild?.childDeviceBonusSec ?: child.childDeviceBonusSec)))
-        gauge.addView(infoRow("기기 공용 보너스", TimePools.format(snap.wallet.device(device.id)?.bonusRemainingSec ?: device.bonusRemainingSec)))
+        gauge.addView(infoRow("기본 시간", TimePools.format(child.baseRemainingSec)))
+        gauge.addView(infoRow("자녀 보너스", TimePools.format(child.childWideBonusSec)))
+        gauge.addView(infoRow("기기 공용 보너스", TimePools.format(device.bonusRemainingSec)))
         gauge.addView(infoRow("문제 보상 잔액", TimePools.format(rewardBalanceMin * 60)))
-        gauge.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
-        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-            gauge.addView(infoRow("내일 이월 벌점", TimePools.format(walletChild!!.carryoverPenaltySec)))
-        }
         gauge.addView(text("게이지는 기기 공용까지 포함한 전체 풀 합산이에요. 보너스 시간은 앱 제한 없이 잔액만 차감돼요.", 14f, COLOR_MUTED))
         layout.addView(gauge)
         if (previewChildId != null) {
@@ -306,31 +288,20 @@ class MainActivity : Activity() {
             text("${family.familyName} · ${family.parentName}님 · 정책 v${family.policyVersion}", 15f, COLOR_MUTED)
                 .withBottomMargin(16),
         )
-        val snap = UsageMeter.snapshot(this)
-        val ledger = snap.ledger
+        val ledger = loadRewardLedger()
         for (managed in family.children) {
             val child = managed.toChildProfile(weekdayIndex())
-            val usableDevices = family.devices.filterNot { it.revoked }
-            val device = (usableDevices.firstOrNull { managed.id in it.childIds }
-                ?: usableDevices.firstOrNull())?.toDeviceProfile()
-                ?: SampleFamily.devices[1]
+            val device = family.deviceProfileFor(managed.id)
             val balanceMin = ledger.balanceMinutes(managed.id)
-            val walletChild = snap.wallet.child(managed.id)
             val c = card()
-            c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(UsageMeter.remainingTotalSec(snap, managed.id, device.id))}", 18f, COLOR_INK, bold = true))
-            c.addView(infoRow("기본 시간 잔여", TimePools.format(walletChild?.baseRemainingSec ?: child.baseRemainingSec)))
+            c.addView(text("● ${managed.name} · ${managed.gradeLabel} · 남은 시간 ${TimePools.format(TimePools.totalRemainingSec(child, device) + balanceMin * 60)}", 18f, COLOR_INK, bold = true))
             c.addView(infoRow("문제 보상 잔액", "${balanceMin}분"))
             c.addView(infoRow("오늘 적립", "${ledger.creditedOn(managed.id, todayKey())}분"))
-            c.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
             c.addView(infoRow("오늘 기본 시간 (정책)", "${managed.baseMinutesOn(weekdayIndex())}분"))
-            if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-                c.addView(infoRow("내일 이월 벌점", TimePools.format(walletChild!!.carryoverPenaltySec)))
-            }
             c.addView(secondaryButton("아이 화면 보기") {
                 previewChildId = managed.id; activeChildId = managed.id; showChildHome()
             }.withBottomMargin(8))
-            c.addView(secondaryButton("${managed.name} 정책 (P04)") { showChildPolicy(managed.id) }.withBottomMargin(8))
-            c.addView(secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(managed.id, managed.name) })
+            c.addView(secondaryButton("${managed.name} 정책 (P04)") { showChildPolicy(managed.id) })
             layout.addView(c)
         }
         layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
@@ -828,36 +799,6 @@ class MainActivity : Activity() {
 
     // ---------- P01 family / P03 devices / P04 policy (local) ----------
 
-    /** D02 벌점 시트 (간이): 10분 단위, 오늘 기본 먼저·부족분 이월. */
-    private fun penaltyDialog(childId: String, childName: String) {
-        val snap = UsageMeter.snapshot(this)
-        val baseMin = (snap.wallet.child(childId)?.baseRemainingSec ?: 0) / 60
-        val options = intArrayOf(10, 20, 30, 60)
-        AlertDialog.Builder(this)
-            .setTitle("${childName} 기본 시간 벌점")
-            .setMessage(
-                "오늘 기본 시간 ${baseMin}분에서 먼저 차감하고, 부족하면 " +
-                    "내일 06:00 기본 시간에서 이어서 차감해요. 보너스·문제 보상 잔액은 건드리지 않아요.",
-            )
-            .setItems(options.map { "${it}분 벌점" }.toTypedArray()) { _, which ->
-                val minutes = options[which]
-                val outcome = UsageMeter.applyPenalty(this, childId, minutes)
-                Toast.makeText(
-                    this,
-                    "벌점 ${minutes}분 적용 · 오늘 ${outcome.todayMinutes}분" +
-                        if (outcome.carryoverMinutes > 0) {
-                            " · 내일 이월 ${outcome.carryoverMinutes}분"
-                        } else {
-                            ""
-                        },
-                    Toast.LENGTH_LONG,
-                ).show()
-                showParentHome()
-            }
-            .setNegativeButton("취소", null)
-            .show()
-    }
-
     private fun showFamilyAdmin() {
         stopSpeaking(); onHome = false
         val state = familyAdmin()
@@ -998,6 +939,57 @@ class MainActivity : Activity() {
             })
             layout.addView(c)
         }
+        layout.addView(sectionLabel("새 기기 등록"))
+        val form = card()
+        val deviceName = labeledInput(form, "기기 이름 (예: 거실 태블릿)", "", numeric = false)
+        val typeGroup = RadioGroup(this)
+        for ((value, label) in listOf("phone" to "📱 폰", "tablet" to "📲 태블릿")) {
+            typeGroup.addView(RadioButton(this).apply {
+                text = label; textSize = 17f; tag = value
+                isChecked = value == "tablet"; minHeight = dp(52)
+            })
+        }
+        form.addView(text("기기 종류", 15f, COLOR_MUTED, bold = true))
+        form.addView(typeGroup)
+        form.addView(text("연결할 자녀 (2명 이상이면 공용)", 15f, COLOR_MUTED, bold = true))
+        val checks = state.children.map { child ->
+            CheckBox(this).apply {
+                text = "● ${child.name}"; textSize = 17f; tag = child.id; minHeight = dp(52)
+            }.also { form.addView(it) }
+        }
+        layout.addView(form)
+        layout.addView(primaryButton("기기 등록 + 6자리 코드 발급") {
+            val name = deviceName.text.toString().trim()
+            val childIds = checks.filter { it.isChecked }.map { it.tag as String }
+            if (name.isBlank() || childIds.isEmpty()) {
+                Toast.makeText(this, "기기 이름과 연결할 자녀를 골라 주세요.", Toast.LENGTH_LONG).show()
+                return@primaryButton
+            }
+            val type = (typeGroup.findViewById<RadioButton>(typeGroup.checkedRadioButtonId)?.tag as? String) ?: "tablet"
+            val device = ManagedDevice(
+                id = "device-" + UUID.randomUUID().toString().take(8),
+                name = name.take(16), deviceType = type, childIds = childIds,
+            )
+            saveFamilyAdmin(
+                familyAdmin().addDevice(device)
+                    .issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()),
+            )
+            showDeviceAdmin()
+        }.withBottomMargin(12))
+        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    private fun newPairingCode(): String = "%06d".format((0..999999).random())
+
+    private fun showChildPolicy(childId: String) {
+        stopSpeaking(); onHome = false
+        val state = familyAdmin()
+        val child = state.child(childId) ?: run { showParentHome(); return }
+        val layout = screenLayout(); testBanner(layout)
+        layout.addView(text("${child.name} 정책 (P04)", 26f, COLOR_INK, bold = true))
+        layout.addView(
+            text(
         layout.addView(sectionLabel("새 기기 등록"))
         val form = card()
         val deviceName = labeledInput(form, "기기 이름 (예: 거실 태블릿)", "", numeric = false)
@@ -1497,191 +1489,3 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(56))
             setOnClickListener { onClick() }
         }
-
-    private fun textButton(label: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 15f
-            setTextColor(COLOR_MUTED)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(12), dp(8), dp(4), dp(8))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-        }
-
-    private fun choiceCard(choice: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            tag = choice
-            textSize = 20f
-            minHeight = dp(64)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(16))
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
-            styleChoice(this, choice, selected = false)
-            setOnClickListener { onClick() }
-        }
-
-    private fun styleChoice(view: TextView, choice: String, selected: Boolean) {
-        view.text = if (selected) "●  $choice" else "○  $choice"
-        view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
-        view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        view.background = if (selected) {
-            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 20, strokeDp = 2)
-        } else {
-            rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
-        }
-    }
-
-    private fun labeledInput(
-        parent: LinearLayout,
-        label: String,
-        value: String,
-        numeric: Boolean = true,
-        last: Boolean = false,
-    ): EditText {
-        parent.addView(text(label, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
-        val input = EditText(this).apply {
-            setText(value)
-            textSize = 18f
-            setTextColor(COLOR_INK)
-            background = rounded(COLOR_BG, COLOR_BORDER, 12)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
-            if (numeric) {
-                inputType = InputType.TYPE_CLASS_NUMBER or
-                    InputType.TYPE_NUMBER_FLAG_DECIMAL
-            }
-        }
-        parent.addView(input.withBottomMargin(if (last) 0 else 16))
-        return input
-    }
-
-
-    /**
-     * Sprout-bear mascot (vector drawables in res/drawable, from the
-     * design/mascot originals) on a round pastel badge: default on home,
-     * cheer while solving, happy on a good result, retry on wrong/retry.
-     */
-    private fun mascot(drawableRes: Int, bg: Int, sizeDp: Int = 104): ImageView =
-        ImageView(this).apply {
-            setImageResource(drawableRes)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            contentDescription = "새싹 곰돌이 마스코트"
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(bg)
-                setStroke(dp(3), COLOR_CARD)
-            }
-            elevation = dp(3).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(14)
-            }
-        }
-    /**
-     * Big in-app numeric keypad (Todo Math style) so the system keyboard
-     * never covers the unit boxes. Taps go to whichever input is focused.
-     */
-    private fun numericKeypad(target: () -> EditText?): LinearLayout {
-        val pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val rows = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf(".", "0", "⌫"),
-        )
-        for (rowKeys in rows) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                    bottomMargin = dp(10)
-                }
-            }
-            for ((index, key) in rowKeys.withIndex()) {
-                if (index > 0) {
-                    row.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(10), -2)
-                    })
-                }
-                val keyView = TextView(this).apply {
-                    text = key
-                    textSize = 26f
-                    setTextColor(if (key == "⌫") COLOR_PRIMARY_DARK else COLOR_INK)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.CENTER
-                    background = ripple(COLOR_CARD, COLOR_BORDER, 20)
-                    elevation = dp(2).toFloat()
-                    isClickable = true
-                    isFocusable = false
-                    layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f)
-                    setOnClickListener {
-                        val input = target() ?: return@setOnClickListener
-                        val current = input.text.toString()
-                        input.setText(
-                            when {
-                                key == "⌫" -> current.dropLast(1)
-                                key == "." && current.contains('.') -> current
-                                key == "." && current.isEmpty() -> "0."
-                                else -> current + key
-                            },
-                        )
-                        input.setSelection(input.text.length)
-                    }
-                }
-                row.addView(keyView)
-            }
-            pad.addView(row)
-        }
-        return pad
-    }
-
-    /** Focused answer box gets a coral border; system keyboard stays away. */
-    private fun styleAnswerInput(input: EditText, focused: Boolean) {
-        input.background = rounded(
-            if (focused) COLOR_SELECTED_BG else COLOR_CARD,
-            if (focused) COLOR_PRIMARY else COLOR_BORDER,
-            20,
-            strokeDp = 2,
-        )
-    }
-
-    companion object {
-        private const val QUESTIONS_PER_RUN = 10
-        private const val KEY_TEST_MODE = "test_mode"
-        private const val KEY_PIN_HASH = "parent_pin_hash"
-        private const val KEY_PIN_SALT = "parent_pin_salt"
-        private const val KEY_PIN_FAILS = "parent_pin_fails"
-        private const val KEY_PIN_LOCKED_UNTIL = "parent_pin_locked_until"
-        private const val PREFS = "parent_settings"
-        private const val KEY_MODE = "reward_mode"
-        private const val KEY_MINUTES_PER_POINT = "minutes_per_point"
-        private const val KEY_THRESHOLD_SCORE = "threshold_score"
-        private const val KEY_THRESHOLD_MINUTES = "threshold_minutes"
-        private const val KEY_SCORE_BANDS = "score_bands"
-        private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
-        private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
-        private const val KEY_FAMILY_ADMIN = "family_admin_v1"
-
-        private val COLOR_BG = Color.parseColor("#FFF8F0")
-        private val COLOR_CARD = Color.WHITE
-        private val COLOR_INK = Color.parseColor("#1F2937")
-        private val COLOR_MUTED = Color.parseColor("#6B7280")
-        private val COLOR_BORDER = Color.parseColor("#F3E2D3")
-        private val COLOR_PRIMARY = Color.parseColor("#FF7A59")
-        private val COLOR_PRIMARY_DARK = Color.parseColor("#E85D3D")
-        private val COLOR_MINT = Color.parseColor("#2FBFA5")
-        private val COLOR_MINT_BG = Color.parseColor("#E6F7F3")
-        private val COLOR_PINK_BG = Color.parseColor("#FFE9EC")
-        private val COLOR_SELECTED_BG = Color.parseColor("#FFF0E8")
-        private val COLOR_TRACK = Color.parseColor("#FFE3D3")
-        private val COLOR_RIPPLE = Color.parseColor("#33FF7A59")
-        private val COLOR_SUCCESS = Color.parseColor("#15803D")
-        private val COLOR_DANGER = Color.parseColor("#DC2626")
-        private val COLOR_ACCENT_BG = Color.parseColor("#FFFBEB")
-        private val COLOR_ACCENT_BORDER = Color.parseColor("#FDE68A")
-        private val COLOR_ACCENT_INK = Color.parseColor("#92400E")
-    }
-}

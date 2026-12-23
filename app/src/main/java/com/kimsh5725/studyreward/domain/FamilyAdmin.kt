@@ -120,6 +120,21 @@ data class FamilyAdminState(
     fun child(id: String): ManagedChild? = children.firstOrNull { it.id == id }
     fun device(id: String): ManagedDevice? = devices.firstOrNull { it.id == id }
 
+    /**
+     * Device shown for [childId]: only a non-revoked device actually
+     * linked to that child. Never falls back to another child's device
+     * or to the sample tablet (pickle review 2026-12-23): when nothing
+     * is linked, a 0-second "연결된 기기 없음" placeholder is returned
+     * so no bonus time can appear from a revoked/unlinked device.
+     */
+    fun deviceProfileFor(childId: String, preferredDeviceId: String? = null): DeviceProfile {
+        val usable = devices.filterNot { it.revoked }
+        val device = usable.firstOrNull { it.id == preferredDeviceId && childId in it.childIds }
+            ?: usable.firstOrNull { childId in it.childIds }
+        return device?.toDeviceProfile() ?: NO_DEVICE
+    }
+
+
     fun addChild(
         id: String,
         name: String,
@@ -244,6 +259,14 @@ data class FamilyAdminState(
     }
 
     companion object {
+        val NO_DEVICE = DeviceProfile(
+            id = "no-device",
+            name = "연결된 기기 없음",
+            deviceType = "phone",
+            childIds = emptyList(),
+            bonusRemainingSec = 0,
+        )
+
         /** Sample family used until the parent edits P01 (test mode / first run). */
         fun sample(): FamilyAdminState = FamilyAdminState(
             children = listOf(
