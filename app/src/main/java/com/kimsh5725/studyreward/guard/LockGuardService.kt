@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
+import com.kimsh5725.studyreward.domain.GuardPolicy as Policy
 import com.kimsh5725.studyreward.domain.GuardAction
 import com.kimsh5725.studyreward.domain.GuardPolicy
 import com.kimsh5725.studyreward.domain.LockEventType
@@ -37,7 +39,7 @@ class LockGuardService : AccessibilityService() {
             if (pkg != null && pkg != lastForegroundPkg) {
                 onForeground(pkg)
             }
-            handler.postDelayed(this, POLL_MS)
+            handler.postDelayed(this, Policy.DEFAULT_CONFIG.pollMs)
         }
     }
 
@@ -80,7 +82,7 @@ class LockGuardService : AccessibilityService() {
             pkg = pkg,
             ownPkg = packageName,
             locked = GuardState.isLocked(this),
-            allowedPackages = GuardState.allowedPackages(this),
+            allowedPackages = GuardState.effectiveAllowedPackages(this),
             expiredPackages = GuardState.expiredPackages(this),
             recentEscapeAtMs = GuardState.recentEscapes(this),
             nowMs = now,
@@ -104,6 +106,11 @@ class LockGuardService : AccessibilityService() {
                 showLock()
             }
             GuardAction.GRACE_THEN_RECOVER -> {
+                Toast.makeText(
+                    this,
+                    "시간이 끝난 앱이에요 · 잠시 뒤 잠금으로 돌아가요",
+                    Toast.LENGTH_SHORT,
+                ).show()
                 gracePkg = pkg
                 graceStartedAtMs = now
                 handler.postAtTime(
@@ -138,7 +145,6 @@ class LockGuardService : AccessibilityService() {
     }
 
     companion object {
-        private const val POLL_MS = 2_000L
         private const val GRACE_TOKEN = "guard_grace"
     }
 }

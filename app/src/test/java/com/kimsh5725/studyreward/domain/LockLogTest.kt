@@ -38,6 +38,17 @@ class LockLogTest {
     }
 
     @Test
+    fun trimmedQueueStillVerifiesFromAnchor() {
+        val events = chain()
+        val trimmed = events.drop(1)
+        assertTrue(LockLogChain.verify(trimmed))
+        assertTrue(
+            LockLogChain.verifyFrom(trimmed, trimmed.first().seq, trimmed.first().prevHash),
+        )
+        assertFalse(LockLogChain.verifyFrom(trimmed, 1, ""))
+    }
+
+    @Test
     fun serializeRoundTrip() {
         for (event in chain()) {
             assertEquals(event, LockEvent.parse(event.serialize()))

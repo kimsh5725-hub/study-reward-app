@@ -149,6 +149,8 @@ class GuardSettingsActivity : Activity() {
                 LockEventType.SETTINGS_ATTEMPT -> "설정 진입 시도"
                 LockEventType.PERM_REVOKED -> "권한 해제 감지"
                 LockEventType.HEARTBEAT -> "heartbeat"
+                LockEventType.CLOCK_JUMP -> "기기 시간 변경 의심"
+                LockEventType.UNVERIFIABLE_GAP -> "확인 불가 구간"
             }
             val detail = buildString {
                 append(formatTime(event.atMs)).append(" · ").append(name)

@@ -1,6 +1,10 @@
 package com.kimsh5725.studyreward.guard
 
+import android.content.ComponentName
 import android.content.Context
+import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import com.kimsh5725.studyreward.domain.GuardTrigger
 import com.kimsh5725.studyreward.domain.LockEvent
 import com.kimsh5725.studyreward.domain.LockEventType
@@ -42,6 +46,35 @@ object GuardState {
 
     fun allowedPackages(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_ALLOWED, emptySet()) ?: emptySet()
+
+    /**
+     * Always-allowed system basics, independent of the parent list:
+     * default dialer, default SMS app, current input method, and the
+     * emergency app. Without these, C05's own phone/message shortcuts
+     * would bounce straight back into a re-lock (pickle review HIGH).
+     */
+    fun systemAllowedPackages(context: Context): Set<String> {
+        val packages = mutableSetOf("com.android.emergency")
+        try {
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            telecom?.defaultDialerPackage?.let { packages.add(it) }
+        } catch (e: Exception) { /* best effort */ }
+        try {
+            Telephony.Sms.getDefaultSmsPackage(context)?.let { packages.add(it) }
+        } catch (e: Exception) { /* best effort */ }
+        try {
+            val ime = Settings.Secure.getString(
+                context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD,
+            )
+            ime?.let { ComponentName.unflattenFromString(it)?.packageName }
+                ?.let { packages.add(it) }
+        } catch (e: Exception) { /* best effort */ }
+        return packages
+    }
+
+    /** Parent-chosen allowed apps plus the system basics. */
+    fun effectiveAllowedPackages(context: Context): Set<String> =
+        allowedPackages(context) + systemAllowedPackages(context)
 
     fun expiredPackages(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_EXPIRED, emptySet()) ?: emptySet()

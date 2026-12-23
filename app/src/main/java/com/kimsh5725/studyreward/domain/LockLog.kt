@@ -14,7 +14,7 @@ import java.security.MessageDigest
  */
 enum class LockEventType {
     LOCK_ON, LOCK_OFF, GUARD_ESCAPED, BLOCKED_APP,
-    SETTINGS_ATTEMPT, PERM_REVOKED, HEARTBEAT,
+    SETTINGS_ATTEMPT, PERM_REVOKED, HEARTBEAT, CLOCK_JUMP, UNVERIFIABLE_GAP,
 }
 
 data class LockEvent(
@@ -78,13 +78,24 @@ object LockLogChain {
     }
 
     /** False if any event was edited, removed, or reordered. */
-    fun verify(events: List<LockEvent>): Boolean {
-        var prev: LockEvent? = null
+    fun verify(events: List<LockEvent>): Boolean =
+        events.isEmpty() || verifyFrom(events, events.first().seq, events.first().prevHash)
+
+    /**
+     * Verify a queue whose head was trimmed after upload: the first kept
+     * event anchors at ([startSeq], [startPrevHash]) instead of seq 1, so
+     * a legitimately trimmed queue does not read as tampering, while edits
+     * or removals inside the kept range still break the chain.
+     */
+    fun verifyFrom(events: List<LockEvent>, startSeq: Long, startPrevHash: String): Boolean {
+        var expectedSeq = startSeq
+        var expectedPrevHash = startPrevHash
         for (event in events) {
-            if (event.seq != (prev?.seq ?: 0) + 1) return false
-            if (event.prevHash != (prev?.hash ?: "")) return false
+            if (event.seq != expectedSeq) return false
+            if (event.prevHash != expectedPrevHash) return false
             if (event.hash != hashOf(event)) return false
-            prev = event
+            expectedSeq = event.seq + 1
+            expectedPrevHash = event.hash
         }
         return true
     }

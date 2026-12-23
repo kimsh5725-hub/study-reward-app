@@ -26,7 +26,19 @@ data class GuardDecision(
     val logEscaped: Boolean = false,
 )
 
+/** Tunable guard values, kept separate so they can change without
+ *  restructuring callers (user direction 2026-12-23). Parent settings
+ *  can later supply a custom config; defaults are the agreed values. */
+data class GuardConfig(
+    val graceMs: Long = 2_500L,
+    val repeatWindowMs: Long = 60_000L,
+    val repeatLimit: Int = 3,
+    val clickMatchWindowMs: Long = 3_000L,
+    val pollMs: Long = 2_000L,
+)
+
 object GuardPolicy {
+    val DEFAULT_CONFIG = GuardConfig()
     const val GRACE_MS = 2_500L
     const val REPEAT_WINDOW_MS = 60_000L
     const val REPEAT_LIMIT = 3
@@ -48,8 +60,9 @@ object GuardPolicy {
         lastClickAtMs: Long,
         nowMs: Long,
         autoLaunchHint: Boolean = false,
+        config: GuardConfig = DEFAULT_CONFIG,
     ): GuardTrigger = when {
-        pkg == lastClickPkg && nowMs - lastClickAtMs in 0..CLICK_MATCH_WINDOW_MS ->
+        pkg == lastClickPkg && nowMs - lastClickAtMs in 0..config.clickMatchWindowMs ->
             GuardTrigger.NOTIFICATION_CLICK
         autoLaunchHint -> GuardTrigger.AUTO_LAUNCH
         else -> GuardTrigger.OTHER
@@ -64,6 +77,7 @@ object GuardPolicy {
         recentEscapeAtMs: List<Long>,
         nowMs: Long,
         trigger: GuardTrigger = GuardTrigger.OTHER,
+        config: GuardConfig = DEFAULT_CONFIG,
     ): GuardDecision {
         if (pkg == ownPkg) return GuardDecision(GuardAction.ALLOW, trigger = trigger)
         if (locked) {
@@ -74,14 +88,14 @@ object GuardPolicy {
             }
         }
         if (pkg in expiredPackages) {
-            val recent = recentEscapeAtMs.count { nowMs - it in 0 until REPEAT_WINDOW_MS }
+            val recent = recentEscapeAtMs.count { nowMs - it in 0 until config.repeatWindowMs }
             // This entry is the (recent + 1)-th; the limit-th one is instant.
-            return if (recent + 1 >= REPEAT_LIMIT) {
+            return if (recent + 1 >= config.repeatLimit) {
                 GuardDecision(GuardAction.RECOVER_NOW, trigger = trigger, logEscaped = true)
             } else {
                 GuardDecision(
                     GuardAction.GRACE_THEN_RECOVER,
-                    graceMs = GRACE_MS,
+                    graceMs = config.graceMs,
                     trigger = trigger,
                     logEscaped = false, // logged only if still foreground at expiry
                 )
