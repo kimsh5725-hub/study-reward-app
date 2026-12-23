@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.kimsh5725.studyreward.domain.ManagedChild
 import com.kimsh5725.studyreward.domain.ManagedDevice
@@ -57,6 +58,27 @@ object FamilyAuth {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * Raw Firebase messages ("Failed to get document because the
+     * client is offline") mean nothing to parents; map the common
+     * codes to short Korean guidance, keeping the code for support.
+     */
+    private fun friendlyError(e: Exception): String {
+        val code = (e as? FirebaseFirestoreException)?.code
+        val hint = when (code) {
+            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                "서버에 연결하지 못했어요. 네트워크를 확인하고 잠시 뒤 다시 시도해 주세요"
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "권한이 없어요. 부모 계정으로 로그인했는지 확인해 주세요"
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "찾는 정보가 없어요. 잠시 뒤 다시 시도해 주세요"
+            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "로그인이 만료됐어요. 다시 로그인해 주세요"
+            else -> "잠시 뒤 다시 시도해 주세요"
+        }
+        return if (code != null) "$hint (${code.name})" else hint
+    }
 
     /** True when a non-anonymous (Google) parent account is signed in. */
     fun isParentSignedIn(context: Context): Boolean {
@@ -112,10 +134,10 @@ object FamilyAuth {
                                 onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
                             }
                             .addOnFailureListener { e2 ->
-                                onDone(Result(false, "로그인에 실패했어요: ${e2.message}"))
+                                onDone(Result(false, "로그인에 실패했어요: ${friendlyError(e2)}"))
                             }
                     } else {
-                        onDone(Result(false, "로그인에 실패했어요: ${e.message}"))
+                        onDone(Result(false, "로그인에 실패했어요: ${friendlyError(e)}"))
                     }
                 }
         } else {
@@ -124,7 +146,7 @@ object FamilyAuth {
                     onDone(Result(true, "부모 Google 계정으로 로그인했어요."))
                 }
                 .addOnFailureListener { e ->
-                    onDone(Result(false, "로그인에 실패했어요: ${e.message}"))
+                    onDone(Result(false, "로그인에 실패했어요: ${friendlyError(e)}"))
                 }
         }
     }
@@ -160,7 +182,7 @@ object FamilyAuth {
                 }
             }
             .addOnFailureListener { e ->
-                onDone(Result(false, "가족 정보를 확인하지 못했어요: ${e.message}"))
+                onDone(Result(false, "가족 정보를 확인하지 못했어요: ${friendlyError(e)}"))
             }
     }
 
@@ -198,7 +220,7 @@ object FamilyAuth {
                 }
             }
             .addOnFailureListener { e ->
-                onDone(Result(false, "가족을 만들지 못했어요: ${e.message}"))
+                onDone(Result(false, "가족을 만들지 못했어요: ${friendlyError(e)}"))
             }
     }
 
@@ -310,7 +332,7 @@ object FamilyAuth {
                 onDone(PairingStatus(false, "코드를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요."))
             }
         }.addOnFailureListener { e ->
-            onDone(PairingStatus(false, "페어링 요청에 실패했어요: ${e.message}"))
+            onDone(PairingStatus(false, "페어링 요청에 실패했어요: ${friendlyError(e)}"))
         }
     }
 
@@ -352,7 +374,7 @@ object FamilyAuth {
                 }
             }
             .addOnFailureListener { e ->
-                onDone(PairingStatus(false, "승인 여부를 확인하지 못했어요: ${e.message}", code))
+                onDone(PairingStatus(false, "승인 여부를 확인하지 못했어요: ${friendlyError(e)}", code))
             }
     }
 
@@ -456,17 +478,17 @@ object FamilyAuth {
                                         )
                                     }
                                     .addOnFailureListener { e ->
-                                        onDone(Result(false, "승인에 실패했어요: ${e.message}"))
+                                        onDone(Result(false, "승인에 실패했어요: ${friendlyError(e)}"))
                                     }
                             }
                             .addOnFailureListener { e ->
-                                onDone(Result(false, "가족 정보를 읽지 못했어요: ${e.message}"))
+                                onDone(Result(false, "가족 정보를 읽지 못했어요: ${friendlyError(e)}"))
                             }
                     }
                 }
             }
             .addOnFailureListener { e ->
-                onDone(Result(false, "페어링 요청을 읽지 못했어요: ${e.message}"))
+                onDone(Result(false, "페어링 요청을 읽지 못했어요: ${friendlyError(e)}"))
             }
     }
 

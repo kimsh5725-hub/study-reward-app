@@ -37,6 +37,11 @@ class QuizSession(val questions: List<Question>) {
 
     fun retryAnswer(questionId: String): String? = retryAnswers[questionId]
 
+    /** Copies for draft (임시저장) persistence; restore via answer*. */
+    fun firstAnswersSnapshot(): Map<String, String> = firstAnswers.toMap()
+
+    fun retryAnswersSnapshot(): Map<String, String> = retryAnswers.toMap()
+
     /** Questions wrong (or unanswered) on the first pass, in quiz order. */
     fun wrongQuestions(): List<Question> =
         questions.filter { !isCorrect(it, firstAnswers[it.id]) }

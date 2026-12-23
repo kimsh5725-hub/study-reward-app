@@ -105,6 +105,38 @@ class WidgetSnapshotTest {
     }
 
     @Test
+    fun parentSelectedChildrenCapAtThreeAndFilterDeleted() {
+        val many = FamilyAdminState(
+            children = (1..5).map {
+                ManagedChild(
+                    "child-$it", "아이$it", 2, 1, "coral",
+                    listOf(20, 20, 20, 20, 20, 20, 20),
+                )
+            },
+        )
+        val picked = WidgetSnapshot.parentWidget(
+            many, TimeWalletState(), RewardLedger(),
+            dayKey = "2026-12-23", pendingCount = 0,
+            heartbeatStatus = HeartbeatStatus.NORMAL,
+            lastHeartbeatLabel = "09:00",
+            selectedChildIds = listOf("child-5", "child-3", "gone", "child-1", "child-2"),
+        )
+        assertEquals(
+            listOf("child-5", "child-3", "child-1"),
+            picked.rows.map { it.childId },
+        )
+        assertEquals(2, picked.overflowCount)
+        val allGone = WidgetSnapshot.parentWidget(
+            many, TimeWalletState(), RewardLedger(),
+            dayKey = "2026-12-23", pendingCount = 0,
+            heartbeatStatus = HeartbeatStatus.NORMAL,
+            lastHeartbeatLabel = "09:00",
+            selectedChildIds = listOf("gone"),
+        )
+        assertEquals(3, allGone.rows.size)
+    }
+
+    @Test
     fun parentSingleChildPinAndUnverifiableLabel() {
         val state = WidgetSnapshot.parentWidget(
             family(), wallet(), RewardLedger(),

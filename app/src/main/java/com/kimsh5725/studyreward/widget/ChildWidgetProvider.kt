@@ -3,6 +3,7 @@ package com.kimsh5725.studyreward.widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import com.kimsh5725.studyreward.R
@@ -83,5 +84,14 @@ class ChildWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_child_button, tap)
             manager.updateAppWidget(id, views)
         }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        id: Int,
+        newOptions: Bundle,
+    ) {
+        onUpdate(context, manager, intArrayOf(id))
     }
 }

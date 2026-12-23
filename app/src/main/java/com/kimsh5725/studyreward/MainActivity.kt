@@ -15,6 +15,7 @@ import android.speech.tts.TextToSpeech
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -73,6 +74,10 @@ class MainActivity : Activity() {
     private var queueIndex = 0
     private var retryPhase = false
     private var selectedChoice: String? = null
+    /** Live half-typed answer of the shown question, for draft save. */
+    private var currentAnswerProvider: (() -> String)? = null
+    /** Draft input to prefill on the next showQuestion (resume). */
+    private var pendingDraftInput: String? = null
     private var onHome = true
     private var screen: Screen = Screen.ROLE_SELECT
     private var previewChildId: String? = null
@@ -114,7 +119,7 @@ class MainActivity : Activity() {
         questions = ProblemPackLoader.load(this)
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) tts?.language = Locale.KOREAN
+            if (ttsReady) tuneTts(Locale.KOREA)
         }
         if (!handleWidgetIntent(intent)) showRoleSelect()
         // Child-device identity for Firebase sync. No-op in builds
@@ -196,9 +201,11 @@ class MainActivity : Activity() {
             BackAction.TO_ROLE_SELECT -> showRoleSelect()
             BackAction.TO_CHILD_HOME -> showChildHome()
             BackAction.CONFIRM_ABANDON_QUIZ -> AlertDialog.Builder(this)
-                .setTitle("그만 풀까요?")
-                .setMessage("지금까지 푼 문제는 저장되지 않아요.")
-                .setPositiveButton("그만 풀기") { _, _ -> showChildHome() }
+                .setTitle("그만할까요?")
+                .setMessage("지금까지 푼 내용은 임시저장돼요. 나중에 이어서 풀 수 있어요!")
+                .setPositiveButton("저장하고 나가기") { _, _ ->
+                    saveQuizDraft(); showChildHome()
+                }
                 .setNegativeButton("계속 풀기", null)
                 .show()
         }
@@ -231,6 +238,12 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        // Backgrounding mid-quiz keeps a draft to resume from.
+        if (screen == Screen.QUIZ) saveQuizDraft()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -443,7 +456,21 @@ class MainActivity : Activity() {
                     .putExtra(LockActivity.EXTRA_PREVIEW, true),
             )
         }.withBottomMargin(12))
-        val start = if (questions.isEmpty()) null else primaryButton("▶  문제 풀기 시작") { startQuiz() }
+        val draft = if (previewChildId == null) loadQuizDraft(child.id) else null
+        if (draft != null && questions.isNotEmpty()) {
+            layout.addView(
+                secondaryButton("새로 풀기 (임시저장 지우기)") {
+                    clearQuizDraft(child.id); startQuiz()
+                }.withBottomMargin(12),
+            )
+        }
+        val start = when {
+            questions.isEmpty() -> null
+            draft != null -> primaryButton(
+                "▶  이어서 풀기 (${draft.progressLabel})",
+            ) { resumeQuiz(draft) }
+            else -> primaryButton("▶  문제 풀기 시작") { startQuiz() }
+        }
         setContentView(screenWithBottom(layout, start))
     }
     /**
@@ -497,8 +524,7 @@ class MainActivity : Activity() {
             setContentView(screenWithBottom(layout, null))
             return
         }
-        prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()
-        val index = family.children.indexOfFirst { it.id == selectedId }
+        prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()        val index = family.children.indexOfFirst { it.id == selectedId }
         val managed = family.children[index]
         fun move(delta: Int) {
             val next = family.children[
@@ -997,8 +1023,7 @@ class MainActivity : Activity() {
             )
         }
         heartbeatCard.addView(presetRow.withBottomMargin(8))
-        val customInput = labeledInput(
-            heartbeatCard, "직접 입력 (분, 5~1440)", interval.toString(), last = true,
+        val customInput = labeledInput(            heartbeatCard, "직접 입력 (분, 5~1440)", interval.toString(), last = true,
         )
         heartbeatCard.addView(secondaryButton("주기 저장") {
             val minutes = customInput.text.toString().toIntOrNull()
@@ -1267,6 +1292,71 @@ class MainActivity : Activity() {
         queue = picked
         queueIndex = 0
         retryPhase = false
+        pendingDraftInput = null
+        showQuestion()
+        saveQuizDraft()
+    }
+
+    private fun draftKey(childId: String) = "quiz_draft_$childId"
+
+    /** Today's draft for [childId]; stale (pre-06:00 reset) is dropped. */
+    private fun loadQuizDraft(childId: String): QuizDraft? {
+        val draft = QuizDraft.deserialize(
+            prefs().getString(draftKey(childId), null),
+        ) ?: return null
+        if (!draft.isForToday(todayKey()) ||
+            draft.questionIds.any { id -> questions.none { it.id == id } }
+        ) {
+            clearQuizDraft(childId)
+            return null
+        }
+        return draft
+    }
+
+    private fun clearQuizDraft(childId: String = activeChildId) {
+        prefs().edit().remove(draftKey(childId)).apply()
+    }
+
+    private fun saveQuizDraft() {
+        val current = session ?: return
+        if (previewChildId != null || queue.isEmpty()) return
+        val draft = QuizDraft(
+            childId = activeChildId,
+            sessionId = sessionId,
+            dayKey = todayKey(),
+            questionIds = current.questions.map { it.id },
+            queueIds = queue.map { it.id },
+            queueIndex = queueIndex.coerceIn(queue.indices),
+            retryPhase = retryPhase,
+            firstAnswers = current.firstAnswersSnapshot(),
+            retryAnswers = current.retryAnswersSnapshot(),
+            currentInput = currentAnswerProvider?.invoke() ?: "",
+            savedAtMs = System.currentTimeMillis(),
+        )
+        prefs().edit().putString(draftKey(activeChildId), draft.serialize())
+            .apply()
+    }
+
+    private fun resumeQuiz(draft: QuizDraft) {
+        val byId = questions.associateBy { it.id }
+        val picked = draft.questionIds.mapNotNull { byId[it] }
+        val resumedQueue = draft.queueIds.mapNotNull { byId[it] }
+        if (picked.isEmpty() || resumedQueue.isEmpty()) {
+            clearQuizDraft(draft.childId); startQuiz(); return
+        }
+        sessionId = draft.sessionId
+        session = QuizSession(picked).apply {
+            draft.firstAnswers.forEach { (id, answer) ->
+                if (picked.any { it.id == id }) answerFirst(id, answer)
+            }
+            draft.retryAnswers.forEach { (id, answer) ->
+                if (picked.any { it.id == id }) answerRetry(id, answer)
+            }
+        }
+        queue = resumedQueue
+        queueIndex = draft.queueIndex.coerceIn(resumedQueue.indices)
+        retryPhase = draft.retryPhase
+        pendingDraftInput = draft.currentInput
         showQuestion()
     }
 
@@ -1275,7 +1365,14 @@ class MainActivity : Activity() {
         stopSpeaking()
         onHome = false
         val question = queue[queueIndex]
-        selectedChoice = null
+        val draftInput = pendingDraftInput
+        pendingDraftInput = null
+        selectedChoice = if (question.kind == QuestionKind.CHOICE) {
+            draftInput?.takeIf { it in question.choices }
+        } else {
+            null
+        }
+        currentAnswerProvider = null
         val layout = screenLayout()
 
         // Header: phase + position + quit.
@@ -1364,6 +1461,10 @@ class MainActivity : Activity() {
                             val label = other.tag as String
                             styleChoice(other, label, selected = label == choice)
                         }
+                        saveQuizDraft()
+                    }
+                    if (choice == selectedChoice) {
+                        styleChoice(choiceView, choice, selected = true)
                     }
                     choiceViews.add(choiceView)
                     return choiceView
@@ -1448,6 +1549,27 @@ class MainActivity : Activity() {
             }
         }
 
+        currentAnswerProvider = {
+            when (question.kind) {
+                QuestionKind.CHOICE -> selectedChoice ?: ""
+                QuestionKind.SHORT -> shortInput.text.toString()
+                QuestionKind.UNIT_SPLIT ->
+                    unitInputs.joinToString("|") { it.text.toString() }
+            }
+        }
+        if (draftInput != null) {
+            when (question.kind) {
+                QuestionKind.SHORT -> shortInput.setText(draftInput)
+                QuestionKind.UNIT_SPLIT -> {
+                    val parts = draftInput.split("|")
+                    unitInputs.forEachIndexed { index, input ->
+                        input.setText(parts.getOrNull(index) ?: "")
+                    }
+                }
+                QuestionKind.CHOICE -> Unit
+            }
+        }
+
         val last = queueIndex == queue.size - 1
         val next = primaryButton(if (last) "제출하기" else "다음 문제 ▶") {
             val answer = when (question.kind) {
@@ -1484,6 +1606,9 @@ class MainActivity : Activity() {
                 finishPass()
             } else {
                 queueIndex++
+                pendingDraftInput = null
+                currentAnswerProvider = null
+                saveQuizDraft()
                 showQuestion()
             }
         }
@@ -1493,11 +1618,13 @@ class MainActivity : Activity() {
     private fun confirmQuit() {
         AlertDialog.Builder(this)
             .setTitle("그만할까요?")
-            .setMessage("지금까지 푼 문제는 저장되지 않아요.")
-            .setPositiveButton("그만하기") { _, _ -> showHome() }
-            .setNegativeButton("계속 풀기", null)            .show()
+            .setMessage("지금까지 푼 내용은 임시저장돼요. 나중에 이어서 풀 수 있어요!")
+            .setPositiveButton("저장하고 나가기") { _, _ ->
+                saveQuizDraft(); showHome()
+            }
+            .setNegativeButton("계속 풀기", null)
+            .show()
     }
-
     private fun finishPass() {
         stopSpeaking()
         val current = session ?: return
@@ -1533,6 +1660,9 @@ class MainActivity : Activity() {
                     queue = wrong
                     queueIndex = 0
                     retryPhase = true
+                    pendingDraftInput = null
+                    currentAnswerProvider = null
+                    saveQuizDraft()
                     showQuestion()
                 }
                 setContentView(screenWithBottom(layout, retry))
@@ -1543,6 +1673,9 @@ class MainActivity : Activity() {
     }
 
     private fun showResult() {
+        // Submitted: the draft has served its purpose.
+        if (previewChildId == null) clearQuizDraft()
+        currentAnswerProvider = null
         screen = Screen.RESULT
         stopSpeaking()
         onHome = false
@@ -1997,8 +2130,7 @@ class MainActivity : Activity() {
             ).apply { setLineSpacing(0f, 1.35f) }.withBottomMargin(20),
         )
 
-        layout.addView(sectionLabel("보상 방식"))
-        val modeCard = card()
+        layout.addView(sectionLabel("보상 방식"))        val modeCard = card()
         val modeGroup = RadioGroup(this)
         val modes = listOf(
             RewardCalculator.RewardMode.PER_POINT to "① 점수 비례 시간 (1점당 몇 분)",
@@ -2176,15 +2308,40 @@ class MainActivity : Activity() {
             Toast.makeText(this, "음성 읽기를 준비 중이에요. 잠시 후 다시 눌러 주세요.", Toast.LENGTH_SHORT).show()
             return
         }
-        engine.language = if (question.subject == Subject.ENGLISH) Locale.US else Locale.KOREAN
+        tuneTts(if (question.subject == Subject.ENGLISH) Locale.US else Locale.KOREA)
         val spoken = buildString {
-            append(question.prompt.replace("×", " 곱하기 ").replace("÷", " 나누기 "))
+            append(ProblemReadingSettings.spokenText(question.prompt))
             if (question.choices.isNotEmpty()) {
                 append(". 보기: ")
-                append(question.choices.joinToString(", "))
+                append(
+                    question.choices.joinToString(", ") {
+                        ProblemReadingSettings.spokenText(it)
+                    },
+                )
             }
         }
         engine.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "question-${question.id}")
+    }
+
+    /**
+     * Softer on-device voice (2026-12-23 "너무 컴퓨터같은 말투"):
+     * highest-quality voice for the locale (offline voices first so
+     * it still works without network), slightly higher pitch and a
+     * slower rate for young ears.
+     */
+    private fun tuneTts(locale: Locale) {
+        val engine = tts ?: return
+        engine.language = locale
+        val best = engine.voices
+            ?.filter { it.locale.language == locale.language }
+            ?.sortedWith(
+                compareBy({ it.isNetworkConnectionRequired },
+                    { -it.quality }, { it.latency }),
+            )
+            ?.firstOrNull()
+        if (best != null) engine.voice = best
+        engine.setPitch(1.08f)
+        engine.setSpeechRate(0.90f)
     }
 
     private fun stopSpeaking() {
@@ -2497,7 +2654,6 @@ class MainActivity : Activity() {
         return input
     }
 
-
     /**
      * Sprout-bear mascot (vector drawables in res/drawable, from the
      * design/mascot originals) on a round pastel badge: default on home,
@@ -2556,7 +2712,10 @@ class MainActivity : Activity() {
                     isClickable = true
                     isFocusable = false
                     layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f)
-                    setOnClickListener {
+                    setOnClickListener { keyView ->
+                        keyView.performHapticFeedback(
+                            HapticFeedbackConstants.KEYBOARD_TAP,
+                        )
                         val input = target() ?: return@setOnClickListener
                         val current = input.text.toString()
                         input.setText(
@@ -2568,6 +2727,7 @@ class MainActivity : Activity() {
                             },
                         )
                         input.setSelection(input.text.length)
+                        saveQuizDraft()
                     }
                 }
                 row.addView(keyView)

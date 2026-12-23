@@ -3,6 +3,11 @@ package com.kimsh5725.studyreward.widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.kimsh5725.studyreward.R
@@ -82,6 +87,8 @@ class ParentWidgetProvider : AppWidgetProvider() {
         )
         for (id in ids) {
             val pinned = ParentWidgetConfigActivity.pinnedChildId(context, id)
+            val selected = ParentWidgetConfigActivity
+                .selectedChildIds(context, id)
             val state = WidgetSnapshot.parentWidget(
                 family = snap.family,
                 wallet = snap.wallet,
@@ -91,6 +98,7 @@ class ParentWidgetProvider : AppWidgetProvider() {
                 heartbeatStatus = status,
                 lastHeartbeatLabel = lastLabel,
                 onlyChildId = pinned,
+                selectedChildIds = selected,
             )
             val views = RemoteViews(context.packageName, R.layout.widget_parent)
             if (state.unverifiableLabel != null) {
@@ -107,10 +115,37 @@ class ParentWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(rowId, View.GONE)
                 } else {
                     views.setViewVisibility(rowId, View.VISIBLE)
+                    // Adaptive by shown-child count: 1명 gets the
+                    // roomy line with today's questions, 2명 the
+                    // standard line, 3명 the compact line.
+                    val line = when (state.rows.size) {
+                        1 -> "● ${row.name} · 남은 시간 " +
+                            "${TimePools.format(row.remainingSec)} · " +
+                            "오늘 +${row.creditedTodayMinutes}분 · " +
+                            "${row.todayQuestions}문제"
+                        2 -> "● ${row.name} · " +
+                            "${TimePools.format(row.remainingSec)} · " +
+                            "오늘 +${row.creditedTodayMinutes}분"
+                        else -> "● ${row.name} · " +
+                            "${TimePools.format(row.remainingSec)} · " +
+                            "+${row.creditedTodayMinutes}분"
+                    }
                     views.setTextViewText(
                         textId,
-                        "${row.name} · 남은 시간 ${TimePools.format(row.remainingSec)}" +
-                            " · 오늘 +${row.creditedTodayMinutes}분",
+                        SpannableString(line).apply {
+                            setSpan(
+                                ForegroundColorSpan(childColor(row.colorName)),
+                                0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                            )
+                        },
+                    )
+                    views.setTextViewTextSize(
+                        textId, TypedValue.COMPLEX_UNIT_SP,
+                        when (state.rows.size) {
+                            1 -> 19f
+                            2 -> 16f
+                            else -> 14f
+                        },
                     )
                     views.setTextColor(dotId, heartbeatDotColor)
                     views.setOnClickPendingIntent(
@@ -155,7 +190,10 @@ class ParentWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(
                 R.id.widget_parent_root,
-                WidgetUpdater.openParentChildIntent(context, pinned),
+                WidgetUpdater.openParentChildIntent(
+                    context,
+                    state.rows.singleOrNull()?.childId ?: pinned,
+                ),
             )
             manager.updateAppWidget(id, views)
         }
@@ -163,5 +201,23 @@ class ParentWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         for (id in ids) ParentWidgetConfigActivity.clearPinned(context, id)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        id: Int,
+        newOptions: Bundle,
+    ) {
+        onUpdate(context, manager, intArrayOf(id))
+    }
+
+    private fun childColor(colorName: String): Int = when (colorName) {
+        "mint" -> 0xFF2FBFA5.toInt()
+        "sky" -> 0xFF38BDF8.toInt()
+        "butter" -> 0xFFF59E0B.toInt()
+        "lavender" -> 0xFFA78BFA.toInt()
+        "rose" -> 0xFFF472B6.toInt()
+        else -> 0xFFFF7A59.toInt() // coral
     }
 }

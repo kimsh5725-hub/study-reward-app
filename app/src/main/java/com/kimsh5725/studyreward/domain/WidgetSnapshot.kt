@@ -31,8 +31,10 @@ object WidgetSnapshot {
     data class ParentRow(
         val childId: String,
         val name: String,
+        val colorName: String,
         val remainingSec: Int,
         val creditedTodayMinutes: Int,
+        val todayQuestions: Int,
     )
 
     data class ParentWidget(
@@ -130,27 +132,44 @@ object WidgetSnapshot {
         heartbeatStatus: HeartbeatStatus,
         lastHeartbeatLabel: String,
         onlyChildId: String? = null,
+        selectedChildIds: List<String>? = null,
         maxRows: Int = 3,
     ): ParentWidget {
-        val children = if (onlyChildId != null) {
-            family.children.filter { it.id == onlyChildId }
-                .ifEmpty { family.children.take(1) }
-        } else {
-            family.children
+        // Config selection (max 3, stored per widgetId) wins over the
+        // legacy single-child pin. Deleted/unlinked ids are filtered;
+        // if every selected child is gone, fall back to the first
+        // children instead of rendering an empty widget.
+        val children = when {
+            selectedChildIds != null -> {
+                val picked = selectedChildIds.distinct().mapNotNull { id ->
+                    family.children.firstOrNull { it.id == id }
+                }.take(maxRows)
+                picked.ifEmpty { family.children.take(maxRows) }
+            }
+            onlyChildId != null -> {
+                family.children.filter { it.id == onlyChildId }
+                    .ifEmpty { family.children.take(1) }
+            }
+            else -> family.children
         }
         val rows = children.take(maxRows).map { child ->
             ParentRow(
                 childId = child.id,
                 name = child.name,
+                colorName = child.colorName,
                 remainingSec = wallet.personalRemainingSec(
                     child.id, ledger.balanceMinutes(child.id),
                 ),
                 creditedTodayMinutes = ledger.creditedOn(child.id, dayKey),
+                todayQuestions = ParentHomeModel.todayStats(
+                    ledger, child.id, dayKey,
+                ).questions,
             )
         }
         return ParentWidget(
             rows = rows,
-            overflowCount = (children.size - rows.size).coerceAtLeast(0),
+            overflowCount = (family.children.size - rows.size)
+                .coerceAtLeast(0),
             pendingCount = pendingCount.coerceAtLeast(0),
             unverifiableLabel = if (heartbeatStatus == HeartbeatStatus.UNVERIFIABLE) {
                 "확인 불가 · 마지막 확인 $lastHeartbeatLabel"

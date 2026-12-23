@@ -31,5 +31,9 @@ class ProblemReadingSettingsTest {
             "10 나누기 2 빼기 1",
             ProblemReadingSettings.spokenText("10÷2-1"),
         )
+        assertEquals(
+            "4분의 3 더하기 2분의 1",
+            ProblemReadingSettings.spokenText("3/4+1/2"),
+        )
     }
 }
