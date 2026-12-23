@@ -51,6 +51,18 @@ object FamilyAuth {
 
     data class Result(val ok: Boolean, val message: String)
 
+    /** Profile decided by the parent at approval time. The child
+     * device creates no standalone profile first (2026-12-23), so
+     * this payload is how the profile arrives there. */
+    data class PairedProfile(
+        val id: String,
+        val name: String,
+        val grade: Int,
+        val level: Int,
+        val colorName: String,
+        val baseMinutesByWeekday: List<Int>,
+    )
+
     data class PairingStatus(
         val approved: Boolean,
         val message: String,
@@ -58,6 +70,7 @@ object FamilyAuth {
         /** Parent-registered child ids bound to this device (v0.10.13). */
         val childIds: List<String> = emptyList(),
         val deviceId: String? = null,
+        val profiles: List<PairedProfile> = emptyList(),
     )
 
     private fun prefs(context: Context) =
@@ -371,6 +384,33 @@ object FamilyAuth {
                             val childIds =
                                 (doc.get("childIds") as? List<String>)
                                     ?.filter { it.isNotBlank() } ?: emptyList()
+                            @Suppress("UNCHECKED_CAST")
+                            val profiles =
+                                (doc.get("childProfiles") as? List<Map<String, Any>>)
+                                    ?.mapNotNull { raw ->
+                                        val id = raw["id"] as? String
+                                        val name = raw["name"] as? String
+                                        if (id.isNullOrBlank() || name.isNullOrBlank()) {
+                                            null
+                                        } else {
+                                            PairedProfile(
+                                                id = id,
+                                                name = name,
+                                                grade = (raw["grade"] as? Number)
+                                                    ?.toInt()?.coerceIn(1, 6) ?: 1,
+                                                level = (raw["level"] as? Number)
+                                                    ?.toInt()?.coerceIn(1, 5) ?: 1,
+                                                colorName = raw["colorName"] as? String
+                                                    ?: "coral",
+                                                baseMinutesByWeekday =
+                                                    (raw["baseMinutesByWeekday"]
+                                                        as? List<Number>)
+                                                        ?.map { it.toInt().coerceIn(0, 600) }
+                                                        ?.takeIf { it.size == 7 }
+                                                        ?: listOf(20, 20, 20, 20, 30, 60, 60),
+                                            )
+                                        }
+                                    } ?: emptyList()
                             FirebaseSync.setFamilyId(context, familyId)
                             prefs(context).edit()
                                 .putString(KEY_PAIRED_DEVICE_ID, deviceId)
@@ -385,6 +425,7 @@ object FamilyAuth {
                                     "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
                                     childIds = childIds,
                                     deviceId = deviceId,
+                                    profiles = profiles,
                                 ),
                             )
                         }
@@ -486,6 +527,23 @@ object FamilyAuth {
                                         "familyId" to familyId,
                                         "deviceId" to device.id,
                                         "childIds" to device.childIds,
+                                        // Profile(s) travel with the approval:
+                                        // the child device has no standalone
+                                        // profile before pairing (2026-12-23).
+                                        "childProfiles" to children
+                                            .filter { it.id in device.childIds }
+                                            .map { child ->
+                                                mapOf(
+                                                    "id" to child.id,
+                                                    "name" to child.name,
+                                                    "grade" to child.grade.toLong(),
+                                                    "level" to child.level.toLong(),
+                                                    "colorName" to child.colorName,
+                                                    "baseMinutesByWeekday" to
+                                                        child.baseMinutesByWeekday
+                                                            .map { it.toLong() },
+                                                )
+                                            },
                                         "approvedAt" to FieldValue.serverTimestamp(),
                                     ),
                                 )
@@ -497,8 +555,7 @@ object FamilyAuth {
                                                 "${device.name} 페어링을 승인했어요. " +
                                                     "자녀 기기에서 승인 확인을 눌러 주세요.",
                                             ),
-                                        )
-                                    }
+                                        )                                    }
                                     .addOnFailureListener { e ->
                                         onDone(Result(false, "승인에 실패했어요: ${friendlyError(e)}"))
                                     }

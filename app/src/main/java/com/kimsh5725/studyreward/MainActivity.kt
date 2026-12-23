@@ -415,9 +415,12 @@ class MainActivity : Activity() {
         }
 
     /**
-     * Child onboarding, one screen (user flow): 프로필 등록 (or 자녀
-     * 기기 등록 when the profile already exists on the parent side),
-     * then 부모 기기 페어링 right below it on the same screen.
+     * Child onboarding: pairing request first, always. There is no
+     * standalone profile creation on the child device (user rule
+     * 2026-12-23): the profile is decided on the parent device at
+     * approval time (create, or pick an existing child) and arrives
+     * with the approval. If pairing never completes, no profile is
+     * left behind on this device either.
      */
     private fun showChildOnboarding() {
         screen = Screen.ROLE_SELECT
@@ -426,59 +429,15 @@ class MainActivity : Activity() {
         val layout = screenLayout()
         layout.addView(text("아이 기기 설정", 26f, COLOR_INK, bold = true).withBottomMargin(6))
         layout.addView(
-            text("1. 프로필 등록 → 2. 부모 기기 페어링 → 3. 기본 설명", 14f, COLOR_MUTED)
-                .withBottomMargin(14),
-        )
-        val existingId = prefs().getString(KEY_ONBOARDING_CHILD_ID, null)
-        val existing = existingId?.let { familyAdmin().child(it) }
-        val profileCard = card()
-        profileCard.addView(text("1. 아이 프로필 등록", 18f, COLOR_INK, bold = true))
-        val nameInput = labeledInput(
-            profileCard, "이름 (별명)", existing?.name ?: "", numeric = false,
-        )
-        val gradeInput = labeledInput(
-            profileCard, "학년 (초1~초6 숫자)", (existing?.grade ?: 1).toString(),
-        )
-        val levelInput = labeledInput(
-            profileCard, "난이도 (1~5)", (existing?.level ?: 1).toString(), last = true,
-        )
-        profileCard.addView(primaryButton(
-            if (existing == null) "프로필 등록" else "프로필 저장",
-        ) {
-            val childName = nameInput.text.toString().trim()
-            if (childName.isBlank()) {
-                Toast.makeText(this, "이름을 입력해 주세요.", Toast.LENGTH_LONG).show()
-                return@primaryButton
-            }
-            val grade = gradeInput.text.toString().toIntOrNull()?.coerceIn(1, 6) ?: 1
-            val level = levelInput.text.toString().toIntOrNull()?.coerceIn(1, 5) ?: 1
-            val base = onboardingBaseState()
-            val updated = if (existing != null && base.child(existing.id) != null) {
-                base.updateChildBasic(existing.id, childName, grade, level)
-            } else {
-                val id = "child-" + UUID.randomUUID().toString().take(8)
-                prefs().edit().putString(KEY_ONBOARDING_CHILD_ID, id).apply()
-                activeChildId = id
-                base.addChild(id, childName, grade, level)
-            }
-            if (existing != null) activeChildId = existing.id
-            saveFamilyAdmin(updated)
-            prefs().edit().putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
-            Toast.makeText(this, "프로필을 등록했어요. 아래에서 부모 기기와 연결해 주세요.", Toast.LENGTH_LONG).show()
-            showChildOnboarding()
-        }.withBottomMargin(8))
-        profileCard.addView(
             text(
-                "이미 부모님 앱에 프로필이 있으면 등록을 건너뛰고 " +
-                    "아래 자녀 기기 등록(페어링)만 해도 돼요.",
-                13f, COLOR_MUTED,
-            ),
+                "먼저 부모 기기와 페어링해 주세요. 프로필은 부모님이 승인할 때 " +
+                    "만들거나 골라서 이 기기로 보내줘요. 페어링이 안 되면 " +
+                    "프로필도 남지 않아요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(14),
         )
-        layout.addView(profileCard)
-
-        // 2. Pairing on the same screen.
         val pairCard = card()
-        pairCard.addView(text("2. 부모 기기 페어링 (자녀 기기 등록)", 18f, COLOR_INK, bold = true))
+        pairCard.addView(text("부모 기기 페어링 (자녀 기기 등록)", 18f, COLOR_INK, bold = true))
         val paired = FamilyAuth.pairedDeviceId(this)
         val familyId = FirebaseSync.familyId(this)
         when {
@@ -505,9 +464,7 @@ class MainActivity : Activity() {
                     pairCard.addView(primaryButton("승인 확인") {
                         FamilyAuth.checkPairing(this) { status ->
                             Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
-                            if (status.approved) {
-                                adoptPairedChildIds(status.childIds, status.deviceId)
-                            }
+                            if (status.approved) adoptPairedProfiles(status)
                             if (FamilyAuth.pairedDeviceId(this) != null) {
                                 showOnboardingGuide(child = true)
                             } else {
@@ -517,8 +474,7 @@ class MainActivity : Activity() {
                     }.withBottomMargin(8))
                 }
                 val deviceNameInput = labeledInput(
-                    pairCard, "이 기기 이름",
-                    existing?.let { "${it.name} 기기" } ?: "자녀 기기",
+                    pairCard, "이 기기 이름", "자녀 기기",
                     numeric = false, last = true,
                 )
                 pairCard.addView(secondaryButton(
@@ -539,9 +495,6 @@ class MainActivity : Activity() {
                 showOnboardingGuide(child = true)
             }.withBottomMargin(8))
         }
-        layout.addView(textButton("부모님 연결은 나중에 할게요") {
-            showOnboardingGuide(child = true)
-        })
         layout.addView(textButton("← 처음으로") { showDeviceSetup() })
         setContentView(screenWithBottom(layout, null))
     }
@@ -1054,6 +1007,12 @@ class MainActivity : Activity() {
                 layout.addView(secondaryButton("부모와 연결하기") { showChildPairing() }.withBottomMargin(12))
             } else {
                 layout.addView(text("부모와 연결됨", 14f, COLOR_MUTED, center = true).withBottomMargin(12))
+                // Pairing request stays reachable even when paired
+                // (re-pair / new parent device), user rule 2026-12-23.
+                layout.addView(
+                    secondaryButton("페어링 다시 요청하기") { showChildPairing() }
+                        .withBottomMargin(12),
+                )
                 layout.addView(
                     secondaryButton("💬 부모님께 메시지 보내기") {
                         parentMessageDialog()
@@ -2245,22 +2204,10 @@ class MainActivity : Activity() {
             )
         }
         heartbeatCard.addView(presetRow.withBottomMargin(8))
-        val customInput = labeledInput(
-            heartbeatCard, "직접 입력 (분, 5~1440)", interval.toString(), last = true,
+        heartbeatCard.addView(
+            text("현재 ${interval}분 주기예요. 위 버튼으로만 바꿔요.", 14f, COLOR_MUTED)
+                .withBottomMargin(4),
         )
-        heartbeatCard.addView(secondaryButton("주기 저장") {
-            val minutes = customInput.text.toString().toIntOrNull()
-            if (minutes == null || minutes !in
-                HeartbeatConfig.MIN_INTERVAL_MINUTES..HeartbeatConfig.MAX_INTERVAL_MINUTES
-            ) {
-                Toast.makeText(this, "5~1440분 사이로 입력해 주세요.", Toast.LENGTH_LONG).show()
-            } else {
-                GuardState.setHeartbeatIntervalMinutes(this, minutes)
-                Toast.makeText(this, "주기를 ${minutes}분으로 저장했어요.", Toast.LENGTH_SHORT)
-                    .show()
-                showDeveloperSettings()
-            }
-        })
         layout.addView(heartbeatCard)
         layout.addView(
             text(
@@ -2284,20 +2231,23 @@ class MainActivity : Activity() {
     }
 
     /**
-     * After pairing approval the parent-registered child ids are the
-     * authoritative ones for sync/time requests (firestore.rules check
-     * them against the device binding). Adopt the first as this
-     * device's active profile, renaming the locally registered
-     * profile to that id when needed so balances stay attached.
+     * After pairing approval the parent-decided profiles are the
+     * authoritative ones. A profile that does not exist locally yet
+     * is created from the approval payload (the child device never
+     * creates a standalone profile first); a single local profile
+     * from an older version is renamed to the approved id so its
+     * balances stay attached, then name/grade/level are synced.
      */
-    private fun adoptPairedChildIds(childIds: List<String>, deviceId: String?) {
-        val adopted = childIds.firstOrNull() ?: return
-        val state = familyAdmin()
-        if (state.child(adopted) == null) {
-            val local = state.child(activeChildId) ?: state.children.firstOrNull()
-            if (local != null) {
-                saveFamilyAdmin(
-                    state.copy(
+    private fun adoptPairedProfiles(status: FamilyAuth.PairingStatus) {
+        val profiles = status.profiles
+        val adopted = profiles.firstOrNull()?.id
+            ?: status.childIds.firstOrNull() ?: return
+        var state = familyAdmin()
+        if (profiles.isEmpty()) {
+            if (state.child(adopted) == null) {
+                val local = state.child(activeChildId) ?: state.children.firstOrNull()
+                if (local != null) {
+                    state = state.copy(
                         children = state.children.map {
                             if (it.id == local.id) it.copy(id = adopted) else it
                         },
@@ -2308,18 +2258,71 @@ class MainActivity : Activity() {
                                 },
                             )
                         },
-                    ),
-                )
+                    )
+                }
+            }
+        } else {
+            for (profile in profiles) {
+                val existing = state.child(profile.id)
+                state = when {
+                    existing != null -> state.copy(
+                        children = state.children.map {
+                            if (it.id == profile.id) {
+                                it.copy(
+                                    name = profile.name, grade = profile.grade,
+                                    level = profile.level,
+                                    colorName = profile.colorName,
+                                    baseMinutesByWeekday = profile.baseMinutesByWeekday,
+                                )
+                            } else {
+                                it
+                            }
+                        },
+                    )
+                    state.children.size == 1 && profiles.size == 1 -> {
+                        val local = state.children.first()
+                        state.copy(
+                            children = listOf(
+                                local.copy(
+                                    id = profile.id, name = profile.name,
+                                    grade = profile.grade, level = profile.level,
+                                    colorName = profile.colorName,
+                                    baseMinutesByWeekday = profile.baseMinutesByWeekday,
+                                ),
+                            ),
+                            devices = state.devices.map { device ->
+                                device.copy(
+                                    childIds = device.childIds.map {
+                                        if (it == local.id) profile.id else it
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    else -> state.copy(
+                        children = state.children + ManagedChild(
+                            id = profile.id, name = profile.name,
+                            grade = profile.grade, level = profile.level,
+                            colorName = profile.colorName,
+                            baseMinutesByWeekday = profile.baseMinutesByWeekday,
+                        ),
+                    )
+                }
             }
         }
+        saveFamilyAdmin(state)
+        prefs().edit().putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
         activeChildId = adopted
+        val deviceId = status.deviceId
         if (deviceId != null) {
             activeDeviceId = deviceId
             GuardState.setActiveProfile(this, adopted, deviceId)
         }
     }
 
-    /** Child device: mint a pairing code and poll for parent approval. */
+    /** Child device: mint a pairing code and poll for parent approval.
+     * Always reachable, paired or not: the child side asks first and
+     * the profile is decided by the parent at approval time. */
     private fun showChildPairing() {
         screen = Screen.CHILD_PAIRING
         stopSpeaking(); onHome = false
@@ -2327,37 +2330,45 @@ class MainActivity : Activity() {
         layout.addView(text("자녀 기기 페어링", 26f, COLOR_INK, bold = true).withBottomMargin(8))
         val paired = FamilyAuth.pairedDeviceId(this)
         val familyId = FirebaseSync.familyId(this)
-        when {
-            !FirebaseSync.isConfigured(this) ->
-                layout.addView(text("이 빌드에는 Firebase 설정이 없어요.", 16f, COLOR_MUTED).withBottomMargin(12))
-            paired != null && familyId != null ->
+        if (!FirebaseSync.isConfigured(this)) {
+            layout.addView(text("이 빌드에는 Firebase 설정이 없어요.", 16f, COLOR_MUTED).withBottomMargin(12))
+        } else {
+            if (paired != null && familyId != null) {
                 layout.addView(
-                    text("이미 가족에 연결된 기기예요. 기록이 가족으로 동기화돼요.", 16f, COLOR_MUTED)
-                        .withBottomMargin(12),
+                    text(
+                        "이미 가족에 연결된 기기예요. 다시 연결하려면 새 코드를 받아 " +
+                            "부모님께 승인을 부탁하세요.",
+                        16f, COLOR_MUTED,
+                    ).withBottomMargin(12),
                 )
-            else -> {
-                val pending = FamilyAuth.pendingPairingCode(this)
-                if (pending != null) {
-                    layout.addView(text("부모님께 이 코드를 알려 주세요", 16f, COLOR_MUTED, center = true))
-                    layout.addView(text(pending, 44f, COLOR_PRIMARY, bold = true, center = true).withBottomMargin(12))
-                    layout.addView(primaryButton("승인 확인") {
-                        FamilyAuth.checkPairing(this) { status ->
-                            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
-                            if (status.approved) {
-                                adoptPairedChildIds(status.childIds, status.deviceId)
-                            }
-                            showChildPairing()
-                        }
-                    }.withBottomMargin(12))
-                }
-                layout.addView(secondaryButton(if (pending == null) "페어링 코드 받기" else "새 코드 받기") {
-                    val device = activeDevice()
-                    FamilyAuth.createPairingRequest(this, device.name) { status ->
+            } else {
+                layout.addView(
+                    text(
+                        "프로필을 먼저 만들 필요 없어요. 코드를 받아 부모님께 알려 주면, " +
+                            "부모님이 승인할 때 프로필을 만들거나 골라서 보내줘요.",
+                        16f, COLOR_MUTED,
+                    ).withBottomMargin(12),
+                )
+            }
+            val pending = FamilyAuth.pendingPairingCode(this)
+            if (pending != null) {
+                layout.addView(text("부모님께 이 코드를 알려 주세요", 16f, COLOR_MUTED, center = true))
+                layout.addView(text(pending, 44f, COLOR_PRIMARY, bold = true, center = true).withBottomMargin(12))
+                layout.addView(primaryButton("승인 확인") {
+                    FamilyAuth.checkPairing(this) { status ->
                         Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                        if (status.approved) adoptPairedProfiles(status)
                         showChildPairing()
                     }
                 }.withBottomMargin(12))
             }
+            layout.addView(secondaryButton(if (pending == null) "페어링 코드 받기" else "새 코드 받기") {
+                val device = activeDevice()
+                FamilyAuth.createPairingRequest(this, device.name) { status ->
+                    Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                    showChildPairing()
+                }
+            }.withBottomMargin(12))
         }
         layout.addView(deletionProtectionCard(childDevice = true))
         layout.addView(secondaryButton("자녀 홈으로") { showChildHome() })
@@ -2365,10 +2376,13 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Parent: enter the child device's code and approve it. Works
-     * even with no child/device registered yet (empty child card on
-     * the parent home): the child profile and device are created
-     * here first, then the code is approved against them.
+     * Parent: enter the child device's code and approve it.
+     * Profile rule (user, 2026-12-23): if no child is registered
+     * yet, this popup creates the profile; if children exist, pick
+     * among them (multi-select for shared devices) or create a new
+     * profile. Grade/level are button chips, never typed. Nothing
+     * is saved locally until approval succeeds: on failure/cancel
+     * the entered profile is discarded with the pairing.
      */
     private fun approvePairingDialog() {
         val state = familyAdmin()
@@ -2383,61 +2397,178 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; textSize = 24f
         }
         form.addView(codeInput)
-        val childNameInput = if (state.children.isEmpty()) {
-            labeledInput(form, "아이 이름 (별명)", "", numeric = false, last = true)
-        } else {
-            null
+
+        val selectedChildIds = mutableSetOf<String>()
+        var createNew = state.children.isEmpty()
+        val newProfileBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val childNameInput = labeledInput(
+            newProfileBox, "아이 이름 (별명)", "", numeric = false,
+        )
+        val gradeChoice = numberChoice(
+            newProfileBox, "학년", (1..6).toList(), initial = 1,
+        ) { "초$it" }
+        val levelChoice = numberChoice(
+            newProfileBox, "난이도", (1..5).toList(), initial = 1, last = true,
+        ) { "$it" }
+        fun renderNewProfileBox() {
+            newProfileBox.visibility = if (createNew) View.VISIBLE else View.GONE
         }
+        if (state.children.isNotEmpty()) {
+            form.addView(
+                text("이 기기를 쓸 자녀를 골라 주세요", 14f, COLOR_INK, bold = true)
+                    .withBottomMargin(6),
+            )
+            val toggleButtons = mutableMapOf<String, Button>()
+            fun renderToggles() {
+                for ((id, button) in toggleButtons) {
+                    val selected = id in selectedChildIds ||
+                        (id == NEW_PROFILE_ID && createNew)
+                    button.setTextColor(if (selected) Color.WHITE else COLOR_PRIMARY_DARK)
+                    button.background = ripple(
+                        if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 14,
+                    )
+                }
+                renderNewProfileBox()
+            }
+            for (child in state.children) {
+                val button = compactButton(
+                    "${child.name} · ${child.gradeLabel} · 난이도 ${child.level}",
+                    heightDp = 40,
+                ) {
+                    if (child.id in selectedChildIds) {
+                        selectedChildIds.remove(child.id)
+                    } else {
+                        selectedChildIds.add(child.id)
+                    }
+                    renderToggles()
+                }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(40)) }
+                toggleButtons[child.id] = button
+                form.addView(button.withBottomMargin(6))
+            }
+            val newButton = compactButton("+ 새 프로필 생성", heightDp = 40) {
+                createNew = !createNew
+                renderToggles()
+            }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(40)) }
+            toggleButtons[NEW_PROFILE_ID] = newButton
+            form.addView(newButton.withBottomMargin(6))
+            renderToggles()
+        } else {
+            form.addView(
+                text(
+                    "아직 등록된 자녀가 없어요. 프로필을 만들면서 승인해요.",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(6),
+            )
+            renderNewProfileBox()
+        }
+        form.addView(newProfileBox)
+
+        // Device: reuse a registered one or register this as new.
         val usableDevices = state.devices.filter { !it.revoked }
-        val deviceNames = usableDevices.map { device ->
-            val names = device.childIds.mapNotNull { state.child(it)?.name }.joinToString(", ")
-            "${device.name} ($names)"
-        }.toTypedArray()
-        var selected = 0
-        val builder = AlertDialog.Builder(this)
+        var selectedDeviceId: String? = null
+        if (usableDevices.isNotEmpty()) {
+            form.addView(
+                text("기기", 14f, COLOR_INK, bold = true).withBottomMargin(6),
+            )
+            val deviceButtons = mutableMapOf<String, Button>()
+            fun renderDevices() {
+                for ((id, button) in deviceButtons) {
+                    val selected = id == selectedDeviceId ||
+                        (id == NEW_PROFILE_ID && selectedDeviceId == null)
+                    button.setTextColor(if (selected) Color.WHITE else COLOR_PRIMARY_DARK)
+                    button.background = ripple(
+                        if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 14,
+                    )
+                }
+            }
+            val newDeviceButton = compactButton("새 기기로 등록", heightDp = 40) {
+                selectedDeviceId = null
+                renderDevices()
+            }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(40)) }
+            deviceButtons[NEW_PROFILE_ID] = newDeviceButton
+            form.addView(newDeviceButton.withBottomMargin(6))
+            for (device in usableDevices) {
+                val names = device.childIds
+                    .mapNotNull { state.child(it)?.name }.joinToString(", ")
+                val button = compactButton("${device.name} ($names)", heightDp = 40) {
+                    selectedDeviceId = device.id
+                    renderDevices()
+                }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(40)) }
+                deviceButtons[device.id] = button
+                form.addView(button.withBottomMargin(6))
+            }
+            renderDevices()
+        }
+
+        val dialog = AlertDialog.Builder(this)
             .setTitle("자녀 기기 페어링")
             .setMessage("자녀 기기에 뜬 6자리 코드를 입력해 주세요.")
             .setView(form)
-            .setPositiveButton("승인") { _, _ ->
+            .setPositiveButton("승인", null)
+            .setNegativeButton("취소", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val code = codeInput.text.toString().trim()
+                if (code.length != 6) {
+                    Toast.makeText(this, "코드는 숫자 6자리예요.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                // Tentative state only: saved after approval succeeds,
+                // discarded if pairing fails (user rule 2026-12-23).
                 var current = familyAdmin()
-                val device = if (usableDevices.isNotEmpty()) {
-                    usableDevices[selected]
-                } else {
-                    val childId = if (current.children.isEmpty()) {
-                        val name = childNameInput?.text?.toString()?.trim().orEmpty()
-                        if (name.isBlank()) {
-                            Toast.makeText(
-                                this, "아이 이름을 입력해 주세요.", Toast.LENGTH_LONG,
-                            ).show()
-                            return@setPositiveButton
-                        }
-                        val id = "child-" + UUID.randomUUID().toString().take(8)
-                        current = current.addChild(id, name, 1, 1)
-                        id
-                    } else {
-                        current.children.first().id
+                val childIds = selectedChildIds.toMutableList()
+                if (createNew) {
+                    val name = childNameInput.text.toString().trim()
+                    if (name.isBlank()) {
+                        Toast.makeText(
+                            this, "아이 이름을 입력해 주세요.", Toast.LENGTH_LONG,
+                        ).show()
+                        return@setOnClickListener
                     }
+                    val id = "child-" + UUID.randomUUID().toString().take(8)
+                    current = current.addChild(id, name, gradeChoice(), levelChoice())
+                    childIds.add(id)
+                }
+                if (childIds.isEmpty()) {
+                    Toast.makeText(
+                        this, "자녀를 고르거나 새 프로필을 만들어 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+                val existingDevice = usableDevices.firstOrNull { it.id == selectedDeviceId }
+                val device = if (existingDevice != null) {
+                    val updated = existingDevice.copy(childIds = childIds)
+                    current = current.copy(
+                        devices = current.devices.map {
+                            if (it.id == updated.id) updated else it
+                        },
+                    )
+                    updated
+                } else {
                     val created = ManagedDevice(
                         id = "device-" + UUID.randomUUID().toString().take(8),
                         name = "자녀 기기", deviceType = "tablet",
-                        childIds = listOf(childId),
+                        childIds = childIds,
                     )
                     current = current.addDevice(created)
-                    saveFamilyAdmin(current)
                     created
                 }
-                FamilyAuth.approvePairing(
-                    this, codeInput.text.toString(), device, current.children,
-                ) { result ->
+                val tentative = current
+                FamilyAuth.approvePairing(this, code, device, tentative.children) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    if (result.ok) (afterParentDialog ?: { showParentHome() })()
+                    if (result.ok) {
+                        saveFamilyAdmin(tentative)
+                        dialog.dismiss()
+                        (afterParentDialog ?: { showParentHome() })()
+                    }
+                    // On failure the popup stays open and the entered
+                    // profile is not saved anywhere.
                 }
             }
-            .setNegativeButton("취소", null)
-        if (deviceNames.isNotEmpty()) {
-            builder.setSingleChoiceItems(deviceNames, 0) { _, which -> selected = which }
         }
-        builder.show()
+        dialog.show()
     }
 
     /** Manual family link (kept for recovery; pairing sets the id itself). */
@@ -3230,8 +3361,10 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(8), dp(20), 0)
         }
         val name = labeledInput(form, "이름 (별명)", existing?.name ?: "", numeric = false)
-        val grade = labeledInput(form, "학년 (초1~초6 숫자)", (existing?.grade ?: 1).toString())
-        val level = labeledInput(form, "난이도 (1~5)", (existing?.level ?: 1).toString(), last = true)
+        val grade = numberChoice(form, "학년", (1..6).toList(), existing?.grade ?: 1) { "초$it" }
+        val level = numberChoice(
+            form, "난이도", (1..5).toList(), existing?.level ?: 1, last = true,
+        ) { "$it" }
         AlertDialog.Builder(this)
             .setTitle(if (existing == null) "자녀 추가" else "자녀 수정")
             .setView(form)
@@ -3241,8 +3374,8 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "이름을 입력해 주세요.", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
-                val g = grade.text.toString().toIntOrNull()?.coerceIn(1, 6) ?: 1
-                val l = level.text.toString().toIntOrNull()?.coerceIn(1, 5) ?: 1
+                val g = grade()
+                val l = level()
                 val updated = if (existing == null) {
                     familyAdmin().addChild("child-" + UUID.randomUUID().toString().take(8), childName, g, l)
                 } else {
@@ -4052,6 +4185,48 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Bounded number as button chips only (user rule 2026-12-23):
+     * typing can leave the range, chips cannot. Returns a getter.
+     */
+    private fun numberChoice(
+        parent: LinearLayout,
+        label: String,
+        values: List<Int>,
+        initial: Int,
+        last: Boolean = false,
+        format: (Int) -> String,
+    ): () -> Int {
+        var selected = initial.coerceIn(values.first(), values.last())
+        parent.addView(text(label, 13f, COLOR_MUTED, bold = true).withBottomMargin(4))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val buttons = mutableMapOf<Int, Button>()
+        fun render() {
+            for ((value, button) in buttons) {
+                val isSelected = value == selected
+                button.setTextColor(if (isSelected) Color.WHITE else COLOR_PRIMARY_DARK)
+                button.background = ripple(
+                    if (isSelected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 999,
+                )
+            }
+        }
+        for ((index, value) in values.withIndex()) {
+            val button = compactButton(format(value), heightDp = 36) {
+                selected = value
+                render()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    if (index > 0) leftMargin = dp(4)
+                }
+            }
+            buttons[value] = button
+            row.addView(button)
+        }
+        render()
+        parent.addView(row.withBottomMargin(if (last) 0 else 10))
+        return { selected }
+    }
+
     private fun labeledInput(
         parent: LinearLayout,
         label: String,
@@ -4075,7 +4250,7 @@ class MainActivity : Activity() {
         return input
     }
 
-    /** Preset chips + -/+ stepper + direct typing (v0.10.10 tighter parent UI).
+    /** Preset chips + -/+ stepper, value read-only (no typing).
      * Returns the EditText so existing save handlers stay unchanged. */
     private fun presetStepperInput(
         parent: LinearLayout, label: String, value: String,
@@ -4090,7 +4265,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = rounded(COLOR_BG, COLOR_BORDER, 10)
             setPadding(dp(2), dp(4), dp(2), dp(4))
-            inputType = InputType.TYPE_CLASS_NUMBER
+            // Read-only display: value changes only via -/+ and chips,
+            // so it can never be typed out of range (2026-12-23).
+            inputType = InputType.TYPE_NULL
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isCursorVisible = false
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(34)).apply {
                 leftMargin = dp(4); rightMargin = dp(4)
             }
@@ -4244,6 +4424,7 @@ class MainActivity : Activity() {
         private const val KEY_QUESTIONS_PER_RUN = "questions_per_run"
         private const val KEY_DEVICE_ROLE = "device_role"
         private const val KEY_CHILD_PROFILE_REGISTERED = "child_profile_registered"
+        private const val NEW_PROFILE_ID = "__new_profile__"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_ONBOARDING_STEP = "onboarding_step"
         private const val KEY_ONBOARDING_CHILD_ID = "onboarding_child_id"
