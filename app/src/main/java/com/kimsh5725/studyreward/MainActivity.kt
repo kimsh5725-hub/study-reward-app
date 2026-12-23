@@ -69,7 +69,7 @@ class MainActivity : Activity() {
         if (questions.isEmpty()) {
             layout.addView(body("문제팩을 불러오지 못했어요. assets 문제팩 JSON을 확인해 주세요."))
         } else {
-            layout.addView(body("준비된 문제 ${questions.size}개 중 최대 $QUESTIONS_PER_RUN개를 풀어요."))
+            layout.addView(body("준비된 문제 ${questions.size}개 중 최대 ${QUESTIONS_PER_RUN}개를 풀어요."))
             layout.addView(button("문제 풀기 시작") { startQuiz() })
         }
         layout.addView(button("부모 모드") { showParent() })
@@ -144,12 +144,24 @@ class MainActivity : Activity() {
                 QuestionKind.CHOICE -> selectedChoice
                 QuestionKind.SHORT -> shortInput.text.toString().trim().ifEmpty { null }
                 QuestionKind.UNIT_SPLIT -> {
-                    val parts = unitInputs.map { it.text.toString().trim() }
-                    if (parts.any { it.isEmpty() }) null else parts.joinToString("|")
+                    // Blank-box policy comes from the pack gradingPolicy:
+                    // all blank is blocked below; a single blank box is
+                    // passed through and counted as 0 by the grader.
+                    unitInputs.map { it.text.toString().trim() }.joinToString("|")
                 }
             }
-            if (answer == null) {
+            if (answer == null || QuizSession.isAllBlankUnitInput(answer)) {
                 Toast.makeText(this, "답을 먼저 입력해 주세요.", Toast.LENGTH_SHORT).show()
+                return@button
+            }
+            if (QuizSession.needsCarryHint(question, answer)) {
+                // Equivalent but un-normalized (e.g. 1시간 90분): hint and
+                // let the child fix the form; the attempt is not recorded.
+                Toast.makeText(
+                    this,
+                    "값은 맞는데 단위 환산이 필요해요. 큰 단위로 올려서 다시 써 보세요.",
+                    Toast.LENGTH_LONG,
+                ).show()
                 return@button
             }
             val current = session ?: return@button

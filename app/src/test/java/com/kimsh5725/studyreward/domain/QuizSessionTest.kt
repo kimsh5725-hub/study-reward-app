@@ -82,6 +82,37 @@ class QuizSessionTest {
     }
 
     @Test
+    fun `unit split grading policy carry hint blanks and leading zeros`() {
+        val q = question(
+            id = "time2",
+            answer = "2시간 30분",
+            kind = QuestionKind.UNIT_SPLIT,
+            unitFields = listOf(UnitField("시간", "2"), UnitField("분", "30")),
+        )
+        // Standard normalized form only; equivalent carry is not correct
+        // but asks for a hint instead of an immediate wrong mark.
+        assertTrue(QuizSession.isCorrect(q, "2|30"))
+        assertFalse(QuizSession.isCorrect(q, "1|90"))
+        assertTrue(QuizSession.needsCarryHint(q, "1|90"))
+        assertFalse(QuizSession.needsCarryHint(q, "1|80"))
+        assertFalse(QuizSession.needsCarryHint(q, "2|30"))
+        // Leading zeros allowed, single blank box counts as 0,
+        // all-blank is blocked (never correct).
+        assertTrue(QuizSession.isCorrect(q, "02|030"))
+        val zeroMin = question(
+            id = "time3",
+            answer = "2시간 0분",
+            kind = QuestionKind.UNIT_SPLIT,
+            unitFields = listOf(UnitField("시간", "2"), UnitField("분", "0")),
+        )
+        assertTrue(QuizSession.isCorrect(zeroMin, "2|"))
+        assertFalse(QuizSession.isCorrect(zeroMin, "|0"))
+        assertFalse(QuizSession.isCorrect(q, "|"))
+        assertTrue(QuizSession.isAllBlankUnitInput(" | "))
+        assertFalse(QuizSession.isAllBlankUnitInput("2|"))
+    }
+
+    @Test
     fun `unanswered questions count as wrong`() {
         val session = QuizSession(listOf(question("a", "7"), question("b", "12")))
         session.answerFirst("a", "7")

@@ -83,13 +83,104 @@ class QuizSession(val questions: List<Question>) {
         fun isCorrect(question: Question, submitted: String?): Boolean {
             if (submitted.isNullOrBlank()) return false
             if (question.kind == QuestionKind.UNIT_SPLIT && submitted.contains('|')) {
-                val parts = submitted.split('|')
-                if (parts.size != question.unitFields.size) return false
-                return question.unitFields.indices.all { index ->
-                    normalize(parts[index]) == normalize(question.unitFields[index].answer)
+                val parts = resolvedParts(question, submitted) ?: return false
+                val exact = question.unitFields.indices.all { index ->
+                    boxEquals(question, parts[index], question.unitFields[index].answer)
                 }
+                if (exact) return true
+                // Equivalent but un-normalized (1시간 90분): only correct
+                // when the pack policy explicitly allows equivalent carry.
+                return question.gradingPolicy.allowEquivalentCarry &&
+                    isEquivalent(question, parts)
             }
             return normalize(submitted) == normalize(question.answer)
+        }
+
+        /**
+         * True when a unit-split input is equivalent in total value but not
+         * in standard normalized form, and the policy asks for a carry hint
+         * instead of an immediate wrong mark. The UI shows the hint and
+         * does not record the attempt yet.
+         */
+        fun needsCarryHint(question: Question, submitted: String?): Boolean {
+            if (question.kind != QuestionKind.UNIT_SPLIT) return false
+            if (submitted.isNullOrBlank() || !submitted.contains('|')) return false
+            val policy = question.gradingPolicy
+            if (!policy.carryHint || policy.allowEquivalentCarry) return false
+            if (isCorrect(question, submitted)) return false
+            val parts = resolvedParts(question, submitted) ?: return false
+            return isEquivalent(question, parts)
+        }
+
+        /** True when every unit box is blank (policy: block submission). */
+        fun isAllBlankUnitInput(submitted: String?): Boolean =
+            submitted != null && submitted.contains('|') &&
+                submitted.split('|').all { it.isBlank() }
+
+        /**
+         * Applies the blank-box policy: all blank -> null (blocked);
+         * a single blank box counts as 0 when the policy allows it,
+         * otherwise null. Returns trimmed parts, or null if unusable.
+         */
+        private fun resolvedParts(question: Question, submitted: String): List<String>? {
+            val parts = submitted.split('|').map { it.trim() }
+            if (parts.size != question.unitFields.size) return null
+            val blankCount = parts.count { it.isEmpty() }
+            if (blankCount == parts.size) return null
+            if (blankCount > 0 && !question.gradingPolicy.singleBlankAsZero) return null
+            return parts.map { it.ifEmpty { "0" } }
+        }
+
+        private fun boxEquals(question: Question, submitted: String, answer: String): Boolean =
+            if (question.gradingPolicy.trimLeadingZeros) {
+                normalize(submitted) == normalize(answer)
+            } else {
+                submitted.trim() == answer.trim()
+            }
+
+        /** Adjacent-unit conversion factors, e.g. 시간->분 is 60. */
+        private fun carryFactor(fromLabel: String, toLabel: String): Double? =
+            when (fromLabel.trim() to toLabel.trim()) {
+                "일" to "시간" -> 24.0
+                "시간" to "분" -> 60.0
+                "분" to "초" -> 60.0
+                "km" to "m" -> 1000.0
+                "m" to "cm" -> 100.0
+                "cm" to "mm" -> 10.0
+                "kg" to "g" -> 1000.0
+                "L" to "mL" -> 1000.0
+                "l" to "ml" -> 1000.0
+                else -> null
+            }
+
+        /** Total value in the smallest unit, or null if a factor is unknown. */
+        private fun totalInSmallestUnit(
+            question: Question,
+            values: List<String>,
+        ): Double? {
+            var total = 0.0
+            for (index in values.indices) {
+                val value = values[index].replace(",", "").toDoubleOrNull() ?: return null
+                var scale = 1.0
+                for (step in index until values.size - 1) {
+                    val factor = carryFactor(
+                        question.unitFields[step].label,
+                        question.unitFields[step + 1].label,
+                    ) ?: return null
+                    scale *= factor
+                }
+                total += value * scale
+            }
+            return total
+        }
+
+        private fun isEquivalent(question: Question, parts: List<String>): Boolean {
+            val submittedTotal = totalInSmallestUnit(question, parts) ?: return false
+            val answerTotal = totalInSmallestUnit(
+                question,
+                question.unitFields.map { it.answer },
+            ) ?: return false
+            return kotlin.math.abs(submittedTotal - answerTotal) < 1e-9
         }
 
         fun normalize(raw: String): String {

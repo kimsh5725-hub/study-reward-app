@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward.data
 
 import android.content.Context
+import com.kimsh5725.studyreward.domain.GradingPolicy
 import com.kimsh5725.studyreward.domain.Question
 import com.kimsh5725.studyreward.domain.QuestionKind
 import com.kimsh5725.studyreward.domain.QuestionLifecycle
@@ -21,6 +22,9 @@ import org.json.JSONObject
  * id, packId, level(1..5), grade, topic, kind(choice|short|unit_split),
  * prompt, choices?, answer, unitFields?, solutionSteps, source_type,
  * source_note. The top level may be a bare array or {"questions": [...]}.
+ * A top-level "gradingPolicy" object (allowEquivalentCarry, carryHint,
+ * trimLeadingZeros, allBlankAction, singleBlankAsZero) applies to every
+ * question in the pack; a per-question "gradingPolicy" overrides it.
  *
  * A pack bundled in assets counts as parent-reviewed, so questions default
  * to ACTIVE + independently verified unless the JSON says otherwise
@@ -47,20 +51,39 @@ object ProblemPackLoader {
 
     fun parse(json: String): List<Question> {
         val trimmed = json.trim()
+        var packPolicy = GradingPolicy()
         val array: JSONArray = if (trimmed.startsWith("[")) {
             JSONArray(trimmed)
         } else {
-            JSONObject(trimmed).optJSONArray("questions") ?: JSONArray()
+            val root = JSONObject(trimmed)
+            packPolicy = parseGradingPolicy(root.optJSONObject("gradingPolicy"), packPolicy)
+            root.optJSONArray("questions") ?: JSONArray()
         }
         val questions = mutableListOf<Question>()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
-            parseQuestion(obj)?.let { questions.add(it) }
+            parseQuestion(obj, packPolicy)?.let { questions.add(it) }
         }
         return questions
     }
 
-    private fun parseQuestion(obj: JSONObject): Question? {
+    /** Reads a gradingPolicy object over [base]; missing keys keep base values. */
+    private fun parseGradingPolicy(obj: JSONObject?, base: GradingPolicy): GradingPolicy {
+        if (obj == null) return base
+        return GradingPolicy(
+            allowEquivalentCarry = obj.optBoolean(
+                "allowEquivalentCarry",
+                base.allowEquivalentCarry,
+            ),
+            carryHint = obj.optBoolean("carryHint", base.carryHint),
+            trimLeadingZeros = obj.optBoolean("trimLeadingZeros", base.trimLeadingZeros),
+            allBlankAction = obj.optString("allBlankAction", base.allBlankAction)
+                .trim().lowercase().ifEmpty { base.allBlankAction },
+            singleBlankAsZero = obj.optBoolean("singleBlankAsZero", base.singleBlankAsZero),
+        )
+    }
+
+    private fun parseQuestion(obj: JSONObject, packPolicy: GradingPolicy): Question? {
         val id = obj.optString("id").trim()
         val prompt = obj.optString("prompt").trim()
         val answer = obj.optString("answer").trim()
@@ -128,6 +151,10 @@ object ProblemPackLoader {
                 kind = kind,
                 unitFields = parseUnitFields(obj.optJSONArray("unitFields")),
                 sourceNote = obj.optString("source_note").trim().ifEmpty { null },
+                gradingPolicy = parseGradingPolicy(
+                    obj.optJSONObject("gradingPolicy"),
+                    packPolicy,
+                ),
             )
         } catch (e: IllegalArgumentException) {
             // One malformed question must not sink the whole pack.

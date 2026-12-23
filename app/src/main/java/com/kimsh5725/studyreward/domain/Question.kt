@@ -21,6 +21,22 @@ enum class QuestionLifecycle { DRAFT, AUTO_VERIFIED, REVIEWED, ACTIVE, RETIRED }
 /** How the child answers: pick one, type a short answer, or fill unit boxes. */
 enum class QuestionKind { CHOICE, SHORT, UNIT_SPLIT }
 
+/**
+ * Unit-split grading policy from the pack's top-level `gradingPolicy`.
+ * Defaults are the pack-math-g2-01 policy agreed in the group chat:
+ * only the standard normalized form is correct, an equivalent but
+ * un-normalized input (e.g. 1시간 90분 for 2시간 30분) gets a carry hint
+ * instead of an immediate wrong mark, leading zeros are allowed, an
+ * all-blank submission is blocked, and a single blank box counts as 0.
+ */
+data class GradingPolicy(
+    val allowEquivalentCarry: Boolean = false,
+    val carryHint: Boolean = true,
+    val trimLeadingZeros: Boolean = true,
+    val allBlankAction: String = "block",
+    val singleBlankAsZero: Boolean = true,
+)
+
 /** One unit box of a unit-split answer, e.g. label "시간" answer "15". */
 data class UnitField(val label: String, val answer: String) {
     init {
@@ -64,6 +80,8 @@ data class Question(
     val unitFields: List<UnitField> = emptyList(),
     /** Parent-only provenance note (source/license for external, origin for AI). */
     val sourceNote: String? = null,
+    /** Pack-level unit-split grading policy (top-level `gradingPolicy`). */
+    val gradingPolicy: GradingPolicy = GradingPolicy(),
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }
