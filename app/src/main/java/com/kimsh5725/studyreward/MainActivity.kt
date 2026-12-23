@@ -3,10 +3,16 @@ package com.kimsh5725.studyreward
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -32,6 +38,11 @@ import java.util.Locale
  * parent-only source_type tags. Firebase wiring comes after the schema
  * settles; the parent PIN gate is a later step, so parent mode is not yet
  * locked. Child screens never render source_type.
+ *
+ * UI (v0.3.0): card-based layout built in code (no Compose dependency yet).
+ * Big touch targets, a progress bar, selectable choice cards, a fixed
+ * bottom action button so the next step is always reachable without
+ * scrolling, and the parent source list collapsed by default.
  */
 class MainActivity : Activity() {
 
@@ -44,9 +55,13 @@ class MainActivity : Activity() {
     private var queueIndex = 0
     private var retryPhase = false
     private var selectedChoice: String? = null
+    private var onHome = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = COLOR_BG
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         questions = ProblemPackLoader.load(this)
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
@@ -56,6 +71,16 @@ class MainActivity : Activity() {
         // Silent update check on launch; only speaks up when a newer
         // GitHub Release exists (docs/RELEASE.md).
         checkForUpdate(manual = false)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (onHome) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        } else {
+            showHome()
+        }
     }
 
     private fun checkForUpdate(manual: Boolean) {
@@ -97,19 +122,53 @@ class MainActivity : Activity() {
 
     private fun showHome() {
         stopSpeaking()
+        onHome = true
         val layout = screenLayout()
-        layout.addView(title("풀고놀이"))
-        layout.addView(body("문제를 풀면 보상 시간을 받을 수 있어요."))
+
+        layout.addView(text("🐰", 44f, COLOR_INK, bold = false, center = true))
+        layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
+        layout.addView(
+            text(
+                "문제를 풀면 보상 시간을 받을 수 있어요",
+                17f,
+                COLOR_MUTED,
+                center = true,
+            ).withBottomMargin(24),
+        )
+
         if (questions.isEmpty()) {
-            layout.addView(body("문제팩을 불러오지 못했어요. assets 문제팩 JSON을 확인해 주세요."))
+            val card = card()
+            card.addView(text("문제팩을 불러오지 못했어요", 19f, COLOR_DANGER, bold = true))
+            card.addView(text("assets 문제팩 JSON을 확인해 주세요.", 16f, COLOR_MUTED))
+            layout.addView(card)
         } else {
-            layout.addView(body("준비된 문제 ${questions.size}개 중 최대 ${QUESTIONS_PER_RUN}개를 풀어요."))
-            layout.addView(button("문제 풀기 시작") { startQuiz() })
+            val card = card()
+            card.addView(infoRow("준비된 문제", "${questions.size}개"))
+            card.addView(infoRow("한 번에 풀기", "최대 ${QUESTIONS_PER_RUN}개"))
+            card.addView(infoRow("틀린 문제", "다시 풀면 절반 점수"))
+            layout.addView(card)
         }
-        layout.addView(button("부모 모드") { showParent() })
-        layout.addView(body("버전 ${AppUpdater.currentVersionName(this)}"))
-        layout.addView(button("업데이트 확인") { checkForUpdate(manual = true) })
-        setContentView(scroll(layout))
+
+        layout.addView(secondaryButton("부모 모드") { showParent() }.withBottomMargin(12))
+        layout.addView(
+            secondaryButton("업데이트 확인") { checkForUpdate(manual = true) }
+                .withBottomMargin(20),
+        )
+        layout.addView(
+            text(
+                "버전 ${AppUpdater.currentVersionName(this)}",
+                14f,
+                COLOR_MUTED,
+                center = true,
+            ),
+        )
+
+        val start = if (questions.isEmpty()) {
+            null
+        } else {
+            primaryButton("문제 풀기 시작 ▶") { startQuiz() }
+        }
+        setContentView(screenWithBottom(layout, start))
     }
 
     private fun startQuiz() {
@@ -123,59 +182,119 @@ class MainActivity : Activity() {
 
     private fun showQuestion() {
         stopSpeaking()
+        onHome = false
         val question = queue[queueIndex]
         selectedChoice = null
         val layout = screenLayout()
-        val phaseLabel = if (retryPhase) "다시 풀기" else "문제 풀기"
-        layout.addView(body("$phaseLabel ${queueIndex + 1} / ${queue.size}"))
-        layout.addView(title(question.prompt))
-        layout.addView(button("🔊 문제 읽어주기") { speak(question) })
 
+        // Header: phase + position + quit.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val phaseLabel = if (retryPhase) "다시 풀기" else "문제 풀기"
+        header.addView(
+            text("$phaseLabel  ${queueIndex + 1} / ${queue.size}", 16f, COLOR_MUTED, bold = true)
+                .apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
+        )
+        header.addView(textButton("그만하기") { confirmQuit() })
+        layout.addView(header.withBottomMargin(10))
+        layout.addView(progressBar(queueIndex + 1, queue.size).withBottomMargin(20))
+
+        // Prompt card.
+        val promptCard = card()
+        if (question.unit.isNotBlank()) {
+            promptCard.addView(chip(question.unit).withBottomMargin(12))
+        }
+        promptCard.addView(
+            text(question.prompt, 26f, COLOR_INK, bold = true).apply {
+                setLineSpacing(0f, 1.3f)
+            },
+        )
+        layout.addView(promptCard)
+        layout.addView(
+            secondaryButton("🔊  문제 읽어주기") { speak(question) }.withBottomMargin(24),
+        )
+
+        // Answer area.
         val shortInput = EditText(this).apply {
             hint = "답을 입력하세요"
-            textSize = 20f
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(COLOR_INK)
+            setHintTextColor(COLOR_MUTED)
+            background = rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
+            setPadding(dp(16), dp(18), dp(16), dp(18))
+            if (question.answer.trim().toDoubleOrNull() != null) {
+                inputType = InputType.TYPE_CLASS_NUMBER or
+                    InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                    InputType.TYPE_NUMBER_FLAG_SIGNED
+            }
         }
         val unitInputs = mutableListOf<EditText>()
         when (question.kind) {
             QuestionKind.CHOICE -> {
-                val choiceButtons = mutableListOf<Button>()
+                layout.addView(sectionLabel("답을 골라요"))
+                val choiceViews = mutableListOf<TextView>()
                 for (choice in question.choices) {
-                    val choiceButton = button("○ $choice") {
+                    val choiceView = choiceCard(choice) {
                         selectedChoice = choice
-                        for (other in choiceButtons) {
-                            val label = other.text.toString().substring(2)
-                            other.text = if (label == choice) "● $label" else "○ $label"
+                        for (other in choiceViews) {
+                            val label = other.tag as String
+                            styleChoice(other, label, selected = label == choice)
                         }
                     }
-                    choiceButtons.add(choiceButton)
-                    layout.addView(choiceButton)
+                    choiceViews.add(choiceView)
+                    layout.addView(choiceView.withBottomMargin(12))
                 }
             }
-            QuestionKind.SHORT -> layout.addView(shortInput)
+            QuestionKind.SHORT -> {
+                layout.addView(sectionLabel("답을 입력해요"))
+                layout.addView(shortInput.withBottomMargin(12))
+            }
             QuestionKind.UNIT_SPLIT -> {
-                for (field in question.unitFields) {
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
+                layout.addView(sectionLabel("단위칸마다 숫자를 입력해요"))
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                for ((index, field) in question.unitFields.withIndex()) {
+                    if (index > 0) {
+                        row.addView(
+                            text("", 16f, COLOR_MUTED).apply {
+                                layoutParams = LinearLayout.LayoutParams(dp(10), -2)
+                            },
+                        )
+                    }
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                     }
                     val input = EditText(this).apply {
                         hint = "0"
-                        textSize = 20f
+                        textSize = 28f
+                        gravity = Gravity.CENTER
+                        setTextColor(COLOR_INK)
+                        setHintTextColor(COLOR_MUTED)
+                        background = rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
+                        setPadding(dp(8), dp(16), dp(8), dp(16))
                         inputType = InputType.TYPE_CLASS_NUMBER or
                             InputType.TYPE_NUMBER_FLAG_DECIMAL or
                             InputType.TYPE_NUMBER_FLAG_SIGNED
-                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                     }
                     unitInputs.add(input)
-                    row.addView(input)
-                    row.addView(body(field.label))
-                    layout.addView(row)
+                    cell.addView(input.withBottomMargin(6))
+                    cell.addView(text(field.label, 17f, COLOR_MUTED, bold = true, center = true))
+                    row.addView(cell)
                 }
+                layout.addView(row.withBottomMargin(12))
             }
         }
 
         val last = queueIndex == queue.size - 1
-        layout.addView(button(if (last) "제출" else "다음 문제") {
+        val next = primaryButton(if (last) "제출하기" else "다음 문제 ▶") {
             val answer = when (question.kind) {
                 QuestionKind.CHOICE -> selectedChoice
                 QuestionKind.SHORT -> shortInput.text.toString().trim().ifEmpty { null }
@@ -188,7 +307,7 @@ class MainActivity : Activity() {
             }
             if (answer == null || QuizSession.isAllBlankUnitInput(answer)) {
                 Toast.makeText(this, "답을 먼저 입력해 주세요.", Toast.LENGTH_SHORT).show()
-                return@button
+                return@primaryButton
             }
             if (QuizSession.needsCarryHint(question, answer)) {
                 // Equivalent but un-normalized (e.g. 1시간 90분): hint and
@@ -198,9 +317,9 @@ class MainActivity : Activity() {
                     "값은 맞는데 단위 환산이 필요해요. 큰 단위로 올려서 다시 써 보세요.",
                     Toast.LENGTH_LONG,
                 ).show()
-                return@button
+                return@primaryButton
             }
-            val current = session ?: return@button
+            val current = session ?: return@primaryButton
             if (retryPhase) {
                 current.answerRetry(question.id, answer)
             } else {
@@ -212,8 +331,17 @@ class MainActivity : Activity() {
                 queueIndex++
                 showQuestion()
             }
-        })
-        setContentView(scroll(layout))
+        }
+        setContentView(screenWithBottom(layout, next))
+    }
+
+    private fun confirmQuit() {
+        AlertDialog.Builder(this)
+            .setTitle("그만할까요?")
+            .setMessage("지금까지 푼 문제는 저장되지 않아요.")
+            .setPositiveButton("그만하기") { _, _ -> showHome() }
+            .setNegativeButton("계속 풀기", null)
+            .show()
     }
 
     private fun finishPass() {
@@ -224,16 +352,36 @@ class MainActivity : Activity() {
             if (wrong.isNotEmpty()) {
                 // Score stays hidden until after the retry decision (DESIGN 9.4).
                 val layout = screenLayout()
-                layout.addView(title("틀린 문제가 ${wrong.size}개 있어요"))
-                layout.addView(body("다시 풀면 그 문제는 절반 점수로 인정돼요."))
-                layout.addView(button("다시 풀기") {
+                layout.addView(text("💪", 44f, COLOR_INK, center = true))
+                layout.addView(
+                    text(
+                        "틀린 문제가 ${wrong.size}개 있어요",
+                        26f,
+                        COLOR_INK,
+                        bold = true,
+                        center = true,
+                    ).withBottomMargin(16),
+                )
+                val card = card()
+                card.addView(
+                    text(
+                        "다시 풀어서 맞히면 그 문제는 절반 점수로 인정돼요. " +
+                            "점수는 다시 풀기가 끝난 뒤에 알려줄게요.",
+                        17f,
+                        COLOR_MUTED,
+                    ).apply { setLineSpacing(0f, 1.35f) },
+                )
+                layout.addView(card)
+                layout.addView(
+                    secondaryButton("바로 결과 보기") { showResult() }.withBottomMargin(12),
+                )
+                val retry = primaryButton("틀린 문제 다시 풀기") {
                     queue = wrong
                     queueIndex = 0
                     retryPhase = true
                     showQuestion()
-                })
-                layout.addView(button("바로 결과 보기") { showResult() })
-                setContentView(scroll(layout))
+                }
+                setContentView(screenWithBottom(layout, retry))
                 return
             }
         }
@@ -242,6 +390,7 @@ class MainActivity : Activity() {
 
     private fun showResult() {
         stopSpeaking()
+        onHome = false
         val current = session ?: return
         val result = current.result()
         val settings = loadRewardSettings()
@@ -249,42 +398,135 @@ class MainActivity : Activity() {
         val rewardMinutes = if (rewardEligible) settings.earnedMinutes(result.score) else 0
 
         val layout = screenLayout()
-        layout.addView(title("${result.score}점"))
-        layout.addView(
-            body(
+        val encouragement = when {
+            result.score >= 90 -> "🎉 정말 잘했어요!"
+            result.score >= 70 -> "👏 잘했어요!"
+            result.score >= 40 -> "💪 조금만 더 힘내요!"
+            else -> "🌱 다음엔 더 잘할 수 있어요!"
+        }
+        layout.addView(text(encouragement, 24f, COLOR_INK, bold = true, center = true))
+
+        val scoreCard = card()
+        scoreCard.addView(text("${result.score}점", 56f, COLOR_PRIMARY, bold = true, center = true))
+        scoreCard.addView(
+            text(
                 "처음에 맞힌 문제 ${result.firstCorrect}개" +
                     if (result.retryCorrect > 0) {
-                        ", 다시 풀어 맞힌 문제 ${result.retryCorrect}개 (절반 인정)"
+                        " · 다시 풀어 맞힌 문제 ${result.retryCorrect}개 (절반 인정)"
                     } else {
                         ""
                     } +
                     " / 모두 ${result.total}개",
+                16f,
+                COLOR_MUTED,
+                center = true,
             ),
         )
-        layout.addView(title("보상 시간 ${rewardMinutes}분"))
-        if (!rewardEligible) {
-            layout.addView(body("검수되지 않은 문제가 있어 이번에는 연습 모드예요. 보상 시간은 지급되지 않아요."))
-        } else if (rewardMinutes == 0) {
-            layout.addView(body("부모 모드에서 보상 규칙을 설정하면 보상 시간이 계산돼요."))
+        layout.addView(scoreCard)
+
+        val rewardCard = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        rewardCard.addView(
+            text("⏰ 보상 시간 ${rewardMinutes}분", 26f, COLOR_ACCENT_INK, bold = true, center = true),
+        )
+        when {
+            !rewardEligible -> rewardCard.addView(
+                text(
+                    "검수되지 않은 문제가 있어 이번에는 연습 모드예요. 보상 시간은 지급되지 않아요.",
+                    15f,
+                    COLOR_ACCENT_INK,
+                    center = true,
+                ),
+            )
+            rewardMinutes == 0 -> rewardCard.addView(
+                text(
+                    "부모 모드에서 보상 규칙을 설정하면 보상 시간이 계산돼요.",
+                    15f,
+                    COLOR_ACCENT_INK,
+                    center = true,
+                ),
+            )
         }
+        layout.addView(rewardCard)
+
+        layout.addView(sectionLabel("문항별 정답과 풀이"))
         for ((index, question) in current.questions.withIndex()) {
-            layout.addView(body("${index + 1}. ${question.prompt}"))
-            layout.addView(body("정답: ${question.answer}"))
-            for (step in question.solutionSteps) {
-                layout.addView(body("· $step"))
+            val first = current.firstAnswer(question.id)
+            val retry = current.retryAnswer(question.id)
+            val status = when {
+                QuizSession.isCorrect(question, first) -> "✅ 처음에 맞혔어요"
+                QuizSession.isCorrect(question, retry) -> "🔁 다시 풀어 맞혔어요"
+                else -> "❌ 틀렸어요"
             }
+            val item = card()
+            item.addView(text(status, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
+            item.addView(
+                text("${index + 1}. ${question.prompt}", 18f, COLOR_INK, bold = true)
+                    .apply { setLineSpacing(0f, 1.3f) }
+                    .withBottomMargin(8),
+            )
+            val mine = retry ?: first
+            if (mine != null) {
+                item.addView(
+                    text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED)
+                        .withBottomMargin(4),
+                )
+            }
+            item.addView(
+                text("정답: ${formatAnswer(question, question.answer)}", 17f, COLOR_SUCCESS, bold = true)
+                    .withBottomMargin(8),
+            )
+            for (step in question.solutionSteps) {
+                item.addView(
+                    text("· $step", 15f, COLOR_MUTED).apply { setLineSpacing(0f, 1.3f) },
+                )
+            }
+            layout.addView(item)
         }
-        layout.addView(button("처음으로") { showHome() })
-        setContentView(scroll(layout))
+
+        val home = primaryButton("처음으로") { showHome() }
+        setContentView(screenWithBottom(layout, home))
+    }
+
+    /** Unit-split answers are stored joined with "|"; show them with labels. */
+    private fun formatAnswer(question: Question, answer: String): String {
+        if (question.kind != QuestionKind.UNIT_SPLIT || !answer.contains('|')) {
+            return answer
+        }
+        val parts = answer.split('|')
+        if (parts.size != question.unitFields.size) return answer
+        return question.unitFields.indices.joinToString(" ") { index ->
+            "${parts[index].ifBlank { "0" }}${question.unitFields[index].label}"
+        }
     }
 
     private fun showParent() {
         stopSpeaking()
+        onHome = false
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val layout = screenLayout()
-        layout.addView(title("부모 모드"))
-        layout.addView(body("보상 방식은 네 가지 중 하나만 선택해 사용해요. 변경은 다음 채점부터 적용돼요. (PIN 잠금은 다음 단계)"))
 
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            text("부모 모드", 28f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        header.addView(textButton("처음으로") { showHome() })
+        layout.addView(header.withBottomMargin(8))
+        layout.addView(
+            text(
+                "보상 방식은 네 가지 중 하나만 선택해 사용해요. " +
+                    "변경은 다음 채점부터 적용돼요. (PIN 잠금은 다음 단계)",
+                15f,
+                COLOR_MUTED,
+            ).apply { setLineSpacing(0f, 1.35f) }.withBottomMargin(20),
+        )
+
+        layout.addView(sectionLabel("보상 방식"))
+        val modeCard = card()
         val modeGroup = RadioGroup(this)
         val modes = listOf(
             RewardCalculator.RewardMode.PER_POINT to "① 점수 비례 시간 (1점당 몇 분)",
@@ -297,20 +539,91 @@ class MainActivity : Activity() {
             val radio = RadioButton(this).apply {
                 text = label
                 textSize = 16f
+                setTextColor(COLOR_INK)
                 tag = mode.name
                 isChecked = mode.name == savedMode
+                minHeight = dp(52)
+                setPadding(dp(8), dp(10), dp(8), dp(10))
             }
             modeGroup.addView(radio)
         }
-        layout.addView(modeGroup)
+        modeCard.addView(modeGroup)
+        layout.addView(modeCard)
 
-        val minutesPerPoint = labeledInput(layout, "1점당 분 (예: 1)", prefs.getString(KEY_MINUTES_PER_POINT, "") ?: "")
-        val thresholdScore = labeledInput(layout, "기준 점수 (예: 70)", prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "")
-        val thresholdMinutes = labeledInput(layout, "기준 도달 시 분 (예: 60)", prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "")
-        val scoreBands = labeledInput(layout, "구간 표 (예: 90:60,70:30)", prefs.getString(KEY_SCORE_BANDS, "") ?: "")
-        val capMinutes = labeledInput(layout, "1회 최대 분 (비우면 제한 없음)", prefs.getString(KEY_CAP_MINUTES, "") ?: "")
+        layout.addView(sectionLabel("보상 값"))
+        val valuesCard = card()
+        val minutesPerPoint = labeledInput(
+            valuesCard,
+            "1점당 분 (예: 1)",
+            prefs.getString(KEY_MINUTES_PER_POINT, "") ?: "",
+        )
+        val thresholdScore = labeledInput(
+            valuesCard,
+            "기준 점수 (예: 70)",
+            prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "",
+        )
+        val thresholdMinutes = labeledInput(
+            valuesCard,
+            "기준 도달 시 분 (예: 60)",
+            prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "",
+        )
+        val scoreBands = labeledInput(
+            valuesCard,
+            "구간 표 (예: 90:60,70:30)",
+            prefs.getString(KEY_SCORE_BANDS, "") ?: "",
+            numeric = false,
+        )
+        val capMinutes = labeledInput(
+            valuesCard,
+            "1회 최대 분 (비우면 제한 없음)",
+            prefs.getString(KEY_CAP_MINUTES, "") ?: "",
+            last = true,
+        )
+        layout.addView(valuesCard)
 
-        layout.addView(button("보상 설정 저장") {
+        // Source tags are parent-only and long (one row per question), so
+        // they start collapsed instead of pushing the settings off screen.
+        layout.addView(sectionLabel("문항 출처 태그 (부모 전용)"))
+        val sourceCard = card()
+        val bySource = questions.groupingBy { it.source.wireName }.eachCount()
+        sourceCard.addView(
+            text(
+                "아이 화면에는 표시되지 않아요. 모두 ${questions.size}개" +
+                    if (bySource.isEmpty()) {
+                        ""
+                    } else {
+                        " (" + bySource.entries.joinToString(", ") { "${it.key} ${it.value}" } + ")"
+                    },
+                15f,
+                COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
+        val sourceList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        for (question in questions) {
+            sourceList.addView(
+                text(
+                    "${question.id} · ${question.source.wireName} · " +
+                        "L${question.level} · ${question.unit}" +
+                        (question.sourceNote?.let { " · $it" } ?: ""),
+                    13f,
+                    COLOR_MUTED,
+                ).withBottomMargin(6),
+            )
+        }
+        val toggle = secondaryButton("출처 목록 펼치기") {}
+        toggle.setOnClickListener {
+            val show = sourceList.visibility != View.VISIBLE
+            sourceList.visibility = if (show) View.VISIBLE else View.GONE
+            toggle.text = if (show) "출처 목록 접기" else "출처 목록 펼치기"
+        }
+        sourceCard.addView(toggle.withBottomMargin(12))
+        sourceCard.addView(sourceList)
+        layout.addView(sourceCard)
+
+        val save = primaryButton("보상 설정 저장") {
             val checkedId = modeGroup.checkedRadioButtonId
             val checked = if (checkedId >= 0) {
                 modeGroup.findViewById<RadioButton>(checkedId)?.tag as? String
@@ -326,21 +639,8 @@ class MainActivity : Activity() {
                 .putString(KEY_CAP_MINUTES, capMinutes.text.toString().trim())
                 .apply()
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
-        })
-
-        layout.addView(title("문항 출처 태그 (부모 전용)"))
-        layout.addView(body("아이 화면에는 표시되지 않아요."))
-        for (question in questions) {
-            layout.addView(
-                body(
-                    "${question.id} · ${question.source.wireName} · " +
-                        "L${question.level} · ${question.unit}" +
-                        (question.sourceNote?.let { " · $it" } ?: ""),
-                ),
-            )
         }
-        layout.addView(button("처음으로") { showHome() })
-        setContentView(scroll(layout))
+        setContentView(screenWithBottom(layout, save))
     }
 
     // ---------- reward settings ----------
@@ -410,40 +710,225 @@ class MainActivity : Activity() {
 
     // ---------- view helpers ----------
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(
+        fill: Int,
+        stroke: Int?,
+        radiusDp: Int,
+        strokeDp: Int = 1,
+    ): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radiusDp).toFloat()
+        setColor(fill)
+        if (stroke != null) setStroke(dp(strokeDp), stroke)
+    }
+
+    private fun ripple(fill: Int, stroke: Int?, radiusDp: Int): RippleDrawable {
+        val content = rounded(fill, stroke, radiusDp, strokeDp = 2)
+        val mask = rounded(Color.WHITE, null, radiusDp)
+        return RippleDrawable(ColorStateList.valueOf(COLOR_RIPPLE), content, mask)
+    }
+
+    private fun View.withBottomMargin(marginDp: Int): View {
+        val params = (layoutParams as? LinearLayout.LayoutParams)
+            ?: LinearLayout.LayoutParams(-1, -2)
+        params.bottomMargin = dp(marginDp)
+        layoutParams = params
+        return this
+    }
+
     private fun screenLayout(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(48, 48, 48, 48)
+        setPadding(dp(20), dp(24), dp(20), dp(24))
     }
 
-    private fun scroll(layout: LinearLayout): ScrollView = ScrollView(this).apply {
-        addView(layout)
+    /** Scrollable content with the main action pinned at the bottom. */
+    private fun screenWithBottom(content: LinearLayout, bottom: View?): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(COLOR_BG)
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+        root.addView(scroll)
+        if (bottom != null) {
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(10), dp(20), dp(18))
+                setBackgroundColor(COLOR_BG)
+                addView(bottom)
+            }
+            root.addView(bar)
+        }
+        return root
     }
 
-    private fun title(text: String): TextView = TextView(this).apply {
-        this.text = text
-        textSize = 26f
-        setPadding(0, 24, 0, 16)
+    private fun card(fill: Int = COLOR_CARD, stroke: Int = COLOR_BORDER): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(fill, stroke, 20)
+            elevation = dp(2).toFloat()
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(16)
+            }
+        }
+
+    private fun text(
+        value: String,
+        sizeSp: Float,
+        color: Int,
+        bold: Boolean = false,
+        center: Boolean = false,
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = sizeSp
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        if (center) gravity = Gravity.CENTER
     }
 
-    private fun body(text: String): TextView = TextView(this).apply {
-        this.text = text
-        textSize = 17f
-        setPadding(0, 8, 0, 8)
+    private fun sectionLabel(value: String): TextView =
+        text(value, 16f, COLOR_MUTED, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
+    private fun chip(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(COLOR_PRIMARY)
+        setTypeface(typeface, Typeface.BOLD)
+        background = rounded(COLOR_SELECTED_BG, null, 999)
+        setPadding(dp(12), dp(5), dp(12), dp(5))
+        layoutParams = LinearLayout.LayoutParams(-2, -2)
     }
 
-    private fun button(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
-        textSize = 18f
-        setOnClickListener { onClick() }
+    private fun infoRow(label: String, value: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, dp(7))
+            addView(
+                text(label, 16f, COLOR_MUTED).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
+            )
+            addView(text(value, 16f, COLOR_INK, bold = true))
+        }
+
+    private fun progressBar(current: Int, total: Int): LinearLayout {
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(COLOR_TRACK, null, 999)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(10))
+        }
+        val fill = View(this).apply {
+            background = rounded(COLOR_PRIMARY, null, 999)
+            layoutParams = LinearLayout.LayoutParams(0, -1, current.toFloat())
+        }
+        val rest = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                -1,
+                (total - current).coerceAtLeast(0).toFloat(),
+            )
+        }
+        track.addView(fill)
+        track.addView(rest)
+        return track
     }
 
-    private fun labeledInput(layout: LinearLayout, label: String, value: String): EditText {
-        layout.addView(body(label))
+    private fun primaryButton(label: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 20f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = ripple(COLOR_PRIMARY, null, 16)
+            minHeight = dp(64)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(-1, dp(64))
+            setOnClickListener { onClick() }
+        }
+
+    private fun secondaryButton(label: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 17f
+            isAllCaps = false
+            setTextColor(COLOR_PRIMARY)
+            setTypeface(typeface, Typeface.BOLD)
+            background = ripple(COLOR_CARD, COLOR_BORDER, 16)
+            minHeight = dp(56)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(-1, dp(56))
+            setOnClickListener { onClick() }
+        }
+
+    private fun textButton(label: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(COLOR_MUTED)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(12), dp(8), dp(4), dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun choiceCard(choice: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            tag = choice
+            textSize = 20f
+            minHeight = dp(64)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            styleChoice(this, choice, selected = false)
+            setOnClickListener { onClick() }
+        }
+
+    private fun styleChoice(view: TextView, choice: String, selected: Boolean) {
+        view.text = if (selected) "●  $choice" else "○  $choice"
+        view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
+        view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
+        view.background = if (selected) {
+            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 16, strokeDp = 2)
+        } else {
+            rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
+        }
+    }
+
+    private fun labeledInput(
+        parent: LinearLayout,
+        label: String,
+        value: String,
+        numeric: Boolean = true,
+        last: Boolean = false,
+    ): EditText {
+        parent.addView(text(label, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
         val input = EditText(this).apply {
             setText(value)
-            textSize = 17f
+            textSize = 18f
+            setTextColor(COLOR_INK)
+            background = rounded(COLOR_BG, COLOR_BORDER, 12)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            if (numeric) {
+                inputType = InputType.TYPE_CLASS_NUMBER or
+                    InputType.TYPE_NUMBER_FLAG_DECIMAL
+            }
         }
-        layout.addView(input)
+        parent.addView(input.withBottomMargin(if (last) 0 else 16))
         return input
     }
 
@@ -456,5 +941,20 @@ class MainActivity : Activity() {
         private const val KEY_THRESHOLD_MINUTES = "threshold_minutes"
         private const val KEY_SCORE_BANDS = "score_bands"
         private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
+
+        private val COLOR_BG = Color.parseColor("#F6F9FF")
+        private val COLOR_CARD = Color.WHITE
+        private val COLOR_INK = Color.parseColor("#1F2937")
+        private val COLOR_MUTED = Color.parseColor("#6B7280")
+        private val COLOR_BORDER = Color.parseColor("#E2E8F0")
+        private val COLOR_PRIMARY = Color.parseColor("#4F46E5")
+        private val COLOR_SELECTED_BG = Color.parseColor("#EEF2FF")
+        private val COLOR_TRACK = Color.parseColor("#E0E7FF")
+        private val COLOR_RIPPLE = Color.parseColor("#334F46E5")
+        private val COLOR_SUCCESS = Color.parseColor("#15803D")
+        private val COLOR_DANGER = Color.parseColor("#DC2626")
+        private val COLOR_ACCENT_BG = Color.parseColor("#FFFBEB")
+        private val COLOR_ACCENT_BORDER = Color.parseColor("#FDE68A")
+        private val COLOR_ACCENT_INK = Color.parseColor("#92400E")
     }
 }
