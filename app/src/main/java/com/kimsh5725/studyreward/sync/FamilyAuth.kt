@@ -406,7 +406,7 @@ object FamilyAuth {
                                 val batch = db.batch()
                                 batch.update(
                                     familyRef,
-                                    mapOf(
+                                    mapOf<String, Any>(
                                         "parentUids" to parentUids,
                                         "childUids" to (childUids + childUid).distinct(),
                                     ),

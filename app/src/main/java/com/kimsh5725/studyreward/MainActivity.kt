@@ -405,7 +405,7 @@ class MainActivity : Activity() {
             FamilyAuth.isParentSignedIn(this) ->
                 "부모 로그인됨" +
                     (FamilyAuth.parentDisplayName(this)?.let { " · $it" } ?: "") +
-                    if (familyId != null) " · 가족 연결됨" else " · 가족 생성 전"
+                    (if (familyId != null) " · 가족 연결됨" else " · 가족 생성 전")
             else -> "부모 Google 로그인이 필요해요. 로그인하면 가족을 만들고 자녀 기기를 승인할 수 있어요."
         }
         accountCard.addView(text(accountStatus, 15f, COLOR_MUTED).withBottomMargin(8))
