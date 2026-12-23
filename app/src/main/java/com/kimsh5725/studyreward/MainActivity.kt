@@ -24,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
+import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.LockActivity
 import com.kimsh5725.studyreward.domain.*
 import android.widget.Switch
@@ -264,6 +265,9 @@ class MainActivity : Activity() {
             layout.addView(c)
         }
         layout.addView(primaryButton("보상·정책 설정") { showParent() }.withBottomMargin(12))
+        layout.addView(secondaryButton("잠금·권한·타임라인 (C02/P06)") {
+            startActivity(Intent(this, GuardSettingsActivity::class.java))
+        }.withBottomMargin(12))
         layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
         setContentView(screenWithBottom(layout, null))
     }

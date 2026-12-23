@@ -26,6 +26,11 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTop" />
 
+        <!-- C02 permission setup + P06 timeline (parent only). -->
+        <activity
+            android:name=".guard.GuardSettingsActivity"
+            android:exported="false" />
+
         <!-- Soft-lock watchdog (accessibility). Parent enables it in
              Settings during C02 permission setup; window-state only. -->
         <service
