@@ -18,5 +18,39 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- C05 lock screen. Internal only; the watchdog launches it. -->
+        <activity
+            android:name=".guard.LockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop" />
+
+        <!-- Soft-lock watchdog (accessibility). Parent enables it in
+             Settings during C02 permission setup; window-state only. -->
+        <service
+            android:name=".guard.LockGuardService"
+            android:exported="true"
+            android:label="풀고놀이 잠금"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Records notification taps only, for trigger estimation.
+             Arrivals are ignored: a passing notification never locks. -->
+        <service
+            android:name=".guard.GuardNotificationListener"
+            android:exported="true"
+            android:label="@string/guard_notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

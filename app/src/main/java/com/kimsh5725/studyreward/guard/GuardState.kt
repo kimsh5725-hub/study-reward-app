@@ -1,0 +1,106 @@
+package com.kimsh5725.studyreward.guard
+
+import android.content.Context
+import com.kimsh5725.studyreward.domain.GuardTrigger
+import com.kimsh5725.studyreward.domain.LockEvent
+import com.kimsh5725.studyreward.domain.LockEventType
+import com.kimsh5725.studyreward.domain.LockLogChain
+
+/**
+ * Local guard state + lock-event queue (SharedPreferences).
+ *
+ * This is the on-device half of DESIGN.md §9.10: events are hash-chained
+ * and queued here until the Firebase step uploads them to
+ * families/{familyId}/lockLogs. Allowed/expired package sets are written
+ * by the parent policy screens (P01/P03, next steps); until then they stay
+ * empty, so the watchdog only enforces the lock itself.
+ */
+object GuardState {
+    private const val PREFS = "study_reward_guard"
+    private const val KEY_LOCKED = "locked"
+    private const val KEY_ALLOWED = "allowed_packages"
+    private const val KEY_EXPIRED = "expired_packages"
+    private const val KEY_LAST_CLICK_PKG = "last_click_pkg"
+    private const val KEY_LAST_CLICK_AT = "last_click_at"
+    private const val KEY_ESCAPES = "recent_escapes"
+    private const val KEY_LOG = "lock_log"
+    private const val KEY_HEARTBEAT_AT = "heartbeat_at"
+    private const val MAX_QUEUED_EVENTS = 500
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun isLocked(context: Context): Boolean = prefs(context).getBoolean(KEY_LOCKED, false)
+
+    fun setLocked(context: Context, locked: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LOCKED, locked).apply()
+        appendEvent(
+            context,
+            if (locked) LockEventType.LOCK_ON else LockEventType.LOCK_OFF,
+        )
+    }
+
+    fun allowedPackages(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_ALLOWED, emptySet()) ?: emptySet()
+
+    fun expiredPackages(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_EXPIRED, emptySet()) ?: emptySet()
+
+    fun setAllowedPackages(context: Context, packages: Set<String>) {
+        prefs(context).edit().putStringSet(KEY_ALLOWED, packages).apply()
+    }
+
+    fun setExpiredPackages(context: Context, packages: Set<String>) {
+        prefs(context).edit().putStringSet(KEY_EXPIRED, packages).apply()
+    }
+
+    /** Recorded by the notification listener on REASON_CLICK removals. */
+    fun recordNotificationClick(context: Context, pkg: String, atMs: Long) {
+        prefs(context).edit()
+            .putString(KEY_LAST_CLICK_PKG, pkg)
+            .putLong(KEY_LAST_CLICK_AT, atMs)
+            .apply()
+    }
+
+    fun lastNotificationClick(context: Context): Pair<String?, Long> {
+        val p = prefs(context)
+        return p.getString(KEY_LAST_CLICK_PKG, null) to p.getLong(KEY_LAST_CLICK_AT, 0)
+    }
+
+    fun recentEscapes(context: Context): List<Long> =
+        (prefs(context).getString(KEY_ESCAPES, "") ?: "")
+            .split(",").mapNotNull { it.toLongOrNull() }
+
+    fun recordEscape(context: Context, atMs: Long) {
+        val kept = (recentEscapes(context) + atMs).takeLast(20)
+        prefs(context).edit().putString(KEY_ESCAPES, kept.joinToString(",")).apply()
+    }
+
+    fun heartbeat(context: Context, atMs: Long) {
+        prefs(context).edit().putLong(KEY_HEARTBEAT_AT, atMs).apply()
+    }
+
+    fun lastHeartbeatAt(context: Context): Long =
+        prefs(context).getLong(KEY_HEARTBEAT_AT, 0)
+
+    fun events(context: Context): List<LockEvent> =
+        (prefs(context).getString(KEY_LOG, "") ?: "")
+            .lines().filter { it.isNotBlank() }.mapNotNull { LockEvent.parse(it) }
+
+    fun appendEvent(
+        context: Context,
+        type: LockEventType,
+        pkg: String = "",
+        trigger: GuardTrigger = GuardTrigger.OTHER,
+        recoverMs: Long = -1,
+        atMs: Long = System.currentTimeMillis(),
+    ): LockEvent {
+        val current = events(context)
+        val event = LockLogChain.next(current.lastOrNull(), atMs, type, pkg, trigger, recoverMs)
+        val kept = (current + event).takeLast(MAX_QUEUED_EVENTS)
+        prefs(context).edit()
+            .putString(KEY_LOG, kept.joinToString("\n") { it.serialize() })
+            .apply()
+        return event
+    }
+}

@@ -3,6 +3,7 @@ package com.kimsh5725.studyreward
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -23,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
+import com.kimsh5725.studyreward.guard.LockActivity
 import com.kimsh5725.studyreward.domain.*
 import android.widget.Switch
 import com.kimsh5725.studyreward.domain.Question
@@ -239,6 +241,12 @@ class MainActivity : Activity() {
         if (previewChildId == null) {
             layout.addView(secondaryButton("부모 모드") { parentGate { showParentHome() } }.withBottomMargin(12))
         }
+        layout.addView(secondaryButton("잠금 화면 미리보기 (C05)") {
+            startActivity(
+                Intent(this, LockActivity::class.java)
+                    .putExtra(LockActivity.EXTRA_PREVIEW, true),
+            )
+        }.withBottomMargin(12))
         val start = if (questions.isEmpty()) null else primaryButton("▶  문제 풀기 시작") { startQuiz() }
         setContentView(screenWithBottom(layout, start))
     }

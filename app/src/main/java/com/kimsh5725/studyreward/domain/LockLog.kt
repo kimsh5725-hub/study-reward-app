@@ -1,0 +1,91 @@
+package com.kimsh5725.studyreward.domain
+
+import java.security.MessageDigest
+
+/**
+ * Append-only lock event log with a hash chain (DESIGN.md §9.10).
+ *
+ * Notification arrivals are deliberately not an event type: only actual
+ * foreground transitions are recorded (SCREEN_PLAN.md §6.8). The sequence
+ * number + heartbeat let the parent timeline show "확인 불가 구간" instead
+ * of silently treating a gap as normal. Server upload (families/{id}/
+ * lockLogs) comes with the Firebase step; until then events queue locally
+ * in this serialized form.
+ */
+enum class LockEventType {
+    LOCK_ON, LOCK_OFF, GUARD_ESCAPED, BLOCKED_APP,
+    SETTINGS_ATTEMPT, PERM_REVOKED, HEARTBEAT,
+}
+
+data class LockEvent(
+    val seq: Long,
+    val atMs: Long,
+    val type: LockEventType,
+    val pkg: String = "",
+    val trigger: GuardTrigger = GuardTrigger.OTHER,
+    val recoverMs: Long = -1,
+    val prevHash: String = "",
+    val hash: String = "",
+) {
+    fun serialize(): String =
+        listOf(seq, atMs, type.name, pkg, trigger.name, recoverMs, prevHash, hash)
+            .joinToString("|")
+
+    companion object {
+        fun parse(line: String): LockEvent? {
+            val p = line.split("|")
+            if (p.size != 8) return null
+            return try {
+                LockEvent(
+                    seq = p[0].toLong(), atMs = p[1].toLong(),
+                    type = LockEventType.valueOf(p[2]), pkg = p[3],
+                    trigger = GuardTrigger.valueOf(p[4]),
+                    recoverMs = p[5].toLong(), prevHash = p[6], hash = p[7],
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+}
+
+object LockLogChain {
+    fun hashOf(event: LockEvent): String {
+        val body = listOf(
+            event.seq, event.atMs, event.type.name, event.pkg,
+            event.trigger.name, event.recoverMs, event.prevHash,
+        ).joinToString("|")
+        return MessageDigest.getInstance("SHA-256").digest(body.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    /** Next event chained onto [prev] (null for the first event). */
+    fun next(
+        prev: LockEvent?,
+        atMs: Long,
+        type: LockEventType,
+        pkg: String = "",
+        trigger: GuardTrigger = GuardTrigger.OTHER,
+        recoverMs: Long = -1,
+    ): LockEvent {
+        val draft = LockEvent(
+            seq = (prev?.seq ?: 0) + 1,
+            atMs = atMs, type = type, pkg = pkg,
+            trigger = trigger, recoverMs = recoverMs,
+            prevHash = prev?.hash ?: "",
+        )
+        return draft.copy(hash = hashOf(draft))
+    }
+
+    /** False if any event was edited, removed, or reordered. */
+    fun verify(events: List<LockEvent>): Boolean {
+        var prev: LockEvent? = null
+        for (event in events) {
+            if (event.seq != (prev?.seq ?: 0) + 1) return false
+            if (event.prevHash != (prev?.hash ?: "")) return false
+            if (event.hash != hashOf(event)) return false
+            prev = event
+        }
+        return true
+    }
+}

@@ -1,0 +1,100 @@
+package com.kimsh5725.studyreward.domain
+
+/**
+ * C05 lock watchdog policy (DESIGN.md §9.10, SCREEN_PLAN.md v1.2 §6.8).
+ *
+ * Pure logic, no Android dependencies, so the notification/lock rules the
+ * user fixed on 2026-12-23 are unit-testable:
+ *  1. A notification merely arriving never locks anything.
+ *  2. While locked, only an actual foreground switch to a non-allowed app
+ *     triggers an immediate re-lock.
+ *  3. While unlocked, an expired app that actually comes to the foreground
+ *     (notification tap or auto-launch) gets a short grace countdown, then
+ *     the lock screen covers it / returns home. Leaving within the grace
+ *     period is a normal cancel and is not logged as an escape.
+ *  4. Three or more re-entries within one minute skip the grace period.
+ */
+enum class GuardTrigger { NOTIFICATION_CLICK, AUTO_LAUNCH, OTHER }
+
+enum class GuardAction { IGNORE, ALLOW, RELOCK_NOW, GRACE_THEN_RECOVER, RECOVER_NOW }
+
+data class GuardDecision(
+    val action: GuardAction,
+    val graceMs: Long = 0,
+    val trigger: GuardTrigger = GuardTrigger.OTHER,
+    /** True only when this must be recorded as GUARD_ESCAPED. */
+    val logEscaped: Boolean = false,
+)
+
+object GuardPolicy {
+    const val GRACE_MS = 2_500L
+    const val REPEAT_WINDOW_MS = 60_000L
+    const val REPEAT_LIMIT = 3
+    const val CLICK_MATCH_WINDOW_MS = 3_000L
+
+    /** Rule 1: a passing notification changes nothing. */
+    fun onNotificationReceived(): GuardDecision = GuardDecision(GuardAction.IGNORE)
+
+    /**
+     * Trigger estimation is best-effort: Android has no official API that
+     * separates a notification tap from an auto-launch. A notification
+     * removed-by-click for the same package within [CLICK_MATCH_WINDOW_MS]
+     * counts as a tap; an explicit auto-launch hint counts as auto-launch;
+     * anything else stays OTHER rather than guessing.
+     */
+    fun estimateTrigger(
+        pkg: String,
+        lastClickPkg: String?,
+        lastClickAtMs: Long,
+        nowMs: Long,
+        autoLaunchHint: Boolean = false,
+    ): GuardTrigger = when {
+        pkg == lastClickPkg && nowMs - lastClickAtMs in 0..CLICK_MATCH_WINDOW_MS ->
+            GuardTrigger.NOTIFICATION_CLICK
+        autoLaunchHint -> GuardTrigger.AUTO_LAUNCH
+        else -> GuardTrigger.OTHER
+    }
+
+    fun onForeground(
+        pkg: String,
+        ownPkg: String,
+        locked: Boolean,
+        allowedPackages: Set<String>,
+        expiredPackages: Set<String>,
+        recentEscapeAtMs: List<Long>,
+        nowMs: Long,
+        trigger: GuardTrigger = GuardTrigger.OTHER,
+    ): GuardDecision {
+        if (pkg == ownPkg) return GuardDecision(GuardAction.ALLOW, trigger = trigger)
+        if (locked) {
+            return if (pkg in allowedPackages) {
+                GuardDecision(GuardAction.ALLOW, trigger = trigger)
+            } else {
+                GuardDecision(GuardAction.RELOCK_NOW, trigger = trigger, logEscaped = true)
+            }
+        }
+        if (pkg in expiredPackages) {
+            val recent = recentEscapeAtMs.count { nowMs - it in 0 until REPEAT_WINDOW_MS }
+            // This entry is the (recent + 1)-th; the limit-th one is instant.
+            return if (recent + 1 >= REPEAT_LIMIT) {
+                GuardDecision(GuardAction.RECOVER_NOW, trigger = trigger, logEscaped = true)
+            } else {
+                GuardDecision(
+                    GuardAction.GRACE_THEN_RECOVER,
+                    graceMs = GRACE_MS,
+                    trigger = trigger,
+                    logEscaped = false, // logged only if still foreground at expiry
+                )
+            }
+        }
+        return GuardDecision(GuardAction.ALLOW, trigger = trigger)
+    }
+
+    /** Grace countdown finished: recover + log only if still in that app. */
+    fun onGraceExpired(stillForeground: Boolean, trigger: GuardTrigger): GuardDecision =
+        if (stillForeground) {
+            GuardDecision(GuardAction.RECOVER_NOW, trigger = trigger, logEscaped = true)
+        } else {
+            GuardDecision(GuardAction.IGNORE, trigger = trigger, logEscaped = false)
+        }
+}
