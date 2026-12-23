@@ -292,45 +292,118 @@ class MainActivity : Activity() {
         layout.addView(text("버전 ${AppUpdater.currentVersionName(this)}", 14f, COLOR_MUTED, center = true))
         setContentView(screenWithBottom(layout, null))
     }
+    /** Pretty PIN pad (v0.10.6): dots + in-dialog keypad, no system
+     * keyboard. onComplete returns true to dismiss, false to clear. */
+    private fun showPinPad(title: String, onComplete: (String) -> Boolean) {
+        var pin = ""
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(COLOR_BG)
+            setPadding(dp(24), dp(20), dp(24), dp(12))
+        }
+        root.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 72))
+        root.addView(text(title, 22f, COLOR_INK, bold = true, center = true))
+        root.addView(text("PIN 6자리를 눌러 주세요", 14f, COLOR_MUTED, center = true).withBottomMargin(16))
+        val dots = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+        }
+        val dotViews = (0 until 6).map {
+            View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                    leftMargin = dp(7); rightMargin = dp(7)
+                }
+            }.also { dots.addView(it) }
+        }
+        fun renderDots() {
+            dotViews.forEachIndexed { i, v ->
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (i < pin.length) COLOR_PRIMARY else COLOR_TRACK)
+                }
+            }
+        }
+        renderDots()
+        root.addView(dots.withBottomMargin(18))
+        lateinit var dialog: AlertDialog
+        fun press(key: String) {
+            when {
+                key == "⌫" -> pin = pin.dropLast(1)
+                key == "취소" -> { dialog.dismiss(); return }
+                pin.length < 6 -> pin += key
+            }
+            renderDots()
+            if (pin.length == 6) {
+                if (onComplete(pin)) dialog.dismiss()
+                else { pin = ""; renderDots() }
+            }
+        }
+        val rows = listOf(
+            listOf("1", "2", "3"), listOf("4", "5", "6"),
+            listOf("7", "8", "9"), listOf("취소", "0", "⌫"),
+        )
+        for (rowKeys in rows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            }
+            for ((index, key) in rowKeys.withIndex()) {
+                if (index > 0) row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(10), -2)
+                })
+                row.addView(TextView(this).apply {
+                    text = key
+                    textSize = if (key == "취소") 16f else 26f
+                    setTextColor(when (key) {
+                        "취소" -> COLOR_MUTED; "⌫" -> COLOR_PRIMARY_DARK; else -> COLOR_INK
+                    })
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = ripple(
+                        if (key == "취소") COLOR_BG else COLOR_CARD,
+                        if (key == "취소") null else COLOR_BORDER, 20,
+                    )
+                    elevation = dp(2).toFloat()
+                    isClickable = true
+                    layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+                    setOnClickListener { v ->
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        press(key)
+                    }
+                })
+            }
+            root.addView(row)
+        }
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.window?.setBackgroundDrawable(rounded(COLOR_BG, null, 28))
+        dialog.show()
+    }
+
     private fun parentGate(onSuccess: () -> Unit) {
         val prefs = prefs(); val saved = prefs.getString(KEY_PIN_HASH, null)
         val lockedUntil = prefs.getLong(KEY_PIN_LOCKED_UNTIL, 0)
         if (System.currentTimeMillis() < lockedUntil) {
             Toast.makeText(this, "잠시 뒤 다시 시도해 주세요.", Toast.LENGTH_LONG).show(); return
         }
-        val input = EditText(this).apply {
-            hint = if (saved == null) "새 PIN 6자리" else "PIN 6자리"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            filters = arrayOf(InputFilter.LengthFilter(6))
-            gravity = Gravity.CENTER; textSize = 24f
-        }
-        AlertDialog.Builder(this)
-            .setTitle(if (saved == null) "부모 PIN 설정" else "부모님 확인이 필요해요")
-            .setMessage(if (saved == null) "부모 모드와 테스트 모드 설정은 이 PIN 뒤에서만 열려요." else "6자리 PIN을 입력해 주세요.")
-            .setView(input)
-            .setPositiveButton("확인") { _, _ ->
-                val pin = input.text.toString().trim()
-                if (!ParentPin.isValidFormat(pin)) {                    Toast.makeText(this, "PIN은 숫자 6자리예요.", Toast.LENGTH_LONG).show(); return@setPositiveButton
-                }
-                if (saved == null) {
-                    val salt = System.currentTimeMillis().toString()
-                    prefs.edit().putString(KEY_PIN_SALT, salt)
-                        .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
-                    onSuccess()
+        showPinPad(if (saved == null) "부모 PIN 설정" else "부모님 확인이 필요해요") { pin ->
+            if (saved == null) {
+                val salt = System.currentTimeMillis().toString()
+                prefs.edit().putString(KEY_PIN_SALT, salt)
+                    .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
+                onSuccess(); true
+            } else {
+                val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
+                if (ParentPin.hash(pin, salt) == saved) {
+                    prefs.edit().putInt(KEY_PIN_FAILS, 0).apply(); onSuccess(); true
                 } else {
-                    val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
-                    if (ParentPin.hash(pin, salt) == saved) {
-                        prefs.edit().putInt(KEY_PIN_FAILS, 0).apply(); onSuccess()
-                    } else {
-                        val fails = prefs.getInt(KEY_PIN_FAILS, 0) + 1
-                        val e = prefs.edit().putInt(KEY_PIN_FAILS, fails)
-                        if (fails >= 5) e.putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + 30_000)
-                        e.apply()
-                        Toast.makeText(this, "PIN이 맞지 않아요 ($fails/5)", Toast.LENGTH_LONG).show()
-                    }
+                    val fails = prefs.getInt(KEY_PIN_FAILS, 0) + 1
+                    val e = prefs.edit().putInt(KEY_PIN_FAILS, fails)
+                    if (fails >= 5) e.putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + 30_000)
+                    e.apply()
+                    Toast.makeText(this, "PIN이 맞지 않아요 ($fails/5)", Toast.LENGTH_LONG).show()
+                    false
                 }
             }
-            .setNegativeButton("취소", null).show()
+        }
     }
     private fun showProfileSelect() {
         screen = Screen.PROFILE_SELECT
@@ -400,7 +473,6 @@ class MainActivity : Activity() {
         if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
             gauge.addView(infoRow("내일 기본시간에서 빠질 시간", TimePools.format(walletChild!!.carryoverPenaltySec)))
         }
-        gauge.addView(text("보너스 시간은 부모님께 받은 시간, 문제를 풀어 받은 시간, 랜덤으로 받은 시간을 합친 거예요.", 14f, COLOR_MUTED))
         val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
         if (carryConfig != null && carryConfig.enabled) {
             val todayPoolMin = (breakdown.baseSec + breakdown.bonusSec) / 60
@@ -641,22 +713,23 @@ class MainActivity : Activity() {
         val snap = UsageMeter.snapshot(this)
         val ledger = snap.ledger
 
+        val dateText = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(Date())
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val dateText = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(Date())
-        header.addView(
-            text("안녕하세요, ${family.parentName}님\n$dateText", 22f, COLOR_INK, bold = true)
-                .apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
-        )
-        header.addView(
-            text("v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
-                .apply { setPadding(0, 0, dp(8), 0) },
-        )
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        titleBox.addView(text("안녕하세요, ${family.parentName}님", 21f, COLOR_INK, bold = true)
+            .apply { maxLines = 1 })
+        titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
+            .apply { maxLines = 1 })
+        header.addView(titleBox)
         header.addView(
             compactButton("⚙️ 공통 설정") { showCommonSettings() }.apply {
-                layoutParams = LinearLayout.LayoutParams(-2, dp(40))
+                layoutParams = LinearLayout.LayoutParams(dp(112), dp(40))
             },
         )
         layout.addView(header.withBottomMargin(14))
@@ -712,21 +785,38 @@ class MainActivity : Activity() {
             layout.addView(pagerRow.withBottomMargin(10))
         }
 
-        val cardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        var downX = 0f
-        cardBox.setOnTouchListener { _, event ->
-            when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN -> downX = event.x
-                android.view.MotionEvent.ACTION_UP -> {
+        // Swipe container: children consume touches, so intercept a
+        // clear horizontal drag before they see it (v0.10.6 fix).
+        val cardBox = object : LinearLayout(this) {
+            private var downX = 0f
+            private var downY = 0f
+            override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = event.x; downY = event.y
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (family.children.size > 1 &&
+                            kotlin.math.abs(dx) > dp(28) &&
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f
+                        ) return true
+                    }
+                }
+                return super.onInterceptTouchEvent(event)
+            }
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                if (event.action == android.view.MotionEvent.ACTION_UP) {
                     val dx = event.x - downX
                     if (family.children.size > 1 && kotlin.math.abs(dx) > dp(48)) {
                         move(if (dx < 0) 1 else -1)
-                        return@setOnTouchListener true
+                        return true
                     }
                 }
+                return true
             }
-            false
-        }
+        }.apply { orientation = LinearLayout.VERTICAL }
 
         // Box 1: child info + remaining time + heartbeat.
         val device = family.deviceProfileFor(managed.id)
@@ -1256,30 +1346,14 @@ class MainActivity : Activity() {
     }
 
     private fun changePinDialog() {
-        val input = EditText(this).apply {
-            hint = "새 PIN 6자리"
-            inputType = InputType.TYPE_CLASS_NUMBER or
-                InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            filters = arrayOf(InputFilter.LengthFilter(6))
-            gravity = Gravity.CENTER; textSize = 24f
+        showPinPad("새 부모 PIN") { pin ->
+            val salt = System.currentTimeMillis().toString()
+            prefs().edit().putString(KEY_PIN_SALT, salt)
+                .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt))
+                .putInt(KEY_PIN_FAILS, 0).apply()
+            Toast.makeText(this, "PIN을 바꿨어요.", Toast.LENGTH_SHORT).show()
+            true
         }
-        AlertDialog.Builder(this)
-            .setTitle("부모 PIN 변경")
-            .setMessage("새 6자리 PIN을 입력해 주세요.")
-            .setView(input)
-            .setPositiveButton("변경") { _, _ ->
-                val pin = input.text.toString().trim()
-                if (!ParentPin.isValidFormat(pin)) {
-                    Toast.makeText(this, "PIN은 숫자 6자리예요.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                val salt = System.currentTimeMillis().toString()
-                prefs().edit().putString(KEY_PIN_SALT, salt)
-                    .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt))
-                    .putInt(KEY_PIN_FAILS, 0).apply()
-                Toast.makeText(this, "PIN을 바꿨어요.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("취소", null).show()
     }
 
     /** Child device: mint a pairing code and poll for parent approval. */
@@ -2280,22 +2354,7 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout(); testBanner(layout)
-        layout.addView(text("${child.name} 정책 (P04)", 26f, COLOR_INK, bold = true))
-        layout.addView(
-            text(
-                "부모 누구나 수정할 수 있어요 · 정책 v${state.policyVersion} · " +
-                    "기본 시간은 매일 06:00에 새로 채워지고 다음 날로 넘어가지 않아요.",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(16),
-        )
-        val banner = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
-        banner.addView(
-            text(
-                "보너스 시간은 앱 제한 없이 자유롭게 써요. 앱별 최대 시간은 오늘 기본 시간에만 적용돼요.",
-                15f, COLOR_ACCENT_INK, bold = true,
-            ),
-        )
-        layout.addView(banner)
+        layout.addView(text("${child.name} 정책", 26f, COLOR_INK, bold = true).withBottomMargin(14))
         layout.addView(sectionLabel("요일별 기본 시간 (분)"))
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
         val form = card()
@@ -2310,14 +2369,6 @@ class MainActivity : Activity() {
         layout.addView(form)
         layout.addView(sectionLabel("지난번 남은 시간 이월 (매일 06:00 정산)"))
         val carryCard = card()
-        carryCard.addView(
-            text(
-                "오늘 문제를 끝까지 풀면, 남은 시간(기본+보너스)의 비율만큼이 " +
-                    "지난번 남은 시간으로 넘어가요. 못 풀면 오늘 시간은 사라지고 " +
-                    "지난번 남은 시간은 그대로예요.",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(8),
-        )
         val carrySwitch = Switch(this).apply {
             text = "이월 사용"; textSize = 17f
             isChecked = child.carryoverConfig.enabled
@@ -2399,15 +2450,6 @@ class MainActivity : Activity() {
         )
         header.addView(textButton("처음으로") { showHome() })
         layout.addView(header.withBottomMargin(8))
-        layout.addView(
-            text(
-                "보상 방식은 네 가지 중 하나만 선택해 사용해요. " +
-                    "변경은 다음 채점부터 적용돼요.",
-                15f,
-                COLOR_MUTED,
-            ).apply { setLineSpacing(0f, 1.35f) }.withBottomMargin(20),
-        )
-
         layout.addView(sectionLabel("보상 방식"))
         val modeCard = card()
         val modeGroup = RadioGroup(this)
@@ -2469,10 +2511,6 @@ class MainActivity : Activity() {
 
         layout.addView(sectionLabel("100점 스페셜 보너스 · 용돈"))
         val bonusCard = card()
-        bonusCard.addView(text(
-            "첫 시도에 전부 맞히면(다시 풀기 제외) 스페셜 보너스를 줘요. 꼼꼼히 검산하게 하는 장치예요.",
-            15f, COLOR_MUTED,
-        ).withBottomMargin(8))
         val perfectSwitch = Switch(this).apply {
             text = "100점 스페셜 보너스 사용"; textSize = 16f
             isChecked = prefs.getBoolean(KEY_PERFECT_ENABLED, true)
@@ -2892,7 +2930,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_PRIMARY, COLOR_PRIMARY_DARK, 999)
+            background = ripple(COLOR_PRIMARY, null, 18)
             minHeight = dp(52)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(-1, dp(52))
@@ -2906,7 +2944,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(COLOR_PRIMARY)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_CARD, COLOR_BORDER, 999)
+            background = ripple(COLOR_SELECTED_BG, null, 18)
             minHeight = dp(44)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(-1, dp(44))
@@ -2922,9 +2960,12 @@ class MainActivity : Activity() {
         text = label
         textSize = 13f
         isAllCaps = false
-        setTextColor(COLOR_PRIMARY)
+        setTextColor(COLOR_PRIMARY_DARK)
         setTypeface(typeface, Typeface.BOLD)
-        background = ripple(COLOR_CARD, COLOR_BORDER, 999)
+        background = ripple(COLOR_SELECTED_BG, null, 14)
+        minWidth = 0; minimumWidth = 0
+        setPadding(dp(8), 0, dp(8), 0)
+        maxLines = 1
         minHeight = dp(heightDp)
         stateListAnimator = null
         layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp))
@@ -2998,22 +3039,64 @@ class MainActivity : Activity() {
         presets: List<Int>, step: Int = 5, min: Int = 0, max: Int = 600,
         suffix: String = "", allowOff: Boolean = false, last: Boolean = false,
     ): EditText {
-        val input = labeledInput(parent, label, value, last = true)
+        // One row: label | - | value | +  (v0.10.6), presets below as
+        // small chips with the current value filled.
+        val input = EditText(this).apply {
+            setText(value); textSize = 16f; setTextColor(COLOR_INK)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(COLOR_BG, COLOR_BORDER, 12)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            inputType = InputType.TYPE_CLASS_NUMBER
+            layoutParams = LinearLayout.LayoutParams(dp(72), dp(42))
+        }
         fun setVal(v: Int?) { input.setText(v?.coerceIn(min, max)?.toString() ?: "") }
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        if (allowOff) chips.addView(compactButton("끔") { setVal(null) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
-        for (p in presets) chips.addView(compactButton("$p$suffix") { setVal(p) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
-        parent.addView(chips.withBottomMargin(4))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(compactButton("-$step") {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(text(label, 15f, COLOR_INK, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        row.addView(compactButton("−", heightDp = 42) {
             setVal((input.text.toString().toIntOrNull() ?: min) - step)
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
-        row.addView(compactButton("+$step") {
+        }.apply { layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)) })
+        row.addView(input)
+        row.addView(compactButton("+", heightDp = 42) {
             setVal((input.text.toString().toIntOrNull() ?: min) + step)
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
-        parent.addView(row.withBottomMargin(if (last) 0 else 10))
+        }.apply { layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)) })
+        if (suffix.isNotEmpty()) row.addView(text(suffix, 13f, COLOR_MUTED).apply {
+            setPadding(dp(4), 0, 0, 0)
+        })
+        parent.addView(row.withBottomMargin(6))
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chipViews = mutableListOf<Pair<Int?, Button>>()
+        fun renderChips() {
+            val cur = input.text.toString().toIntOrNull()
+            for ((v, btn) in chipViews) {
+                val selected = v == cur
+                btn.background = ripple(
+                    if (selected) COLOR_PRIMARY else COLOR_BG,
+                    if (selected) null else COLOR_BORDER, 999,
+                )
+                btn.setTextColor(if (selected) Color.WHITE else COLOR_MUTED)
+            }
+        }
+        fun addChip(v: Int?, labelText: String) {
+            val btn = compactButton(labelText, heightDp = 34) { setVal(v) }
+            btn.layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                if (chipViews.isNotEmpty()) leftMargin = dp(6)
+            }
+            chipViews.add(v to btn); chips.addView(btn)
+        }
+        if (allowOff) addChip(null, "끔")
+        for (preset in presets) addChip(preset, "$preset$suffix")
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) = renderChips()
+            override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+            override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+        })
+        renderChips()
+        parent.addView(chips.withBottomMargin(if (last) 4 else 14))
         return input
     }
 
