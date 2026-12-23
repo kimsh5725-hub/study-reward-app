@@ -117,6 +117,7 @@ jobs:
           cp "$APK_SRC" "$APK_NAME"
           gh release create "$TAG" "$APK_NAME" \
             --repo "$GITHUB_REPOSITORY" \
+            --target "${{ github.sha }}" \
             --title "풀고놀이 $TAG" \
             --notes "풀고놀이 $TAG 서명 릴리즈 APK"
           echo "릴리즈 생성 완료: $TAG"
