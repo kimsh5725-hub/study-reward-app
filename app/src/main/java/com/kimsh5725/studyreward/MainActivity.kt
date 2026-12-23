@@ -512,7 +512,8 @@ class MainActivity : Activity() {
         )
         if (!adminActive) {
             adminCard.addView(primaryButton("삭제 방지 켜기") {
-                startActivity(                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                startActivity(
+                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                         .putExtra(
                             DevicePolicyManager.EXTRA_DEVICE_ADMIN,
                             StudyDeviceAdminReceiver.component(this),
@@ -1011,7 +1012,8 @@ class MainActivity : Activity() {
                 if (result.score >= 70) R.drawable.mascot_happy else R.drawable.mascot_retry,
                 COLOR_PINK_BG,
                 sizeDp = 132,
-            ),        )
+            ),
+        )
         layout.addView(
             text(encouragement, 24f, COLOR_INK, bold = true, center = true)
                 .withBottomMargin(16),
@@ -1510,7 +1512,8 @@ class MainActivity : Activity() {
                 15f,
                 COLOR_MUTED,
             ).withBottomMargin(12),
-        )        val sourceList = LinearLayout(this).apply {
+        )
+        val sourceList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }

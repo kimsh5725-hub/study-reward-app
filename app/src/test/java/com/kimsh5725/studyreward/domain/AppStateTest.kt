@@ -2,15 +2,18 @@ package com.kimsh5725.studyreward.domain
 import org.junit.Assert.*
 import org.junit.Test
 class AppStateTest{
- @Test fun gaugeIncludesDeviceCommonPool(){
+ @Test fun childTotalExcludesDeviceOpenPool(){
   val child=SampleFamily.children[0];val tablet=SampleFamily.devices[1]
-  assertEquals(65*60,TimePools.totalRemainingSec(child,tablet)) //25+10+30
+  assertEquals(35*60,TimePools.totalRemainingSec(child,tablet)) //25+10, device 30 separate
+  assertEquals(30*60,TimePools.deviceOpenRemainingSec(tablet))
+  assertEquals(65*60,TimePools.usableRemainingSec(child,tablet))
  }
- @Test fun personalDeviceCommonPoolOnlyWhenAutoDraw(){
+ @Test fun personalDeviceOpenOnlyWhenAutoDraw(){
   val child=SampleFamily.children[0]
   val off=DeviceProfile("d","폰","phone",listOf(child.id),30*60,false)
   assertEquals(35*60,TimePools.totalRemainingSec(child,off))
-  assertEquals(65*60,TimePools.totalRemainingSec(child,off.copy(bonusAutoDrawForPersonal=true)))
+  assertEquals(35*60,TimePools.usableRemainingSec(child,off))
+  assertEquals(65*60,TimePools.usableRemainingSec(child,off.copy(bonusAutoDrawForPersonal=true)))
  }
  @Test fun pinHashAndFormat(){
   assertTrue(ParentPin.isValidFormat("123456"));assertFalse(ParentPin.isValidFormat("12345"))

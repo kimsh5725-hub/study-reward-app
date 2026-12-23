@@ -6,12 +6,17 @@ data class DeviceProfile(val id:String,val name:String,val deviceType:String,val
  val isShared get()=childIds.size>=2
 }
 object TimePools{
- // Gauge total = every pool usable here, incl. device-common (user decision 2026-12-23).
- fun totalRemainingSec(child:ChildProfile,device:DeviceProfile):Int{
-  var total=child.baseRemainingSec+child.childWideBonusSec+child.childDeviceBonusSec
-  if(device.isShared||device.bonusAutoDrawForPersonal) total+=device.bonusRemainingSec
-  return total.coerceAtLeast(0)
- }
+ // Child's own time: base + unified bonus. Device temporary-open time
+ // only opens that device and is never part of the child's total
+ // (user decision 2026-12-23, superseding the gauge-includes-device rule).
+ fun personalRemainingSec(child:ChildProfile):Int=
+  (child.baseRemainingSec+child.childWideBonusSec+child.childDeviceBonusSec).coerceAtLeast(0)
+ fun deviceOpenRemainingSec(device:DeviceProfile):Int=
+  if(device.isShared||device.bonusAutoDrawForPersonal)device.bonusRemainingSec.coerceAtLeast(0) else 0
+ // Unlock/route decisions may use personal + device-open.
+ fun usableRemainingSec(child:ChildProfile,device:DeviceProfile):Int=
+  personalRemainingSec(child)+deviceOpenRemainingSec(device)
+ fun totalRemainingSec(child:ChildProfile,device:DeviceProfile):Int=personalRemainingSec(child)
  fun format(sec:Int):String{val m=sec/60;return if(m>=60)"${m/60}시간 ${m%60}분" else "${m}분"}
 }
 object SampleFamily{
@@ -35,6 +40,6 @@ object Router{
   if(parentSession)return if(hasFamily)Route.P02 else Route.S01
   if(device==null||child==null)return Route.S01
   if(device.isShared)return Route.C00
-  return if(TimePools.totalRemainingSec(child,device)>0)Route.C01 else Route.C05
+  return if(TimePools.usableRemainingSec(child,device)>0)Route.C01 else Route.C05
  }
 }
