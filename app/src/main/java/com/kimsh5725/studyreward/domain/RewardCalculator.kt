@@ -7,15 +7,17 @@ import kotlin.math.roundToInt
  * lets unit tests pin the rules before any backend wiring exists.
  *
  * Reward rules are parent-configured (2026-12-23). The parent selects
- * exactly ONE of four modes:
+ * exactly ONE of three modes:
  *  - [RewardMode.PER_POINT]: score-proportional minutes
  *    (e.g. 1 point = 2 min)
  *  - [RewardMode.THRESHOLD]: a fixed reward once the score reaches a
  *    threshold (e.g. 70+ points earns 60 min, below earns nothing)
  *  - [RewardMode.SCORE_BANDS]: minutes by score band
  *    (e.g. 90+ earns 60 min, 70+ earns 30 min)
- *  - [RewardMode.MIXED_LONGEST]: the longest of the three rules above
- *    (never their sum)
+ *
+ * The former mixed-longest mode was removed 2026-12-24 (user): the
+ * parent picks one rule only. A saved MIXED_LONGEST value no longer
+ * parses and callers fall back to PER_POINT.
  */
 object RewardCalculator {
 
@@ -29,8 +31,6 @@ object RewardCalculator {
         /** Minutes of the highest score band reached, otherwise 0. */
         SCORE_BANDS,
 
-        /** Longest of per-point / threshold / score-band results. */
-        MIXED_LONGEST,
     }
 
     /** One score band: at/above [minScore], earns [minutes]. */
@@ -54,7 +54,7 @@ object RewardCalculator {
      * @param minutesPerPoint per-point reward (PER_POINT mode)
      * @param thresholdScore minimum score for the reward (THRESHOLD mode)
      * @param thresholdMinutes minutes earned at/above the threshold
-     * @param scoreBands score bands (SCORE_BANDS / MIXED_LONGEST modes)
+     * @param scoreBands score bands (SCORE_BANDS mode)
      * @param capMinutes per-attempt cap; null means no cap
      */
     fun earnedMinutesForScore(
@@ -101,7 +101,6 @@ object RewardCalculator {
             RewardMode.PER_POINT -> perPoint
             RewardMode.THRESHOLD -> threshold
             RewardMode.SCORE_BANDS -> banded
-            RewardMode.MIXED_LONGEST -> maxOf(perPoint, threshold, banded)
         }
         return if (capMinutes == null) raw else minOf(raw, capMinutes)
     }

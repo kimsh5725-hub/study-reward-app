@@ -32,15 +32,11 @@ class ParentRewardSettingsTest {
     }
 
     @Test
-    fun parentCanSwitchAmongAllFourModes() {
+    fun parentCanSwitchAmongAllThreeModes() {
         // Bands: 70 -> 30, 90 -> 90.
         val banded = settings.withMode(RewardCalculator.RewardMode.SCORE_BANDS)
         assertEquals(30, banded.earnedMinutes(score = 70))
         assertEquals(90, banded.earnedMinutes(score = 90))
-        // Mixed-longest at 90: per-point 45, threshold 60, band 90 -> 90.
-        val mixed = settings.withMode(RewardCalculator.RewardMode.MIXED_LONGEST)
-        assertEquals(90, mixed.earnedMinutes(score = 90))
-        assertEquals(60, mixed.earnedMinutes(score = 70))
     }
 
     @Test

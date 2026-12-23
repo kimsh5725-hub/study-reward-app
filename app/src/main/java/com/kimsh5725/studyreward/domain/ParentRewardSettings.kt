@@ -4,7 +4,7 @@ package com.kimsh5725.studyreward.domain
  * Reward settings owned by the parent (2026-12-23).
  *
  * Which reward mode applies is itself a parent-mode setting: the parent
- * picks exactly one of the four modes (per-point, threshold, score
+ * picks exactly one of the three modes (per-point, threshold, score
  * bands, mixed-longest) and can switch at any time.
  * The app never hard-codes the mode, and the child cannot change it
  * (enforced by only exposing this from parent mode).

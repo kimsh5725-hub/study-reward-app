@@ -3801,31 +3801,40 @@ class MainActivity : Activity() {
             sectionLabelWithHelp(
                 "보상 방식", "보상 방식",
                 "① 점수 비례: 점수만큼 시간. ② 최소 점수: 기준을 넘기면 정해진 시간. " +
-                    "③ 구간별: 점수 구간마다 다른 시간. ④ 혼합: ①②③ 중 가장 긴 시간.\n\n" +
+                    "③ 구간별: 점수 구간마다 다른 시간. 하나만 골라요.\n\n" +
                     "예시: 1점당 1분이면 80점에 80분이에요.",
             ),
         )
         val modeCard = card()
         val modeGroup = RadioGroup(this)
+        // One rule only (user 2026-12-24): the mixed mode is gone, and
+        // a saved MIXED_LONGEST falls back to ①. Checking goes through
+        // RadioGroup.check after all buttons exist -- setting
+        // isChecked on buttons before they join the group left two
+        // buttons lit at once (screenshot 2026-12-24).
         val modes = listOf(
             RewardCalculator.RewardMode.PER_POINT to "① 점수 비례 시간 (1점당 몇 분)",
             RewardCalculator.RewardMode.THRESHOLD to "② 최소 점수 시간 (기준 이상이면 정해진 시간)",
             RewardCalculator.RewardMode.SCORE_BANDS to "③ 점수 구간별 시간",
-            RewardCalculator.RewardMode.MIXED_LONGEST to "④ 혼합 (①②③ 중 가장 긴 시간)",
         )
         val savedMode = prefs.getString(KEY_MODE, RewardCalculator.RewardMode.PER_POINT.name)
+            ?.takeIf { name -> modes.any { it.first.name == name } }
+            ?: RewardCalculator.RewardMode.PER_POINT.name
+        var selectedRadioId = -1
         for ((mode, label) in modes) {
             val radio = RadioButton(this).apply {
+                id = View.generateViewId()
                 text = label
                 textSize = 16f
                 setTextColor(COLOR_INK)
                 tag = mode.name
-                isChecked = mode.name == savedMode
                 minHeight = dp(52)
                 setPadding(dp(8), dp(10), dp(8), dp(10))
             }
+            if (mode.name == savedMode) selectedRadioId = radio.id
             modeGroup.addView(radio)
         }
+        if (selectedRadioId >= 0) modeGroup.check(selectedRadioId)
         modeCard.addView(modeGroup)
         layout.addView(modeCard)
 
@@ -3837,25 +3846,63 @@ class MainActivity : Activity() {
             ),
         )
         val valuesCard = card()
+        // Only the selected mode's inputs show (user 2026-12-24);
+        // each mode's inputs live in their own box so they toggle as
+        // one. The per-attempt cap and question count below are
+        // common to every mode and stay visible.
+        fun modeBox(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val perPointBox = modeBox()
+        val thresholdBox = modeBox()
+        val bandsBox = modeBox()
+        valuesCard.addView(perPointBox)
+        valuesCard.addView(thresholdBox)
+        valuesCard.addView(bandsBox)
         val minutesPerPoint = labeledInput(
-            valuesCard,
+            perPointBox,
             "1점당 분 (예: 1)",
             prefs.getString(KEY_MINUTES_PER_POINT, "") ?: "",
         )
         val thresholdScore = presetStepperInput(
-            valuesCard, "기준 점수", prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "",
+            thresholdBox, "기준 점수", prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "",
             presets = listOf(60, 70, 80, 90), step = 5, max = 100,
         )
         val thresholdMinutes = presetStepperInput(
-            valuesCard, "기준 도달 시 분", prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "",
-            presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
+            thresholdBox, "기준 도달 시 분", prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "",
+            presets = listOf(10, 20, 30, 60), step = 5, suffix = "분", last = true,
         )
         val scoreBands = labeledInput(
-            valuesCard,
+            bandsBox,
             "구간 표 (예: 90:60,70:30)",
             prefs.getString(KEY_SCORE_BANDS, "") ?: "",
             numeric = false,
         )
+        fun renderModeInputs() {
+            val checked = modeGroup.findViewById<RadioButton>(
+                modeGroup.checkedRadioButtonId,
+            )?.tag as? String
+            perPointBox.visibility =
+                if (checked == RewardCalculator.RewardMode.PER_POINT.name) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
+            thresholdBox.visibility =
+                if (checked == RewardCalculator.RewardMode.THRESHOLD.name) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
+            bandsBox.visibility =
+                if (checked == RewardCalculator.RewardMode.SCORE_BANDS.name) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
+        }
+        modeGroup.setOnCheckedChangeListener { _, _ -> renderModeInputs() }
+        renderModeInputs()
         val capMinutes = presetStepperInput(
             valuesCard, "1회 최대 분 (비우면 제한 없음)",
             prefs.getString(KEY_CAP_MINUTES, "") ?: "",

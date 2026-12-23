@@ -83,46 +83,6 @@ class RewardCalculatorTest {
     }
 
     @Test
-    fun mixedLongestPicksLongestNotSum() {
-        // 80 points: per-point 40, threshold 45, band 30 -> longest 45.
-        assertEquals(
-            45,
-            RewardCalculator.earnedMinutesForScore(
-                score = 80,
-                mode = RewardCalculator.RewardMode.MIXED_LONGEST,
-                minutesPerPoint = 0.5,
-                thresholdScore = 70,
-                thresholdMinutes = 45,
-                scoreBands = bands,
-            ),
-        )
-        // 95 points: per-point 47.5->48, threshold 45, band 60 -> 60.
-        assertEquals(
-            60,
-            RewardCalculator.earnedMinutesForScore(
-                score = 95,
-                mode = RewardCalculator.RewardMode.MIXED_LONGEST,
-                minutesPerPoint = 0.5,
-                thresholdScore = 70,
-                thresholdMinutes = 45,
-                scoreBands = bands,
-            ),
-        )
-        // Below every rule except per-point: only per-point counts.
-        assertEquals(
-            30,
-            RewardCalculator.earnedMinutesForScore(
-                score = 60,
-                mode = RewardCalculator.RewardMode.MIXED_LONGEST,
-                minutesPerPoint = 0.5,
-                thresholdScore = 70,
-                thresholdMinutes = 45,
-                scoreBands = bands,
-            ),
-        )
-    }
-
-    @Test
     fun capLimitsEarning() {
         assertEquals(
             90,
