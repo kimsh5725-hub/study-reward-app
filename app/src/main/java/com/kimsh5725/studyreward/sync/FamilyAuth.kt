@@ -357,6 +357,61 @@ object FamilyAuth {
         }
     }
 
+    /**
+     * Backward compatibility (2026-12-23): an older parent build
+     * approves without the childProfiles payload, but it has always
+     * written families/{familyId}/children/{childId}. A new child
+     * build reads the profile from there instead of ending up with
+     * no profile. New fields are only ever added; old builds ignore
+     * them and keep using childIds.
+     */
+    private fun fetchProfiles(
+        familyId: String,
+        childIds: List<String>,
+        onDone: (List<PairedProfile>) -> Unit,
+    ) {
+        if (childIds.isEmpty()) {
+            onDone(emptyList())
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val found = mutableListOf<PairedProfile>()
+        fun next(index: Int) {
+            if (index >= childIds.size) {
+                onDone(found)
+                return
+            }
+            val childId = childIds[index]
+            db.collection("families").document(familyId)
+                .collection("children").document(childId).get()
+                .addOnSuccessListener { doc ->
+                    val name = doc.getString("name")
+                    if (!name.isNullOrBlank()) {
+                        @Suppress("UNCHECKED_CAST")
+                        val base = (doc.get("baseMinutesByWeekday") as? List<Number>)
+                            ?.map { it.toInt().coerceIn(0, 600) }
+                            ?.takeIf { it.size == 7 }
+                            ?: listOf(20, 20, 20, 20, 30, 60, 60)
+                        found.add(
+                            PairedProfile(
+                                id = childId,
+                                name = name,
+                                grade = (doc.getLong("grade") ?: 1L)
+                                    .toInt().coerceIn(1, 6),
+                                level = (doc.getLong("level") ?: 1L)
+                                    .toInt().coerceIn(1, 5),
+                                colorName = doc.getString("colorName") ?: "coral",
+                                baseMinutesByWeekday = base,
+                            ),
+                        )
+                    }
+                    next(index + 1)
+                }
+                .addOnFailureListener { next(index + 1) }
+        }
+        next(0)
+    }
+
     /** Child device: has the parent approved our pending code yet? */
     fun checkPairing(context: Context, onDone: (PairingStatus) -> Unit) {
         val code = pendingPairingCode(context)
@@ -419,15 +474,24 @@ object FamilyAuth {
                                 )
                                 .remove(KEY_PAIRING_CODE)
                                 .apply()
-                            onDone(
-                                PairingStatus(
-                                    true,
-                                    "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
-                                    childIds = childIds,
-                                    deviceId = deviceId,
-                                    profiles = profiles,
-                                ),
-                            )
+                            fun finish(resolved: List<PairedProfile>) {
+                                onDone(
+                                    PairingStatus(
+                                        true,
+                                        "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
+                                        childIds = childIds,
+                                        deviceId = deviceId,
+                                        profiles = resolved,
+                                    ),
+                                )
+                            }
+                            if (profiles.isNotEmpty()) {
+                                finish(profiles)
+                            } else {
+                                // Older parent build: no payload, read
+                                // the children docs it already wrote.
+                                fetchProfiles(familyId, childIds) { finish(it) }
+                            }
                         }
                     }
                     (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->

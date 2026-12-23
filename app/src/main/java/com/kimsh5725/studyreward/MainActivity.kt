@@ -406,13 +406,31 @@ class MainActivity : Activity() {
     }
 
     /** Untouched sample state (nothing saved yet) starts onboarding
-     * from a truly empty family, so no sample child survives. */
-    private fun onboardingBaseState(): FamilyAdminState =
+     * from a truly empty family, so no sample child survives. A
+     * child-side profile that was never pairing-approved (older
+     * versions created one on the child device) is likewise dropped
+     * instead of leaking into the parent's first family: a profile
+     * exists only once pairing approval creates/selects it, or the
+     * parent adds a child after family registration. Established
+     * installs (paired device or family link) keep their children. */
+    private fun onboardingBaseState(): FamilyAdminState {
         if (prefs().getString(KEY_FAMILY_ADMIN, null) == null) {
-            FamilyAdminState()
-        } else {
-            familyAdmin()
+            return FamilyAdminState()
         }
+        val state = familyAdmin()
+        val established = FamilyAuth.pairedDeviceId(this) != null ||
+            FirebaseSync.familyId(this) != null
+        if (established) return state
+        val orphanChildSide = childProfileRegistered() ||
+            prefs().getString(KEY_ONBOARDING_CHILD_ID, null) != null
+        val sampleOnly = state.children.isNotEmpty() &&
+            state.children.all { it.id == "child-1" || it.id == "child-2" }
+        return if (orphanChildSide || sampleOnly) {
+            state.copy(children = emptyList(), devices = emptyList())
+        } else {
+            state
+        }
+    }
 
     /**
      * Child onboarding: pairing request first, always. There is no
@@ -1395,13 +1413,15 @@ class MainActivity : Activity() {
                 text("아직 등록된 자녀가 없어요", 18f, COLOR_INK, bold = true, center = true)
                     .withBottomMargin(12),
             )
+            // Child first (user rule 2026-12-23): no pairing a child
+            // device before a child exists to pair it to.
             empty.addView(
-                primaryButton("📱 자녀 기기 페어링하기") {
-                    afterParentDialog = { showParentHome() }
-                    approvePairingDialog()
-                }.withBottomMargin(8),
+                text(
+                    "먼저 아이를 추가해 주세요. 자녀가 있어야 기기를 페어링할 수 있어요.",
+                    14f, COLOR_MUTED, center = true,
+                ).withBottomMargin(12),
             )
-            empty.addView(secondaryButton("+ 아이 추가") { childEditDialog(null) })
+            empty.addView(primaryButton("+ 아이 추가") { childEditDialog(null) })
             layout.addView(empty)
             setContentView(screenWithBottom(layout, null))
             return
@@ -1929,8 +1949,16 @@ class MainActivity : Activity() {
                 }.withBottomMargin(8))
             }
             accountCard.addView(primaryButton("📱 자녀 기기 페어링") {
-                afterParentDialog = { showCommonSettings() }
-                approvePairingDialog()
+                if (familyAdmin().children.isEmpty()) {
+                    Toast.makeText(
+                        this, "먼저 아이를 추가해 주세요. 자녀가 있어야 기기를 페어링할 수 있어요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    childEditDialog(null)
+                } else {
+                    afterParentDialog = { showCommonSettings() }
+                    approvePairingDialog()
+                }
             }.withBottomMargin(8))
             accountCard.addView(secondaryButton("로그아웃") {
                 FamilyAuth.signOutParent(this) { result ->
