@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.text.InputFilter
@@ -31,6 +32,7 @@ import com.kimsh5725.studyreward.data.ProblemPackLoader
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
+import com.kimsh5725.studyreward.guard.RemainingTimeNotification
 import com.kimsh5725.studyreward.guard.StudyDeviceAdminReceiver
 import com.kimsh5725.studyreward.guard.UsageMeter
 import com.kimsh5725.studyreward.domain.*
@@ -278,6 +280,7 @@ class MainActivity : Activity() {
         layout.addView(bar)
     }
     private fun showRoleSelect() {
+        RemainingTimeNotification.cancel(this)
         screen = Screen.ROLE_SELECT
         stopSpeaking(); onHome = true; previewChildId = null
         val layout = screenLayout(); testBanner(layout)
@@ -366,6 +369,17 @@ class MainActivity : Activity() {
         val walletChild = snap.wallet.child(child.id)
         val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
         val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
+        if (previewChildId == null) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4104,
+                )
+            }
+            RemainingTimeNotification.update(this, child.name, totalSec)
+        }
         val layout = screenLayout(); testBanner(layout); previewBanner(layout)
         layout.addView(
             text("풀고놀이 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
@@ -481,6 +495,7 @@ class MainActivity : Activity() {
      * moved to P08 common settings; details open in one hop.
      */
     private fun showParentHome() {
+        RemainingTimeNotification.cancel(this)
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
         val layout = screenLayout(); testBanner(layout)
@@ -1288,7 +1303,7 @@ class MainActivity : Activity() {
     }
 
     private fun startQuiz() {
-        val picked = questions.shuffled().take(QUESTIONS_PER_RUN)
+        val picked = questions.shuffled().take(prefs().getInt(KEY_QUESTIONS_PER_RUN, QUESTIONS_PER_RUN).coerceIn(1, 30))
         sessionId = UUID.randomUUID().toString()
         session = QuizSession(picked)
         queue = picked
@@ -2027,9 +2042,10 @@ class MainActivity : Activity() {
         val days = listOf("월", "화", "수", "목", "금", "토", "일")
         val form = card()
         val inputs = days.indices.map { index ->
-            labeledInput(
-                form, "${days[index]}요일",
+            presetStepperInput(
+                form, "${days[index]}요일 기본 시간 (분)",
                 child.baseMinutesByWeekday[index].toString(),
+                presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
                 last = index == days.lastIndex,
             )
         }
@@ -2049,13 +2065,14 @@ class MainActivity : Activity() {
             isChecked = child.carryoverConfig.enabled
         }
         carryCard.addView(carrySwitch)
-        val ratioInput = labeledInput(
+        val ratioInput = presetStepperInput(
             carryCard, "이월 비율 % (0~100)", child.carryoverConfig.ratioPercent.toString(),
+            presets = listOf(0, 30, 50, 100), step = 5, max = 100, suffix = "%",
         )
-        val minScoreInput = labeledInput(
+        val minScoreInput = presetStepperInput(
             carryCard, "최소 점수 조건 (비우면 끔)",
             child.carryoverConfig.minScorePercent?.toString() ?: "",
-            last = true,
+            presets = listOf(60, 70, 80, 90), step = 5, max = 100, allowOff = true, last = true,
         )
         layout.addView(carryCard)
         layout.addView(sectionLabel("보상 방식 (가족 공통)"))
@@ -2165,15 +2182,13 @@ class MainActivity : Activity() {
             "1점당 분 (예: 1)",
             prefs.getString(KEY_MINUTES_PER_POINT, "") ?: "",
         )
-        val thresholdScore = labeledInput(
-            valuesCard,
-            "기준 점수 (예: 70)",
-            prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "",
+        val thresholdScore = presetStepperInput(
+            valuesCard, "기준 점수", prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "",
+            presets = listOf(60, 70, 80, 90), step = 5, max = 100,
         )
-        val thresholdMinutes = labeledInput(
-            valuesCard,
-            "기준 도달 시 분 (예: 60)",
-            prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "",
+        val thresholdMinutes = presetStepperInput(
+            valuesCard, "기준 도달 시 분", prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "",
+            presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
         )
         val scoreBands = labeledInput(
             valuesCard,
@@ -2181,11 +2196,16 @@ class MainActivity : Activity() {
             prefs.getString(KEY_SCORE_BANDS, "") ?: "",
             numeric = false,
         )
-        val capMinutes = labeledInput(
-            valuesCard,
-            "1회 최대 분 (비우면 제한 없음)",
+        val capMinutes = presetStepperInput(
+            valuesCard, "1회 최대 분 (비우면 제한 없음)",
             prefs.getString(KEY_CAP_MINUTES, "") ?: "",
-            last = true,
+            presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
+            allowOff = true, last = true,
+        )
+                val questionsPerRun = presetStepperInput(
+            valuesCard, "한 번에 풀 문제 수",
+            prefs.getInt(KEY_QUESTIONS_PER_RUN, QUESTIONS_PER_RUN).toString(),
+            presets = listOf(3, 5, 10, 15), step = 1, min = 1, max = 30, suffix = "개", last = true,
         )
         layout.addView(valuesCard)
 
@@ -2244,6 +2264,7 @@ class MainActivity : Activity() {
                 .putString(KEY_THRESHOLD_MINUTES, thresholdMinutes.text.toString().trim())
                 .putString(KEY_SCORE_BANDS, scoreBands.text.toString().trim())
                 .putString(KEY_CAP_MINUTES, capMinutes.text.toString().trim())
+                .putInt(KEY_QUESTIONS_PER_RUN, questionsPerRun.text.toString().toIntOrNull()?.coerceIn(1, 30) ?: QUESTIONS_PER_RUN)
                 .apply()
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
         }
@@ -2449,7 +2470,7 @@ class MainActivity : Activity() {
 
     private fun screenLayout(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(24), dp(20), dp(24))
+        setPadding(dp(16), dp(16), dp(16), dp(16))
     }
 
     /** Scrollable content with the main action pinned at the bottom. */
@@ -2481,9 +2502,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = rounded(fill, stroke, 24)
             elevation = dp(2).toFloat()
-            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(16)
+                bottomMargin = dp(10)
             }
         }
 
@@ -2502,7 +2523,7 @@ class MainActivity : Activity() {
     }
 
     private fun sectionLabel(value: String): TextView =
-        text(value, 16f, COLOR_MUTED, bold = true).apply {
+        text(value, 14f, COLOR_MUTED, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(10)
             }
@@ -2524,11 +2545,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(7), 0, dp(7))
             addView(
-                text(label, 16f, COLOR_MUTED).apply {
+                text(label, 14f, COLOR_MUTED).apply {
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 },
             )
-            addView(text(value, 16f, COLOR_INK, bold = true))
+            addView(text(value, 14f, COLOR_INK, bold = true))
         }
 
     private fun progressBar(current: Int, total: Int): LinearLayout {
@@ -2555,39 +2576,39 @@ class MainActivity : Activity() {
 
     private fun primaryButton(label: String, onClick: () -> Unit): Button =        Button(this).apply {
             text = label
-            textSize = 20f
+            textSize = 17f
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
             background = ripple(COLOR_PRIMARY, COLOR_PRIMARY_DARK, 999)
-            minHeight = dp(64)
+            minHeight = dp(52)
             stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(64))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(52))
             setOnClickListener { onClick() }
         }
 
     private fun secondaryButton(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 17f
+            textSize = 15f
             isAllCaps = false
             setTextColor(COLOR_PRIMARY)
             setTypeface(typeface, Typeface.BOLD)
             background = ripple(COLOR_CARD, COLOR_BORDER, 999)
-            minHeight = dp(56)
+            minHeight = dp(44)
             stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(56))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(44))
             setOnClickListener { onClick() }
         }
 
     /** Compact chip button for P02 boxes / C03 (36-44dp, touch-safe). */
     private fun compactButton(
         label: String,
-        heightDp: Int = 40,
+        heightDp: Int = 38,
         onClick: () -> Unit,
     ): Button = Button(this).apply {
         text = label
-        textSize = 15f
+        textSize = 13f
         isAllCaps = false
         setTextColor(COLOR_PRIMARY)
         setTypeface(typeface, Typeface.BOLD)
@@ -2642,19 +2663,45 @@ class MainActivity : Activity() {
         numeric: Boolean = true,
         last: Boolean = false,
     ): EditText {
-        parent.addView(text(label, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
+        parent.addView(text(label, 13f, COLOR_MUTED, bold = true).withBottomMargin(4))
         val input = EditText(this).apply {
             setText(value)
-            textSize = 18f
+            textSize = 15f
             setTextColor(COLOR_INK)
             background = rounded(COLOR_BG, COLOR_BORDER, 12)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
             if (numeric) {
                 inputType = InputType.TYPE_CLASS_NUMBER or
                     InputType.TYPE_NUMBER_FLAG_DECIMAL
             }
         }
-        parent.addView(input.withBottomMargin(if (last) 0 else 16))
+        parent.addView(input.withBottomMargin(if (last) 0 else 10))
+        return input
+    }
+
+    /** Preset chips + -/+ stepper + direct typing (v0.10.4 compact parent UI).
+     * Returns the EditText so existing save handlers stay unchanged. */
+    private fun presetStepperInput(
+        parent: LinearLayout, label: String, value: String,
+        presets: List<Int>, step: Int = 5, min: Int = 0, max: Int = 600,
+        suffix: String = "", allowOff: Boolean = false, last: Boolean = false,
+    ): EditText {
+        val input = labeledInput(parent, label, value, last = true)
+        fun setVal(v: Int?) { input.setText(v?.coerceIn(min, max)?.toString() ?: "") }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (allowOff) chips.addView(compactButton("끔") { setVal(null) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
+        for (p in presets) chips.addView(compactButton("$p$suffix") { setVal(p) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
+        parent.addView(chips.withBottomMargin(4))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(compactButton("-$step") {
+            setVal((input.text.toString().toIntOrNull() ?: min) - step)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
+        row.addView(compactButton("+$step") {
+            setVal((input.text.toString().toIntOrNull() ?: min) + step)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f) })
+        parent.addView(row.withBottomMargin(if (last) 0 else 10))
         return input
     }
 
@@ -2753,6 +2800,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val QUESTIONS_PER_RUN = 10
+        private const val KEY_QUESTIONS_PER_RUN = "questions_per_run"
         private const val KEY_TEST_MODE = "test_mode"
         private const val KEY_PIN_HASH = "parent_pin_hash"
         private const val KEY_PIN_SALT = "parent_pin_salt"
