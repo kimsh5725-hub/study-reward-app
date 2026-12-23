@@ -1,6 +1,6 @@
 # 풀고놀이 — 전체 화면 기획서 (SCREEN_PLAN)
 
-> 상태: **구현 기준 문서 (v1.1, 2026-12-23)**
+> 상태: **구현 기준 문서 (v1.2, 2026-12-23)**
 > 대상: `@뮤즈` — 이 문서만 보고 Android UI와 데이터 연결을 바로 구현할 수 있게 작성했다.
 > 상위 규칙 문서: `docs/DESIGN.md` §9 (풀고놀이 기획). 이 문서와 충돌하는 내용이 있으면 이 문서가 최신이며, `DESIGN.md`를 함께 맞춘다.
 > Public 저장소 문서 — 실제 가족 이름·전화번호·주소·이메일·생년월일·학교명·실제 사진은 어디에도 넣지 않는다. 예시 이름은 `민서`(첫째), `서연`(둘째)을 쓰는 가상 인물이다.
@@ -69,6 +69,7 @@
 12. **무페어링 테스트 모드 (정식 빌드 포함, Sanghun 결정 2026-12-23)** — S01 역할 선택 직후 6자리 페어링 단계를 **건너뛰고** 샘플 가족(자녀 2명 + 개인 폰 + 공용 태블릿)으로 바로 연결된 상태로 진입하며, 한 기기에서 **부모 ↔ 자녀 프로필을 전환**해 테스트할 수 있다. **정식 빌드에도 포함**하되, 스위치 `DEMO_FREE_SWITCH`는 **부모 인증(`D00`) 뒤 설정 시트에서만** 켜고 끌 수 있고 S01에는 테스트 진입 버튼을 두지 않는다. 켜져 있는 동안에는 앱 전 화면에 **`테스트 모드 켜짐` 표시**를 띄우고, 자녀 → 부모 모드 전환은 테스트 모드에서도 부모 인증(`D00`)을 거친다. 정식 6자리 페어링 화면(P03·C02 페어링 단계)은 그대로 설계·구현해 두되 `PAIRING_REQUIRED` 플래그로 게이트한다 — 상세는 §3.4.
 13. **`source_type` 태그는 부모 모드에서만** — `template` / `external_licensed` / `ai_inspired`(+`rights_status`, `source_note`)는 부모 문항 목록·필터·리포트(P04/P06)에만 보이고, 자녀 화면(C03·C04)에는 절대 표시하지 않는다.
 14. **리셋·용돈 정산** — 용돈 정산은 부모·아이 **양쪽 동의**일 때만 전액 정산해 잔액 0, 기록(원장)은 그대로 남는다. 한쪽만으로는 불가.
+15. **알림 자체는 잠금·차단 사유가 아니다 — 실제 화면 전환에만 반응** — 비허용 앱 알림이 ‘뜬 것’만으로는 잠그지 않고 무시한다(헤드업 팝업 포함, 의도치 않은 잠금·오탐 금지). 잠금이 풀려 실제 화면(포그라운드)이 허용 외 앱으로 전환된 경우에만 워치독(0~300ms 접근성/포커스 → 1~3초 폴링 → 15초~1분 알람)이 감지해 즉시 재잠금한다. 사용 시간이 만료된 앱의 지나가는 알림은 그대로 두고, 알림 클릭·자동 실행으로 **실제 화면 전환이 일어난 경우에만** 몇 초 뒤 해당 앱을 종료 체감 처리한다(일반 앱: 잠금 화면으로 덮고 홈 복귀 / Device Owner 하드 잠금: `suspend`). 전환 경로(`trigger`)·대상 패키지(`pkg`)·복귀 소요 시간(`recoverMs`)만 로그로 남기고, 알림 수신 자체는 차단·이상 이벤트로 올리지 않는다. **자동 처벌 금지** — 부모 홈 `[이상 의심 N건]` 카드 → 부모가 타임라인 확인 후 결정(§6.8).
 
 ### 0.3 화면이 지켜야 하는 말투(요약 — 전체는 §1.5)
 
@@ -361,6 +362,17 @@ families/{familyId}/ledger/{entryId}
 families/{familyId}/allowanceSettlements/{settlementId}
   childId, amountWon, status: "parent_agreed"|"completed"|"cancelled"|"expired"
   parentUid, parentAgreedAt, childAgreedAt, completedAt
+
+families/{familyId}/lockLogs/{dateKey}/events/{eventId}      // 잠금·정책 외 이벤트 (기기 append-only → 연결 시 전송)
+  deviceId, childId?, sessionId?
+  seq, ts (기기 시각), serverTs (서버 수신), prevHash, hash   // seq 단조 증가 · 해시 체인으로 변조·누락 탐지
+  type                   "LOCK_ON"|"LOCK_OFF"|"BLOCKED_APP"|"GUARD_ESCAPED"|"SETTINGS_ATTEMPT"|
+                         "PERM_REVOKED"|"CLOCK_JUMP"|"HEARTBEAT"|"UNVERIFIABLE_GAP"
+  pkg?                   허용 외 앱 패키지 (BLOCKED_APP·GUARD_ESCAPED)
+  trigger?               "notification_click"|"auto_launch"|"other"   // 실제 화면 전환 경로
+  recoverMs?             이탈→복귀/종료 소요 ms (GUARD_ESCAPED)
+  detail?                권한명·설정 화면 등 부가 정보
+  // 알림 수신 자체는 이벤트로 기록하지 않는다 — 실제 화면 전환이 일어난 경우에만 남긴다(§6.8).
 ```
 
 ### 2.5 비공개 Storage (Audit 증빙)
@@ -384,6 +396,8 @@ SharedPreferences/EncryptedFile (자녀 기기):
   pendingRewardCommits[] (attemptId, sessionId payload)
   pendingRequests[]       // 오프라인 시간 요청 큐 (연결 시 전송, 대기 1건 규칙은 서버가 최종)
   pinFailCount, pinLockedUntil
+  pendingLockEvents[]     // append-only 해시 체인(seq, ts, type, pkg?, trigger?, recoverMs?, prevHash, hash)
+  lockEventSeq, lastHeartbeatAt
 ```
 
 ---
@@ -399,18 +413,18 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | **S00** | 스플래시 / 자동 라우팅 | 공통 | 연결 상태에 따라 첫 화면 결정 | 앱 실행 | S01·P01·P02·C00·C01·C05 |
 | **S01** | 역할 선택 | 공통 | 부모/아이 선택 (테스트 모드 켜짐 시 샘플 가족 진입) | S00(미연결) | P01(부모) · C02(자녀) · 테스트 모드 시 샘플 가족(P02/C01) |
 | **P01** | 부모 온보딩 / 가족 생성·합류 | 부모 | PIN 설정, 가족 생성·합류, 자녀 추가 | S01·첫 부모 진입 | P02 · P03(기기 추가) |
-| **P02** | 부모 홈 (자녀 카드 탭 + 확인 큐) | 부모 | 자녀별 현황, 요청 승인, Audit 알림, 보너스·정책·기기·미리보기 진입 | P01·S00·D00 | P03·P04·P05·P06·P07 · 미리보기 → C01 |
+| **P02** | 부모 홈 (자녀 카드 탭 + 확인 큐) | 부모 | 자녀별 현황, 요청 승인, Audit 알림, 기기 이상 의심 카드, 보너스·정책·기기·미리보기 진입 | P01·S00·D00 | P03·P04·P05·P06·P07 · 미리보기 → C01 |
 | **P03** | 기기 등록·관리 & 페어링 코드 | 부모 | 기기 유형·이름·연결 자녀 선택, 6자리 코드 발급, 해제 | P02 | P05(허용 앱) · 코드 화면 |
 | **P04** | 자녀 정책 설정 | 부모 | 단일 공유 정책 편집 + 변경 이력 | P02(자녀 카드) | 저장 후 P02/유지 |
 | **P05** | 기기별 허용 앱 · 제한 앱 관리 | 부모 | 잠금 중 허용 앱 / 일반 허용·제한 앱 / 앱별 최대 시간 | P02·P03 | 저장 후 이전 화면 |
-| **P06** | 사후 Audit · 리포트 & 벌점 처리 | 부모 | 학습 리포트, 증빙 사진 비교, 회수·벌점·이월, 용돈 정산 동의 | P02(리포트/Audit 배지) | 뒤로 P02 |
+| **P06** | 사후 Audit · 리포트 & 벌점 처리 | 부모 | 학습 리포트, 증빙 사진 비교, 회수·벌점·이월, 용돈 정산 동의, 기기 타임라인 | P02(리포트/Audit 배지·이상 의심 카드) | 뒤로 P02 |
 | **P07** | 보너스 지급 시트 | 부모 | 스코프 3종 선택해 시간 보너스 지급 | P02 `[보너스 지급]` | 지급 후 P02 |
 | **C00** | 공용 태블릿 프로필 선택 + 시작 증빙 촬영 | 자녀(공용) | 큰 아바타 선택 → 시작 셀카 1장 → C01 | S00·C01(전환) | C01 |
 | **C01** | 자녀 홈 | 자녀 | 남은 시간 게이지, 문제 풀기/도전미션/시간 요청, 스트릭 | S00·C00·C02·C04·미리보기 | C03 · C05 · C02 · C00(전환) · P02(부모 모드/미리보기 종료) |
 | **C02** | 자녀 단말 온보딩 | 자녀(신규) | 코드 입력 + 권한 5단계 + 1분 잠금 테스트 + 레벨 진단 | S01(아이) · P01 코드 | C01 |
 | **C03** | 문제 풀이 (한 화면 1문항) | 자녀 | 1문항씩 풀이, TTS, 오답 다시 풀기 50% | C01·C05 | C04 · C01(종료) |
 | **C04** | 채점 직전 증빙 촬영 → 결과·해설·따라 읽기 보너스 | 자녀 | 증빙 촬영, 결과 3카드, 해설·따라 읽기 보너스 | C03 마지막 문제 | C01 · C05(0분) |
-| **C05** | 시간 만료 잠금 화면 | 자녀 | 0분 도달, 허용 앱 바로가기, 문제 풀기, 시간 요청, 부모 PIN 해제 | 시간 0 도달·C01 진입 시 0분 | C03 · 요청 시트 · C01(해제) |
+| **C05** | 시간 만료 잠금 화면 | 자녀 | 0분 도달, 허용 앱 바로가기, 문제 풀기, 시간 요청, 부모 PIN 해제, 잠금 유지(워치독) | 시간 0 도달·C01 진입 시 0분 | C03 · 요청 시트 · C01(해제) |
 | **C06** | 앱 업데이트 다이얼로그 | 공통 | 새 Release 안내·다운로드·설치 | 앱 시작 시 자동·P02 `[업데이트 확인]` | 닫기 · 설치 화면 |
 | **D00** | 부모 PIN 6자리 게이트 (공통 다이얼로그) | 공통 | 자녀→부모 전환, 잠금 해제, 첫 PIN 설정 | C01 `[부모 모드]`, C05 `[부모님 잠금 해제]`, P01 | 성공 시 대상 화면 |
 | **D01** | 시간 요청 시트 (C01/C05에서) | 자녀 | 10/20/30분 + 한 줄 메시지 | C01 `[시간 요청]`, C05 `[부모님께 시간 요청]` | 요청 전송 후 C05/C01 |
@@ -594,6 +608,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 
 - 자녀 기기 상시 알림: 잠금 중 `풀고놀이 · 오늘 시간 끝 · 문제를 풀면 더 쓸 수 있어요`, 사용 중엔 남은 시간 요약(5분 단위 갱신) + `보호 중` 표시.
 - 부모 푸시: `시간 요청 도착`, `증빙 확인 필요`(사진 URL을 payload에 직접 넣지 않고 `sessionId`만), `오답 따라 읽기 보너스 부모 확인 요청` 등. 탭하면 인증 후 해당 화면(P02/P06)으로.
+- **비허용 앱 알림은 뜬 것만으로 잠그지 않는다** — 헤드업 팝업 등은 잠금 화면을 가리지 않게 조용히 숨기고 무시한다. 잠금 중에는 알림 클릭·자동 실행 등으로 **실제 화면이 허용 외 앱으로 전환된 경우에만** 워치독이 감지해 즉시 재잠금한다. 사용 시간이 만료된 앱의 지나가는 알림은 그대로 두고, 실제 화면 전환이 일어난 경우에만 몇 초 뒤 종료 체감 처리한다(§6.8).
 - 알림 권한이 없으면(PERMISSION_MISSING) 배너로 안내.
 
 ---
@@ -821,6 +836,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 미확인 Audit | `sessions` where `audit.status=="uploaded" && audit.reviewedBy==null`, `device.auditUnseenCount` | `새 증빙 n` 배지 |
 | 정책 변경 | `child.updatedBy`, `child.updatedAt`, `family.policyVersion` | `최근 수정` 한 줄 |
 | 도전/요청 한도 | `child.requestCountToday`, `child.challengeState` | 카드 상태 칩 |
+| 기기 이상 의심 | `lockLogs` 이상 의심 집계(§6.8 룰, 알림 수신 자체는 제외) | `[이상 의심 N건]` 카드 |
 
 **와이어프레임**
 
@@ -860,6 +876,10 @@ SharedPreferences/EncryptedFile (자녀 기기):
 │ │ 📸 민서 · 거실 태블릿 증빙 2장│ │
 │ │    16:42 · [확인하기]       │ │
 │ └──────────────────────────┘ │
+│ ┌──────────────────────────┐ │
+│ │ ⚠ 민서 · 기기 이상 의심 2건   │ │
+│ │    [타임라인 확인]          │ │
+│ └──────────────────────────┘ │
 │                              │
 │  홈   리포트   정책   설정      │
 └──────────────────────────────┘
@@ -882,6 +902,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 11 | 기기 권한 경고 | `거실 태블릿: 접근성 권한이 꺼져 있어요` + `[안내 보기]` | `device.permissions.*` false && `online` |
 | 12 | 오프라인 배너 | `오프라인 상태예요. 승인·지급은 연결되면 할 수 있어요` | 승인·거절·지급·미리보기 외 읽기는 캐시 |
 | 13 | 테스트 모드 바 | (테스트 모드 켜짐일 때) `테스트 모드 켜짐 · [부모 ↔ 자녀]` | `DEMO_FREE_SWITCH=true` 동안 앱 전 화면 상단에 고정. 자녀 → 부모 전환은 `D00` 부모 인증 필요 |
+| 14 | 이상 의심 카드 | `⚠ {자녀} · 기기 이상 의심 {N}건` + `[타임라인 확인]` | `N>0`일 때만. 알림 수신 자체는 올리지 않음(§6.8). **자동 처벌 금지** — 부모가 P06 타임라인 확인 후 결정 |
 
 **상태 매트릭스**
 
@@ -1158,7 +1179,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 
 ### P06 사후 Audit · 리포트 & 벌점 처리
 
-**개요** — 자녀별 학습 리포트, 세션 증빙(시작·종료 사진 2장 비교), 사칭 시 `[보상 회수]`·`[기본 시간 벌점]`(고정값 없음·대상 자녀 선택·이월 미리보기), 용돈 정산 동의.
+**개요** — 자녀별 학습 리포트, 세션 증빙(시작·종료 사진 2장 비교), 사칭 시 `[보상 회수]`·`[기본 시간 벌점]`(고정값 없음·대상 자녀 선택·이월 미리보기), 용돈 정산 동의, 자녀 기기 잠금·정책 외 이벤트 타임라인(알림 수신 자체는 표시하지 않고 실제 화면 전환·확인 불가 구간만 보여준다).
 
 **필요 데이터**
 
@@ -1173,6 +1194,9 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 이월 벌점 | `child.carryoverPenaltySec` | 이월 미리보기 |
 | 정산 | `allowanceSettlements/{id}` (`status`, `amountWon`, `parentAgreedAt`, `childAgreedAt`) | 용돈 정산 |
 | 출처(부모 전용) | `session.questions[].source_type` | `source_type` 통계 |
+| 잠금·정책 이벤트 | `lockLogs/{dateKey}/events` (`type`, `pkg`, `trigger`, `recoverMs`, `ts`, `serverTs`, `seq`, `hash`) | 기기 타임라인·이상 의심(§6.8 로그 이벤트 표) |
+| 확인 불가 구간 | `seq` 누락, `HEARTBEAT` 10분+ 공백, `PERM_REVOKED` 직후 단절 | `확인 불가 구간 (강제종료·삭제 의심)` |
+| 이상 의심 | `lockLogs` 이벤트 집계(§6.8 룰) | P02 `[이상 의심 N건]` 카드에서 진입 · 자동 처벌 없음 |
 
 **와이어프레임 (증빙 탭)**
 
@@ -1225,6 +1249,29 @@ SharedPreferences/EncryptedFile (자녀 기기):
 └──────────────────────────────┘
 ```
 
+**와이어프레임 (기기 타임라인 탭)**
+
+```
+┌──────────────────────────────┐
+│ [←]  기기 타임라인   [(민)민서 ▾]│
+│ [학습 리포트] [증빙] [용돈] [기기 로그]│
+│                              │
+│ ┌──────────────────────────┐ │
+│ │ ⚠ 이상 의심 2건             │ │
+│ │ ① 알림 클릭 후 게임 전환 · 1.2초│ │
+│ │ ② 16:51 10분 로그 공백      │ │
+│ │ [타임라인 확인] [정상 처리]   │ │
+│ └──────────────────────────┘ │
+│  16:42  LOCK_ON              │
+│  16:43  GUARD_ESCAPED · 게임   │
+│          notification_click     │
+│          recoverMs 1,180        │
+│  16:51  확인 불가 구간 (10분)   │
+│                              │
+│  알림 수신 자체는 표시하지 않아요 │
+└──────────────────────────────┘
+```
+
 **구성 요소·카피**
 
 | # | 요소 | 카피 | 동작/데이터 |
@@ -1249,6 +1296,11 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 18 | D02 — 확정 | `[벌점 확정]` → D02 닫기, 카드에 `보상 회수됨 · 벌점 20분` | ledger `penalty` + (부족분) `carryover` 기록, 사유 메모 저장 |
 | 19 | 이월 벌점 현황 | `내일 이월 벌점: 15분` | `child.carryoverPenaltySec` |
 | 20 | 용돈 탭 | 잔액 `1,200원`, 적립·정산 원장 목록, `[정산 요청]` 버튼 | D03 정산 동의 |
+| 21 | 기기 타임라인 탭 | `기기 로그` (4번째 탭) | `lockLogs/{dateKey}/events` 일자별·실시간. 이벤트 표는 §6.8 |
+| 22 | 이상 의심 카드 | `⚠ 이상 의심 {N}건` + `[타임라인 확인]` `[정상 처리]` | 집계 룰 §6.8. **자동 처벌 금지** — 부모가 타임라인 확인 후 `[보상 회수]`·`[기본 시간 벌점]`으로 결정 |
+| 23 | 이벤트 행 | `16:42 LOCK_ON` / `16:43 GUARD_ESCAPED · 게임 · notification_click · 1,180ms` | `type`, `pkg`, `trigger`, `recoverMs`, `ts` |
+| 24 | 확인 불가 구간 행 | `확인 불가 구간 (강제종료·삭제 의심) · 10분` | `seq` 누락·`HEARTBEAT` 10분+ 공백·`PERM_REVOKED` 직후 단절 — 숨기지 않음 |
+| 25 | 알림 수신 | 표시하지 않음 | 알림 수신 자체는 차단·이상 이벤트로 올리지 않는다(§6.8) |
 
 **상태 매트릭스**
 
@@ -1261,8 +1313,11 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 이미 처리 | `reviewed_ok` 또는 `revoked` | 해당 버튼 숨김, 배지 표시 | 기록만 |
 | `OFFLINE` | 오프라인 | 조회만, 회수·벌점·정산 비활성 | — |
 | 정산 대기 | 부모 동의 후 아이 대기 | `아이 동의 기다리는 중` + `[요청 취소]` | D03 |
+| 이벤트 없음 | 최근 이벤트 0건 | `기록된 기기 이벤트가 없어요` | — |
+| 이상 의심 | §6.8 이상 의심 룰 해당 | `이상 의심 {N}건` 카드 + 해당 행 강조 | 부모가 확인 후 결정(자동 처벌 없음) |
+| 확인 불가 구간 | `seq` 누락·10분+ 공백 | `확인 불가 구간 (강제종료·삭제 의심)` | 숨기지 않음 |
 
-**예외·엣지** — 회수 시 이미 써버려 잔액이 부족하면 `지금 잔액으로는 다 회수되지 않아요. 남은 N분은 다음 보상에서 차감돼요(임차감 기록)` — 음수 잔액 금지. 벌점은 오늘 기본 시간 잔여가 있으면 먼저 차감, 부족분은 `carryoverPenaltySec`으로 이월(다음 날 06:00에 기본 지급분에서 먼저 차감, 또 부족하면 다음 날로 재이월). 공용이 아닌 개인 기기 세션은 증빙 카드 없음. `보유 증빙은 7일 TTL` 안내 상시.
+**예외·엣지** — 기기 이벤트 타임라인은 append-only 해시 체인을 검증해 변조·누락을 탐지하고, 알림 수신 자체는 기록하지 않는다. 이상 의심은 부모 홈 `[이상 의심 N건]` 카드와 P06 타임라인에서만 확인하며 **자동 처벌하지 않는다**. 회수 시 이미 써버려 잔액이 부족하면 `지금 잔액으로는 다 회수되지 않아요. 남은 N분은 다음 보상에서 차감돼요(임차감 기록)` — 음수 잔액 금지. 벌점은 오늘 기본 시간 잔여가 있으면 먼저 차감, 부족분은 `carryoverPenaltySec`으로 이월(다음 날 06:00에 기본 지급분에서 먼저 차감, 또 부족하면 다음 날로 재이월). 공용이 아닌 개인 기기 세션은 증빙 카드 없음. `보유 증빙은 7일 TTL` 안내 상시.
 
 ---
 
@@ -1812,7 +1867,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 
 ### C05 시간 만료 잠금 화면
 
-**개요** — 남은 시간 0분 도달 시 자동 전환되는 잠금 화면. 허용 앱 바로가기(전화·문자 + 부모 지정), `[문제 풀고 더 쓰기]`, `[부모님께 시간 요청]`(10/20/30분, 대기 1건), `[부모님 잠금 해제]`(6자리 PIN, 오프라인 가능).
+**개요** — 남은 시간 0분 도달 시 자동 전환되는 잠금 화면. 허용 앱 바로가기(전화·문자 + 부모 지정), `[문제 풀고 더 쓰기]`, `[부모님께 시간 요청]`(10/20/30분, 대기 1건), `[부모님 잠금 해제]`(6자리 PIN, 오프라인 가능). 잠금 중에는 3단 워치독으로 실제 화면 전환을 감시하고, 알림이 뜬 것만으로는 잠그지 않으며 실제로 허용 외 앱으로 전환된 경우에만 즉시 재잠근다(§6.8).
 
 **필요 데이터**
 
@@ -1826,6 +1881,8 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 수락된 보너스 | `child.childWideBonusSec`, 기기 잔액(실시간 구독) | 승인/해제 시 자동 잠금 해제 |
 | 오프라인 해제 | `local.parentPinHash`, `pinFailCount`, `pinLockedUntil` | PIN 검증 |
 | 우회 가능 앱 | `device.allowedAppsLocked` 중 게임·브라우저 등 | 경고 배지 |
+| 잠금 이벤트 | `lockLogs/{dateKey}/events` (`type`, `pkg`, `trigger`, `recoverMs`, `ts`, `seq`), `local.pendingLockEvents` | 재잠금·타임라인 기록(§6.8 로그 이벤트 표) |
+| 워치독 상태 | `local.lockActive`, `local.lastSeq`, `local.lastHeartbeatAt` | 3단 워치독·`HEARTBEAT` |
 
 **와이어프레임**
 
@@ -1867,6 +1924,9 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 10 | 상시 알림 | `풀고놀이 · 오늘 시간 끝 · 문제를 풀면 더 쓸 수 있어요` | 잠금 상태 동안 유지 |
 | 11 | 오프라인 | `오프라인 상태예요. 요청은 연결되면 부모님께 전달돼요` | PIN 해제·허용 앱·연습 모드 가능 |
 | 12 | 미리보기 | (미리보기) `미리보기 중` + `[부모 모드로 돌아가기]` | 실제 잠금 아님 |
+| 13 | 알림 수신 처리 | (화면 변화 없음 — 알림이 뜬 것만으로 잠그지 않음) | 비허용 앱 헤드업은 조용히 숨기고 무시. 알림 클릭·자동 실행으로 **실제 화면이 허용 외 앱으로 전환된 경우에만** 즉시 C05 재표시. `trigger`·`pkg`·`recoverMs` 기록 |
+| 14 | 워치독 | (표시 없음) | 잠금 중 3단 감시: **0~300ms** 접근성/포커스 이탈 즉시 재호출 → **1~3초** 폴링(활성 1초·절전 3초) → **15초~1분** `AlarmManager` 알람. 어떤 경로로 풀려도 실제 전환 시 즉시 재잠금 |
+| 15 | 만료 앱 알림 | (지나가는 알림은 그대로) | 사용 시간이 만료된 앱 알림도 수신 자체는 방해·자동 잠금 없음. 알림 클릭·자동 실행으로 실제 화면이 그 앱으로 바뀐 경우에만 몇 초 뒤 종료 체감: C05로 덮고 홈 복귀(Device Owner 하드 잠금은 `suspend`) + `trigger`·`pkg`·`recoverMs` 기록 |
 
 **상태 매트릭스**
 
@@ -1879,8 +1939,11 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 부모 PIN 미설정 | `local.parentPinHash` 없음 | `부모님 PIN이 아직 없어요` | `[부모 모드]`로 설정 안내 |
 | `OFFLINE` | 오프라인 | 오프라인 배너 | 요청은 로컬 큐(대기 표시), PIN 해제 가능 |
 | `PREVIEW` | 미리보기 | `미리보기 중` | 부작용 없음 |
+| 잠금 중 알림 수신 | 비허용 앱 알림이 떴을 때 | 화면 변화 없음(헤드업 숨김) | 잠그지 않음 · 이벤트로 올리지 않음 |
+| 잠금 이탈 감지 | 실제 포그라운드가 허용 외 앱 | 즉시 C05 재표시 | 워치독 0~300ms → 1~3초 → 15초~1분 · `GUARD_ESCAPED`(`trigger`·`pkg`·`recoverMs`) 기록 |
+| 만료 앱 알림 전환 | 알림 클릭·자동 실행으로 실제 전환 | 몇 초 뒤 C05로 덮고 홈 복귀 | `trigger`·`pkg`·`recoverMs` 기록 |
 
-**예외·엣지** — 잠금 중에도 전화·문자·부모 지정 앱은 사용 시간을 차감하지 않는다. 잠금 화면을 뒤로 가기로 벗슴 불가(시스템 back 무시). 허용 앱으로 이탈 감지 시 1초 내 재잠금. 남은 시간이 조금이라도 생기면(해제·승인·사용 연장) 잠금 해제. 앱을 종료했다 다시 열어도 0분이면 C05. 재부팅 후 자동 복구(2차).
+**예외·엣지** — 잠금 중에도 전화·문자·부모 지정 앱은 사용 시간을 차감하지 않는다. 잠금 화면을 뒤로 가기로 벗슴 불가(시스템 back 무시). 알림이 뜬 것 자체로는 잠그지 않고, 어떤 경로든 잠금이 풀려 실제 화면이 허용 외 앱으로 전환된 경우에만 워치독(0~300ms → 1~3초 → 15초~1분)이 감지해 즉시 재잠금한다. 사용 시간이 만료된 앱의 지나가는 알림은 그대로 두고, 알림 클릭·자동 실행으로 실제 전환이 일어난 경우에만 몇 초 뒤 그 앱을 종료 체감(일반 앱: C05로 덮고 홈 복귀 / Device Owner 하드 잠금: `suspend`) 처리한다. 남은 시간이 조금이라도 생기면(해제·승인·사용 연장) 잠금 해제. 앱을 종료했다 다시 열어도 0분이면 C05. 재부팅 후 자동 복구(2차).
 
 ---
 
@@ -2052,10 +2115,35 @@ SharedPreferences/EncryptedFile (자녀 기기):
 
 - `LockEngine`/`LockPolicy` 인터페이스 분리 유지, 1차는 소프트 잠금(UsageStats + 오버레이 + 접근성) 하나.
 - 잠금 조건: 모든 풀 0 → C05 오버레이(다른 앱 위에 표시) / 기본 시간 남음 + 앱별 최대 도달 → 그 앱만 잠금.
-- 잠금 중 허용 앱(`allowedAppsLocked`)은 차감 없음, 허용 앱에서 다른 앱으로 넘어가면 1초 내 C05 복귀.
+- 잠금 중 허용 앱(`allowedAppsLocked`)은 차감 없음. 허용 앱에서 다른 앱으로 넘어가면 워치독이 감지해 C05로 복귀(아래).
 - 잠금 중 상시 알림 `풀고놀이 · 오늘 시간 끝 · 문제를 풀면 더 쓸 수 있어요`. 사용 중에는 `보호 중 · 남은 {n}분`.
 - 권한 꺼짐 감지 → 자녀 C01 배너 + 부모 P02 카드 경고.
 - Device Owner 하드 잠금은 2차.
+
+**알림 수신과 화면 전환 (확정 — DESIGN.md §9.10)**
+
+- **알림이 ‘뜬 것’ 자체로는 잠그지 않는다** — 비허용 앱 알림이 헤드업 팝업으로 떠도 무시하며, 의도치 않은 잠금·오탐을 만들지 않는다. 잠금 중에는 헤드업이 C05를 가리지 않게 조용히 숨긴다.
+- **잠금 중(C05) 잠금이 풀려 실제 화면(포그라운드)이 허용 외 앱으로 전환된 경우에만** 워치독이 감지해 즉시 재잠금한다(알림 수신이든 다른 경로든 동일).
+  - 3단 워치독: **0~300ms** 접근성 이벤트(`WINDOW_STATE_CHANGED`)·포커스 이탈(`onWindowFocusChanged(false)`/`onPause()`) 즉시 재호출 → **1~3초** `ForegroundService` 폴링(활성 1초·절전 3초) → **15초~1분** `AlarmManager` exact alarm(재부팅 후 복구는 2차).
+- **사용 중 사용 시간이 만료된 앱의 알림** — 지나가는 알림(수신 자체)은 그대로 두고 방해·자동 잠금하지 않는다. 알림을 누르거나 자동으로 그 앱이 켜져 **실제 화면 전환이 일어난 경우에만** 몇 초 뒤 그 앱을 종료 체감으로 처리한다 — 일반 앱은 C05 잠금 화면으로 덮고 홈 복귀, Device Owner 하드 잠금(2차)은 `suspend` 가능.
+- **알림 수신 자체는 차단·이상 이벤트로 올리지 않는다.** 실제 화면 전환이 일어난 경우에만 `GUARD_ESCAPED`로 남기고 `trigger`(`notification_click` / `auto_launch` / `other`)·`pkg`·`recoverMs`(이탈→복귀/종료 소요 ms)를 기록한다.
+- **자동 처벌 금지** — 이상 감지는 부모 홈 `[이상 의심 N건]` 카드로만 올리고, 부모가 P06 기기 타임라인에서 확인한 뒤 결정한다(`[보상 회수]`·`[기본 시간 벌점]`).
+
+**로그 이벤트 표** — 기기 로컬 암호화 큐(`append-only`, `prevHash→hash` 해시 체인, `deviceTs`+`serverTs` 병기)에 쌓아 연결 시 `families/{familyId}/lockLogs/{dateKey}/events/{eventId}`로 전송한다. 부모 P06 `기기 타임라인` 탭이 이 표를 그대로 표시한다.
+
+| `type` | 부모 타임라인 표시 | 기록 시점·필드 |
+|---|---|---|
+| `LOCK_ON` | `잠금 시작` | 0분 도달·잠금 진입 (`ts`) |
+| `LOCK_OFF` | `잠금 해제` | 부모 PIN 해제·승인 반영으로 잠금 해제 (`ts`, `reason`) |
+| `BLOCKED_APP` | `허용 외 앱 차단 · {앱}` | 허용 외 앱 포그라운드 감지 (`pkg`) — 알림 수신 자체는 기록하지 않음 |
+| `GUARD_ESCAPED` | `잠금 이탈 → 복귀 {recoverMs}ms · {앱}` | 실제 화면 전환 시만 (`pkg`, `trigger`: `notification_click` / `auto_launch` / `other`, `recoverMs`) |
+| `SETTINGS_ATTEMPT` | `설정·앱 정보 진입 시도` | 앱 정보·기기 관리자·접근성 설정 화면 진입 (`detail`) |
+| `PERM_REVOKED` | `권한 해제됨 · {권한}` | 알림·사용 정보·접근성·오버레이·배터리 권한 꺼짐 (`detail`) |
+| `CLOCK_JUMP` | `기기 시각 변경 의심` | 기기 시각 vs 단조 시계 괴리 2분+ (`detail`) |
+| `HEARTBEAT` | `기기 정상 · seq {n}` | 5분 주기·`seq` 단조 증가 (공백 판정 근거) |
+| 확인 불가 구간 (`UNVERIFIABLE_GAP`) | `확인 불가 구간 (강제종료·삭제 의심)` | `seq` 누락·`HEARTBEAT` 10분+ 공백·`PERM_REVOKED` 직후 단절 — 숨기지 않고 표시 |
+
+- **이상 의심 룰**(자동 처벌 금지 — 부모 홈 `[이상 의심 N건]` 카드): ① 5분 내 `BLOCKED_APP` 5회+ ② `GUARD_ESCAPED` `recoverMs` 3초+ 반복 ③ `CLOCK_JUMP` 2분+ ④ `HEARTBEAT` 공백 10분+ ⑤ `SETTINGS_ATTEMPT` 반복.
 
 ### 6.9 문제 출제·문항 품질(화면에 보이는 부분)
 
@@ -2120,18 +2208,18 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | S00 | `local.*`, `families/{id}` 존재, `child.baseRemainingSec/childWideBonusSec`, `device.deviceType/childIds/childDeviceBonusSec/bonusRemainingSec/bonusAutoDrawForPersonal` | 없음(라우팅만) |
 | S01 | `DEMO_FREE_SWITCH`(설정에서 토글된 상태), `PAIRING_REQUIRED`, `local.parentPinHash` | 없음(테스트 모드 진입 시 데모 가족 로컬 시드) |
 | P01 | `families/{id}`, `family.joinCode`, `parents/{uid}`, `children/{id}` | `parents/{uid}`, `children/{id}` 생성·수정, `local.parentPinHash` |
-| P02 | `children/*` 요약, `devices/*` 요약, `timeRequests(pending)`, `sessions(audit unread)`, `child.carryoverPenaltySec`, `DEMO_FREE_SWITCH`(설정) | `timeRequests` 승인/거절(트랜잭션), `childWideBonusSec`·`ledger`, `DEMO_FREE_SWITCH`·`local.demo`(설정 토글) |
+| P02 | `children/*` 요약, `devices/*` 요약, `timeRequests(pending)`, `sessions(audit unread)`, `child.carryoverPenaltySec`, `lockLogs` 이상 의심 집계, `DEMO_FREE_SWITCH`(설정) | `timeRequests` 승인/거절(트랜잭션), `childWideBonusSec`·`ledger`, `DEMO_FREE_SWITCH`·`local.demo`(설정 토글) |
 | P03 | `devices/*`, `children/*`, `device.pairing` | `devices/{id}` 생성·수정, `pairing` 발급/재발급, `state=revoked` |
 | P04 | `children/{id}` 정책 전부, `policyHistory`, `family.policyVersion` | `children/{id}` 정책 필드, `policyHistory/{id}`, `policyVersion+1` |
 | P05 | `device.installedApps`, `allowedAppsLocked`, `allowedApps`, `restrictedApps`, `perAppMaxMinutes`, `installedAppsSyncedAt` | `device.allowed*`, `restrictedApps`, `perAppMaxMinutes` |
-| P06 | `sessions` + `session.result/questions/audit`, Storage 증빙 2장, `ledger`, `child.*`, `allowanceSettlements` | `audit.status/reviewedBy`, `ledger` revoke/penalty, `child.childWideBonusSec/allowanceBalanceWon/carryoverPenaltySec`, `allowanceSettlements`, `child.difficultyLevel` |
+| P06 | `sessions` + `session.result/questions/audit`, Storage 증빙 2장, `ledger`, `child.*`, `allowanceSettlements`, `lockLogs/{dateKey}/events` | `audit.status/reviewedBy`, `ledger` revoke/penalty, `child.childWideBonusSec/allowanceBalanceWon/carryoverPenaltySec`, `allowanceSettlements`, `child.difficultyLevel` |
 | P07 | `children/{id}` 잔액, `devices/*`(`childDeviceBonusSec`, `bonusRemainingSec`, `bonusAutoDrawForPersonal`) | `childWideBonusSec` 또는 `childDeviceBonusSec[childId]` 또는 `bonusRemainingSec` + `ledger` bonus_* + `bonusAutoDrawForPersonal` |
 | C00 | `device.childIds/name/deviceType`, `children/*` 요약, `CAMERA` 권한 | `device.activeChildId`, `session.audit.start`(로컬/업로드) |
 | C01 | `child.*` 잔액·상한·도전·요청·스트릭·용돈, 기기 잔액, `device.permissions`, 다른 기기 활성 | 없음(진입 시 C05 라우팅), D01 요청 생성, 도전 선점 |
 | C02 | `device.pairing`, `device.permissions`, 진단 문항 | `device.pairing.state=paired`, `pairedDeviceInfo`, `permissions.*`, `installedApps`, `allowedAppsLocked` 기본, `child.difficultyLevel/levelDiagnosedAt` |
 | C03 | `session.questions[]`, `quizMode`, `challenges/{dateKey}`, `child.readingSpeechRate`, `local.sessionDraft` | `challenges/{dateKey}` 선점/lease, `session.questions[].userAnswer/correct/retried`, `local.sessionDraft` |
 | C04 | `session.result` + `ruleSnapshot`, `questions[].solutionSteps`, `readAloudBonus`, `readAloudCountToday`, `child.*` | `session.audit.end` 업로드, `audit.status`, `ledger` earn/challenge/read_aloud, `child.childWideBonusSec/earnedSecToday/earnedWonToday/allowanceBalanceWon/streakDays/exp/level/badges/readAloudCountToday`, `questionReports` |
-| C05 | 0분 판정 풀, `allowedAppsLocked`, `activeRequestId`, `requestCountToday`, `earnedSecToday`, `local.parentPinHash` | `timeRequests` 생성/취소, `ledger` 오프라인 bonus_child, `pinFailCount/pinLockedUntil` |
+| C05 | 0분 판정 풀, `allowedAppsLocked`, `activeRequestId`, `requestCountToday`, `earnedSecToday`, `local.parentPinHash`, `local.pendingLockEvents` | `timeRequests` 생성/취소, `ledger` 오프라인 bonus_child, `pinFailCount/pinLockedUntil`, `lockLogs` 이벤트 기록 |
 | C06 | GitHub releases/latest, `BuildConfig` | 없음(다운로드·설치) |
 | D00 | `local.parentPinHash`, `pinFailCount/pinLockedUntil` | 성공 시 세션 전환, 실패 카운트 |
 | D01 | `requestCountToday`, `activeRequestId` | `timeRequests/{id}` pending, `child.activeRequestId`, `requestCountToday+1` |
@@ -2146,4 +2234,5 @@ SharedPreferences/EncryptedFile (자녀 기기):
 |---|---|---|
 | 2026-12-23 | v1.0 | 최초 작성 — 확정 규칙(같은 앱 부모 모드, 보너스 시간 앱 제한 없음, 따라 읽기 기본 1~3분, 다자녀·복수 부모 공유 정책, 기기 N:M·`deviceType`, 보너스 3종, 동시성 3종, 사후 Audit·벌점 이월, 임시 무페어링 테스트 모드, 부모 미리보기)과 전 화면(S00~C06, P01~P07, D00~D03)·와이어프레임·상태 매트릭스·필요 데이터·구현 순서를 담았다. |
 | 2026-12-23 | v1.1 | `@뮤즈` 대조 반영 — 테스트 모드를 정식 빌드 포함·설정(부모 인증 `D00` 뒤)에서만 토글·켜짐 동안 `테스트 모드 켜짐` 표시로 정정(§0.2-12·§3.1·§3.4·S01·P01·P02·P03·C02·§8·§9). C01 게이지 예시 합산을 65분으로 정정(기본 25 + 보너스 10 + 기기 공용 30, C00·P02도 합산에 맞춤). |
+| 2026-12-23 | v1.2 | `DESIGN.md §9.10` 기준 반영 — 알림 수신 자체로는 잠그지 않고, 잠금 풀림 후 실제 화면(포그라운드)이 허용 외 앱으로 전환된 경우에만 워치독(0~300ms → 1~3초 → 15초~1분)이 즉시 재잠금. 사용 시간이 만료된 앱의 지나가는 알림은 그대로 두고, 알림 클릭·자동 실행으로 실제 전환 시에만 몇 초 뒤 종료 체감(일반 앱: C05로 덮고 홈 복귀 / 하드 잠금: `suspend`). 실제 전환만 `GUARD_ESCAPED`(`trigger`·`pkg`·`recoverMs`)로 기록하고 알림 수신 자체는 차단·이상 이벤트로 올리지 않으며, 자동 처벌 금지 — 부모 홈 `[이상 의심 N건]` 카드 → P06 타임라인 확인 후 부모 결정. §0.2-15·§2.4 `lockLogs`·§2.6·§3.1·§4.3·§6.8 로그 이벤트 표·C05·P02·P06 기기 타임라인·§9 반영. |
 
