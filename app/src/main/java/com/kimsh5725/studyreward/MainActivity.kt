@@ -45,6 +45,7 @@ import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.FamilyAuth
+import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -117,6 +118,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySystemBarInsets()
         window.statusBarColor = COLOR_BG
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR

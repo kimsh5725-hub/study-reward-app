@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward.widget
 
 import android.app.Activity
+import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,7 @@ class ParentWidgetConfigActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySystemBarInsets()
         setResult(RESULT_CANCELED)
         widgetId = intent.extras?.getInt(
             AppWidgetManager.EXTRA_APPWIDGET_ID,

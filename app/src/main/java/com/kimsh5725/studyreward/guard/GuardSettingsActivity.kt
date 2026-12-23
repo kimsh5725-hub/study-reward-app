@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward.guard
 
 import android.app.Activity
+import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -38,6 +39,7 @@ class GuardSettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySystemBarInsets()
         show()
     }
 

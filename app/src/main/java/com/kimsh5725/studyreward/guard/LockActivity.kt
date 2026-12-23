@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward.guard
 
 import android.app.Activity
+import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -84,6 +85,7 @@ class LockActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySystemBarInsets()
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
         if (!preview && !GuardState.isLocked(this)) {
             GuardState.setLocked(this, true)
