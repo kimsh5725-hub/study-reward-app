@@ -3874,7 +3874,70 @@ class MainActivity : Activity() {
         )
         header.addView(textButton("처음으로") { showHome() })
         layout.addView(header.withBottomMargin(8))
-        layout.addView(
+
+        // 시간/용돈 tabs (2026-12-24 user): time rewards and money
+        // rewards were interleaved in one long scroll (the special
+        // bonus card mixed 추가 시간 and 추가 용돈). Each tab keeps
+        // its own inputs; both boxes stay in the hierarchy (one
+        // GONE) so switching tabs never loses an unsaved value, and
+        // the single save button below writes both tabs at once.
+        val timeBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val allowanceBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(COLOR_SELECTED_BG, COLOR_BORDER, 14)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        fun tabButton(label: String): Button = Button(this).apply {
+            text = label
+            textSize = 16f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            minHeight = dp(44)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+        }
+        val timeTab = tabButton("⏰ 시간 보상 · ON")
+        val allowanceTab = tabButton("💰 용돈 보상")
+        var allowanceOn = prefs.getBoolean(KEY_ALLOWANCE_ENABLED, false)
+        var allowanceSelected = false
+        fun renderTabs(showAllowance: Boolean) {
+            allowanceSelected = showAllowance
+            allowanceTab.text =
+                "💰 용돈 보상 · " + if (allowanceOn) "ON" else "OFF"
+            timeBox.visibility = if (showAllowance) View.GONE else View.VISIBLE
+            allowanceBox.visibility = if (showAllowance) View.VISIBLE else View.GONE
+            timeTab.background = ripple(
+                if (showAllowance) COLOR_SELECTED_BG else COLOR_PRIMARY, null, 10,
+            )
+            timeTab.setTextColor(if (showAllowance) COLOR_PRIMARY_DARK else Color.WHITE)
+            allowanceTab.background = ripple(
+                if (showAllowance) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 10,
+            )
+            allowanceTab.setTextColor(
+                if (showAllowance) Color.WHITE else COLOR_PRIMARY_DARK,
+            )
+            timeTab.contentDescription =
+                if (showAllowance) "시간 보상 탭, 켜짐" else "시간 보상 탭, 켜짐 (선택됨)"
+            allowanceTab.contentDescription =
+                "용돈 보상 탭, " + (if (allowanceOn) "켜짐" else "꺼짐") +
+                    if (showAllowance) " (선택됨)" else ""
+        }
+        timeTab.setOnClickListener { renderTabs(false) }
+        allowanceTab.setOnClickListener { renderTabs(true) }
+        tabRow.addView(timeTab)
+        tabRow.addView(allowanceTab)
+        layout.addView(tabRow.withBottomMargin(12))
+        layout.addView(timeBox)
+        layout.addView(allowanceBox)
+        renderTabs(false)
+
+        timeBox.addView(
             sectionLabelWithHelp(
                 "보상 방식", "보상 방식",
                 "① 점수 비례: 점수만큼 시간. ② 최소 점수: 기준을 넘기면 정해진 시간. " +
@@ -3913,9 +3976,9 @@ class MainActivity : Activity() {
         }
         if (selectedRadioId >= 0) modeGroup.check(selectedRadioId)
         modeCard.addView(modeGroup)
-        layout.addView(modeCard)
+        timeBox.addView(modeCard)
 
-        layout.addView(
+        timeBox.addView(
             sectionLabelWithHelp(
                 "보상 값", "보상 값",
                 "고른 보상 방식에 쓰는 숫자예요. 1회 최대 분을 비우면 제한이 없어요.\n\n" +
@@ -3941,11 +4004,11 @@ class MainActivity : Activity() {
             "1점당 분 (예: 1)",
             prefs.getString(KEY_MINUTES_PER_POINT, "") ?: "",
         )
-        val thresholdScore = presetStepperInput(
+        val thresholdScore = presetRowInput(
             thresholdBox, "기준 점수", prefs.getString(KEY_THRESHOLD_SCORE, "") ?: "",
             presets = listOf(60, 70, 80, 90), step = 5, max = 100,
         )
-        val thresholdMinutes = presetStepperInput(
+        val thresholdMinutes = presetRowInput(
             thresholdBox, "기준 도달 시 분", prefs.getString(KEY_THRESHOLD_MINUTES, "") ?: "",
             presets = listOf(10, 20, 30, 60), step = 5, suffix = "분", last = true,
         )
@@ -3980,63 +4043,94 @@ class MainActivity : Activity() {
         }
         modeGroup.setOnCheckedChangeListener { _, _ -> renderModeInputs() }
         renderModeInputs()
-        val capMinutes = presetStepperInput(
+        val capMinutes = presetRowInput(
             valuesCard, "1회 최대 분 (비우면 제한 없음)",
             prefs.getString(KEY_CAP_MINUTES, "") ?: "",
             presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
             allowOff = true, last = true,
         )
-                val questionsPerRun = presetStepperInput(
-            valuesCard, "한 번에 풀 문제 수",
-            prefs.getInt(KEY_QUESTIONS_PER_RUN, QUESTIONS_PER_RUN).toString(),
-            presets = listOf(3, 5, 10, 15), step = 1, min = 1, max = 30, suffix = "개", last = true,
-        )
-        layout.addView(valuesCard)
+        timeBox.addView(valuesCard)
 
-        layout.addView(
+        timeBox.addView(
             sectionLabelWithHelp(
-                "100점 스페셜 보너스 · 용돈", "스페셜 보너스 · 용돈",
-                "100점을 받으면 시간·용돈을 추가로 줘요. 용돈은 점수에 비례해 쌓여요.\n\n" +
-                    "예시: 용돈 1점당 10원이면 80점에 800원이 쌓여요.",
+                "100점 스페셜 보너스 · 시간", "스페셜 보너스 · 시간",
+                "100점을 받으면 시간을 추가로 줘요. 스페셜 추가 용돈은 " +
+                    "용돈 탭에서 정해요.",
             ),
         )
-        val bonusCard = card()
+        val bonusTimeCard = card()
         val perfectSwitch = Switch(this).apply {
             text = "100점 스페셜 보너스 사용"; textSize = 16f
             isChecked = prefs.getBoolean(KEY_PERFECT_ENABLED, true)
         }
-        bonusCard.addView(perfectSwitch)
-        val perfectMinutes = presetStepperInput(
-            bonusCard, "스페셜 추가 시간",
+        bonusTimeCard.addView(perfectSwitch)
+        val perfectMinutes = presetRowInput(
+            bonusTimeCard, "스페셜 추가 시간",
             prefs.getInt(KEY_PERFECT_MINUTES, 10).toString(),
             presets = listOf(0, 5, 10, 15, 20), step = 5, suffix = "분",
-        )
-        val perfectWon = presetStepperInput(
-            bonusCard, "스페셜 추가 용돈 (용돈 켰을 때만)",
-            prefs.getInt(KEY_PERFECT_WON, 0).toString(),
-            presets = listOf(0, 500, 1000), step = 100, max = 100000, suffix = "원",
+            last = true,
         )
         val perfectCapExemptSwitch = Switch(this).apply {
             text = "상한을 넘어도 스페셜 보너스 지급"; textSize = 16f
             isChecked = prefs.getBoolean(KEY_PERFECT_CAP_EXEMPT, false)
         }
-        bonusCard.addView(perfectCapExemptSwitch)
+        bonusTimeCard.addView(perfectCapExemptSwitch)
+        timeBox.addView(bonusTimeCard)
+
+        allowanceBox.addView(
+            sectionLabelWithHelp(
+                "용돈 적립", "용돈 적립",
+                "문제를 풀면 점수에 비례해 용돈이 쌓여요.\n\n" +
+                    "예시: 용돈 1점당 10원이면 80점에 800원이 쌓여요.",
+            ),
+        )
+        val allowanceCard = card()
         val allowanceSwitch = Switch(this).apply {
             text = "용돈 적립 사용 (점수 비례)"; textSize = 16f
             isChecked = prefs.getBoolean(KEY_ALLOWANCE_ENABLED, false)
         }
-        bonusCard.addView(allowanceSwitch)
+        allowanceCard.addView(allowanceSwitch)
+        allowanceSwitch.setOnCheckedChangeListener { _, checked ->
+            allowanceOn = checked
+            renderTabs(allowanceSelected)
+        }
         val allowanceWonPerPoint = labeledInput(
-            bonusCard, "용돈 1점당 원 (예: 10)",
+            allowanceCard, "용돈 1점당 원 (예: 10)",
             prefs.getString(KEY_ALLOWANCE_WON_PER_POINT, "") ?: "",
         )
-        val allowanceCap = presetStepperInput(
-            bonusCard, "용돈 1회 최대 원 (비우면 제한 없음)",
+        val allowanceCap = presetRowInput(
+            allowanceCard, "용돈 1회 최대 원 (비우면 제한 없음)",
             prefs.getString(KEY_ALLOWANCE_CAP, "") ?: "",
             presets = listOf(500, 1000, 2000), step = 100, max = 100000,
             suffix = "원", allowOff = true, last = true,
         )
-        layout.addView(bonusCard)
+        allowanceBox.addView(allowanceCard)
+        allowanceBox.addView(
+            sectionLabelWithHelp(
+                "100점 스페셜 보너스 · 용돈", "스페셜 보너스 · 용돈",
+                "100점을 받으면 용돈을 추가로 줘요. 스페셜 보너스를 " +
+                    "켜고 끄는 스위치는 시간 탭에 있어요.",
+            ),
+        )
+        val bonusWonCard = card()
+        val perfectWon = presetRowInput(
+            bonusWonCard, "스페셜 추가 용돈 (용돈 켰을 때만)",
+            prefs.getInt(KEY_PERFECT_WON, 0).toString(),
+            presets = listOf(0, 500, 1000), step = 100, max = 100000,
+            suffix = "원", last = true,
+        )
+        allowanceBox.addView(bonusWonCard)
+
+        // Common to both tabs: how many questions one run asks.
+        layout.addView(sectionLabel("공통"))
+        val commonCard = card()
+        val questionsPerRun = presetRowInput(
+            commonCard, "한 번에 풀 문제 수",
+            prefs.getInt(KEY_QUESTIONS_PER_RUN, QUESTIONS_PER_RUN).toString(),
+            presets = listOf(3, 5, 10, 15), step = 1, min = 1, max = 30,
+            suffix = "개", last = true,
+        )
+        layout.addView(commonCard)
 
         // Source tags are parent-only and long (one row per question), so
         // they start collapsed instead of pushing the settings off screen.
@@ -4755,6 +4849,74 @@ class MainActivity : Activity() {
             .setPositiveButton("확인") { _, _ -> onPicked(value) }
             .setNegativeButton("취소", null)
             .show()
+    }
+
+    /**
+     * One-line row + tap sheet (design opt1) wrapping
+     * [presetStepperInput]: the settings screen shows label and
+     * current value only; tapping opens a sheet with the stepper
+     * and preset chips. The returned EditText is a detached value
+     * holder read by the save button exactly like the expanded
+     * input was, so tab switches and unsaved edits behave the
+     * same. Cancelling the sheet keeps the old value.
+     */
+    private fun presetRowInput(
+        parent: LinearLayout, label: String, value: String,
+        presets: List<Int>, step: Int = 5, min: Int = 0, max: Int = 600,
+        suffix: String = "", allowOff: Boolean = false, last: Boolean = false,
+    ): EditText {
+        val holder = EditText(this).apply { setText(value) }
+        fun display(): String {
+            val current = holder.text.toString().trim()
+            return when {
+                current.isEmpty() && allowOff -> "끔 ›"
+                current.isEmpty() -> "미설정 ›"
+                else -> "$current$suffix ›"
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(4), dp(14), dp(4), dp(14))
+            contentDescription = "$label 바꾸기"
+        }
+        row.addView(
+            text(label, 15f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        val valueView = text(display(), 15f, COLOR_PRIMARY_DARK, bold = true)
+        row.addView(valueView)
+        row.setOnClickListener {
+            val form = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), 0)
+            }
+            val sheetInput = presetStepperInput(
+                form, label, holder.text.toString(),
+                presets = presets, step = step, min = min, max = max,
+                suffix = suffix, allowOff = allowOff, last = true,
+            )
+            AlertDialog.Builder(this)
+                .setTitle(label)
+                .setView(form)
+                .setPositiveButton("확인") { _, _ ->
+                    holder.setText(sheetInput.text.toString())
+                    valueView.text = display()
+                }
+                .setNegativeButton("취소", null)
+                .show()
+        }
+        parent.addView(row)
+        if (!last) {
+            parent.addView(View(this).apply {
+                setBackgroundColor(Color.parseColor("#EFE7DE"))
+                layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+            })
+        }
+        return holder
     }
 
     /** Preset chips + -/+ stepper, value read-only (no typing).
