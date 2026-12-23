@@ -77,7 +77,7 @@
 18. **앱 삭제 방지 = 기기 관리자(Device Admin)** — Sanghun 선택(2026-12-23): MVP는 **기기 관리자 방식**(Device Owner는 실사용에서 해제 시도가 보일 때만 재검토). 활성화하면 해제 전까지 앱 삭제가 막힌다. 설정·상태 확인 진입점은 `⚙️ 공통 설정`(P08). 기기 관리자 비활성화 시도 시 **경고 화면 + `ADMIN_DISABLED` 로그**. OS 한계 명시: 시스템 설정에서 끝까지 해제하면 그 뒤엔 앱 삭제가 가능하다.
 19. **가변 `HeartbeatConfig` (배터리 가벼운 생존 확인)** — `intervalMinutes`를 `⚙️ 공통 설정`(P08)에서 바꾼다: 테스트 프리셋 `5분`/`15분` ↔ 운영 기본 `120분(2시간)`/`180분(3시간)`. 자녀 기기는 **실제 적용한 주기(`appliedIntervalMinutes`)와 적용 시각(`appliedAt`)**을 다음 핑에 실어 보내 부모 홈이 설정 변경과 적용 상태를 구분하게 한다. `확인 불가(UNVERIFIABLE_GAP)` 임계치는 **`intervalMinutes × 2 + 15분`**으로 자동 계산하고, 상태 옆에 **마지막 heartbeat 시각을 항상 표시**(자동 벌점 없음). `ADMIN_DISABLED`·핵심 권한 해제·서비스 재시작 같은 이상 이벤트 즉시 로그는 주기와 무관하게 유지한다(§2.3·§5 P02/P08·§6.8).
 20. **문제 풀이 중 시간 차감 전면 중단 (Unlimited quiz time)** — 문제 풀이 화면(C03)에 있는 동안은 **잔여 시간이 남았을 때 자발적으로 풀든, 0분이라 잠긴 상태에서 풀든** 시간 차감을 **완전히 일시정지**하고 **무입력 idle 타임아웃 제한도 두지 않는다**(`"문제를 푸는 시간은 무한으로 허용이고 어떠한 차감도 없어"`). 풀이 완료(C04) 시 획득 보너스는 기존 잔여 시간에 적립되고, 차감은 문제 풀이를 벗어나 다른 앱을 사용할 때부터 다시 시작한다(§6.1·§5 C03/C05).
-21. **잔여 시간 익일 이월 옵션 (`CarryoverConfig`, 자녀별)** — 자녀별로 켜기/끄기·비율·점수 조건을 설정한다. **확정 기준**: 이월 비율 기본 **`50%`**(자녀별 조정·끄기 가능), 이월 대상은 **당일 보유한 전체 잔여시간**(기본+보너스+이미 이월해 둔 잔액 구분 없음), **상한 없음**. 이월 잔액은 **`carriedMinutes` 한 필드**로만 추적한다. **조건 달성한 날(`06:00` 리셋)**: `당일 보유한 전체 잔여시간 × ratioPercent(기본 50%, 상한 없음)`을 다음 날의 `carriedMinutes`로 이월한다(이미 이월해 둔 잔액도 전체에 포함돼 다시 비율만큼 넘어감 — 재이월 허용, 출처별 분리 추적 없음). **조건 못 채운 날(`06:00` 리셋)**: **기존 `carriedMinutes`는 그대로 유지(소멸·감쇠 없음)**하고, **그날 새로 생긴 여유분(당일 기본 제공분 + 당일 적립분)만 리셋**한다(그날 사용해서 기존 `carriedMinutes`까지 썼다면 남은 `carriedMinutes`만 유지). **필수 조건**: 그날 **1회(세션) 이상 완료** — `1회 완료` = **부모가 정한 문항 수를 끝까지 풀어 제출한 시점**(중도 이탈 미인정, 점수는 완료 여부와 분리; 문항 수는 부모가 자녀별로 정한다). 선택적 **점수 조건(`minScorePercent`, ON/OFF + 기준 점수)**: 자녀별로 켜고 기준 점수(예: `60점`/`80점`)를 정할 수 있으며, 그날 **최소 1회가 기준 점수 이상**이어야 이월된다 — 여러 회 풀이 시에는 **그날 회차 중 최고 점수(`max(sessionScore)`)가 기준 이상이면 이월**(한 회라도 달성하면 그날 이월 자격 유지, 이후 낮은 점수 회차가 자격을 취소하지 않음). 자녀 화면에는 `오늘 1회 풀고 80점 넘기면 내일로 +N분 이월돼요`(달성 시 `내일로 +N분 이월 예정`) 안내를 보여준다(§2.2·§5 P04/C01·§6.1).
+21. **잔여 시간 익일 이월 옵션 (`CarryoverConfig`, 자녀별)** — 자녀별로 켜기/끄기·비율·점수 조건을 설정한다. **2-버킷 모델**: ① `carriedMinutes`(이월 잔액) — 재감쇠·재반감 없이 조건 못 채운 날에도 그대로 유지 ② `todayRemaining`(오늘 여유분 = 오늘 기본 + 보너스 − 오늘 사용). **사용 순서**: `todayRemaining`을 **먼저** 소진하고, `todayRemaining == 0`이 된 뒤에만 `carriedMinutes`에서 차감한다. **확정 기준**: 이월 비율 기본 **`50%`**(자녀별 조정·끄기 가능), **상한 없음**. **`06:00` 리셋**: **조건 달성한 날** → `carriedMinutes += todayRemaining × ratioPercent` (기존 이월 잔액에 그대로 가산 — 예: 기존 200분 + 오늘 여유분 30분×50%=15분 → 215분). **조건 못 채운 날** → `carriedMinutes`는 그대로 유지하고 `todayRemaining`만 0으로 리셋. **필수 조건**: 그날 **1회(세션) 이상 완료** — `1회 완료` = **부모가 정한 문항 수를 끝까지 풀어 제출한 시점**(중도 이탈 미인정, 점수는 완료 여부와 분리; 문항 수는 부모가 자녀별로 정한다). 선택적 **점수 조건(`minScorePercent`, ON/OFF + 기준 점수)**: 자녀별로 켜고 기준 점수(예: `60점`/`80점`)를 정할 수 있으며, 그날 **최소 1회가 기준 점수 이상**이어야 이월된다 — 여러 회 풀이 시에는 **그날 회차 중 최고 점수(`max(sessionScore)`)가 기준 이상이면 이월**(한 회라도 달성하면 그날 이월 자격 유지, 이후 낮은 점수 회차가 자격을 취소하지 않음). 자녀 화면에는 `오늘 1회 풀고 80점 넘기면 내일로 +N분 이월돼요`(N = `todayRemaining × ratioPercent`, 달성 시 `내일로 +N분 이월 예정`) 안내를 보여준다. **디자인 메모**: 1-버킷(전체 잔여 × 비율) 방식은 기존 이월분까지 반감되는 역전 버그(예: 230×50%=115 < 기존 200)가 있어 **`@뮤즈`가 이를 발견해 Sanghun 확인 카드를 띄웠고, 이 2-버킷 공식이 권장 수정안**이다(§6.1·§5 P04/C01).
 22. **홈 위젯 2종 초안(다음 묶음 구현 예정)** — **W01 아이용**(새싹 곰돌이 표정 `여유 😊` / `10분↓ 🏃` + 남은 시간 + 얇은 게이지 + `오늘 3/5` + 단일 버튼 `문제 풀기`; 0분 `시간 요청` 상태 없음 — 0분은 C05 잠금이 런처를 덮음. 공용 태블릿은 개인 잔여 시간 숨김 + `문제 풀기` → 프로필 선택 C00. 잠금 화면에서는 이름·이력 숨김) · **W02 부모용**(`4×2` = 자녀 1명당 한 줄 요약[잔여 시간·오늘 적립·heartbeat 상태] → 탭 시 그 자녀 P02 카드로 직행 + 선택적 `확인 대기 N건` 칩, `2×2` = 선택한 자녀 1명 전용. heartbeat 끊김 시 `확인 불가 · 마지막 확인 HH:MM`을 오래된 숫자보다 위에 표시. 위젯 안에서 보너스 지급·승인 실행 금지 — 항상 앱 열고 부모 인증). 상세는 §5 W01·W02.
 
 ### 0.3 화면이 지켜야 하는 말투(요약 — 전체는 §1.5)
@@ -262,7 +262,7 @@ families/{familyId}/children/{childId}
   carryoverConfig        { enabled: true, ratioPercent: 50,               // 자녀별 설정 · 기본 50%
                            requireCompletedSession: true,                  // 그날 1회(세션) 이상 완료해야 이월
                            scoreCondition: { enabled: false, minScorePercent: 80 } } // 선택: ON/OFF + 기준 점수
-                           // 이월 대상 = 당일 보유한 전체 잔여시간(기본+보너스+전날 이월분 구분 없음), 상한 없음, 재이월 허용
+                           // 2-버킷 모델: carriedMinutes(이월 잔액, 유지) += todayRemaining(오늘 여유분) × ratioPercent · 상한 없음 · todayRemaining 먼저 소진
   readingSpeechRate      1.0 (0.5..2.0)
   updatedBy              parentUid
   updatedAt              ts
@@ -276,7 +276,8 @@ families/{familyId}/children/{childId}
   allowanceBalanceWon    int   // 용돈 지갑 잔액
   carryoverPenaltySec    int   // 다음 06:00 기본 시간에서 차감할 이월 벌점
   carryoverSourceNote    string?
-  carriedMinutes         int   // 이월 잔액 1필드로 추적 — 조건 달성 날 06:00에 '당일 전체 잔여 × 비율'로 갱신, 못 채운 날은 기존 값 유지(그날 새 여유분만 리셋)
+  carriedMinutes         int   // 이월 잔액(버킷 1) — 조건 달성 날 06:00에 '+= 오늘 여유분(todayRemaining) × 비율', 못 채운 날은 그대로 유지(재감쇠 없음)
+  todayRemainingSec      int   // (파생) 오늘 여유분(버킷 2) = 오늘 기본 잔여 + 보너스 잔여 − 오늘 사용. 먼저 소진되고 0이 된 뒤에만 carriedMinutes 차감. 06:00 리셋에 0
   carryoverEligibleToday boolean // 오늘 1회 완료 + (점수 조건 설정 시) 기준 점수 충족 여부 (오늘 06:00 이월 자격 판정용)
   completedSessionsToday int   // 오늘 완료한 세션 수 (1회 완료 = 부모가 정한 문항 수를 끝까지 풀어 제출)
   bestSessionScoreToday  int?  // 오늘 완료 세션 최고 점수 — 점수 조건은 max(sessionScore) >= minScorePercent (한 회라도 달성하면 유지)
@@ -1052,7 +1053,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 용돈 보상 | `child.rewardAllowance` (`enabled`, `mode`, `wonPerPoint`, `thresholdScore`, `thresholdWon`, `bands[]`, `capPerAttemptWon`, `capPerDayWon`) | 용돈 설정 |
 | 도전미션 | `child.dailyChallenge` (`enabled`, `bonusMinutes`, `bonusWon`, `capMode`) | 도전 설정 |
 | 따라 읽기 보너스 | `child.readAloudBonus` (`enabled`, `minMinutes`=1, `maxMinutes`=3, `dailyMaxCount`=3) | 따라 읽기 설정 |
-| 잔여 시간 이월 | `child.carryoverConfig` (`enabled`, `ratioPercent`=50, `requireCompletedSession`=true, `scoreCondition` {`enabled`, `minScorePercent`=80}) | 06:00 이월 옵션(대상=당일 보유 전체 잔여·상한 없음·재이월 허용) |
+| 잔여 시간 이월 | `child.carryoverConfig` (`enabled`, `ratioPercent`=50, `requireCompletedSession`=true, `scoreCondition` {`enabled`, `minScorePercent`=80}), `child.carriedMinutes`, `child.todayRemainingSec` | 06:00 이월 옵션(2-버킷: `carriedMinutes += todayRemaining × 비율` · 상한 없음) |
 | 읽어주기 속도 | `child.readingSpeechRate` | TTS 속도 |
 | 메타 | `child.updatedBy`, `child.updatedAt`, `family.policyVersion` | 최근 수정 표시 |
 | 변경 이력 | `children/{childId}/policyHistory/{entryId}` (`updatedByName`, `updatedAt`, `summary`, `changedFields[]`) | 타임라인 |
@@ -1086,8 +1087,8 @@ SharedPreferences/EncryptedFile (자녀 기기):
 │  점수 조건: [○ OFF] [● ON] [80]점↑│
 │  ⓘ 그날 1회 완료(부모가 정한 문항 수를│
 │    끝까지 풀어 제출)한 날에만 이월돼요│
-│  ⓘ 당일 보유한 전체 잔여시간 기준   │
-│    상한 없음 · 재이월 허용        │
+│  ⓘ 오늘 여유분(todayRemaining) × 비율 │
+│    이월 잔액에 가산 · 상한 없음    │
 │  미리보기: 오늘 1회 풀고 80점 넘기면 │
 │           내일로 +N분 이월돼요     │
 │                              │
@@ -1134,7 +1135,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 10 | 읽어주기 속도 | 슬라이더 `0.5x ~ 2.0x` (`1.0x` 기본) | `readingSpeechRate` — `점수·보상에 영향 없어요` |
 | 11 | 변경 이력 | 타임라인 최근 20건: `{이름} · {상대시각} · {summary}` | `policyHistory` 실시간 구독. 더 보기 → 전체 목록 |
 | 12 | 출처 요약(부모 전용) | 접힌 줄 `문항 출처: 템플릿 86% · 외부(허용) 10% · AI 참고 4%` | `source_type` 통계 — 부모 화면에만 |
-| 13 | **잔여 시간 이월 (`CarryoverConfig`)** | 토글 `켜짐/꺼짐` + 비율 `0% / 30% / 50% / 100% / 직접 입력`(기본 **50%**) + 점수 조건 `OFF/ON` + 기준 점수(예: `80점↑`) + 미리보기 `오늘 1회 풀고 80점 넘기면 내일로 +N분 이월돼요` + 안내 `그날 1회 완료(부모가 정한 문항 수를 끝까지 풀어 제출)한 날에만 이월돼요. 당일 보유한 전체 잔여시간 기준 · 상한 없음 · 재이월 허용` | `carryoverConfig` — 자녀별. 이월 대상은 **당일 보유한 전체 잔여시간**(기본+보너스+전날 이월분 구분 없음, `target`/상한 필드 없음), **상한 없음**, **재이월 허용**(전날 이월분이 남은 채 오늘도 조건을 만족하면 전체에 포함해 다시 비율만큼 넘어감). `06:00` 리셋에서 **그날 1회(세션) 이상 완료** + (점수 조건 ON이면) 그날 최고 점수 `max(sessionScore)`가 `minScorePercent` 이상이면 **`carriedMinutes`(다음 날) = 당일 보유한 전체 잔여시간 × 비율**(한 회라도 달성하면 자격 유지 — 이후 낮은 점수 회차가 자격을 취소하지 않음). **미충족 날은 기존 `carriedMinutes` 유지 + 그날 새 여유분(당일 기본 제공분·당일 적립분)만 리셋** |
+| 13 | **잔여 시간 이월 (`CarryoverConfig`)** | 토글 `켜짐/꺼짐` + 비율 `0% / 30% / 50% / 100% / 직접 입력`(기본 **50%**) + 점수 조건 `OFF/ON` + 기준 점수(예: `80점↑`) + 미리보기 `오늘 1회 풀고 80점 넘기면 내일로 +N분 이월돼요` + 안내 `그날 1회 완료(부모가 정한 문항 수를 끝까지 풀어 제출)한 날에만 이월돼요. 오늘 여유분(todayRemaining) × 비율을 이월 잔액(carriedMinutes)에 가산 · 상한 없음` | `carryoverConfig` — 자녀별. **2-버킷 모델**: `carriedMinutes`(이월 잔액, 재감쇠·재반감 없음)와 `todayRemaining`(오늘 여유분 = 오늘 기본+보너스−오늘 사용). 사용은 `todayRemaining` 먼저, 0이 된 뒤에만 `carriedMinutes` 차감. `06:00` 리셋에서 **그날 1회(세션) 이상 완료** + (점수 조건 ON이면) 그날 최고 점수 `max(sessionScore)`가 `minScorePercent` 이상이면 **`carriedMinutes += todayRemaining × 비율`**(한 회라도 달성하면 자격 유지), **미충족 날은 `carriedMinutes` 유지 + `todayRemaining`만 0으로 리셋** |
 
 **상태 매트릭스**
 
@@ -1147,7 +1148,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 값 미입력 | 보상 0 | `이 방식의 값을 입력하면 보상이 시작돼요` | 저장은 허용 |
 | 상한 < 1회 | `capPerDay < capPerAttempt` | `하루 상한이 1회 상한보다 작아요` 경고 | 저장 허용 |
 
-**예외·엣지** — 도전미션 상한 `별도` 기본. 따라 읽기 범위/횟수는 숫자만. 요일별 시간 선택기는 1시간 단위 + 10분 단위를 칩으로(`0분`, `10분`, …, `1시간`, `1시간 10분` …). 변경 이력 요약은 서버가 아닌 앱에서 자동 생성(변경 전/후 필드 차이를 사람이 읽는 한 줄). 이월 설정도 다른 정책과 같은 공유 정책·`policyHistory`에 기록한다. 이월은 `06:00` 리셋 때 계산되는데 `1회 완료` 기준은 **부모가 정한 문항 수를 끝까지 풀어 제출한 시점**(중도 이탈 미인정)이며 점수는 완료 여부와 분리한다. 이월 잔액은 `carriedMinutes` 1필드로 추적한다 — 조건 달성 날은 `당일 전체 잔여 × 비율`로 갱신(상한 없음, 재이월 허용), 조건 못 채운 날(여행·미풀이)은 기존 `carriedMinutes`는 그대로 유지하고 그날 새로 생긴 여유분만 리셋한다(그날 기존 `carriedMinutes`까지 썼다면 남은 만큼만 유지).
+**예외·엣지** — 도전미션 상한 `별도` 기본. 따라 읽기 범위/횟수는 숫자만. 요일별 시간 선택기는 1시간 단위 + 10분 단위를 칩으로(`0분`, `10분`, …, `1시간`, `1시간 10분` …). 변경 이력 요약은 서버가 아닌 앱에서 자동 생성(변경 전/후 필드 차이를 사람이 읽는 한 줄). 이월 설정도 다른 정책과 같은 공유 정책·`policyHistory`에 기록한다. 이월은 `06:00` 리셋 때 계산되는데 `1회 완료` 기준은 **부모가 정한 문항 수를 끝까지 풀어 제출한 시점**(중도 이탈 미인정)이며 점수는 완료 여부와 분리한다. 이월은 2-버킷 모델이다 — `carriedMinutes`(이월 잔액, 재감쇠 없음)와 `todayRemaining`(오늘 여유분). 조건 달성 날은 `carriedMinutes += todayRemaining × 비율`(상한 없음), 조건 못 채운 날(여행·미풀이)은 기존 `carriedMinutes`는 그대로 유지하고 `todayRemaining`만 0으로 리셋한다. 사용은 `todayRemaining`을 먼저 소진하고 0이 된 뒤에만 `carriedMinutes`에서 차감한다.
 
 ---
 
@@ -1684,7 +1685,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 10 | 부모 모드 | 하단 작은 글씨 `[부모 모드]` | D00 PIN 게이트 → 성공 시 P02 (정식 빌드 필수) |
 | 11 | 오프라인 배낱 | `오프라인 상태예요 · 연결되면 다시 맞춰져요` | — |
 | 12 | 도장 표시 | `오늘 도장` — 오늘 1문제 이상 풀면 찍힘 | `lastStudyDateKey` |
-| 13 | **이월 예정 안내** | ① 아직 미충족: `오늘 1회 풀고 80점 넘기면 내일로 +12분 이월돼요` (점수 조건 OFF면 `오늘 1회 끝내면 내일로 +12분 이월돼요`) ② 충족: `내일로 +12분 이월 예정` ③ 이월 꺼짐: 숨김 | `carryoverConfig.enabled`. N = **지금 보유한 전체 잔여시간 × `ratioPercent`(기본 50%)** (상한 없음). `1회 완료` = 부모가 정한 문항 수를 끝까지 풀어 제출한 시점. 점수 조건 ON이면 그날 완료 회차 중 **최고 점수 ≥ `minScorePercent`** 이어야 이월(한 회라도 달성하면 유지). `06:00` 리셋 시 재계산·재이월 허용. 조건 못 채운 날은 기존 `carriedMinutes`는 유지되고 그날 새 여유분만 리셋 |
+| 13 | **이월 예정 안내** | ① 아직 미충족: `오늘 1회 풀고 80점 넘기면 내일로 +12분 이월돼요` (점수 조건 OFF면 `오늘 1회 끝내면 내일로 +12분 이월돼요`) ② 충족: `내일로 +12분 이월 예정` ③ 이월 꺼짐: 숨김 | `carryoverConfig.enabled`. N = **오늘 여유분(`todayRemaining`) × `ratioPercent`(기본 50%)** (상한 없음 — 기존 `carriedMinutes`는 재감쇠 없이 유지). `1회 완료` = 부모가 정한 문항 수를 끝까지 풀어 제출한 시점. 점수 조건 ON이면 그날 완료 회차 중 **최고 점수 ≥ `minScorePercent`** 이어야 이월(한 회라도 달성하면 유지). `06:00` 리셋 시 `carriedMinutes += todayRemaining × 비율`. 조건 못 채운 날은 기존 `carriedMinutes` 유지 + `todayRemaining`만 0 리셋 |
 
 **상태 매트릭스**
 
@@ -2210,14 +2211,14 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 2 | 자녀+기기 전용 보너스 (가장 좁음) | `device.childDeviceBonusSec[childId]` | 없음 (잔액만 차감) |
 | 3 | 기기 공용 보너스 | `device.bonusRemainingSec` | 없음. `device.bonusAutoDrawForPersonal == true`일 때만 |
 | 4 | 자녀 통합 보너스 (가장 넓음) | `child.childWideBonusSec` | 없음 (잔액만 차감) |
-| 5 | 이월 잔액 (지속 유지) | `child.carriedMinutes` | 없음 (잔액만 차감) — 당일 풀이 모두 소진 후 마지막에 사용 |
+| 5 | 이월 잔액 `carriedMinutes` (지속 유지) | `child.carriedMinutes` | 없음 (잔액만 차감) — **오늘 여유분(`todayRemaining` = 1~4단계)을 먼저 다 쓰고 0이 된 뒤에만** 차감 |
 | 6 | 모두 0 | — | 잠금 → C05 |
 
 - **보너스 시간은 앱 제한 없음** — 2~5단계에서는 앱별 최대 시간·허용 앱 목록을 적용하지 않는다. (단, 부모가 P05에서 명시적으로 `restrictedApps`에 넣은 앱은 보너스 시간에도 잠금 — 이는 "항상 제한"으로 부모가 직접 고른 명시적 차단)
 - **기본 시간의 앱별 최대 시간**: `usageLedger/{dateKey}.byApp[childId][packageName]`이 `perAppMaxMinutes[packageName]`에 도달하면 그 앱은 잠금(기본 시간이 남아 있어도). 다른 앱은 계속 기본 시간 사용.
 - **기기 공용 미자동 차감**(`bonusAutoDrawForPersonal == false`): 개인 프로필 사용 시 4단계를 건너뛰고 5단계로 간다. 기기 공용 잔액은 C01에 `기기 공용 {n}분(자동 차감 꺼짐)`으로 보이고, 부모가 P07 ①→③ 재지급 또는 토글로 켤 수 있다.
 - **표시용 잔여 합계**: `baseRemainingSec + childDeviceBonusSec[childId] + (autoDraw ? bonusRemainingSec : 0) + childWideBonusSec + carriedMinutes`. 0이면 C05.
-- **06:00 리셋(runDailyReset)**: ⓪ **이월 계산(`CarryoverConfig`, 자녀별, `carriedMinutes` 1필드 추적)** — 리셋 직전 그 자녀가 보유한 **전체 잔여시간(기본 잔여 + 보너스 잔여 + 기존 `carriedMinutes` — 구분 없음)**을 기준으로 판정한다. **조건 달성한 날**: `carriedMinutes(다음 날) = floor(전체 잔여시간 × ratioPercent / 100)` (기본 **50%**, **상한 없음**, 이미 이월해 둔 잔액도 전체에 포함돼 다시 비율만큼 넘어감 — 재이월 허용). **조건 못 채운 날**: **기존 `carriedMinutes`는 그대로 유지(소멸·감쇠 없음)**하고, **그날 새로 생긴 여유분(당일 기본 제공분 + 당일 적립분)만 리셋**한다(그날 사용해서 기존 `carriedMinutes`까지 썼다면 남은 `carriedMinutes`만 유지). 조건: ① 그날 **1회(세션) 이상 완료** — `1회 완료` = **부모가 정한 문항 수를 끝까지 풀어 제출한 시점**(중도 이탈 미인정, 점수는 완료 여부와 분리) ② `scoreCondition.enabled`면 그날 완료 회차 중 **최고 점수 `max(sessionScore) >= minScorePercent`**(한 회라도 달성하면 그날 자격 유지 — 이후 낮은 점수 회차가 자격을 취소하지 않음). 이월 갱신은 원장 `carryover`로 기록한다. ① `carryoverPenaltySec`부터 차감하고 `baseGrantedSec = max(0, baseTimeMinByWeekday[today]×60 − 이월 벌점)`, 남은 이월 벌점은 유지 ② `baseRemainingSec = baseGrantedSec` ③ `earnedSecToday = earnedWonToday = requestCountToday = readAloudCountToday = 0`, `dateKeyToday = today` ④ `challengeState = {dateKey: today, status: "none"}` (도전 기회 초기화) ⑤ `base_grant` 원장 기록 ⑥ 이월 벌점 부족분은 다시 다음 날로 ⑦ `carriedMinutes` 갱신(위 ⓪).
+- **06:00 리셋(runDailyReset)**: ⓪ **이월 계산(`CarryoverConfig`, 자녀별, 2-버킷 모델)** — `carriedMinutes`(이월 잔액)는 **재감쇠·재반감 없이 유지되는 버킷**이고, `todayRemaining`(오늘 여유분 = 오늘 기본 + 보너스 − 오늘 사용)은 **매일 리셋되는 버킷**이다. **조건 달성한 날**: `carriedMinutes += floor(todayRemaining × ratioPercent / 100)` (기본 **50%**, **상한 없음** — 예: 기존 `carriedMinutes` 200분 + 오늘 여유분 30분×50%=15분 → 215분). **조건 못 채운 날**: `carriedMinutes`는 **그대로 유지**(소멸·감쇠 없음)하고, **`todayRemaining`만 0으로 리셋**한다(그날 사용으로 `todayRemaining`이 0이 된 뒤 `carriedMinutes`까지 썼다면 남은 `carriedMinutes`만 유지). **사용 순서**: `todayRemaining`(1~4단계: 기본 → 자녀+기기 → 기기 공용 → 자녀 통합)을 먼저 소진하고, 0이 된 뒤에만 `carriedMinutes`(5단계)에서 차감한다. 조건: ① 그날 **1회(세션) 이상 완료** — `1회 완료` = **부모가 정한 문항 수를 끝까지 풀어 제출한 시점**(중도 이탈 미인정, 점수는 완료 여부와 분리) ② `scoreCondition.enabled`면 그날 완료 회차 중 **최고 점수 `max(sessionScore) >= minScorePercent`**(한 회라도 달성하면 그날 자격 유지 — 이후 낮은 점수 회차가 자격을 취소하지 않음). 이월 갱신은 원장 `carryover`로 기록한다. ① `carryoverPenaltySec`부터 차감하고 `baseGrantedSec = max(0, baseTimeMinByWeekday[today]×60 − 이월 벌점)`, 남은 이월 벌점은 유지 ② `baseRemainingSec = baseGrantedSec` ③ `earnedSecToday = earnedWonToday = requestCountToday = readAloudCountToday = 0`, `dateKeyToday = today` ④ `challengeState = {dateKey: today, status: "none"}` (도전 기회 초기화) ⑤ `base_grant` 원장 기록 ⑥ 이월 벌점 부족분은 다시 다음 날로 ⑦ 위 ⓪에 따른 `carriedMinutes` 갱신. **디자인 메모**: 1-버킷(전체 잔여 × 비율) 방식은 기존 이월분까지 반감되는 역전 버그(예: 230×50%=115 < 기존 200 — `@뮤즈` 발견, Sanghun 확인 카드 진행)가 있어 **이 2-버킷 공식이 권장 수정안**이다.
 
 **문제 풀이 화면(C03) 차감 일시정지 (확정 v1.3 — Unlimited quiz time)**
 
@@ -2415,7 +2416,7 @@ SharedPreferences/EncryptedFile (자녀 기기):
 - [ ] **⑬ 앱 삭제 방지(기기 관리자) (§5 P08)** — Device Admin 방식(MVP), P08에 활성화·상태, 해제 시도 시 경고 화면 + `ADMIN_DISABLED` 즉시 로그, OS 한계 명시(완전 해제 시 삭제 가능). Device Owner는 MVP 제외
 - [ ] **⑭ 가변 `HeartbeatConfig` (§2.3·§5 P02/P08·§6.8)** — `intervalMinutes` 테스트 `5`/`15`분 ↔ 운영 `120`/`180`분, 자녀 기기 실제 적용 주기·시각 보고, `확인 불가` = `intervalMinutes × 2 + 15분` 자동 계산 + 마지막 확인 시각 상시, 자동 벌점 없음, `ADMIN_DISABLED`·핵심 권한 해제·서비스 재시작은 주기 무관 즉시
 - [ ] **⑮ 문제 풀이 중 시간 차감 전면 중단 (§6.1·§5 C03/C05)** — 잔여>0 자발적 풀이든 0분 잠금 상태 풀이든 C03·C04 체류 중 차감 완전 정지, 무입력 idle 타임아웃 없음(무한 허용), 보너스는 완료 시 적립, 다른 앱 사용 시 재개, 0분 상태에서도 풀이 중 C05가 다시 덮지 않음
-- [ ] **⑯ 잔여 시간 이월 (`CarryoverConfig`, 자녀별) (§6.1·§5 P04/C01)** — `carriedMinutes` 1필드 추적, 기본 비율 50%·이월 대상=당일 보유 전체 잔여(구분 없음)·상한 없음·재이월 허용, 조건 달성 날 `carriedMinutes = 당일 전체 잔여 × 비율`, 조건 못 채운 날 기존 `carriedMinutes` 유지 + 그날 새 여유분만 리셋, 그날 `1회(세션) 완료`(부모가 정한 문항 수를 끝까지 풀어 제출) + 선택 점수 조건(`max(sessionScore) >= minScorePercent`), C01에 `내일로 +N분 이월 예정` 안내
+- [ ] **⑯ 잔여 시간 이월 (`CarryoverConfig`, 자녀별) (§6.1·§5 P04/C01)** — 2-버킷 모델(`carriedMinutes` 이월 잔액 유지 + `todayRemaining` 오늘 여유분 매일 리셋), 기본 비율 50%·상한 없음, **사용은 `todayRemaining` 먼저 → 0이 된 뒤에만 `carriedMinutes` 차감**, 조건 달성 날 `carriedMinutes += todayRemaining × 비율`, 조건 못 채운 날 `carriedMinutes` 유지 + `todayRemaining`만 0, 그날 `1회(세션) 완료`(부모가 정한 문항 수를 끝까지 풀어 제출) + 선택 점수 조건(`max(sessionScore) >= minScorePercent`), C01에 `내일로 +N분 이월 예정` 안내(N = todayRemaining × 비율). 1-버킷 역전 버그(230×50%=115<200) 수정 — `@뮤즈` 발견·Sanghun 확인 카드
 - [ ] **⑰ 홈 위젯 2종 초안 (다음 묶음 구현 예정, §5 W01·W02)** — W01 아이용(새싹 곰돌이 표정·남은 시간·얇은 게이지·`오늘 3/5`·`[문제 풀기]` 1버튼, 0분 상태 없음, 공용 태블릿은 시간 숨김 + C00) · W02 부모용(`4×2` 한 줄씩·`2×2` 1인 전용, heartbeat 확인 불가 시 `확인 불가 · 마지막 확인 HH:MM` 우선, 위젯 안 승인·지급 금지)
 
 ---
@@ -2457,5 +2458,5 @@ SharedPreferences/EncryptedFile (자녀 기기):
 | 2026-12-23 | v1.0 | 최초 작성 — 확정 규칙(같은 앱 부모 모드, 보너스 시간 앱 제한 없음, 따라 읽기 기본 1~3분, 다자녀·복수 부모 공유 정책, 기기 N:M·`deviceType`, 보너스 3종, 동시성 3종, 사후 Audit·벌점 이월, 임시 무페어링 테스트 모드, 부모 미리보기)과 전 화면(S00~C06, P01~P07, D00~D03)·와이어프레임·상태 매트릭스·필요 데이터·구현 순서를 담았다. |
 | 2026-12-23 | v1.1 | `@뮤즈` 대조 반영 — 테스트 모드를 정식 빌드 포함·설정(부모 인증 `D00` 뒤)에서만 토글·켜짐 동안 `테스트 모드 켜짐` 표시로 정정(§0.2-12·§3.1·§3.4·S01·P01·P02·P03·C02·§8·§9). C01 게이지 예시 합산을 65분으로 정정(기본 25 + 보너스 10 + 기기 공용 30, C00·P02도 합산에 맞춤). |
 | 2026-12-23 | v1.2 | `DESIGN.md §9.10` 기준 반영 — 알림 수신 자체로는 잠그지 않고, 잠금 풀림 후 실제 화면(포그라운드)이 허용 외 앱으로 전환된 경우에만 워치독(0~300ms → 1~3초 → 15초~1분)이 즉시 재잠금. 사용 시간이 만료된 앱의 지나가는 알림은 그대로 두고, 알림 클릭·자동 실행으로 실제 전환 시에만 몇 초 뒤 종료 체감(일반 앱: C05로 덮고 홈 복귀 / 하드 잠금: `suspend`). 실제 전환만 `GUARD_ESCAPED`(`trigger`·`pkg`·`recoverMs`)로 기록하고 알림 수신 자체는 차단·이상 이벤트로 올리지 않으며, 자동 처벌 금지 — 부모 홈 `[이상 의심 N건]` 카드 → P06 타임라인 확인 후 부모 결정. §0.2-15·§2.4 `lockLogs`·§2.6·§3.1·§4.3·§6.8 로그 이벤트 표·C05·P02·P06 기기 타임라인·§9 반영. |
-| 2026-12-23 | v1.3 | Sanghun 확정 묶음 반영 — ① **P0 뒤로가기 모드 격리**(역할 전환은 명시적 버튼·자녀→부모는 항상 D00, C01 Back → 앱 종료/런처, 백스택 절단) ② **P02 부모 홈 전면 개편**(⚙️ 공통 설정 P08 분리, 자녀 1명=카드 1장 원형 무한 스와이프·인디케이터 점·선택 유지, 3개 컴팩트 박스[아이 정보·잔여 시간·heartbeat / 오늘 문제풀이 이력 / 보상 설정 현황], `childId` 스코프 불변, 1-hop·큰 버튼 축소, `아이 추가`는 공통 설정에만) ③ **앱 삭제 방지 — 기기 관리자(Device Admin)** 방식(P08 활성화·상태, 해제 시도 경고 화면 + `ADMIN_DISABLED` 즉시 로그, OS 한계 명시, Device Owner는 MVP 제외) ④ **가변 `HeartbeatConfig`**(`intervalMinutes` 테스트 5/15분 ↔ 운영 120/180분, 실제 적용 주기·적용 시각 보고, `확인 불가` = `intervalMinutes × 2 + 15분` 자동 계산·마지막 확인 시각 상시·자동 벌점 없음, 이상 이벤트 즉시 로그는 주기 무관) ⑤ **홈 위젯 2종 초안 W01·W02**(아이용: 곰돌이 표정·남은 시간·얇은 게이지·`오늘 3/5`·`[문제 풀기]` 1버튼, 0분 상태 없음, 공용 태블릿은 시간 숨김→C00, 잠금 화면 이름·이력 숨김 / 부모용: `4×2` 자녀별 한 줄 요약·`확인 대기 N건` 칩, `2×2` 1인 전용, heartbeat 끊김 시 `확인 불가 · 마지막 확인 HH:MM` 우선, 위젯 안 승인·지급 금지) ⑥ **문제 풀이 중 시간 차감 전면 중단**(C03·C04 체류 중 잔여>0 자발적 풀이든 0분 잠금 풀이든 차감 완전 정지·무입력 idle 타임아웃 없음·무한 허용, 완료 시 보너스는 잔여에 적립, 다른 앱 사용 시 재개) ⑦ **잔여 시간 익일 이월 `CarryoverConfig`**(자녀별, `carriedMinutes` 1필드 추적, 기본 50%·이월 대상=당일 보유한 전체 잔여시간 구분 없음·상한 없음·재이월 허용, 조건 달성 날 `당일 전체 잔여 × 비율` → 다음 날 `carriedMinutes`, 조건 못 채운 날 기존 `carriedMinutes` 유지 + 그날 새 여유분만 리셋, 그날 `1회(세션) 완료`(부모가 정한 문항 수를 끝까지 풀어 제출) + 선택 `scoreCondition`(`max(sessionScore) >= minScorePercent`) 충족 시에만, C01 `내일로 +N분 이월 예정` 안내). §0.2-16~22·§2.2/2.3/2.4/2.6·§3.1/3.2/3.4/3.5/3.6·§5 P02·P04·P08·C01·C02·C03·C05·W01·W02·§6.1·§6.8·§7·§8·§9 반영. |
+| 2026-12-23 | v1.3 | Sanghun 확정 묶음 반영 — ① **P0 뒤로가기 모드 격리**(역할 전환은 명시적 버튼·자녀→부모는 항상 D00, C01 Back → 앱 종료/런처, 백스택 절단) ② **P02 부모 홈 전면 개편**(⚙️ 공통 설정 P08 분리, 자녀 1명=카드 1장 원형 무한 스와이프·인디케이터 점·선택 유지, 3개 컴팩트 박스[아이 정보·잔여 시간·heartbeat / 오늘 문제풀이 이력 / 보상 설정 현황], `childId` 스코프 불변, 1-hop·큰 버튼 축소, `아이 추가`는 공통 설정에만) ③ **앱 삭제 방지 — 기기 관리자(Device Admin)** 방식(P08 활성화·상태, 해제 시도 경고 화면 + `ADMIN_DISABLED` 즉시 로그, OS 한계 명시, Device Owner는 MVP 제외) ④ **가변 `HeartbeatConfig`**(`intervalMinutes` 테스트 5/15분 ↔ 운영 120/180분, 실제 적용 주기·적용 시각 보고, `확인 불가` = `intervalMinutes × 2 + 15분` 자동 계산·마지막 확인 시각 상시·자동 벌점 없음, 이상 이벤트 즉시 로그는 주기 무관) ⑤ **홈 위젯 2종 초안 W01·W02**(아이용: 곰돌이 표정·남은 시간·얇은 게이지·`오늘 3/5`·`[문제 풀기]` 1버튼, 0분 상태 없음, 공용 태블릿은 시간 숨김→C00, 잠금 화면 이름·이력 숨김 / 부모용: `4×2` 자녀별 한 줄 요약·`확인 대기 N건` 칩, `2×2` 1인 전용, heartbeat 끊김 시 `확인 불가 · 마지막 확인 HH:MM` 우선, 위젯 안 승인·지급 금지) ⑥ **문제 풀이 중 시간 차감 전면 중단**(C03·C04 체류 중 잔여>0 자발적 풀이든 0분 잠금 풀이든 차감 완전 정지·무입력 idle 타임아웃 없음·무한 허용, 완료 시 보너스는 잔여에 적립, 다른 앱 사용 시 재개) ⑦ **잔여 시간 익일 이월 `CarryoverConfig`**(자녀별, **2-버킷 모델** — `carriedMinutes` 이월 잔액은 재감쇠 없이 유지, `todayRemaining` 오늘 여유분=오늘 기본+보너스−오늘 사용은 매일 리셋, **사용은 todayRemaining 먼저 → 0이 된 뒤에만 carriedMinutes 차감**, 기본 비율 50%·상한 없음, 조건 달성 날 `carriedMinutes += todayRemaining × 비율`(예: 기존 200 + 30×50%=15 → 215), 조건 못 채운 날 carriedMinutes 유지 + todayRemaining만 0, 그날 `1회(세션) 완료`(부모가 정한 문항 수를 끝까지 풀어 제출) + 선택 `scoreCondition`(`max(sessionScore) >= minScorePercent`) 충족 시에만, C01 `내일로 +N분 이월 예정` 안내 — 1-버킷 역전 버그(230×50%=115<200)를 `@뮤즈`가 발견해 Sanghun 확인 카드를 띄웠고 이 2-버킷 공식이 권장 수정안). §0.2-16~22·§2.2/2.3/2.4/2.6·§3.1/3.2/3.4/3.5/3.6·§5 P02·P04·P08·C01·C02·C03·C05·W01·W02·§6.1·§6.8·§7·§8·§9 반영. |
 
