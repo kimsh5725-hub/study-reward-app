@@ -497,7 +497,9 @@ class MainActivity : Activity() {
                 )
                 pairCard.addView(secondaryButton(
                     if (pending == null) "페어링 코드 받기" else "새 코드 받기",
-                ) {                    FamilyAuth.createPairingRequest(                        this, deviceNameInput.text.toString().trim().ifBlank { "자녀 기기" },
+                ) {
+                FamilyAuth.createPairingRequest(
+                this, deviceNameInput.text.toString().trim().ifBlank { "자녀 기기" },
                     ) { status ->
                         Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
                         showChildOnboarding()
@@ -996,7 +998,8 @@ class MainActivity : Activity() {
         val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
         if (previewChildId == null) {
             if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=                android.content.pm.PackageManager.PERMISSION_GRANTED
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
                 requestPermissions(
                     arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4104,
@@ -1065,7 +1068,8 @@ class MainActivity : Activity() {
         }
         // Deletion protection lives on the child device, so surface it
         // here (parent PIN required to enable), not only in P08.
-        if (previewChildId == null &&            FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
+        if (previewChildId == null &&
+        FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
         ) {
             val adminNotice = card()
             adminNotice.addView(
@@ -1495,7 +1499,8 @@ class MainActivity : Activity() {
         }
         prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()
         val index = family.children.indexOfFirst { it.id == selectedId }
-        val managed = family.children[index]        fun move(delta: Int) {
+        val managed = family.children[index]
+        fun move(delta: Int) {
             val next = family.children[
                 ParentHomeModel.wrapIndex(index, delta, family.children.size)
             ]
@@ -1563,7 +1568,8 @@ class MainActivity : Activity() {
         // Box 1: child info + remaining time + heartbeat.
         val device = family.deviceProfileFor(managed.id)
         val balanceMin = ledger.balanceMinutes(managed.id)
-        val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)        val walletChild = snap.wallet.child(managed.id)
+        val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
+        val walletChild = snap.wallet.child(managed.id)
         val info = card()
         info.addView(
             text(
@@ -1609,7 +1615,8 @@ class MainActivity : Activity() {
             )
         }
         if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-            info.addView(                text(
+            info.addView(
+            text(
                     "내일 이월 벌점 ${TimePools.format(walletChild!!.carryoverPenaltySec)}",
                     14f, COLOR_DANGER,
                 ).withBottomMargin(4),
@@ -1994,7 +2001,8 @@ class MainActivity : Activity() {
                 FamilyAuth.signInParent(this) { result ->
                     if (!result.ok) {
                         Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    } else {                        val current = familyAdmin()
+                    } else {
+                    val current = familyAdmin()
                         FamilyAuth.ensureFamily(this, current.familyName, current.children) { fam ->
                             Toast.makeText(this, fam.message, Toast.LENGTH_LONG).show()
                             showCommonSettings()
@@ -2086,7 +2094,8 @@ class MainActivity : Activity() {
                     18f, COLOR_INK, bold = true,
                 ).withBottomMargin(8),
             )
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }            row.addView(
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(
                 compactButton("수정") { childEditDialog(child) }.apply {
                     layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
                 },
@@ -2584,7 +2593,8 @@ class MainActivity : Activity() {
         if (usableDevices.isNotEmpty()) {
             form.addView(
                 text("기기", 14f, COLOR_INK, bold = true).withBottomMargin(6),
-            )            val deviceButtons = mutableMapOf<String, Button>()
+            )
+            val deviceButtons = mutableMapOf<String, Button>()
             fun renderDevices() {
                 for ((id, button) in deviceButtons) {
                     val selected = id == selectedDeviceId ||
@@ -2992,7 +3002,8 @@ class MainActivity : Activity() {
             if (question.answer.trim().toDoubleOrNull() != null) {
                 inputType = InputType.TYPE_CLASS_NUMBER or
                     InputType.TYPE_NUMBER_FLAG_DECIMAL or
-                    InputType.TYPE_NUMBER_FLAG_SIGNED            }
+                    InputType.TYPE_NUMBER_FLAG_SIGNED
+                    }
         }
         val unitInputs = mutableListOf<EditText>()
         var activeInput: EditText? = null
@@ -3155,7 +3166,8 @@ class MainActivity : Activity() {
                 ).show()
                 return@primaryButton
             }
-            val current = session ?: return@primaryButton            if (retryPhase) {
+            val current = session ?: return@primaryButton
+            if (retryPhase) {
                 current.answerRetry(question.id, answer)
             } else {
                 current.answerFirst(question.id, answer)
@@ -3247,7 +3259,8 @@ class MainActivity : Activity() {
                 // Score stays hidden until after the retry decision (DESIGN 9.4).
                 val layout = screenLayout()
                 layout.addView(mascot(R.drawable.mascot_retry, COLOR_MINT_BG, sizeDp = 124))
-                layout.addView(                    text(
+                layout.addView(
+                text(
                         "틀린 문제가 ${wrong.size}개 있어요",
                         26f,
                         COLOR_INK,
@@ -3460,7 +3473,8 @@ class MainActivity : Activity() {
             val status = when {
                 QuizSession.isCorrect(question, first) -> "✅ 처음에 맞혔어요"
                 QuizSession.isCorrect(question, retry) -> "🔁 다시 풀어 맞혔어요"
-                else -> "❌ 틀렸어요"            }
+                else -> "❌ 틀렸어요"
+                }
             val item = card()
             item.addView(text(status, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
             item.addView(
@@ -3653,7 +3667,8 @@ class MainActivity : Activity() {
         layout.addView(form)
         layout.addView(primaryButton("기기 등록") {
             val name = deviceName.text.toString().trim()
-            val childIds = checks.filter { it.isChecked }.map { it.tag as String }            if (name.isBlank() || childIds.isEmpty()) {
+            val childIds = checks.filter { it.isChecked }.map { it.tag as String }
+            if (name.isBlank() || childIds.isEmpty()) {
                 Toast.makeText(this, "기기 이름과 연결할 자녀를 골라 주세요.", Toast.LENGTH_LONG).show()
                 return@primaryButton
             }
@@ -4200,7 +4215,8 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun rounded(        fill: Int,
+    private fun rounded(
+    fill: Int,
         stroke: Int?,
         radiusDp: Int,
         strokeDp: Int = 1,
@@ -4331,7 +4347,9 @@ class MainActivity : Activity() {
         return track
     }
 
-    private fun primaryButton(label: String, onClick: () -> Unit): Button =        Button(this).apply {            text = label
+    private fun primaryButton(label: String, onClick: () -> Unit): Button =
+    Button(this).apply {
+    text = label
             textSize = 16f
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -4538,7 +4556,8 @@ class MainActivity : Activity() {
         }
         fun addChip(v: Int?, labelText: String) {
             val btn = compactButton(labelText, heightDp = 28) { setVal(v) }
-            btn.textSize = 12f            btn.layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+            btn.textSize = 12f
+            btn.layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
                 if (chipViews.isNotEmpty()) leftMargin = dp(4)
             }
             chipViews.add(v to btn); chips.addView(btn)
@@ -4698,7 +4717,8 @@ class MainActivity : Activity() {
         private val COLOR_MINT = Color.parseColor("#2FBFA5")
         private val COLOR_MINT_BG = Color.parseColor("#E6F7F3")
         private val COLOR_PINK_BG = Color.parseColor("#FFE9EC")
-        private val COLOR_SELECTED_BG = Color.parseColor("#FFF0E8")        private val COLOR_TRACK = Color.parseColor("#FFE3D3")
+        private val COLOR_SELECTED_BG = Color.parseColor("#FFF0E8")
+        private val COLOR_TRACK = Color.parseColor("#FFE3D3")
         private val COLOR_RIPPLE = Color.parseColor("#33FF7A59")
         private val COLOR_SUCCESS = Color.parseColor("#15803D")
         private val COLOR_DANGER = Color.parseColor("#DC2626")
