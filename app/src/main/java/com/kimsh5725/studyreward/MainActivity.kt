@@ -17,6 +17,9 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.text.InputFilter
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -542,6 +545,12 @@ class MainActivity : Activity() {
             )
             layout.addView(primaryButton("다음: 가족 등록") {
                 showParentFamilyRegister()
+            }.withBottomMargin(8))
+            // Resetting to the first step keeps the Google session, so
+            // switching accounts needs an explicit logout here too
+            // (2026-12-24 user request), not only in 공통 설정.
+            layout.addView(secondaryButton("다른 구글 계정으로 바꾸기 (로그아웃)") {
+                confirmParentLogout { showParentOnboarding() }
             }.withBottomMargin(8))
         } else {
             layout.addView(primaryButton("부모 Google 로그인") {
@@ -1572,9 +1581,9 @@ class MainActivity : Activity() {
         val walletChild = snap.wallet.child(managed.id)
         val info = card()
         info.addView(
-            text(
-                "● ${managed.name} · ${managed.gradeLabel} · ${colorLabel(managed.colorName)}",
-                20f, COLOR_INK, bold = true,
+            childTitleText(
+                "${managed.name} · ${managed.gradeLabel} · ${colorLabel(managed.colorName)}",
+                managed.colorName, 20f,
             ),
         )
         val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
@@ -2057,11 +2066,8 @@ class MainActivity : Activity() {
                     }
                 }.withBottomMargin(8))
             }
-            accountCard.addView(secondaryButton("로그아웃") {
-                FamilyAuth.signOutParent(this) { result ->
-                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    showCommonSettings()
-                }
+            accountCard.addView(secondaryButton("구글 로그아웃") {
+                confirmParentLogout { showCommonSettings() }
             })
         }
         layout.addView(accountCard)
@@ -2089,9 +2095,9 @@ class MainActivity : Activity() {
         for (child in state.children) {
             val c = card()
             c.addView(
-                text(
-                    "● ${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${colorLabel(child.colorName)}",
-                    18f, COLOR_INK, bold = true,
+                childTitleText(
+                    "${child.name} · ${child.gradeLabel} · 난이도 ${child.level} · ${colorLabel(child.colorName)}",
+                    child.colorName, 18f,
                 ).withBottomMargin(8),
             )
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -3563,6 +3569,7 @@ class MainActivity : Activity() {
         val level = numberChoice(
             form, "난이도", (1..5).toList(), existing?.level ?: 1, last = true,
         ) { "$it" }
+        val color = colorChoice(form, existing?.colorName)
         AlertDialog.Builder(this)
             .setTitle(if (existing == null) "자녀 추가" else "자녀 수정")
             .setView(form)
@@ -3575,11 +3582,26 @@ class MainActivity : Activity() {
                 val g = grade()
                 val l = level()
                 val updated = if (existing == null) {
-                    familyAdmin().addChild("child-" + UUID.randomUUID().toString().take(8), childName, g, l)
+                    familyAdmin().addChild(
+                        "child-" + UUID.randomUUID().toString().take(8),
+                        childName, g, l, colorName = color(),
+                    )
                 } else {
-                    familyAdmin().updateChildBasic(existing.id, childName, g, l)
+                    familyAdmin().updateChildBasic(
+                        existing.id, childName, g, l, colorName = color(),
+                    )
                 }
                 saveFamilyAdmin(updated)
+                // Push the profile (incl. colour) to the family docs so
+                // paired child devices converge; local save already
+                // happened, so a sync failure only delays convergence.
+                if (FamilyAuth.isParentSignedIn(this) &&
+                    FirebaseSync.familyId(this) != null
+                ) {
+                    FamilyAuth.ensureFamily(
+                        this, updated.familyName, updated.children,
+                    ) { }
+                }
                 showFamilyAdmin()
             }
             .setNegativeButton("취소", null).show()
@@ -4211,6 +4233,108 @@ class MainActivity : Activity() {
         else -> colorName
     }
 
+    /** Actual dot colour for a stored profile colour name. */
+    private fun profileColorValue(colorName: String): Int = when (colorName) {
+        "coral" -> Color.parseColor("#FF7A59")
+        "mint" -> Color.parseColor("#2FBFA5")
+        "sky" -> Color.parseColor("#38BDF8")
+        "butter" -> Color.parseColor("#EAB308")
+        "lavender" -> Color.parseColor("#A78BFA")
+        "rose" -> Color.parseColor("#F472B6")
+        else -> COLOR_PRIMARY
+    }
+
+    /** "● 이름 · …" with the dot in the child's profile colour. */
+    private fun childTitleText(label: String, colorName: String, size: Float): TextView =
+        text("● $label", size, COLOR_INK, bold = true).apply {
+            val spannable = SpannableString(text)
+            spannable.setSpan(
+                ForegroundColorSpan(profileColorValue(colorName)),
+                0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            text = spannable
+        }
+
+    /**
+     * Profile colour chips for the child add/edit dialog
+     * (2026-12-24): the stored colour was visible in lists but had
+     * no editor. Two rows of three; returns a getter like
+     * [numberChoice]. A new child starts on the first unused colour.
+     */
+    private fun colorChoice(parent: LinearLayout, initial: String?): () -> String {
+        val colors = FamilyAdminConfig().profileColors
+        var selected = initial?.takeIf { it in colors }
+            ?: colors.firstOrNull { c ->
+                familyAdmin().children.none { it.colorName == c }
+            }
+            ?: colors.first()
+        parent.addView(
+            text("프로필 색상", 13f, COLOR_MUTED, bold = true).withBottomMargin(4),
+        )
+        val buttons = mutableMapOf<String, Button>()
+        fun render() {
+            for ((value, button) in buttons) {
+                val isSelected = value == selected
+                val dot = SpannableString("● ${colorLabel(value)}")
+                dot.setSpan(
+                    ForegroundColorSpan(
+                        if (isSelected) Color.WHITE else profileColorValue(value),
+                    ),
+                    0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                button.text = dot
+                button.setTextColor(if (isSelected) Color.WHITE else COLOR_INK)
+                button.background = ripple(
+                    if (isSelected) profileColorValue(value) else COLOR_SELECTED_BG,
+                    if (isSelected) null else COLOR_BORDER, 999,
+                )
+            }
+        }
+        for (rowColors in colors.chunked(3)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((index, value) in rowColors.withIndex()) {
+                val button = compactButton(colorLabel(value), heightDp = 36) {
+                    selected = value
+                    render()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                        if (index > 0) leftMargin = dp(4)
+                    }
+                }
+                buttons[value] = button
+                row.addView(button)
+            }
+            render()
+            parent.addView(row.withBottomMargin(6))
+        }
+        return { selected }
+    }
+
+    /**
+     * Confirm before parent logout (2026-12-24): signing out returns
+     * this device to an anonymous identity, so a paired child device
+     * must be re-approved, and the next Google sign-in shows the
+     * account picker (prompt=select_account in FamilyAuth).
+     */
+    private fun confirmParentLogout(onDone: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("구글 로그아웃")
+            .setMessage(
+                "부모 구글 계정에서 로그아웃할까요?\n" +
+                    "서버의 가족 데이터는 지워지지 않아요. 다시 로그인할 때 " +
+                    "계정을 고를 수 있어요. 이 기기가 자녀 기기로도 연결돼 " +
+                    "있다면 페어링 승인을 다시 받아야 해요.",
+            )
+            .setPositiveButton("로그아웃") { _, _ ->
+                FamilyAuth.signOutParent(this) { result ->
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    onDone()
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
     // ---------- view helpers ----------
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -4497,7 +4621,6 @@ class MainActivity : Activity() {
         parent.addView(input.withBottomMargin(if (last) 0 else 10))
         return input
     }
-
     /** Preset chips + -/+ stepper, value read-only (no typing).
      * Returns the EditText so existing save handlers stay unchanged. */
     private fun presetStepperInput(

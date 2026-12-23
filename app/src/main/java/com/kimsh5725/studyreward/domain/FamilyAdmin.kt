@@ -144,10 +144,14 @@ data class FamilyAdminState(
         grade: Int,
         level: Int,
         config: FamilyAdminConfig = FamilyAdminConfig(),
+        colorName: String? = null,
     ): FamilyAdminState {
         require(children.none { it.id == id }) { "duplicate child id" }
         val used = children.map { it.colorName }.toSet()
-        val color = config.profileColors.firstOrNull { it !in used }
+        // Parent-chosen colour wins (2026-12-24); an unknown value
+        // falls back to the first unused colour as before.
+        val color = colorName?.takeIf { it in config.profileColors }
+            ?: config.profileColors.firstOrNull { it !in used }
             ?: config.profileColors[children.size % config.profileColors.size]
         // Initial base time (user 2026-12-24): Mon-Thu 60, Fri 90,
         // Sat-Sun 120, regardless of grade.
@@ -155,9 +159,26 @@ data class FamilyAdminState(
         return copy(children = children + ManagedChild(id, name.trim(), grade, level, color, base))
     }
 
-    fun updateChildBasic(id: String, name: String, grade: Int, level: Int): FamilyAdminState =
+    fun updateChildBasic(
+        id: String,
+        name: String,
+        grade: Int,
+        level: Int,
+        colorName: String? = null,
+        config: FamilyAdminConfig = FamilyAdminConfig(),
+    ): FamilyAdminState =
         copy(children = children.map {
-            if (it.id == id) it.copy(name = name.trim(), grade = grade, level = level) else it
+            if (it.id == id) {
+                it.copy(
+                    name = name.trim(), grade = grade, level = level,
+                    // Null/unknown keeps the stored colour, so older
+                    // callers cannot wipe it by omission.
+                    colorName = colorName?.takeIf { c -> c in config.profileColors }
+                        ?: it.colorName,
+                )
+            } else {
+                it
+            }
         })
 
     /** Removing a child also unlinks devices; a device left with no child is dropped. */

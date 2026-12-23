@@ -970,6 +970,10 @@ object FamilyAuth {
         prefs(context).edit()
             .remove(KEY_PAIRED_DEVICE_ID)
             .remove(KEY_PAIRED_CHILD_IDS)
+            // Codes minted under the old uid cannot be redeemed by
+            // the next account/anonymous identity (2026-12-24).
+            .remove(KEY_PAIRING_CODE)
+            .remove(KEY_PARENT_JOIN_CODE)
             .apply()
         FirebaseSync.ensureAnonymousAuth(context) {
             onDone(Result(true, "부모 로그아웃했어요. 이 기기는 자녀 기기 신원으로 돌아갔어요."))

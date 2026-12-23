@@ -26,6 +26,28 @@ class FamilyAdminTest {
     }
 
     @Test
+    fun chosenColourIsKeptOnAddAndUpdate() {
+        val added = FamilyAdminState.sample()
+            .addChild("child-3", "하준", 4, 2, colorName = "lavender")
+        assertEquals("lavender", added.child("child-3")!!.colorName)
+        val updated = added.updateChildBasic(
+            "child-3", "하준", 4, 3, colorName = "mint",
+        )
+        assertEquals("mint", updated.child("child-3")!!.colorName)
+        // Omitting or passing an unknown colour keeps the stored one.
+        assertEquals(
+            "mint",
+            updated.updateChildBasic("child-3", "하준", 4, 3)
+                .child("child-3")!!.colorName,
+        )
+        assertEquals(
+            "mint",
+            updated.updateChildBasic("child-3", "하준", 4, 3, colorName = "nope")
+                .child("child-3")!!.colorName,
+        )
+    }
+
+    @Test
     fun policyUpdateRecordsHistoryAndBumpsVersion() {
         val before = FamilyAdminState.sample()
         val after = before.updateChildPolicy(
