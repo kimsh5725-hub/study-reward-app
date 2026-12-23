@@ -37,6 +37,7 @@ import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
 import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
+import com.kimsh5725.studyreward.sync.FirebaseSync
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -108,6 +109,10 @@ class MainActivity : Activity() {
             if (ttsReady) tts?.language = Locale.KOREAN
         }
         showRoleSelect()
+        // Child-device identity for Firebase sync. No-op in builds
+        // without google-services.json; failures stay silent here and
+        // surface only on the parent sync action (docs/FIREBASE.md).
+        FirebaseSync.ensureAnonymousAuth(this)
         // Silent update check on launch; only speaks up when a newer
         // GitHub Release exists (docs/RELEASE.md).
         checkForUpdate(manual = false)
@@ -330,19 +335,62 @@ class MainActivity : Activity() {
             c.addView(secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(managed.id, managed.name) })
             layout.addView(c)
         }
+        val syncDeviceId = GuardState.activeDeviceId(this) ?: activeDeviceId
         val pendingSync = SyncPlan.pendingCount(
             ledger = ledger,
             wallet = snap.wallet,
             lockEvents = GuardState.events(this),
-            deviceId = GuardState.activeDeviceId(this) ?: "",
+            syncedIds = FirebaseSync.syncedIds(this),
+            deviceId = syncDeviceId,
         )
-        layout.addView(
-            text(
-                "Firebase 연결 전 · 동기화 대기 ${pendingSync}건 " +
-                    "(원장·사용 델타·잠금 로그는 이 기기에 안전하게 쌓이고 있어요)",
-                14f, COLOR_MUTED,
-            ).withBottomMargin(12),
-        )
+        val familyId = FirebaseSync.familyId(this)
+        val syncStatus = when {
+            !FirebaseSync.isConfigured(this) ->
+                "Firebase 설정 없는 빌드 · 동기화 대기 ${pendingSync}건 " +
+                    "(기록은 이 기기에 안전하게 쌓이고 있어요)"
+            familyId == null ->
+                "Firebase 연결됨 · 가족 연결 전 · 동기화 대기 ${pendingSync}건"
+            else ->
+                "Firebase 동기화 대기 ${pendingSync}건" +
+                    if (FirebaseSync.lastSyncMs(this) > 0) {
+                        " · 마지막 동기화 " + SimpleDateFormat(
+                            "MM/dd HH:mm", Locale.KOREAN,
+                        ).format(Date(FirebaseSync.lastSyncMs(this)))
+                    } else {
+                        ""
+                    }
+        }
+        layout.addView(text(syncStatus, 14f, COLOR_MUTED).withBottomMargin(8))
+        layout.addView(secondaryButton("지금 동기화") {
+            val fid = FirebaseSync.familyId(this)
+            if (!FirebaseSync.isConfigured(this)) {
+                Toast.makeText(
+                    this, "이 빌드에는 Firebase 설정이 없어요.", Toast.LENGTH_LONG,
+                ).show()
+            } else if (fid == null) {
+                Toast.makeText(
+                    this, "먼저 가족 ID를 연결해 주세요.", Toast.LENGTH_LONG,
+                ).show()
+            } else {
+                val now = UsageMeter.snapshot(this)
+                val docs = SyncPlan.pendingDocuments(
+                    familyId = fid,
+                    ledger = now.ledger,
+                    wallet = now.wallet,
+                    lockEvents = GuardState.events(this),
+                    deviceId = GuardState.activeDeviceId(this) ?: activeDeviceId,
+                    syncedIds = FirebaseSync.syncedIds(this),
+                )
+                Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
+                FirebaseSync.uploadPending(this, docs) { result ->
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    showParentHome()
+                }
+            }
+        }.withBottomMargin(8))
+        layout.addView(secondaryButton(
+            if (familyId == null) "가족 ID 연결" else "가족 ID 바꾸기",
+        ) { familyIdDialog() }.withBottomMargin(12))
         layout.addView(secondaryButton("가족·자녀 관리 (P01)") { showFamilyAdmin() }.withBottomMargin(12))
         layout.addView(secondaryButton("기기·페어링 코드 (P03)") { showDeviceAdmin() }.withBottomMargin(12))
         layout.addView(sectionLabel("보상 원장 (최근 기록)"))
@@ -371,6 +419,33 @@ class MainActivity : Activity() {
         }.withBottomMargin(12))
         layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
         setContentView(screenWithBottom(layout, null))
+    }
+
+    /** Interim manual family link until pairing sets the id itself. */
+    private fun familyIdDialog() {
+        val input = EditText(this).apply {
+            hint = "가족 ID"
+            setText(FirebaseSync.familyId(this@MainActivity) ?: "")
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("가족 ID 연결")
+            .setMessage(
+                "페어링 흐름이 완성되기 전까지 쓰는 임시 연결이에요. " +
+                    "비우고 저장하면 연결이 해제돼요. 동기화 대기 기록은 지워지지 않아요.",
+            )
+            .setView(input)
+            .setPositiveButton("저장") { _, _ ->
+                if (FirebaseSync.setFamilyId(this, input.text.toString())) {
+                    Toast.makeText(this, "가족 ID를 저장했어요.", Toast.LENGTH_SHORT).show()
+                    showParentHome()
+                } else {
+                    Toast.makeText(
+                        this, "가족 ID 형식이 맞지 않아요.", Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            .setNegativeButton("취소", null).show()
     }
 
     private fun showHome() { showChildHome(); return

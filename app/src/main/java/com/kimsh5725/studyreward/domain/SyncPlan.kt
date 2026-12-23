@@ -41,6 +41,10 @@ object SyncPlan {
                 path = "families/$familyId/ledger/${entry.sessionId}",
                 fields = mapOf(
                     "childId" to entry.childId,
+                    // Rules bind a child device's SPEND to
+                    // devices/{deviceId}.authUid, so every ledger doc
+                    // carries the uploading device id.
+                    "deviceId" to deviceId,
                     "kind" to entry.kind.name.lowercase(),
                     "creditedMinutes" to entry.creditedMinutes.toLong(),
                     "computedMinutes" to entry.computedMinutes.toLong(),

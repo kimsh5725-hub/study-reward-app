@@ -1,33 +1,85 @@
-# Firebase 연결 준비 상태
+# Firebase 연결 상태
 
-로컬 앱은 이미 오프라인 큐 구조다. 실제 SDK 연결만 남았다.
+2026-12-23: 프로젝트 `study-reward-app-5daeb`에 Android 앱
+(`com.kimsh5725.studyreward`) 등록, Authentication 익명+Google 활성화,
+`google-services.json`의 `STUDY_GOOGLE_SERVICES_JSON_B64` Secrets 등록까지
+완료됐다(피클). SDK 연결·동기화 실행기는 이 문서 기준으로 배선됐다.
 
-## 준비된 것 (코드)
+## 코드에 들어간 것
 
-- append-only 로컬 큐 3종: 보상 원장(`RewardLedger`), 1분 사용 델타
-  (`TimeWallet.deltas`, `usage-{deviceId}-{seq}` 멱등 ID), 해시 체인
-  잠금 로그(`LockLog`).
-- `SyncPlan.pendingDocuments()`가 미동기화 항목을 Firestore 문서
-  (경로+필드)로 매핑한다. 문서 ID가 결정적이라 부분 업로드 후
-  재시도해도 중복 생성되지 않는다(create-if-absent 전제).
-  - `families/{familyId}/ledger/{sessionId}`
-  - `families/{familyId}/usageLedger/{dateKey}/deltas/{deltaId}`
-  - `families/{familyId}/lockLogs/{deviceId}_{seq}`
-- `firestore.rules`: 가족 멤버만 접근, 원장/델타/잠금 로그는
-  append-only(수정·삭제 금지), 자녀 기기는 자기 SPEND만 추가 가능.
-- 부모 홈에 동기화 대기 건수 표시.
+- Gradle: google-services 플러그인 4.4.2 + Firebase BoM 33.7.0
+  (Auth, Firestore. Analytics 없음 — 프로젝트에서 꺼 둔 상태 유지).
+  플러그인은 `app/google-services.json`이 있을 때만 적용된다. 그래서
+  시크릿 없는 CI/로컬 빌드는 깨지지 않고, 그 빌드에서는
+  `FirebaseSync.isConfigured()`가 false라 동기화가 조용히 꺼진 채
+  로컬 큐만 쌓인다.
+- `sync/FirebaseSync.kt`: 익명 인증(자녀 기기 신원), 동기화 실행기.
+  - 결정적 문서 ID + create-if-absent 트랜잭션이라 재시도해도
+    중복·덮어쓰기가 없다.
+  - 성공(신규/이미 있음)한 문서만 로컬 syncedIds에 기록한다.
+  - 한 문서가 거부돼도 나머지는 계속 올린다. 특히 CREDIT/PENALTY
+    원장은 규칙상 부모 인증 기기에서만 올라가므로, 자녀 기기에서는
+    대기 상태로 남고 SPEND·사용 델타·잠금 로그는 먼저 올라간다.
+  - 업로드 문서에는 실행기가 `authUid`와 서버 시각 `uploadedAt`을
+    붙인다(규칙이 검증). `SyncPlan` 자체는 순수하게 유지된다.
+- 부모 홈: 동기화 대기 건수(syncedIds 제외), 마지막 동기화 시각,
+  "지금 동기화" 버튼, 임시 "가족 ID 연결"(페어링 흐름 완성 전 수동
+  연결용. 비우면 해제, 대기 기록은 지워지지 않는다).
 
-## 연결 시 필요한 것 (권한·비밀값 — 사용자/피클 결정)
+## 인증·규칙 모델
 
-1. Firebase 프로젝트에 Android 앱 등록
-   (`com.kimsh5725.studyreward`) 후 `google-services.json`을
-   GitHub Secrets로 주입 (저장소에 커밋 금지, `.gitignore` 차단됨).
-2. 인증 방식 결정: 부모 계정(Google 로그인 등)과 자녀 기기
-   (익명 인증 + 페어링 코드로 가족 합류) 중 무엇을 쓸지.
-   규칙은 `families/{familyId}.parentUids/childUids` 기준이다.
-3. `firestore.rules`를 콘솔에 게시하기 전 에뮬레이터 규칙 테스트.
-4. Gradle에 google-services 플러그인 + Firebase BOM 추가,
-   `SyncPlan` 실행기(업로드 후 syncedIds 기록) 구현.
+- 부모: Google Sign-In → `families/{familyId}.parentUids`.
+  (앱 내 Google 로그인 UI는 아직 없다. 같은 기기를 부모가 쓰면
+  익명 uid를 교체하지 말고 계정 연결(link)로 이어가는 방향.)
+- 자녀 기기: 익명 인증 → 페어링 코드 표시 → 부모 승인 시
+  `families/{familyId}/devices/{deviceId}`에 `authUid`(자녀 uid)와
+  `childIds`를 쓰고, 가족 문서 `childUids`에 uid를 추가한다.
+  공유 태블릿 때문에 기기 문서는 단일 `childId`가 아니라
+  `childIds` 목록이다(로컬 `ManagedDevice`와 같은 모양).
+- `firestore.rules` 보강:
+  - 자녀 쓰기(ledger SPEND·usageLedger·lockLogs)는
+    `devices/{deviceId}.authUid == request.auth.uid`와
+    `childId in devices/{deviceId}.childIds`를 모두 확인한다.
+    매칭 문서가 없으면 `get()` 실패로 거부된다(fail-closed).
+  - ledger SPEND는 `deltaMinutes <= 0`, usageLedger는
+    `requestedSec` 1..60·`seq` int, lockLogs는 해시 문자열 검증.
+    셋 다 `authUid` 일치 + `uploadedAt == request.time` 필수.
+  - `devices`·`children`·`problemPacks`·가족 멤버십 쓰기는 부모만.
+    가족 생성은 본인만 부모로, 자녀 목록은 빈 상태로만 가능하다.
+- 규칙 게시는 에뮬레이터 규칙 테스트를 거친 뒤에만 한다. 아직
+  게시하지 않았다.
 
-위 1·2가 정해지기 전에는 SDK를 붙이지 않는다. 붙이는 순간
-빌드가 `google-services.json` 없이는 깨지기 때문이다.
+## 워크플로 주입 (피클 담당 — MCP 푸시는 workflows 경로 차단)
+
+릴리즈/CI 빌드에 실제 설정을 넣으려면 빌드 전에 시크릿을 풀고
+끝나면 지워야 한다. `android-ci.yml`·`release.yml`의 빌드 스텝
+앞뒤에 아래를 넣는다(아티팩트·로그에 남기지 않는다).
+
+```yaml
+      - name: Inject google-services.json from secret
+        env:
+          STUDY_GOOGLE_SERVICES_JSON_B64: ${{ secrets.STUDY_GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STUDY_GOOGLE_SERVICES_JSON_B64:-}" ]; then
+            echo "STUDY_GOOGLE_SERVICES_JSON_B64 시크릿이 비어 있습니다."
+            exit 1
+          fi
+          printf '%s' "$STUDY_GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          chmod 600 app/google-services.json
+      # ... 기존 테스트/빌드 스텝 ...
+      - name: Delete google-services.json
+        if: always()
+        run: rm -f app/google-services.json
+```
+
+이 주입이 들어가기 전 릴리즈 APK는 Firebase 설정 없이 동작한다
+(앱은 정상 실행되고 동기화만 꺼진다).
+
+## 남은 것
+
+1. 워크플로 주입(위) 후 릴리즈 빌드에서 설정 포함 확인.
+2. 에뮬레이터 규칙 테스트 → `firestore.rules` 게시.
+3. 부모 Google 로그인 + 가족 생성, 페어링 승인 흐름
+   (승인 시 childUids·devices.authUid 기록, 가족 ID 자동 저장).
+4. attempts 동기화와 CREDIT 정산 경로(자녀 기기 CREDIT 대기 해소).

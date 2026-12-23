@@ -3,6 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// google-services.json is injected from GitHub Secrets at build time and
+// never committed (docs/FIREBASE.md). Apply the plugin only when the file
+// is present so plain CI / local builds without the secret still compile;
+// at runtime FirebaseSync detects the missing config and keeps the local
+// queue untouched instead of crashing.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.kimsh5725.studyreward"
     compileSdk = 35
@@ -14,8 +23,8 @@ android {
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI
@@ -49,5 +58,10 @@ android {
 }
 
 dependencies {
+    // Firebase BoM pins Auth/Firestore to a matched set. No Analytics:
+    // the project was created with analytics off (docs/FIREBASE.md).
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
     testImplementation("junit:junit:4.13.2")
 }

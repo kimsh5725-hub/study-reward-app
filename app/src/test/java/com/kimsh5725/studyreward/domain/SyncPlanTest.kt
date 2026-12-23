@@ -44,6 +44,8 @@ class SyncPlanTest {
         assertTrue(docs.any { it.path == "families/fam-1/lockLogs/device-1_1" })
         val spend = docs.first { it.fields["kind"] == "spend" }
         assertEquals(-1L, spend.fields["deltaMinutes"])
+        // Rules bind child SPEND to devices/{deviceId}.authUid.
+        assertEquals("device-1", spend.fields["deviceId"])
     }
 
     @Test
