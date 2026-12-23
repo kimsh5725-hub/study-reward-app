@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         onHome = true
         val layout = screenLayout()
 
-        layout.addView(text("🐰", 44f, COLOR_INK, bold = false, center = true))
+        layout.addView(mascot("🐰", COLOR_PINK_BG))
         layout.addView(text("풀고놀이", 36f, COLOR_INK, bold = true, center = true))
         layout.addView(
             text(
@@ -149,9 +149,9 @@ class MainActivity : Activity() {
             layout.addView(card)
         }
 
-        layout.addView(secondaryButton("부모 모드") { showParent() }.withBottomMargin(12))
+        layout.addView(secondaryButton("👨‍👩‍👧  부모 모드") { showParent() }.withBottomMargin(12))
         layout.addView(
-            secondaryButton("업데이트 확인") { checkForUpdate(manual = true) }
+            secondaryButton("🔄  업데이트 확인") { checkForUpdate(manual = true) }
                 .withBottomMargin(20),
         )
         layout.addView(
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
         val start = if (questions.isEmpty()) {
             null
         } else {
-            primaryButton("문제 풀기 시작 ▶") { startQuiz() }
+            primaryButton("▶  문제 풀기 시작") { startQuiz() }
         }
         setContentView(screenWithBottom(layout, start))
     }
@@ -225,7 +225,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(COLOR_INK)
             setHintTextColor(COLOR_MUTED)
-            background = rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
+            background = rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
             setPadding(dp(16), dp(18), dp(16), dp(18))
             if (question.answer.trim().toDoubleOrNull() != null) {
                 inputType = InputType.TYPE_CLASS_NUMBER or
@@ -234,6 +234,20 @@ class MainActivity : Activity() {
             }
         }
         val unitInputs = mutableListOf<EditText>()
+        var activeInput: EditText? = null
+        fun watchFocus(input: EditText) {
+            input.showSoftInputOnFocus = false
+            input.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    activeInput = input
+                }
+                styleAnswerInput(input, hasFocus)
+            }
+            input.setOnClickListener {
+                activeInput = input
+                input.requestFocus()
+            }
+        }
         when (question.kind) {
             QuestionKind.CHOICE -> {
                 layout.addView(sectionLabel("답을 골라요"))
@@ -252,7 +266,13 @@ class MainActivity : Activity() {
             }
             QuestionKind.SHORT -> {
                 layout.addView(sectionLabel("답을 입력해요"))
-                layout.addView(shortInput.withBottomMargin(12))
+                layout.addView(shortInput.withBottomMargin(16))
+                if (question.answer.trim().toDoubleOrNull() != null) {
+                    watchFocus(shortInput)
+                    activeInput = shortInput
+                    styleAnswerInput(shortInput, focused = true)
+                    layout.addView(numericKeypad { activeInput })
+                }
             }
             QuestionKind.UNIT_SPLIT -> {
                 layout.addView(sectionLabel("단위칸마다 숫자를 입력해요"))
@@ -278,18 +298,22 @@ class MainActivity : Activity() {
                         gravity = Gravity.CENTER
                         setTextColor(COLOR_INK)
                         setHintTextColor(COLOR_MUTED)
-                        background = rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
+                        background = rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
                         setPadding(dp(8), dp(16), dp(8), dp(16))
                         inputType = InputType.TYPE_CLASS_NUMBER or
                             InputType.TYPE_NUMBER_FLAG_DECIMAL or
                             InputType.TYPE_NUMBER_FLAG_SIGNED
                     }
                     unitInputs.add(input)
+                    watchFocus(input)
                     cell.addView(input.withBottomMargin(6))
                     cell.addView(text(field.label, 17f, COLOR_MUTED, bold = true, center = true))
                     row.addView(cell)
                 }
-                layout.addView(row.withBottomMargin(12))
+                layout.addView(row.withBottomMargin(16))
+                activeInput = unitInputs.firstOrNull()
+                activeInput?.let { styleAnswerInput(it, focused = true) }
+                layout.addView(numericKeypad { activeInput })
             }
         }
 
@@ -352,7 +376,7 @@ class MainActivity : Activity() {
             if (wrong.isNotEmpty()) {
                 // Score stays hidden until after the retry decision (DESIGN 9.4).
                 val layout = screenLayout()
-                layout.addView(text("💪", 44f, COLOR_INK, center = true))
+                layout.addView(mascot("🐰💪", COLOR_MINT_BG))
                 layout.addView(
                     text(
                         "틀린 문제가 ${wrong.size}개 있어요",
@@ -399,12 +423,16 @@ class MainActivity : Activity() {
 
         val layout = screenLayout()
         val encouragement = when {
-            result.score >= 90 -> "🎉 정말 잘했어요!"
-            result.score >= 70 -> "👏 잘했어요!"
-            result.score >= 40 -> "💪 조금만 더 힘내요!"
-            else -> "🌱 다음엔 더 잘할 수 있어요!"
+            result.score >= 90 -> "정말 잘했어요!"
+            result.score >= 70 -> "잘했어요!"
+            result.score >= 40 -> "조금만 더 힘내요!"
+            else -> "다음엔 더 잘할 수 있어요!"
         }
-        layout.addView(text(encouragement, 24f, COLOR_INK, bold = true, center = true))
+        layout.addView(mascot(if (result.score >= 70) "🐰🎉" else "🐰🌱", COLOR_PINK_BG))
+        layout.addView(
+            text(encouragement, 24f, COLOR_INK, bold = true, center = true)
+                .withBottomMargin(16),
+        )
 
         val scoreCard = card()
         scoreCard.addView(text("${result.score}점", 56f, COLOR_PRIMARY, bold = true, center = true))
@@ -770,7 +798,7 @@ class MainActivity : Activity() {
     private fun card(fill: Int = COLOR_CARD, stroke: Int = COLOR_BORDER): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(fill, stroke, 20)
+            background = rounded(fill, stroke, 24)
             elevation = dp(2).toFloat()
             setPadding(dp(20), dp(18), dp(20), dp(18))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -851,7 +879,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_PRIMARY, null, 16)
+            background = ripple(COLOR_PRIMARY, COLOR_PRIMARY_DARK, 999)
             minHeight = dp(64)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(-1, dp(64))
@@ -865,7 +893,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(COLOR_PRIMARY)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_CARD, COLOR_BORDER, 16)
+            background = ripple(COLOR_CARD, COLOR_BORDER, 999)
             minHeight = dp(56)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(-1, dp(56))
@@ -903,9 +931,9 @@ class MainActivity : Activity() {
         view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
         view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
         view.background = if (selected) {
-            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 16, strokeDp = 2)
+            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 20, strokeDp = 2)
         } else {
-            rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
+            rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
         }
     }
 
@@ -932,6 +960,92 @@ class MainActivity : Activity() {
         return input
     }
 
+
+    /** Round pastel mascot badge (emoji placeholder until vector art lands). */
+    private fun mascot(emoji: String, bg: Int, sizeDp: Int = 104): TextView =
+        TextView(this).apply {
+            text = emoji
+            textSize = sizeDp * if (emoji.length > 2) 0.34f else 0.52f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bg)
+                setStroke(dp(3), COLOR_CARD)
+            }
+            elevation = dp(3).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        }
+
+    /**
+     * Big in-app numeric keypad (Todo Math style) so the system keyboard
+     * never covers the unit boxes. Taps go to whichever input is focused.
+     */
+    private fun numericKeypad(target: () -> EditText?): LinearLayout {
+        val pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rows = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf(".", "0", "⌫"),
+        )
+        for (rowKeys in rows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(10)
+                }
+            }
+            for ((index, key) in rowKeys.withIndex()) {
+                if (index > 0) {
+                    row.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(10), -2)
+                    })
+                }
+                val keyView = TextView(this).apply {
+                    text = key
+                    textSize = 26f
+                    setTextColor(if (key == "⌫") COLOR_PRIMARY_DARK else COLOR_INK)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = ripple(COLOR_CARD, COLOR_BORDER, 20)
+                    elevation = dp(2).toFloat()
+                    isClickable = true
+                    isFocusable = false
+                    layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f)
+                    setOnClickListener {
+                        val input = target() ?: return@setOnClickListener
+                        val current = input.text.toString()
+                        input.setText(
+                            when {
+                                key == "⌫" -> current.dropLast(1)
+                                key == "." && current.contains('.') -> current
+                                key == "." && current.isEmpty() -> "0."
+                                else -> current + key
+                            },
+                        )
+                        input.setSelection(input.text.length)
+                    }
+                }
+                row.addView(keyView)
+            }
+            pad.addView(row)
+        }
+        return pad
+    }
+
+    /** Focused answer box gets a coral border; system keyboard stays away. */
+    private fun styleAnswerInput(input: EditText, focused: Boolean) {
+        input.background = rounded(
+            if (focused) COLOR_SELECTED_BG else COLOR_CARD,
+            if (focused) COLOR_PRIMARY else COLOR_BORDER,
+            20,
+            strokeDp = 2,
+        )
+    }
+
     companion object {
         private const val QUESTIONS_PER_RUN = 10
         private const val PREFS = "parent_settings"
@@ -942,15 +1056,19 @@ class MainActivity : Activity() {
         private const val KEY_SCORE_BANDS = "score_bands"
         private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
 
-        private val COLOR_BG = Color.parseColor("#F6F9FF")
+        private val COLOR_BG = Color.parseColor("#FFF8F0")
         private val COLOR_CARD = Color.WHITE
         private val COLOR_INK = Color.parseColor("#1F2937")
         private val COLOR_MUTED = Color.parseColor("#6B7280")
-        private val COLOR_BORDER = Color.parseColor("#E2E8F0")
-        private val COLOR_PRIMARY = Color.parseColor("#4F46E5")
-        private val COLOR_SELECTED_BG = Color.parseColor("#EEF2FF")
-        private val COLOR_TRACK = Color.parseColor("#E0E7FF")
-        private val COLOR_RIPPLE = Color.parseColor("#334F46E5")
+        private val COLOR_BORDER = Color.parseColor("#F3E2D3")
+        private val COLOR_PRIMARY = Color.parseColor("#FF7A59")
+        private val COLOR_PRIMARY_DARK = Color.parseColor("#E85D3D")
+        private val COLOR_MINT = Color.parseColor("#2FBFA5")
+        private val COLOR_MINT_BG = Color.parseColor("#E6F7F3")
+        private val COLOR_PINK_BG = Color.parseColor("#FFE9EC")
+        private val COLOR_SELECTED_BG = Color.parseColor("#FFF0E8")
+        private val COLOR_TRACK = Color.parseColor("#FFE3D3")
+        private val COLOR_RIPPLE = Color.parseColor("#33FF7A59")
         private val COLOR_SUCCESS = Color.parseColor("#15803D")
         private val COLOR_DANGER = Color.parseColor("#DC2626")
         private val COLOR_ACCENT_BG = Color.parseColor("#FFFBEB")
