@@ -3,6 +3,7 @@ package com.kimsh5725.studyreward.widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.view.View
 import android.widget.RemoteViews
 import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.domain.TimePools
@@ -53,10 +54,18 @@ class ChildWidgetProvider : AppWidgetProvider() {
             views.setProgressBar(
                 R.id.widget_child_gauge, 100, state.gaugePercent, false,
             )
+            views.setViewVisibility(
+                R.id.widget_child_remaining,
+                if (state.needsProfileSelect) View.GONE else View.VISIBLE,
+            )
+            views.setViewVisibility(
+                R.id.widget_child_gauge,
+                if (state.needsProfileSelect) View.GONE else View.VISIBLE,
+            )
             views.setTextViewText(
                 R.id.widget_child_today,
                 if (state.needsProfileSelect) {
-                    "프로필을 골라 주세요"
+                    "아이를 골라 주세요"
                 } else {
                     "오늘 ${state.todayQuestions}/${state.goalQuestions}"
                 },

@@ -297,8 +297,7 @@ class MainActivity : Activity() {
             .setView(input)
             .setPositiveButton("확인") { _, _ ->
                 val pin = input.text.toString().trim()
-                if (!ParentPin.isValidFormat(pin)) {
-                    Toast.makeText(this, "PIN은 숫자 6자리예요.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                if (!ParentPin.isValidFormat(pin)) {                    Toast.makeText(this, "PIN은 숫자 6자리예요.", Toast.LENGTH_LONG).show(); return@setPositiveButton
                 }
                 if (saved == null) {
                     val salt = System.currentTimeMillis().toString()
@@ -328,6 +327,8 @@ class MainActivity : Activity() {
         for (child in familyAdmin().children) {
             layout.addView(primaryButton("● ${child.name} · ${child.gradeLabel}") {
                 activeChildId = child.id; showChildHome()
+                // W01 must reflect the picked profile immediately.
+                WidgetUpdater.refreshAll(this)
             }.withBottomMargin(12))
         }
         layout.addView(secondaryButton("역할 선택으로") { showRoleSelect() })
@@ -597,8 +598,7 @@ class MainActivity : Activity() {
             )
         }
         if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-            info.addView(
-                text(
+            info.addView(                text(
                     "내일 이월 벌점 ${TimePools.format(walletChild!!.carryoverPenaltySec)}",
                     14f, COLOR_DANGER,
                 ).withBottomMargin(4),
@@ -897,8 +897,7 @@ class MainActivity : Activity() {
             else ->
                 "Firebase 동기화 대기 ${pendingSync}건" +
                     if (FirebaseSync.lastSyncMs(this) > 0) {
-                        " · 마지막 동기화 " + SimpleDateFormat(
-                            "MM/dd HH:mm", Locale.KOREAN,
+                        " · 마지막 동기화 " + SimpleDateFormat(                            "MM/dd HH:mm", Locale.KOREAN,
                         ).format(Date(FirebaseSync.lastSyncMs(this)))
                     } else {
                         ""
@@ -1197,8 +1196,7 @@ class MainActivity : Activity() {
             .setView(input)
             .setPositiveButton("저장") { _, _ ->
                 if (FirebaseSync.setFamilyId(this, input.text.toString())) {
-                    Toast.makeText(this, "가족 ID를 저장했어요.", Toast.LENGTH_SHORT).show()
-                    (afterParentDialog ?: { showParentHome() })()
+                    Toast.makeText(this, "가족 ID를 저장했어요.", Toast.LENGTH_SHORT).show()                    (afterParentDialog ?: { showParentHome() })()
                 } else {
                     Toast.makeText(
                         this, "가족 ID 형식이 맞지 않아요.", Toast.LENGTH_LONG,
@@ -1497,8 +1495,7 @@ class MainActivity : Activity() {
             .setTitle("그만할까요?")
             .setMessage("지금까지 푼 문제는 저장되지 않아요.")
             .setPositiveButton("그만하기") { _, _ -> showHome() }
-            .setNegativeButton("계속 풀기", null)
-            .show()
+            .setNegativeButton("계속 풀기", null)            .show()
     }
 
     private fun finishPass() {
@@ -1797,8 +1794,7 @@ class MainActivity : Activity() {
                 PairingState.REVOKED -> "연결 해제됨"
                 PairingState.NONE -> "코드 없음"
             }
-            val c = card()
-            c.addView(
+            val c = card()            c.addView(
                 text(
                     "${device.name} · ${if (device.deviceType == "tablet") "📲 태블릿" else "📱 폰"} · " +
                         if (device.isShared) "공용" else "개인",
@@ -2098,7 +2094,6 @@ class MainActivity : Activity() {
         sourceCard.addView(toggle.withBottomMargin(12))
         sourceCard.addView(sourceList)
         layout.addView(sourceCard)
-
         val save = primaryButton("보상 설정 저장") {
             val checkedId = modeGroup.checkedRadioButtonId
             val checked = if (checkedId >= 0) {
@@ -2397,8 +2392,7 @@ class MainActivity : Activity() {
         return track
     }
 
-    private fun primaryButton(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
+    private fun primaryButton(label: String, onClick: () -> Unit): Button =        Button(this).apply {
             text = label
             textSize = 20f
             isAllCaps = false

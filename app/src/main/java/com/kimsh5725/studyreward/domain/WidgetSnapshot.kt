@@ -57,16 +57,31 @@ object WidgetSnapshot {
         sharedDevice: Boolean,
         dayKey: String,
     ): ChildWidget {
-        if (sharedDevice || family.children.isEmpty()) {
+        if (family.children.isEmpty()) {
             return ChildWidget(
                 childId = null,
-                name = if (family.children.isEmpty()) "풀고놀이" else "누구인가요?",
+                name = "풀고놀이",
                 remainingSec = null,
                 gaugePercent = 0,
                 todayQuestions = 0,
                 goalQuestions = DAILY_QUESTION_GOAL,
                 lowTime = false,
-                needsProfileSelect = family.children.isNotEmpty(),
+                needsProfileSelect = false,
+            )
+        }
+        // Shared device: personal time stays hidden only until a child
+        // explicitly picks their profile; after that the widget shows
+        // that child (2026-12-23 user report: selection never reflected).
+        if (sharedDevice && family.child(activeChildId ?: "") == null) {
+            return ChildWidget(
+                childId = null,
+                name = "누구인가요?",
+                remainingSec = null,
+                gaugePercent = 0,
+                todayQuestions = 0,
+                goalQuestions = DAILY_QUESTION_GOAL,
+                lowTime = false,
+                needsProfileSelect = true,
             )
         }
         val child = family.child(activeChildId ?: "")

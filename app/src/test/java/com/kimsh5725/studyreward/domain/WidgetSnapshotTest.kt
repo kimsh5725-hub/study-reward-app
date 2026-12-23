@@ -36,14 +36,26 @@ class WidgetSnapshotTest {
     )
 
     @Test
-    fun sharedDeviceHidesPersonalTime() {
+    fun sharedDeviceWithoutSelectionAsksProfile() {
+        val state = WidgetSnapshot.childWidget(
+            family(), wallet(), RewardLedger(),
+            activeChildId = null, sharedDevice = true,
+            dayKey = "2026-12-23",
+        )
+        assertNull(state.remainingSec)
+        assertTrue(state.needsProfileSelect)
+    }
+
+    @Test
+    fun sharedDeviceShowsExplicitlySelectedChild() {
         val state = WidgetSnapshot.childWidget(
             family(), wallet(), RewardLedger(),
             activeChildId = "child-1", sharedDevice = true,
             dayKey = "2026-12-23",
         )
-        assertNull(state.remainingSec)
-        assertTrue(state.needsProfileSelect)
+        assertEquals("child-1", state.childId)
+        assertEquals(25 * 60, state.remainingSec)
+        assertTrue(!state.needsProfileSelect)
     }
 
     @Test

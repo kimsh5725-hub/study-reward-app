@@ -58,15 +58,27 @@ class ParentWidgetProvider : AppWidgetProvider() {
             syncedIds = FirebaseSync.syncedIds(context),
             deviceId = GuardState.activeDeviceId(context) ?: "widget",
         )
-        val heartbeatLabel = when (status.name) {
-            "NORMAL" -> "🟢"
-            "DELAYED" -> "🟡"
-            else -> "🔴"
+        val heartbeatDotColor = when (status.name) {
+            "NORMAL" -> 0xFF34D399.toInt()
+            "DELAYED" -> 0xFFFBBF24.toInt()
+            else -> 0xFFF87171.toInt()
         }
         val rowIds = listOf(
-            R.id.widget_parent_row1,
-            R.id.widget_parent_row2,
-            R.id.widget_parent_row3,
+            Triple(
+                R.id.widget_parent_row1,
+                R.id.widget_parent_row1_text,
+                R.id.widget_parent_row1_dot,
+            ),
+            Triple(
+                R.id.widget_parent_row2,
+                R.id.widget_parent_row2_text,
+                R.id.widget_parent_row2_dot,
+            ),
+            Triple(
+                R.id.widget_parent_row3,
+                R.id.widget_parent_row3_text,
+                R.id.widget_parent_row3_dot,
+            ),
         )
         for (id in ids) {
             val pinned = ParentWidgetConfigActivity.pinnedChildId(context, id)
@@ -89,17 +101,18 @@ class ParentWidgetProvider : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.widget_parent_unverifiable, View.GONE)
             }
-            rowIds.forEachIndexed { index, rowId ->
+            rowIds.forEachIndexed { index, (rowId, textId, dotId) ->
                 val row = state.rows.getOrNull(index)
                 if (row == null) {
                     views.setViewVisibility(rowId, View.GONE)
                 } else {
                     views.setViewVisibility(rowId, View.VISIBLE)
                     views.setTextViewText(
-                        rowId,
+                        textId,
                         "${row.name} · 남은 시간 ${TimePools.format(row.remainingSec)}" +
-                            " · 오늘 +${row.creditedTodayMinutes}분 $heartbeatLabel",
+                            " · 오늘 +${row.creditedTodayMinutes}분",
                     )
+                    views.setTextColor(dotId, heartbeatDotColor)
                     views.setOnClickPendingIntent(
                         rowId,
                         WidgetUpdater.openParentChildIntent(context, row.childId),
@@ -118,18 +131,28 @@ class ParentWidgetProvider : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.widget_parent_overflow, View.GONE)
             }
+            views.setViewVisibility(R.id.widget_parent_pending, View.VISIBLE)
             if (state.pendingCount > 0) {
-                views.setViewVisibility(R.id.widget_parent_pending, View.VISIBLE)
-                views.setTextViewText(
-                    R.id.widget_parent_pending, "확인 대기 ${state.pendingCount}건",
+                views.setInt(
+                    R.id.widget_parent_pending, "setBackgroundResource",
+                    R.drawable.widget_chip_coral_background,
                 )
-                views.setOnClickPendingIntent(
-                    R.id.widget_parent_pending,
-                    WidgetUpdater.openParentChildIntent(context, null),
+                views.setTextColor(R.id.widget_parent_pending, 0xFFFFFFFF.toInt())
+                views.setTextViewText(
+                    R.id.widget_parent_pending, "확인할 일 ${state.pendingCount}건",
                 )
             } else {
-                views.setViewVisibility(R.id.widget_parent_pending, View.GONE)
+                views.setInt(
+                    R.id.widget_parent_pending, "setBackgroundResource",
+                    R.drawable.widget_chip_mint_background,
+                )
+                views.setTextColor(R.id.widget_parent_pending, 0xFF065F46.toInt())
+                views.setTextViewText(R.id.widget_parent_pending, "모두 완료")
             }
+            views.setOnClickPendingIntent(
+                R.id.widget_parent_pending,
+                WidgetUpdater.openParentChildIntent(context, null),
+            )
             views.setOnClickPendingIntent(
                 R.id.widget_parent_root,
                 WidgetUpdater.openParentChildIntent(context, pinned),
