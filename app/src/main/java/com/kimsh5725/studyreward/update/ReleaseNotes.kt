@@ -19,6 +19,15 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.22",
+            date = "2026-12-24",
+            items = listOf(
+                "홈·문제풀이·결과 화면을 개편했어요. 홈은 남은 시간이 큰 숫자로 보이고 기본·보너스·지난번 남은 시간이 한눈에 보여요.",
+                "문제풀이는 문제 수만큼 나뉜 진행 막대와 더 큰 문제·선택지로 바꿨어요.",
+                "결과는 점수와 보상 시간이 먼저 보이고, 틀렸거나 다시 푼 문제의 풀이를 먼저 보여줘요.",
+            ),
+        ),
+        Entry(
             version = "0.10.21",
             date = "2026-12-24",
             items = listOf(

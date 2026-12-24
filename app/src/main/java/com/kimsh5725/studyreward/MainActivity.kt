@@ -1147,11 +1147,11 @@ class MainActivity : Activity() {
         }
         val layout = screenLayout()
         previewBanner(layout)
-        layout.addView(
-            text("다풀고 v${AppUpdater.currentVersionName(this)}", 12f, COLOR_MUTED)
-                .apply { gravity = Gravity.END },
-        )
-        val greeting = card()
+        // Hero: greeting + mascot on a tinted card; the version line
+        // moved out (it lives in 설정) so the first screen is the child.
+        val greeting = card(fill = COLOR_SELECTED_BG).apply {
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
         val greetingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1161,44 +1161,71 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         greetingText.addView(
-            text("안녕, ${child.name}!", 22f, COLOR_INK, bold = true),
+            text("안녕, ${child.name}! 👋", 26f, COLOR_INK, bold = true),
         )
         greetingText.addView(
             text(
-                "오늘 공부하고 시간 벌어볼까?\n${device.name} · " +
+                "오늘도 문제 풀고 시간 벌어볼까?\n${device.name} · " +
                     if (device.deviceType == "tablet") "태블릿 · 공용" else "폰 · 개인",
                 15f, COLOR_MUTED,
-            ),
+            ).apply { setLineSpacing(0f, 1.3f) },
         )
         greetingRow.addView(greetingText)
         greetingRow.addView(
-            mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 84).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(84), dp(84))
+            mascot(R.drawable.mascot_default, COLOR_CARD, sizeDp = 92).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
             },
         )
         greeting.addView(greetingRow)
         layout.addView(greeting)
-        val gauge = card()
-        // Child's own time only: base + unified bonus (parent grant,
-        // problem reward and random grant are one balance) + leftover
-        // time from before. Device temporary-open time is separate.
+
+        // Remaining time is the hero number; the pool breakdown is
+        // three stat tiles instead of a stack of info rows.
+        val gauge = card().apply { setPadding(dp(18), dp(16), dp(18), dp(16)) }
         val breakdown = snap.wallet.childTimeBreakdown(child.id, rewardBalanceMin)
-        gauge.addView(text("남은 시간", 14f, COLOR_MUTED, bold = true, center = true))
-        gauge.addView(text(TimePools.format(totalSec), 36f, COLOR_INK, bold = true, center = true))
+        val gaugeHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        gaugeHead.addView(
+            text("⏰ 남은 시간", 16f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        gaugeHead.addView(
+            statusPill(
+                "오늘 사용 ${TimePools.format(walletChild?.usedTodaySec ?: 0)}",
+                COLOR_MINT_BG, COLOR_MINT,
+            ),
+        )
+        gauge.addView(gaugeHead)
+        gauge.addView(
+            text(TimePools.format(totalSec), 46f, COLOR_PRIMARY_DARK, bold = true, center = true)
+                .withBottomMargin(8),
+        )
         val totalPoolSec = breakdown.baseSec + breakdown.bonusSec + breakdown.carriedSec
         if (totalPoolSec > 0) {
             gauge.addView(
-                progressBar(
-                    totalSec.coerceIn(0, totalPoolSec), totalPoolSec,
-                ).withBottomMargin(6),
+                progressBar(totalSec.coerceIn(0, totalPoolSec), totalPoolSec)
+                    .withBottomMargin(12),
             )
         }
-        gauge.addView(infoRow("기본시간", TimePools.format(breakdown.baseSec)))
-        gauge.addView(infoRow("보너스 시간", TimePools.format(breakdown.bonusSec)))
-        gauge.addView(infoRow("지난번 남은 시간", TimePools.format(breakdown.carriedSec)))
-        gauge.addView(infoRow("오늘 사용", TimePools.format(walletChild?.usedTodaySec ?: 0)))
+        gauge.addView(
+            statRow(
+                listOf(
+                    Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
+                    Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_MINT_BG),
+                    Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_PINK_BG),
+                ),
+            ),
+        )
         if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-            gauge.addView(infoRow("내일 기본시간에서 빠질 시간", TimePools.format(walletChild!!.carryoverPenaltySec)))
+            gauge.addView(
+                text(
+                    "내일 기본시간에서 ${TimePools.format(walletChild!!.carryoverPenaltySec)} 빠져요.",
+                    14f, COLOR_DANGER, bold = true,
+                ).withBottomMargin(4),
+            )
         }
         val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
         if (carryConfig != null && carryConfig.enabled) {
@@ -1216,13 +1243,13 @@ class MainActivity : Activity() {
             gauge.addView(
                 text(
                     if (Carryover.conditionMet(carryConfig, sessionsToday)) {
-                        "내일 06:00에 지난번 남은 시간으로 +${planned}분 이월 예정이에요."
+                        "🌙 내일 06:00에 지난번 남은 시간으로 +${planned}분 이월 예정이에요."
                     } else {
-                        "오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
+                        "🌙 오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
                             "${carryConfig.ratioPercent}%가 지난번 남은 시간으로 넘어가요."
                     },
                     14f, COLOR_MUTED,
-                ),
+                ).apply { setLineSpacing(0f, 1.3f) },
             )
         }
         layout.addView(gauge)
@@ -1270,13 +1297,27 @@ class MainActivity : Activity() {
             if (FamilyAuth.pairedDeviceId(this) != null &&
                 FirebaseSync.familyId(this) != null
             ) {
-                layout.addView(
-                    secondaryButton("💬 부모님께 메시지 보내기") {
-                        parentMessageDialog()
-                    }.withBottomMargin(12),
+                val actionRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(12)
+                    }
+                }
+                actionRow.addView(
+                    secondaryButton("💬 부모님께 메시지") { parentMessageDialog() }
+                        .apply { layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f) },
                 )
-            }
-            if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                    actionRow.addView(
+                        secondaryButton("프로필 바꾸기") { showProfileSelect() }
+                            .apply {
+                                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                                    .apply { leftMargin = dp(8) }
+                            },
+                    )
+                }
+                layout.addView(actionRow)
+            } else if (thisDeviceShared() && familyAdmin().children.size > 1) {
                 layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
             }
         }
@@ -1294,7 +1335,7 @@ class MainActivity : Activity() {
             draft != null -> primaryButton(
                 "▶  이어서 풀기 (${draft.progressLabel})",
             ) { resumeQuiz(draft) }
-            else -> primaryButton("▶  문제 풀기 시작") { startQuiz() }
+            else -> primaryButton("✏️  문제 풀고 시간 벌기") { startQuiz() }
         }
         setContentView(screenWithBottom(layout, start))
     }
@@ -1496,55 +1537,112 @@ class MainActivity : Activity() {
      * 남는다. 부모 미리보기에서는 버튼 없이 보기만 한다.
      */
     private fun todayStudyCard(childId: String, ledger: RewardLedger): LinearLayout {
-        val card = card()
-        card.addView(text("📚 오늘의 공부", 19f, COLOR_INK, bold = true).withBottomMargin(8))
+        val card = card().apply { setPadding(dp(18), dp(16), dp(18), dp(16)) }
+        val history = loadStudyHistory()
+        val today = history.today(childId, todayKey())
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(
+            text("📚 오늘의 공부", 19f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        head.addView(
+            statusPill(
+                if (today.isEmpty()) "아직 시작 전" else "오늘 ${today.size}회 완료",
+                if (today.isEmpty()) COLOR_SELECTED_BG else COLOR_MINT_BG,
+                if (today.isEmpty()) COLOR_PRIMARY_DARK else COLOR_MINT,
+            ),
+        )
+        card.addView(head.withBottomMargin(12))
+
+        // Expected reward is the motivator: one big mint tile.
         val settings = loadRewardSettings(childId)
         val earnedToday = ledger.creditedOn(childId, todayKey())
         val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
-        if (maxMin > 0) {
-            card.addView(text(
-                if (minMin == maxMin) "문제를 풀면 +${maxMin}분 받을 수 있어요"
-                else "문제를 풀면 +${minMin}~${maxMin}분 · 100점이면 최대 +${maxMin}분",
-                16f, COLOR_INK, bold = true,
-            ).withBottomMargin(4))
-        } else {
-            card.addView(text("보상 규칙이 아직 설정되지 않았어요", 15f, COLOR_MUTED).withBottomMargin(4))
+        val rewardTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rounded(COLOR_MINT_BG, null, 16)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(10)
+            }
         }
+        if (maxMin > 0) {
+            rewardTile.addView(
+                text(
+                    if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분",
+                    28f, COLOR_MINT, bold = true, center = true,
+                ),
+            )
+            rewardTile.addView(
+                text(
+                    "문제를 다 풀면 받을 수 있는 시간" +
+                        if (minMin != maxMin) " · 100점이면 최대 +${maxMin}분" else "",
+                    14f, COLOR_MUTED, center = true,
+                ),
+            )
+        } else {
+            rewardTile.addView(
+                text("보상 규칙이 아직 설정되지 않았어요", 15f, COLOR_MUTED, center = true),
+            )
+        }
+        if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
+            rewardTile.addView(
+                text(
+                    "💯 처음에 전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
+                    15f, COLOR_ACCENT_INK, bold = true, center = true,
+                ).apply {
+                    layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                        topMargin = dp(6)
+                    }
+                },
+            )
+        }
+        card.addView(rewardTile)
+
         val allowance = loadAllowanceSettings(childId)
         if (allowance.enabled) {
-            val history0 = loadStudyHistory()
             val (minWon, maxWon) = allowance.expectedRangeWon(
-                history0.allowanceAccruedOn(childId, todayKey()),
+                history.allowanceAccruedOn(childId, todayKey()),
                 perfectBonusWon = if (settings.perfectBonusEnabled) settings.perfectBonusWon else 0,
                 perfectBonusCapExempt = settings.perfectBonusCapExempt,
             )
             if (maxWon > 0) {
                 card.addView(text(
-                    "용돈도 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원 쌓여요" +
-                        " (잔액 ${"%,d".format(history0.allowanceBalanceWon(childId))}원)",
+                    "🪙 용돈도 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원 쌓여요" +
+                        " (잔액 ${"%,d".format(history.allowanceBalanceWon(childId))}원)",
                     15f, COLOR_MUTED,
-                ).withBottomMargin(4))
+                ).withBottomMargin(10))
             }
         }
-        if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
-            card.addView(text(
-                "💯 100점 스페셜 +${settings.perfectBonusMinutes}분! " +
-                    "처음에 전부 맞히면 받아요. 꼼꼼히 검산해요",
-                15f, COLOR_ACCENT_INK, bold = true,
-            ).withBottomMargin(8))
-        }
-        val history = loadStudyHistory()
-        val today = history.today(childId, todayKey())
+
         if (today.isEmpty()) {
-            card.addView(text("오늘 푼 문제가 아직 없어요", 15f, COLOR_MUTED))
+            card.addView(
+                text(
+                    "아래 버튼을 눌러 첫 문제를 풀어봐요!",
+                    15f, COLOR_MUTED, center = true,
+                ),
+            )
         } else {
             val recent = today.last()
-            card.addView(text(
-                "오늘 ${today.size}회 · 최근 ${recent.score}점 (+${recent.creditedMinutes}분" +
-                    if (recent.allowanceWon > 0) " · +${"%,d".format(recent.allowanceWon)}원" else "" +
-                    ")",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(6))
+            val wrongCount = history.todayWrongCount(childId, todayKey())
+            card.addView(
+                statRow(
+                    listOf(
+                        Triple("오늘 횟수", "${today.size}회", COLOR_SELECTED_BG),
+                        Triple("최근 점수", "${recent.score}점", COLOR_MINT_BG),
+                        Triple(
+                            "틀린 문제",
+                            if (wrongCount == 0) "없음 🎉" else "${wrongCount}개",
+                            COLOR_PINK_BG,
+                        ),
+                    ),
+                ),
+            )
             val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
             for (record in today) {
                 card.addView(text(
@@ -1555,15 +1653,10 @@ class MainActivity : Activity() {
                     14f, COLOR_MUTED,
                 ).withBottomMargin(4))
             }
-            val wrongCount = history.todayWrongCount(childId, todayKey())
-            if (wrongCount == 0) {
-                card.addView(text("틀린 문제 없음 · 완벽해요! 🎉", 15f, COLOR_SUCCESS, bold = true))
-            } else if (previewChildId == null) {
-                card.addView(compactButton("틀린 문제 보기 (${wrongCount}개)", heightDp = 44) {
+            if (wrongCount > 0 && previewChildId == null) {
+                card.addView(compactButton("틀린 문제 다시 보기 (${wrongCount}개)", heightDp = 48) {
                     showTodayWrong(childId)
                 })
-            } else {
-                card.addView(text("오늘 틀린 문제 ${wrongCount}개", 15f, COLOR_MUTED))
             }
         }
         return card
@@ -3406,38 +3499,56 @@ class MainActivity : Activity() {
         currentAnswerProvider = null
         val layout = screenLayout()
 
-        // Header: phase + position + quit.
+        // Header: phase pill + position + quit, then one progress
+        // segment per question so progress is countable at a glance.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val phaseLabel = if (retryPhase) "다시 풀기" else "문제 풀기"
+        val phaseLabel = if (retryPhase) "🔁 다시 풀기" else "✏️ 문제 풀기"
+        header.addView(statusPill(phaseLabel, COLOR_SELECTED_BG, COLOR_PRIMARY_DARK))
         header.addView(
-            text("$phaseLabel  ${queueIndex + 1} / ${queue.size}", 16f, COLOR_MUTED, bold = true)
+            text("${queueIndex + 1} / ${queue.size}", 18f, COLOR_INK, bold = true)
                 .apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        leftMargin = dp(10)
+                    }
                 },
         )
         header.addView(
             mascot(R.drawable.mascot_cheer, COLOR_MINT_BG, sizeDp = 44).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                    rightMargin = dp(10)
+                    rightMargin = dp(6)
                 }
             },
         )
         header.addView(textButton("그만하기") { confirmQuit() })
         layout.addView(header.withBottomMargin(10))
-        layout.addView(progressBar(queueIndex + 1, queue.size).withBottomMargin(12))
+        layout.addView(segmentedProgress(queueIndex + 1, queue.size).withBottomMargin(14))
 
-        // Prompt card.
-        val promptCard = card().apply { setPadding(dp(16), dp(14), dp(16), dp(14)) }
-        if (question.unit.isNotBlank()) {
-            promptCard.addView(chip(question.unit).withBottomMargin(12))
+        // Prompt card: unit chip + big prompt + read-aloud inside.
+        val promptCard = card().apply { setPadding(dp(20), dp(18), dp(20), dp(16)) }
+        val promptHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        promptCard.addView(
-            text(question.prompt, 26f, COLOR_INK, bold = true).apply {
-                setLineSpacing(0f, 1.3f)
+        if (question.unit.isNotBlank()) {
+            promptHead.addView(chip(question.unit))
+        }
+        promptHead.addView(
+            text("Q${queueIndex + 1}", 14f, COLOR_MUTED, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                gravity = Gravity.END
             },
+        )
+        promptCard.addView(promptHead.withBottomMargin(12))
+        promptCard.addView(
+            text(question.prompt, 28f, COLOR_INK, bold = true).apply {
+                setLineSpacing(0f, 1.35f)
+            }.withBottomMargin(14),
+        )
+        promptCard.addView(
+            compactButton("🔊  문제 읽어주기", heightDp = 48) { speak(question) },
         )
         layout.addView(promptCard)
         if (previewChildId != null) {
@@ -3446,15 +3557,11 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "문항 검토 접수는 다음 단계에서 연결돼요. QID ${question.id}", Toast.LENGTH_LONG).show()
             }.withBottomMargin(12))
         }
-        layout.addView(
-            compactButton("🔊  문제 읽어주기", heightDp = 44) { speak(question) }
-                .withBottomMargin(14),
-        )
 
         // Answer area.
         val shortInput = EditText(this).apply {
             hint = "답을 입력하세요"
-            textSize = 24f
+            textSize = 28f
             gravity = Gravity.CENTER
             setTextColor(COLOR_INK)
             setHintTextColor(COLOR_MUTED)
@@ -3557,7 +3664,7 @@ class MainActivity : Activity() {
                     }
                     val input = EditText(this).apply {
                         hint = "0"
-                        textSize = 28f
+                        textSize = 32f
                         gravity = Gravity.CENTER
                         setTextColor(COLOR_INK)
                         setHintTextColor(COLOR_MUTED)
@@ -3602,7 +3709,7 @@ class MainActivity : Activity() {
         }
 
         val last = queueIndex == queue.size - 1
-        val next = primaryButton(if (last) "제출하기" else "다음 문제 ▶") {
+        val next = primaryButton(if (last) "✔  제출하기" else "다음 문제  ▶") {
             val answer = when (question.kind) {
                 QuestionKind.CHOICE -> selectedChoice
                 QuestionKind.SHORT -> shortInput.text.toString().trim().ifEmpty { null }
@@ -3844,44 +3951,59 @@ class MainActivity : Activity() {
 
         val layout = screenLayout()
         val encouragement = when {
-            result.score >= 90 -> "정말 잘했어요!"
-            result.score >= 70 -> "잘했어요!"
-            result.score >= 40 -> "조금만 더 힘내요!"
-            else -> "다음엔 더 잘할 수 있어요!"
+            result.score >= 90 -> "정말 잘했어요! 🎉"
+            result.score >= 70 -> "잘했어요! 👏"
+            result.score >= 40 -> "조금만 더 힘내요! 💪"
+            else -> "다음엔 더 잘할 수 있어요! 🌱"
         }
-        layout.addView(
+        // Score hero: mascot, encouragement, big score and the three
+        // counts as stat tiles in one card.
+        val hero = card(fill = COLOR_SELECTED_BG).apply {
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+        hero.addView(
             mascot(
                 if (result.score >= 70) R.drawable.mascot_happy else R.drawable.mascot_retry,
-                COLOR_PINK_BG,
-                sizeDp = 132,
+                COLOR_CARD,
+                sizeDp = 116,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(8)
+                }
+            },
+        )
+        hero.addView(
+            text(encouragement, 24f, COLOR_INK, bold = true, center = true),
+        )
+        hero.addView(
+            text("${result.score}점", 64f, COLOR_PRIMARY_DARK, bold = true, center = true)
+                .withBottomMargin(10),
+        )
+        hero.addView(
+            statRow(
+                listOf(
+                    Triple("처음에 정답", "${result.firstCorrect}개", COLOR_CARD),
+                    Triple("다시 풀어 정답", "${result.retryCorrect}개", COLOR_CARD),
+                    Triple("모두", "${result.total}개", COLOR_CARD),
+                ),
             ),
         )
-        layout.addView(
-            text(encouragement, 24f, COLOR_INK, bold = true, center = true)
-                .withBottomMargin(16),
-        )
-
-        val scoreCard = card()
-        scoreCard.addView(text("${result.score}점", 56f, COLOR_PRIMARY, bold = true, center = true))
-        scoreCard.addView(
-            text(
-                "처음에 맞힌 문제 ${result.firstCorrect}개" +
-                    if (result.retryCorrect > 0) {
-                        " · 다시 풀어 맞힌 문제 ${result.retryCorrect}개 (절반 인정)"
-                    } else {
-                        ""
-                    } +
-                    " / 모두 ${result.total}개",
-                16f,
-                COLOR_MUTED,
-                center = true,
-            ),
-        )
-        layout.addView(scoreCard)
+        if (result.retryCorrect > 0) {
+            hero.addView(
+                text(
+                    "다시 풀어 맞힌 문제는 절반 점수로 인정됐어요.",
+                    13f, COLOR_MUTED, center = true,
+                ),
+            )
+        }
+        layout.addView(hero)
 
         val rewardCard = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+            .apply { setPadding(dp(18), dp(16), dp(18), dp(16)) }
         rewardCard.addView(
-            text("⏰ 보상 시간 ${rewardMinutes}분", 26f, COLOR_ACCENT_INK, bold = true, center = true),
+            text("⏰ 보상 시간 +${rewardMinutes}분", 30f, COLOR_ACCENT_INK, bold = true, center = true)
+                .withBottomMargin(6),
         )
         when {
             previewChildId != null -> rewardCard.addView(
@@ -3921,23 +4043,33 @@ class MainActivity : Activity() {
         }
         if (allowanceWon > 0) {
             rewardCard.addView(text(
-                "용돈 +${"%,d".format(allowanceWon)}원 적립됐어요",
+                "🪙 용돈 +${"%,d".format(allowanceWon)}원 적립됐어요",
                 16f, COLOR_ACCENT_INK, bold = true, center = true,
             ))
         }
         layout.addView(rewardCard)
 
-        layout.addView(sectionLabel("문항별 정답과 풀이"))
-        for ((index, question) in current.questions.withIndex()) {
+        // Review list: questions to look at again first (full 풀이),
+        // first-try correct ones as compact one-line rows.
+        val indexed = current.questions.withIndex().toList()
+        val reviewFirst = indexed.filter { (_, question) ->
+            !QuizSession.isCorrect(question, current.firstAnswer(question.id))
+        }
+        val correctFirst = indexed.filter { (_, question) ->
+            QuizSession.isCorrect(question, current.firstAnswer(question.id))
+        }
+        fun questionCard(index: Int, question: Question) {
             val first = current.firstAnswer(question.id)
             val retry = current.retryAnswer(question.id)
-            val status = when {
-                QuizSession.isCorrect(question, first) -> "✅ 처음에 맞혔어요"
-                QuizSession.isCorrect(question, retry) -> "🔁 다시 풀어 맞혔어요"
-                else -> "❌ 틀렸어요"
-                }
+            val (status, fill, ink) = when {
+                QuizSession.isCorrect(question, first) ->
+                    Triple("✅ 처음에 맞혔어요", COLOR_MINT_BG, COLOR_MINT)
+                QuizSession.isCorrect(question, retry) ->
+                    Triple("🔁 다시 풀어 맞혔어요", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK)
+                else -> Triple("❌ 틀렸어요", COLOR_PINK_BG, COLOR_DANGER)
+            }
             val item = card()
-            item.addView(text(status, 15f, COLOR_MUTED, bold = true).withBottomMargin(6))
+            item.addView(statusPill(status, fill, ink).withBottomMargin(8))
             item.addView(
                 text("${index + 1}. ${question.prompt}", 18f, COLOR_INK, bold = true)
                     .apply { setLineSpacing(0f, 1.3f) }
@@ -3961,9 +4093,41 @@ class MainActivity : Activity() {
             }
             layout.addView(item)
         }
+        if (reviewFirst.isNotEmpty()) {
+            layout.addView(sectionLabel("🔍 다시 볼 문제 (${reviewFirst.size}개)"))
+            for ((index, question) in reviewFirst) questionCard(index, question)
+        }
+        if (correctFirst.isNotEmpty()) {
+            layout.addView(sectionLabel("✅ 처음에 맞힌 문제 (${correctFirst.size}개)"))
+            for ((index, question) in correctFirst) {
+                val row = card().apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
+                row.addView(
+                    text(
+                        "${index + 1}. ${question.prompt}  →  ${formatAnswer(question, question.answer)}",
+                        15f, COLOR_MUTED,
+                    ).apply { setLineSpacing(0f, 1.3f) },
+                )
+                layout.addView(row)
+            }
+        }
 
-        val home = primaryButton("처음으로") { showHome() }
-        setContentView(screenWithBottom(layout, home))
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        if (previewChildId == null && questions.isNotEmpty()) {
+            bottom.addView(
+                secondaryButton("한 번 더 풀기") { startQuiz() }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+                        .apply { rightMargin = dp(8) }
+                },
+            )
+        }
+        bottom.addView(
+            primaryButton("처음으로") { showHome() }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+            },
+        )
+        setContentView(screenWithBottom(layout, bottom))
     }
 
     /** Unit-split answers are stored joined with "|"; show them with labels. */    private fun formatAnswer(question: Question, answer: String): String {
@@ -5354,7 +5518,7 @@ class MainActivity : Activity() {
     }
 
     private fun sectionLabel(value: String): TextView =
-        text(value, 13f, COLOR_MUTED, bold = true).apply {
+        text(value, 15f, COLOR_INK, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(6)
             }
@@ -5405,19 +5569,75 @@ class MainActivity : Activity() {
         return track
     }
 
+    /** Small centred stat tile used by the redesigned child screens. */
+    private fun statBox(label: String, value: String, fill: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rounded(fill, null, 16)
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            addView(text(value, 16f, COLOR_INK, bold = true, center = true))
+            addView(text(label, 12f, COLOR_MUTED, bold = true, center = true))
+        }
+
+    /** Row of equal-width stat tiles with gaps. */
+    private fun statRow(stats: List<Triple<String, String, Int>>): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(6)
+            }
+            stats.forEachIndexed { index, (label, value, fill) ->
+                addView(statBox(label, value, fill).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (index > 0) leftMargin = dp(8)
+                    }
+                })
+            }
+        }
+
+    /** One segment per question; filled up to the current question. */
+    private fun segmentedProgress(current: Int, total: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, dp(8))
+            for (i in 0 until total.coerceAtLeast(1)) {
+                addView(View(this@MainActivity).apply {
+                    background = rounded(
+                        if (i < current) COLOR_PRIMARY else COLOR_TRACK, null, 999,
+                    )
+                    layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
+                        if (i > 0) leftMargin = dp(4)
+                    }
+                })
+            }
+        }
+
+    /** Coloured status pill (result / review lists). */
+    private fun statusPill(label: String, fill: Int, ink: Int): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(ink)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(fill, null, 999)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(-2, -2)
+        }
+
     private fun primaryButton(label: String, onClick: () -> Unit): Button =
     Button(this).apply {
     text = label
-            textSize = 16f
+            textSize = 17f
             isAllCaps = false
             setTextColor(COLOR_ON_PRIMARY)
             setTypeface(typeface, Typeface.BOLD)
             background = ripple(
                 COLOR_PRIMARY, null, currentTokens.buttonRadiusDp,
             )
-            minHeight = dp(52)
+            minHeight = dp(58)
             stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(58))
             setOnClickListener { onClick() }
         }
 
@@ -5471,10 +5691,10 @@ class MainActivity : Activity() {
     private fun choiceCard(choice: String, onClick: () -> Unit): TextView =
         TextView(this).apply {
             tag = choice
-            textSize = 18f
-            minHeight = dp(56)
+            textSize = 20f
+            minHeight = dp(64)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             isClickable = true
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -5483,7 +5703,7 @@ class MainActivity : Activity() {
         }
 
     private fun styleChoice(view: TextView, choice: String, selected: Boolean) {
-        view.text = if (selected) "●  $choice" else "○  $choice"
+        view.text = if (selected) "✓  $choice" else "○  $choice"
         view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
         view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
         view.background = if (selected) {
