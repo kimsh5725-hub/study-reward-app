@@ -89,7 +89,7 @@ data class ParentRewardSettings(
         )
     }
 
-    /** (smallest positive, largest) minutes one attempt can earn today. */
+    /** (0, largest) minutes one attempt can earn today: 0점 is 0분 (user 2026-12-25). */
     fun expectedRangeMinutes(alreadyEarnedTodayMinutes: Int = 0): Pair<Int, Int> {
         val values = (0..100).map { earnedMinutes(it, alreadyEarnedTodayMinutes) }
         val perfect = breakdown(
@@ -98,8 +98,7 @@ data class ParentRewardSettings(
             firstCorrect = 1, totalQuestions = 1,
         ).totalMinutes
         val max = maxOf(values.maxOrNull() ?: 0, perfect)
-        val minPositive = values.filter { it > 0 }.minOrNull() ?: 0
-        return minPositive to max
+        return 0 to max
     }
 
     /**

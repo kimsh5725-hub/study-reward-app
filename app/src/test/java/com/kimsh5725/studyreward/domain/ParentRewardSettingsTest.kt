@@ -85,7 +85,7 @@ class ParentRewardSettingsTest {
     fun expectedRangeIncludesPerfectBonus() {
         val (min, max) = settings.expectedRangeMinutes()
         assertEquals(60, max)
-        assertEquals(true, min in 1..60)
+        assertEquals(0, min)
     }
 
     @Test

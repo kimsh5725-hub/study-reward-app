@@ -142,11 +142,12 @@ object PairingWatchPolicy {
 
 /**
  * Parent flow after saving a child profile (user 2026-12-25): a newly
- * created child continues straight to 기기·페어링 so the parent can
- * register the child's device and get a pairing code; editing an
- * existing profile stays in settings.
+ * created child continues straight to the pairing-code approval
+ * dialog (v0.10.38) — registering a device name/type first and
+ * ending on the home screen read as "paired" when it was not.
+ * Editing an existing profile stays in settings.
  */
-enum class ChildSaveNext { PAIRING_SCREEN, STAY_IN_SETTINGS }
+enum class ChildSaveNext { PAIRING_CODE_DIALOG, STAY_IN_SETTINGS }
 
 object ChildPairingFlow {
 
@@ -154,7 +155,22 @@ object ChildPairingFlow {
     const val DEVICE_NAME_SUFFIX = " 기기"
 
     fun nextAfterSave(isNewChild: Boolean): ChildSaveNext =
-        if (isNewChild) ChildSaveNext.PAIRING_SCREEN else ChildSaveNext.STAY_IN_SETTINGS
+        if (isNewChild) ChildSaveNext.PAIRING_CODE_DIALOG else ChildSaveNext.STAY_IN_SETTINGS
+
+    /**
+     * Devices actually paired to [childId]: code approval recorded
+     * ([ManagedDevice.isPaired]), or a heartbeat has arrived from the
+     * device (approvals made before pairedAtMs existed). A merely
+     * registered device is not paired.
+     */
+    fun pairedDevices(
+        devices: List<ManagedDevice>,
+        childId: String,
+        heartbeatDeviceIds: Set<String> = emptySet(),
+    ): List<ManagedDevice> = devices.filter {
+        !it.revoked && childId in it.childIds &&
+            (it.isPaired || it.id in heartbeatDeviceIds)
+    }
 
     /** "나은" -> "나은 기기", capped at the device-name limit (16). */
     fun suggestedDeviceName(childName: String): String {

@@ -190,6 +190,14 @@ class MainActivity : Activity() {
      * 지금 확인 answer races the live listener approval (v0.10.37 LOW 4).
      */
     private var pairingFinishInFlight = false
+
+    /**
+     * Deletion-protection state when the app was paused (v0.10.38).
+     * Enabling it happens in a system screen; on return the visible
+     * card/button must refresh immediately instead of waiting for a
+     * tab switch to rebuild the screen (user report 2026-12-25).
+     */
+    private var deletionProtectionAtPause: Boolean? = null
     /** Code whose completion already ran; a second answer for it is ignored. */
     private var pairingFinishedCode: String? = null
     private var lastPendingRequestIds: Set<String> = emptySet()
@@ -438,6 +446,20 @@ class MainActivity : Activity() {
         // can no longer be re-armed (v0.10.37 MEDIUM 2).
         val resumePairingCode = pairingResumeCode
         pairingResumeCode = null
+        val deletionWasOn = deletionProtectionAtPause
+        deletionProtectionAtPause = null
+        if (deletionWasOn != null && deletionWasOn != deletionProtectionOn()) {
+            if (deletionProtectionOn()) {
+                Toast.makeText(
+                    this, "앱 삭제 방지가 켜졌어요.", Toast.LENGTH_LONG,
+                ).show()
+            }
+            when (screen) {
+                Screen.CHILD_HOME -> showChildHome()
+                Screen.CHILD_SETTINGS -> showChildSettings()
+                else -> Unit
+            }
+        }
         if (PairingWatchPolicy.shouldRearmOnResume(
                 onWaitingScreen = pairingWaitingVisible,
                 resumeCode = resumePairingCode,
@@ -593,6 +615,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        deletionProtectionAtPause = deletionProtectionOn()
         // Backgrounding mid-quiz keeps a draft to resume from.
         if (screen == Screen.QUIZ) saveQuizDraft()
         // Pairing watcher is foreground-only (battery): remember the
@@ -2744,6 +2767,12 @@ class MainActivity : Activity() {
         val walletChild = snap.wallet.child(managed.id)
         val info = card()
         val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
+        // v0.10.38: registration alone is not pairing. Only code
+        // approval (or a heartbeat from the device) counts as paired,
+        // so a half-finished first login never looks connected.
+        val pairedLinked = ChildPairingFlow.pairedDevices(
+            family.devices, managed.id, remoteHeartbeats.keys,
+        )
         // Connection badge top-right (2026-12-24): 미연결/연결됨/확인필요.
         // The local heartbeat only counts when THIS device is the
         // paired child device; a separate parent phone has no child
@@ -2784,16 +2813,20 @@ class MainActivity : Activity() {
         )
         titleRow.addView(
             connectionBadgeView(
-                ParentHomeModel.connectionBadge(linked.size, badgeHeartbeat),
+                ParentHomeModel.connectionBadge(pairedLinked.size, badgeHeartbeat),
             ),
         )
         info.addView(titleRow)
         info.addView(
             text(
-                if (linked.isEmpty()) {
-                    "연결된 기기 없음"
+                if (pairedLinked.isEmpty()) {
+                    if (linked.isEmpty()) {
+                        "연결된 기기 없음"
+                    } else {
+                        "아직 연결 안 됨 · 기기 등록만 됐어요"
+                    }
                 } else {
-                    linked.joinToString(" ") {
+                    pairedLinked.joinToString(" ") {
                         (if (it.deviceType == "tablet") " " else " ") + it.name +
                             if (it.isShared) " · 공용" else ""
                     }
@@ -2801,11 +2834,11 @@ class MainActivity : Activity() {
                 14f, COLOR_MUTED,
             ).withBottomMargin(6),
         )
-        if (linked.isEmpty()) {
+        if (pairedLinked.isEmpty()) {
             info.addView(
-                secondaryButton(" 자녀 기기 페어링하기") {
+                primaryButton("자녀 기기 코드 입력해 연결하기") {
                     afterParentDialog = { showParentHome() }
-                    approvePairingDialog()
+                    approvePairingDialog(preselectChildId = managed.id)
                 }.withBottomMargin(8),
             )
         }
@@ -4454,7 +4487,7 @@ class MainActivity : Activity() {
      * is saved locally until approval succeeds: on failure/cancel
      * the entered profile is discarded with the pairing.
      */
-    private fun approvePairingDialog() {
+    private fun approvePairingDialog(preselectChildId: String? = null) {
         val state = familyAdmin()
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -4468,7 +4501,13 @@ class MainActivity : Activity() {
         }
         form.addView(codeInput)
 
+        var newDeviceBoxRef: (() -> Unit)? = null
         val selectedChildIds = mutableSetOf<String>()
+        if (preselectChildId != null &&
+            state.children.any { it.id == preselectChildId }
+        ) {
+            selectedChildIds.add(preselectChildId)
+        }
         var createNew = state.children.isEmpty()
         val newProfileBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val childNameInput = labeledInput(
@@ -4550,6 +4589,9 @@ class MainActivity : Activity() {
                         if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 14,
                     )
                 }
+                // Defined below; guarded because renderDevices runs
+                // once before the box exists.
+                newDeviceBoxRef?.invoke()
             }
             val newDeviceButton = compactButton("새 기기로 등록", heightDp = 40) {
                 selectedDeviceId = null
@@ -4570,10 +4612,49 @@ class MainActivity : Activity() {
             renderDevices()
         }
 
+        // New device: name + 폰/태블릿 are chosen here (v0.10.38), so
+        // first login is child -> code approval in one flow instead
+        // of a separate registration screen that ended unpaired.
+        val newDeviceBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val preselectedChild = preselectChildId?.let { state.child(it) }
+        val newDeviceName = labeledInput(
+            newDeviceBox, "기기 이름",
+            preselectedChild?.let {
+                ChildPairingFlow.suggestedDeviceName(it.name)
+            } ?: "자녀 기기",
+            numeric = false,
+        )
+        val newDeviceTypeGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+        }
+        var newPhoneRadioId = -1
+        var newTabletRadioId = -1
+        for ((value, label) in listOf("phone" to "폰", "tablet" to "태블릿")) {
+            val radio = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label; textSize = 16f; tag = value; minHeight = dp(48)
+            }
+            if (value == "phone") newPhoneRadioId = radio.id
+            if (value == "tablet") newTabletRadioId = radio.id
+            newDeviceTypeGroup.addView(radio)
+        }
+        if (newTabletRadioId >= 0) newDeviceTypeGroup.check(newTabletRadioId)
+        newDeviceBox.addView(text("기기 종류", 14f, COLOR_INK, bold = true))
+        newDeviceBox.addView(newDeviceTypeGroup)
+        form.addView(newDeviceBox)
+        fun renderNewDeviceBox() {
+            newDeviceBox.visibility =
+                if (selectedDeviceId == null) View.VISIBLE else View.GONE
+        }
+        newDeviceBoxRef = { renderNewDeviceBox() }
+        renderNewDeviceBox()
+
         val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("자녀 기기 페어링")
             .setMessage("자녀 기기에 뜬 6자리 코드를 입력해 주세요.")
-            .setView(form)
+            .setView(ScrollView(this).apply { addView(form) })
             .setPositiveButton("승인", null)
             .setNegativeButton("취소", null)
             .create()
@@ -4619,7 +4700,11 @@ class MainActivity : Activity() {
                 }
                 val existingDevice = usableDevices.firstOrNull { it.id == selectedDeviceId }
                 val device = if (existingDevice != null) {
-                    val updated = existingDevice.copy(childIds = childIds)
+                    val updated = existingDevice.copy(
+                        childIds = childIds,
+                        pairingCode = null, pairingExpiresAtMs = 0L,
+                        pairedAtMs = System.currentTimeMillis(),
+                    )
                     current = current.copy(
                         devices = current.devices.map {
                             if (it.id == updated.id) updated else it
@@ -4629,8 +4714,14 @@ class MainActivity : Activity() {
                 } else {
                     val created = ManagedDevice(
                         id = "device-" + UUID.randomUUID().toString().take(8),
-                        name = "자녀 기기", deviceType = "tablet",
+                        name = newDeviceName.text.toString().trim()
+                            .ifBlank { "자녀 기기" }.take(16),
+                        deviceType = (newDeviceTypeGroup
+                            .findViewById<RadioButton>(
+                                newDeviceTypeGroup.checkedRadioButtonId,
+                            )?.tag as? String) ?: "tablet",
                         childIds = childIds,
+                        pairedAtMs = System.currentTimeMillis(),
                     )
                     current = current.addDevice(created)
                     created
@@ -5784,13 +5875,19 @@ class MainActivity : Activity() {
                         this, updated.familyName, updated.children,
                     ) { }
                 }
-                // User 2026-12-25 (v0.10.36): a brand-new child goes
-                // straight to 기기·페어링 with the new child pre-selected,
-                // so the parent only names the device and gets the code.
-                // Editing an existing profile stays in settings.
+                // User 2026-12-25 (v0.10.38): a brand-new child goes
+                // straight to the pairing-code approval dialog with
+                // the child pre-selected. The old route (register a
+                // device name/type, then home) ended unpaired while
+                // looking connected. Cancelling lands on the parent
+                // home, which now shows 아직 연결 안 됨 + the code
+                // button. Editing an existing profile stays in settings.
                 when (ChildPairingFlow.nextAfterSave(isNewChild = newChildId != null)) {
-                    ChildSaveNext.PAIRING_SCREEN ->
-                        showDeviceAdmin(preselectChildId = newChildId)
+                    ChildSaveNext.PAIRING_CODE_DIALOG -> {
+                        showParentHome()
+                        afterParentDialog = { showParentHome() }
+                        approvePairingDialog(preselectChildId = newChildId)
+                    }
                     ChildSaveNext.STAY_IN_SETTINGS -> showFamilyAdmin()
                 }
             }
@@ -6626,8 +6723,12 @@ class MainActivity : Activity() {
         )
         allowanceBox.addView(bonusWonCard)
 
-        // Common to both tabs: how many questions one run asks.
-        layout.addView(sectionLabel("공통"))
+        // Common to both tabs (v0.10.38): shown ONCE above the tab
+        // row, not below it — below the tabs it looked duplicated
+        // into both 시간/용돈 tabs (user report 2026-12-25). The
+        // views are built here (inputs referenced by save) and
+        // inserted above the tabs further down.
+        val commonLabel = sectionLabel("공통 · 시간·용돈 모두 적용")
         val commonCard = card()
         val questionsPerRun = presetRowInput(
             commonCard, "한 번에 풀 문제 수",
@@ -6646,7 +6747,9 @@ class MainActivity : Activity() {
             presets = listOf(10, 20, 30, 60), step = 5, max = 600,
             suffix = "분", last = true,
         )
-        layout.addView(commonCard)
+        // Insert above the tab row (index 1 = right after the header).
+        layout.addView(commonLabel, 1)
+        layout.addView(commonCard, 2)
 
         // Source tags are parent-only and long (one row per question), so
         // they start collapsed instead of pushing the settings off screen.
@@ -7124,51 +7227,72 @@ class MainActivity : Activity() {
      */
     private fun bottomNav(): LinearLayout? {
         if (previewChildId != null) return null
-        val tabs: List<Triple<String, String, () -> Unit>> = when (screen) {
+        // v0.10.38: vector icons, not glyph characters — 보상·설정·
+        // 문제풀기 glyphs were missing from the source and rendered
+        // as blank space above the label.
+        data class Tab(
+            val key: String,
+            val label: String,
+            val iconRes: Int,
+            val action: () -> Unit,
+        )
+        val tabs: List<Tab> = when (screen) {
             Screen.PARENT_HOME, Screen.PARENT_SUB -> {
                 val childId = ParentHomeModel.correctedSelection(
                     familyAdmin().children.map { it.id },
                     prefs().getString(KEY_LAST_SELECTED_CHILD, null),
                 )
+                fun needChild() {
+                    // No child yet: say so and open the add flow
+                    // instead of silently ignoring the tap.
+                    Toast.makeText(
+                        this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
+                    ).show()
+                    showParentHome()
+                    childEditDialog(null)
+                }
                 listOf(
-                    Triple("home", "⌂\n홈") {
+                    Tab("home", "홈", R.drawable.ic_tab_home) {
                         backStack.clear(); showParentHome()
                     },
-                    Triple("history", "▦\n이력") {
+                    Tab("history", "이력", R.drawable.ic_tab_history) {
                         if (childId != null) {
                             goTab { showChildHistory(childId) }
                         } else {
-                            // No child yet: say so and open the add-child form
-                            // instead of an unexplained dead tap (v0.10.37).
-                            Toast.makeText(
-                                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
-                            ).show()
-                            childEditDialog(null)
+                            needChild()
                         }
                     },
-                    Triple("reward", "★\n보상") {
+                    Tab("reward", "보상", R.drawable.ic_tab_reward) {
                         if (childId != null) {
                             goTab { showChildPolicy(childId) }
                         } else {
-                            Toast.makeText(
-                                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
-                            ).show()
-                            childEditDialog(null)
+                            needChild()
                         }
                     },
-                    Triple("settings", "⚙\n설정") {
+                    Tab("settings", "설정", R.drawable.ic_tab_settings) {
                         goTab { showCommonSettings() }
                     },
                 )
             }
             Screen.CHILD_HOME, Screen.CHILD_HISTORY,
             Screen.CHILD_SETTINGS -> listOf(
-                Triple("home", "⌂\n홈") { showChildHome() },
-                Triple("study", "✎\n문제풀기") {
-                    if (questions.isNotEmpty()) showRewardGuide()
+                Tab("home", "홈", R.drawable.ic_tab_home) { showChildHome() },
+                Tab("study", "문제풀기", R.drawable.ic_tab_study) {
+                    if (questions.isNotEmpty()) {
+                        showRewardGuide()
+                    } else {
+                        Toast.makeText(
+                            this, "문제를 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 },
-                Triple("history", "▦\n이력") { showChildStudyHistory() },
-                Triple("settings", "⚙\n설정") { showChildSettings() },
+                Tab("history", "이력", R.drawable.ic_tab_history) {
+                    showChildStudyHistory()
+                },
+                Tab("settings", "설정", R.drawable.ic_tab_settings) {
+                    showChildSettings()
+                },
             )
             else -> return null
         }
@@ -7177,22 +7301,31 @@ class MainActivity : Activity() {
             setBackgroundColor(COLOR_CARD)
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }
-        for ((key, label, action) in tabs) {
-            val active = key == navTab
-            bar.addView(
-                text(
-                    label, 12f,
-                    if (active) COLOR_PRIMARY_DARK else COLOR_MUTED,
-                    bold = active, center = true,
-                ).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                    gravity = Gravity.CENTER
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = label.substringAfter("\n")
-                    setOnClickListener { action() }
+        for (tab in tabs) {
+            val active = tab.key == navTab
+            val tint = if (active) COLOR_PRIMARY_DARK else COLOR_MUTED
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                isClickable = true
+                isFocusable = true
+                contentDescription = tab.label
+                setOnClickListener { tab.action() }
+            }
+            cell.addView(
+                ImageView(this).apply {
+                    setImageResource(tab.iconRes)
+                    setColorFilter(tint)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
             )
+            cell.addView(
+                text(tab.label, 12f, tint, bold = active, center = true),
+            )
+            bar.addView(cell)
         }
         return bar
     }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bottom-tab icon (v0.10.38): vector, tinted in code. The old
+     glyph characters (heart/gear/pencil) were missing from the
+     source, so 보상·설정·문제풀기 tabs rendered blank. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,21s-8,-5.5 -10,-10C0.5,7 3,4 6.5,4c2,0 3.5,1 4.5,2.5C12,5 13.5,4 15.5,4 19,4 21.5,7 20,11c-2,4.5 -8,10 -8,10z" />
+</vector>

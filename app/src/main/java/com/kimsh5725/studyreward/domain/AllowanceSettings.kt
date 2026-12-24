@@ -107,7 +107,7 @@ data class AllowanceSettings(
         return accrued
     }
 
-    /** (smallest positive, largest) won one attempt can accrue today. */
+    /** (0, largest) won one attempt can accrue today: 0점 is 0원 (user 2026-12-25). */
     fun expectedRangeWon(
         alreadyAccruedTodayWon: Int = 0,
         perfectBonusWon: Int = 0,
@@ -119,7 +119,6 @@ data class AllowanceSettings(
             100, alreadyAccruedTodayWon, perfectBonusWon, perfectBonusCapExempt,
         )
         val max = maxOf(values.maxOrNull() ?: 0, perfect)
-        val minPositive = values.filter { it > 0 }.minOrNull() ?: 0
-        return minPositive to max
+        return 0 to max
     }
 }

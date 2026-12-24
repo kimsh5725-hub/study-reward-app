@@ -77,6 +77,12 @@ data class ManagedDevice(
     val pairingCode: String? = null,
     val pairingExpiresAtMs: Long = 0L,
     val revoked: Boolean = false,
+    /**
+     * When the parent approved this device's pairing code (v0.10.38).
+     * Registering a device (name/type) alone must not look paired on
+     * the parent home; only code approval sets this.
+     */
+    val pairedAtMs: Long = 0L,
 ) {
     init {
         require(id.isNotBlank() && '|' !in id && '\n' !in id) { "bad device id" }
@@ -89,6 +95,9 @@ data class ManagedDevice(
     }
 
     val isShared: Boolean get() = childIds.size >= 2
+
+    /** True only after pairing-code approval, not mere registration. */
+    val isPaired: Boolean get() = pairedAtMs > 0L && !revoked
 
     fun pairingState(nowMs: Long): PairingState = when {
         revoked -> PairingState.REVOKED
@@ -348,7 +357,7 @@ data class FamilyAdminState(
     })
 
     fun revokeDevice(deviceId: String): FamilyAdminState = copy(devices = devices.map {
-        if (it.id == deviceId) it.copy(revoked = true, pairingCode = null, pairingExpiresAtMs = 0L)
+        if (it.id == deviceId) it.copy(revoked = true, pairingCode = null, pairingExpiresAtMs = 0L, pairedAtMs = 0L)
         else it
     })
 
@@ -373,7 +382,7 @@ data class FamilyAdminState(
             lines += listOf(
                 "D", d.id, clean(d.name), d.deviceType, d.childIds.joinToString(","),
                 d.bonusRemainingSec, d.pairingCode ?: "", d.pairingExpiresAtMs,
-                if (d.revoked) 1 else 0,
+                if (d.revoked) 1 else 0, d.pairedAtMs,
             ).joinToString("|")
         }
         for (h in history) {
@@ -454,7 +463,8 @@ data class FamilyAdminState(
                                 },
                             )
                         }
-                        "D" -> if (p.size == 9) {
+                        // 9 fields = pre-pairedAtMs format (defaults apply).
+                        "D" -> if (p.size == 9 || p.size == 10) {
                             devices += ManagedDevice(
                                 id = p[1], name = p[2], deviceType = p[3],
                                 childIds = p[4].split(",").filter { it.isNotBlank() },
@@ -462,6 +472,7 @@ data class FamilyAdminState(
                                 pairingCode = p[6].ifBlank { null },
                                 pairingExpiresAtMs = p[7].toLong(),
                                 revoked = p[8] == "1",
+                                pairedAtMs = if (p.size == 10) p[9].toLong() else 0L,
                             )
                         }
                         "H" -> if (p.size == 5) {
