@@ -89,6 +89,43 @@ class ParentRewardSettingsTest {
     }
 
     @Test
+    fun policyLinesUseLiveParentNumbers() {
+        // PER_POINT 0.5분/점 + 스페셜 10분: 100점이면 50분.
+        val perPoint = settings.policyLines(questionsPerRun = 10)
+        assertEquals(true, perPoint.any { it.contains("문제 10개") })
+        assertEquals(true, perPoint.any { it.contains("1점마다 약 0.5분") })
+        assertEquals(true, perPoint.any { it.contains("100점이면 +50분") })
+        assertEquals(true, perPoint.any { it.contains("스페셜 +10분") })
+
+        val threshold = settings.copy(
+            mode = RewardCalculator.RewardMode.THRESHOLD,
+        ).policyLines(questionsPerRun = 5)
+        assertEquals(true, threshold.any { it.contains("70점 이상이면 +60분") })
+
+        val bands = settings.copy(
+            mode = RewardCalculator.RewardMode.SCORE_BANDS,
+        ).policyLines(questionsPerRun = 5)
+        // 높은 구간부터 보여준다.
+        val bandLines = bands.filter { it.contains("점 이상이면") }
+        assertEquals(listOf(true, true), listOf(
+            bandLines[0].contains("90점"), bandLines[1].contains("70점"),
+        ))
+
+        val capped = settings.copy(capMinutesPerAttempt = 30)
+            .policyLines(questionsPerRun = 5)
+        assertEquals(true, capped.any { it.contains("한 번에 최대 +30분") })
+        assertEquals(true, capped.any { it.contains("100점이면 +30분") })
+    }
+
+    @Test
+    fun policySummaryMatchesExpectedRange() {
+        val (min, max) = settings.expectedRangeMinutes()
+        assertEquals("다 풀면 +${min}~${max}분 받아요", settings.policySummary())
+        val unset = ParentRewardSettings(minutesPerPoint = null)
+        assertEquals("보상 규칙이 아직 설정되지 않았어요", unset.policySummary())
+    }
+
+    @Test
     fun dailyCapLimitsEarning() {
         val capped = settings.copy(capMinutesPerDay = 40)
         assertEquals(35, capped.earnedMinutes(score = 70, alreadyEarnedTodayMinutes = 0))

@@ -79,6 +79,11 @@ class BackNavigationTest {
             BackAction.TO_CHILD_HOME,
             BackNavigation.actionFor(Screen.RESULT),
         )
+        // 보상 안내에서 뒤로가면 자녀 홈으로 (역할 전환 없음).
+        assertEquals(
+            BackAction.TO_CHILD_HOME,
+            BackNavigation.actionFor(Screen.REWARD_GUIDE),
+        )
         assertEquals(
             BackAction.TO_ROLE_SELECT,
             BackNavigation.actionFor(Screen.CHILD_PAIRING),

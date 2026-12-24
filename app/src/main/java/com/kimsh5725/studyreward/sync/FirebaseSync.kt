@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardEntryKind
+import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.SyncDocument
 
 /**
@@ -41,6 +42,8 @@ object FirebaseSync {
     private const val KEY_LAST_SYNC_MS = "last_sync_ms"
     private const val KEY_LAST_ERROR = "last_sync_error"
     private const val KEY_LAST_ERROR_MS = "last_sync_error_ms"
+    private const val KEY_LAST_DIAG_MS = "last_diag_upload_ms"
+    private const val DIAG_THROTTLE_MS = 10 * 60_000L
 
     data class UploadResult(
         val uploaded: Int,
@@ -129,11 +132,100 @@ object FirebaseSync {
             .putString(KEY_LAST_ERROR, "$op 실패 · $code")
             .putLong(KEY_LAST_ERROR_MS, System.currentTimeMillis())
             .apply()
+        // Structured log (v0.10.32): whitelisted event + error code
+        // only, then a throttled diagnostics/latest summary attempt.
+        // The summary can still fail when the sync channel itself is
+        // down; the local JSONL + settings copy/share is the fallback.
+        DiagLog.init(context)
+        DiagLog.log(
+            if (op.contains("하트비트")) "heartbeat_fail" else "sync_fail",
+            role = if (isAnonymous(context)) "child" else "parent",
+            code = code,
+        )
+        uploadDiagnostics(context, reason = "sync_fail")
     }
 
     private fun clearError(context: Context) {
+        val hadError = lastError(context) != null
         prefs(context).edit().remove(KEY_LAST_ERROR)
             .remove(KEY_LAST_ERROR_MS).apply()
+        if (hadError) {
+            DiagLog.init(context)
+            DiagLog.log(
+                "sync_ok",
+                role = if (isAnonymous(context)) "child" else "parent",
+            )
+            uploadDiagnostics(context, reason = "recovered")
+        }
+    }
+
+    /**
+     * diagnostics/latest summary (v0.10.32): newest whitelisted log
+     * lines only, attempted on failure/recovery and from the
+     * developer-settings button ([force]). Throttled so a failing
+     * channel cannot storm Firestore. Never records its own failure
+     * through [recordError] (that would recurse).
+     */
+    fun uploadDiagnostics(
+        context: Context,
+        reason: String,
+        force: Boolean = false,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) {
+            onDone(false)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force &&
+            now - prefs(context).getLong(KEY_LAST_DIAG_MS, 0L) < DIAG_THROTTLE_MS
+        ) {
+            onDone(false)
+            return
+        }
+        prefs(context).edit().putLong(KEY_LAST_DIAG_MS, now).apply()
+        DiagLog.init(context)
+        ensureAnonymousAuth(context) { uid ->
+            if (uid == null) {
+                DiagLog.log("diag_upload_fail", code = "AUTH")
+                onDone(false)
+                return@ensureAnonymousAuth
+            }
+            val role = if (isAnonymous(context)) "child" else "parent"
+            val version = try {
+                context.packageManager
+                    .getPackageInfo(context.packageName, 0).versionName ?: "?"
+            } catch (e: Exception) {
+                "?"
+            }
+            FirebaseFirestore.getInstance()
+                .collection("families").document(fid)
+                .collection("diagnostics").document("latest")
+                .set(
+                    mapOf<String, Any>(
+                        "deviceId" to (FamilyAuth.pairedDeviceId(context)
+                            ?: "parent-device"),
+                        "role" to role,
+                        "appVersion" to version.take(20),
+                        "reason" to reason.take(24),
+                        "summary" to DiagLog.summaryText(context).take(8_000),
+                        "updatedAtMs" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                        "authUid" to uid,
+                    ),
+                )
+                .addOnSuccessListener {
+                    DiagLog.log("diag_upload_ok", role = role)
+                    onDone(true)
+                }
+                .addOnFailureListener { e ->
+                    val code = (e as? FirebaseFirestoreException)?.code?.name
+                        ?: e.javaClass.simpleName
+                    DiagLog.log("diag_upload_fail", role = role, code = code)
+                    onDone(false)
+                }
+        }
     }
 
     /**
@@ -177,7 +269,12 @@ object FirebaseSync {
                         "heartbeatIntervalMinutes" to intervalMinutes.toLong(),
                     ),
                 )
-                .addOnSuccessListener { clearError(context); onDone(true) }
+                .addOnSuccessListener {
+                    clearError(context)
+                    DiagLog.init(context)
+                    DiagLog.log("heartbeat_ok", role = "child")
+                    onDone(true)
+                }
                 .addOnFailureListener { e ->
                     recordError(context, "하트비트", e)
                     onDone(false)
@@ -326,6 +423,20 @@ object FirebaseSync {
                 prefs(context).edit()
                     .putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis())
                     .apply()
+            }
+            DiagLog.init(context)
+            if (failed > 0) {
+                DiagLog.log(
+                    "sync_fail",
+                    role = if (isAnonymous(context)) "child" else "parent",
+                    count = failed,
+                )
+            } else if (uploaded + alreadyPresent > 0) {
+                DiagLog.log(
+                    "sync_ok",
+                    role = if (isAnonymous(context)) "child" else "parent",
+                    count = uploaded + alreadyPresent,
+                )
             }
             val message = buildString {
                 append("동기화 완료: 새로 ${uploaded}건")

@@ -3,6 +3,8 @@ package com.kimsh5725.studyreward
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.admin.DevicePolicyManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -40,6 +42,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
+import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
@@ -351,6 +354,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagLog.init(this)
+        DiagLog.log(
+            "app_start",
+            role = if (deviceRole() == ROLE_CHILD) "child" else "parent",
+        )
         applySystemBarInsets()
         applyTheme(deviceRole() != ROLE_CHILD)
         window.statusBarColor = COLOR_BG
@@ -373,6 +381,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        DiagLog.log(
+            "app_resume",
+            role = if (deviceRole() == ROLE_CHILD) "child" else "parent",
+        )
         // Sync P0 (v0.10.31): returning to the app is a sync point —
         // child heartbeat goes out immediately instead of waiting
         // for the 120-minute interval, pending records upload, and
@@ -399,7 +411,7 @@ class MainActivity : Activity() {
                 if (childId != null && familyAdmin().child(childId) != null) {
                     activeChildId = childId
                 }
-                if (questions.isEmpty()) showChildHome() else startQuiz()
+                if (questions.isEmpty()) showChildHome() else showRewardGuide()
                 true
             }
             WidgetUpdater.ACTION_OPEN_PROFILE_SELECT -> {
@@ -527,6 +539,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         // Backgrounding mid-quiz keeps a draft to resume from.
         if (screen == Screen.QUIZ) saveQuizDraft()
+        // Structured log flush point (v0.10.32).
+        DiagLog.flush()
         super.onPause()
     }
 
@@ -1385,7 +1399,7 @@ class MainActivity : Activity() {
         if (draft != null && questions.isNotEmpty()) {
             layout.addView(
                 secondaryButton("새로 풀기 (임시저장 지우기)") {
-                    clearQuizDraft(child.id); startQuiz()
+                    clearQuizDraft(child.id); showRewardGuide()
                 }.withBottomMargin(12),
             )
         }
@@ -1395,7 +1409,7 @@ class MainActivity : Activity() {
             draft != null -> primaryButton(
                 "▶  이어서 풀기 (${draft.progressLabel})",
             ) { resumeQuiz(draft) }
-            else -> primaryButton("✏️  문제 풀고 시간 벌기") { startQuiz() }
+            else -> primaryButton("✏️  문제 풀고 시간 벌기") { showRewardGuide() }
         }
         setContentView(screenWithBottom(layout, start))
     }
@@ -2154,6 +2168,14 @@ class MainActivity : Activity() {
             )
         }
         card.addView(rewardTile)
+        // Reward policy summary on the home (v0.10.32): the same
+        // live parent numbers the pre-quiz guide shows in full.
+        card.addView(
+            text(
+                "🎁 " + settings.policySummary(earnedToday),
+                14f, COLOR_MUTED, center = true,
+            ).withBottomMargin(10),
+        )
 
         val allowance = loadAllowanceSettings(childId)
         if (allowance.enabled) {
@@ -2195,14 +2217,47 @@ class MainActivity : Activity() {
                 ),
             )
             val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
+            // History as one-line cards (v0.10.32): time + score on
+            // the left, earned minutes emphasised on the right.
             for (record in today) {
-                card.addView(text(
-                    "${timeFormat.format(Date(record.createdAtMs))} · ${record.score}점 · " +
-                        "${record.firstCorrect}/${record.totalQuestions}개 처음에 정답 · " +
-                        "+${record.creditedMinutes}분" +
-                        if (record.perfectBonusMinutes > 0) " (스페셜 +${record.perfectBonusMinutes}분 포함)" else "",
-                    14f, COLOR_MUTED,
-                ).withBottomMargin(4))
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = rounded(COLOR_SELECTED_BG, null, 14)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(6)
+                    }
+                }
+                val left = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                }
+                left.addView(
+                    text(
+                        "${timeFormat.format(Date(record.createdAtMs))} · ${record.score}점",
+                        16f, COLOR_INK, bold = true,
+                    ),
+                )
+                left.addView(
+                    text(
+                        "${record.firstCorrect}/${record.totalQuestions}개 처음에 정답" +
+                            if (record.perfectBonusMinutes > 0) {
+                                " · 스페셜 +${record.perfectBonusMinutes}분 포함"
+                            } else {
+                                ""
+                            },
+                        13f, COLOR_MUTED,
+                    ),
+                )
+                row.addView(left)
+                row.addView(
+                    text(
+                        "+${record.creditedMinutes}분",
+                        22f, COLOR_MINT, bold = true,
+                    ),
+                )
+                card.addView(row)
             }
             if (wrongCount > 0 && previewChildId == null) {
                 card.addView(compactButton("틀린 문제 다시 보기 (${wrongCount}개)", heightDp = 48) {
@@ -3663,6 +3718,80 @@ class MainActivity : Activity() {
         )
         layout.addView(heartbeatCard)
 
+        // Diagnostics log (v0.10.32): whitelisted structured lines
+        // only — no answers or personal data — copy/share in one tap
+        // when the sync channel itself is down.
+        val diagCard = card()
+        diagCard.addView(
+            titleWithHelp(
+                "진단 로그", "진단 로그",
+                "동기화·하트비트 성공/실패 같은 기록만 기기 안에 최근 " +
+                    "200KB까지 쌓여요. 답안이나 개인정보는 남기지 않아요. " +
+                    "문제가 있을 때 복사해서 보내 주시면 원인을 찾기 쉬워요.",
+            ),
+        )
+        val diagText = DiagLog.exportText(this)
+        val diagLines = diagText.lines().count { it.isNotBlank() }
+        diagCard.addView(
+            text(
+                if (diagLines == 0) {
+                    "아직 쌓인 진단 기록이 없어요."
+                } else {
+                    "진단 기록 ${diagLines}줄이 쌓여 있어요."
+                },
+                15f, COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+        val diagRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        diagRow.addView(
+            compactButton("로그 복사") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? ClipboardManager
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText("다풀고 진단 로그", diagText),
+                )
+                Toast.makeText(
+                    this, "진단 로그를 복사했어요.", Toast.LENGTH_SHORT,
+                ).show()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                    .apply { rightMargin = dp(6) }
+            },
+        )
+        diagRow.addView(
+            compactButton("로그 공유") {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "다풀고 진단 로그")
+                    putExtra(Intent.EXTRA_TEXT, diagText)
+                }
+                startActivity(Intent.createChooser(share, "진단 로그 공유"))
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            },
+        )
+        diagCard.addView(diagRow.withBottomMargin(8))
+        diagCard.addView(
+            secondaryButton("진단 요약 지금 올리기") {
+                FirebaseSync.uploadDiagnostics(
+                    this, reason = "manual", force = true,
+                ) { ok ->
+                    Toast.makeText(
+                        this,
+                        if (ok) {
+                            "진단 요약을 올렸어요."
+                        } else {
+                            "진단 요약을 올리지 못했어요. 로그 복사를 이용해 주세요."
+                        },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
+        )
+        layout.addView(diagCard)
+
         val releaseNotesCard = card()
         releaseNotesCard.addView(
             titleWithHelp(
@@ -4233,6 +4362,112 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Pre-quiz reward guide (v0.10.32): the parent's live reward
+     * numbers first, problems only after 시작하기. Every entry
+     * point (home button, study tab, widget) lands here; resuming a
+     * draft skips it because that run already started.
+     */
+    private fun showRewardGuide() {
+        if (questions.isEmpty()) {
+            showChildHome()
+            return
+        }
+        navTab = "study"
+        screen = Screen.REWARD_GUIDE
+        stopSpeaking(); onHome = false
+        val child = activeChild()
+        val settings = loadRewardSettings(child.id)
+        val earnedToday = loadRewardLedger().creditedOn(child.id, todayKey())
+        val perRun = childPrefInt(
+            KEY_QUESTIONS_PER_RUN, child.id, QUESTIONS_PER_RUN,
+        ).coerceIn(1, 30)
+        val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
+
+        val layout = screenLayout()
+        layout.addView(subHeader("문제 풀기 전에"))
+        val hero = card(fill = COLOR_SELECTED_BG).apply {
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+        hero.addView(
+            mascot(R.drawable.mascot_default, COLOR_CARD, sizeDp = 92).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(92), dp(92)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(8)
+                }
+            },
+        )
+        hero.addView(
+            text(
+                "이렇게 시간을 받아요, ${child.name}!",
+                22f, COLOR_INK, bold = true, center = true,
+            ).withBottomMargin(6),
+        )
+        hero.addView(
+            text(
+                if (maxMin > 0) {
+                    if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분"
+                } else {
+                    "보상 규칙 설정 전이에요"
+                },
+                34f, COLOR_MINT, bold = true, center = true,
+            ),
+        )
+        hero.addView(
+            text(
+                settings.policySummary(earnedToday),
+                15f, COLOR_MUTED, center = true,
+            ),
+        )
+        layout.addView(hero)
+
+        val policyCard = card().apply {
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+        policyCard.addView(
+            text("🎁 보상 규칙", 18f, COLOR_INK, bold = true).withBottomMargin(10),
+        )
+        for (line in settings.policyLines(perRun, earnedToday)) {
+            policyCard.addView(
+                text("· $line", 16f, COLOR_INK)
+                    .apply { setLineSpacing(0f, 1.35f) }
+                    .withBottomMargin(6),
+            )
+        }
+        val allowance = loadAllowanceSettings(child.id)
+        if (allowance.enabled) {
+            val (minWon, maxWon) = allowance.expectedRangeWon(
+                loadStudyHistory().allowanceAccruedOn(child.id, todayKey()),
+                perfectBonusWon = if (settings.perfectBonusEnabled) {
+                    settings.perfectBonusWon
+                } else {
+                    0
+                },
+                perfectBonusCapExempt = settings.perfectBonusCapExempt,
+            )
+            if (maxWon > 0) {
+                policyCard.addView(
+                    text(
+                        "· 🪙 용돈도 +${"%,d".format(minWon)}~" +
+                            "${"%,d".format(maxWon)}원 쌓여요.",
+                        16f, COLOR_INK,
+                    ).withBottomMargin(6),
+                )
+            }
+        }
+        layout.addView(policyCard)
+        layout.addView(
+            secondaryButton("홈으로 돌아가기") { showChildHome() }
+                .withBottomMargin(12),
+        )
+        setContentView(
+            screenWithBottom(
+                layout,
+                primaryButton("▶  시작하기") { startQuiz() },
+            ),
+        )
+    }
+
     private fun startQuiz() {
         val picked = questions.shuffled().take(childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN).coerceIn(1, 30))
         sessionId = UUID.randomUUID().toString()
@@ -4773,6 +5008,12 @@ class MainActivity : Activity() {
                 dayKey = todayKey(),
             )
             if (outcome is RewardLedger.CreditResult.Credited) {
+                DiagLog.log(
+                    "quiz_finish", role = "child",
+                    count = result.total,
+                    minutes = outcome.entry.creditedMinutes,
+                    score = result.score,
+                )
                 saveRewardLedger(outcome.ledger)
                 WidgetUpdater.refreshAll(this)
                 // Study credit must reach the parent phone without
@@ -6337,7 +6578,7 @@ class MainActivity : Activity() {
             Screen.CHILD_SETTINGS -> listOf(
                 Triple("home", "⌂\n홈") { showChildHome() },
                 Triple("study", "✎\n문제풀기") {
-                    if (questions.isNotEmpty()) startQuiz()
+                    if (questions.isNotEmpty()) showRewardGuide()
                 },
                 Triple("history", "▦\n이력") { showChildStudyHistory() },
                 Triple("settings", "⚙\n설정") { showChildSettings() },

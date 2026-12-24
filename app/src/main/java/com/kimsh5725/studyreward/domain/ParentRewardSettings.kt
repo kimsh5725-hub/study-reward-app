@@ -102,6 +102,96 @@ data class ParentRewardSettings(
         return minPositive to max
     }
 
+    /**
+     * One-line reward summary for the child home (v0.10.32). Uses the
+     * live parent-set numbers, so a settings change shows at once.
+     */
+    fun policySummary(alreadyEarnedTodayMinutes: Int = 0): String {
+        val (min, max) = expectedRangeMinutes(alreadyEarnedTodayMinutes)
+        return when {
+            max <= 0 -> "보상 규칙이 아직 설정되지 않았어요"
+            min == max -> "다 풀면 +${max}분 받아요"
+            else -> "다 풀면 +${min}~${max}분 받아요"
+        }
+    }
+
+    /**
+     * Child-facing reward policy lines for the pre-quiz guide screen
+     * (v0.10.32). Every number comes from the parent's current
+     * settings; nothing is hard-coded here.
+     */
+    fun policyLines(
+        questionsPerRun: Int,
+        alreadyEarnedTodayMinutes: Int = 0,
+    ): List<String> {
+        val lines = mutableListOf<String>()
+        lines.add("문제 ${questionsPerRun}개를 풀어요.")
+        val unset = "보상 규칙이 아직 설정되지 않았어요. " +
+            "부모님이 설정하면 시간이 쌓여요."
+        when (mode) {
+            RewardCalculator.RewardMode.PER_POINT -> {
+                val perPoint = minutesPerPoint
+                if (perPoint == null || perPoint <= 0.0) {
+                    lines.add(unset)
+                } else {
+                    lines.add("1점마다 약 ${formatNumber(perPoint)}분씩 받아요.")
+                    lines.add(
+                        "100점이면 +${earnedMinutes(100, alreadyEarnedTodayMinutes)}분이에요.",
+                    )
+                }
+            }
+            RewardCalculator.RewardMode.THRESHOLD -> {
+                val score = thresholdScore
+                val minutes = thresholdMinutes
+                if (score == null || minutes == null || minutes <= 0) {
+                    lines.add(unset)
+                } else {
+                    lines.add(
+                        "${score}점 이상이면 +${minutes}분, " +
+                            "${score}점보다 낮으면 0분이에요.",
+                    )
+                }
+            }
+            RewardCalculator.RewardMode.SCORE_BANDS -> {
+                if (scoreBands.isEmpty()) {
+                    lines.add(unset)
+                } else {
+                    scoreBands.sortedByDescending { it.minScore }.forEach { band ->
+                        lines.add("${band.minScore}점 이상이면 +${band.minutes}분이에요.")
+                    }
+                }
+            }
+        }
+        capMinutesPerAttempt?.let {
+            lines.add("한 번에 최대 +${it}분까지 받아요.")
+        }
+        capMinutesPerDay?.let {
+            lines.add(
+                "오늘은 최대 +${it}분까지 받을 수 있고, " +
+                    "이미 +${alreadyEarnedTodayMinutes}분 받았어요.",
+            )
+        }
+        if (perfectBonusEnabled && perfectBonusMinutes > 0) {
+            val won = if (perfectBonusWon > 0) {
+                "과 용돈 ${"%,d".format(perfectBonusWon)}원"
+            } else {
+                ""
+            }
+            lines.add(
+                "처음에 전부 맞히면 스페셜 +${perfectBonusMinutes}분${won}을 더 받아요.",
+            )
+        }
+        lines.add("틀린 문제는 다시 풀어 맞히면 절반 점수로 인정돼요.")
+        return lines
+    }
+
+    private fun formatNumber(value: Double): String =
+        if (value == value.toLong().toDouble()) {
+            value.toLong().toString()
+        } else {
+            String.format(java.util.Locale.KOREAN, "%.1f", value)
+        }
+
     /** Parent switches the active mode; both modes' values are preserved. */
     fun withMode(newMode: RewardCalculator.RewardMode): ParentRewardSettings =
         copy(mode = newMode)

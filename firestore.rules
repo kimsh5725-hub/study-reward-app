@@ -349,6 +349,36 @@ service cloud.firestore {
           && request.resource.data.repliedAt == request.time;
         allow delete: if false;
       }
+
+      // Diagnostics summary (v0.10.32): one latest document per
+      // family, overwritten on sync failure/recovery. The summary
+      // is whitelisted structured-log lines only (no answers, no
+      // personal data); size and fields are pinned here too. A
+      // child device may write only as its bound device.
+      match /diagnostics/{diagId} {
+        allow read: if isMember(familyId);
+        allow create, update: if diagId == 'latest'
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'role', 'appVersion', 'reason', 'summary',
+                'updatedAtMs', 'updatedAt', 'authUid'])
+          && request.resource.data.authUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.deviceId is string
+          && request.resource.data.deviceId.size() >= 1
+          && request.resource.data.deviceId.size() <= 128
+          && request.resource.data.role in ['parent', 'child']
+          && request.resource.data.appVersion is string
+          && request.resource.data.appVersion.size() <= 20
+          && request.resource.data.reason is string
+          && request.resource.data.reason.size() <= 24
+          && request.resource.data.summary is string
+          && request.resource.data.summary.size() <= 8000
+          && request.resource.data.updatedAtMs is int
+          && request.resource.data.updatedAtMs > 0
+          && (isParent(familyId)
+            || isBoundDevice(familyId, request.resource.data.deviceId));
+        allow delete: if false;
+      }
     }
 
     // Parent -> family pointer, so a parent signing in on a new

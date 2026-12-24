@@ -1,0 +1,67 @@
+package com.kimsh5725.studyreward.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppLogTest {
+
+    @Test
+    fun whitelistBlocksFreeTextEventsAndCodes() {
+        // 답안·토큰 같은 자유 텍스트가 들어갈 자리가 없다.
+        assertNull(AppLog.encode(1L, "answer_text"))
+        assertNull(AppLog.encode(1L, "user typed something"))
+        val line = AppLog.encode(
+            2L, "sync_fail", role = "child", code = "PERMISSION_DENIED",
+        )!!
+        assertTrue(line.contains("\"code\":\"PERMISSION_DENIED\""))
+        // 코드 모양이 아닌 값은 버려진다.
+        val dropped = AppLog.encode(
+            3L, "sync_fail", code = "token abc-123",
+        )!!
+        assertFalse(dropped.contains("token"))
+        assertFalse(dropped.contains("\"code\""))
+        // 역할도 화이트리스트 밖이면 unknown.
+        val role = AppLog.encode(4L, "app_start", role = "someone")!!
+        assertTrue(role.contains("\"role\":\"unknown\""))
+    }
+
+    @Test
+    fun numbersAreClamped() {
+        val line = AppLog.encode(
+            5L, "quiz_finish", count = -1, minutes = 30, score = 250,
+        )!!
+        assertTrue(line.contains("\"count\":0"))
+        assertTrue(line.contains("\"minutes\":30"))
+        assertTrue(line.contains("\"score\":100"))
+    }
+
+    @Test
+    fun trimKeepsNewestWithinByteCap() {
+        val lines = (1..100).map { "line-$it-" + "x".repeat(50) }
+        val kept = AppLog.trim(lines, maxBytes = 600)
+        assertTrue(kept.isNotEmpty())
+        assertEquals(lines.last(), kept.last())
+        val bytes = kept.sumOf { it.toByteArray(Charsets.UTF_8).size + 1 }
+        assertTrue(bytes <= 600)
+        // 순서는 오래된 것부터 유지된다.
+        assertEquals(kept.sortedBy { lines.indexOf(it) }, kept)
+    }
+
+    @Test
+    fun summaryIsTailWithinCharCap() {
+        val lines = (1..50).map { "event-$it" }
+        val summary = AppLog.summary(lines, maxChars = 40)
+        assertTrue(summary.length <= 40)
+        assertTrue(summary.endsWith("event-50"))
+    }
+
+    @Test
+    fun errorEventsFlushImmediately() {
+        assertTrue(AppLog.isError("sync_fail"))
+        assertTrue(AppLog.isError("crash"))
+        assertFalse(AppLog.isError("sync_ok"))
+    }
+}

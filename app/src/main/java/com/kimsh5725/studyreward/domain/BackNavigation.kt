@@ -20,6 +20,7 @@ enum class Screen {
     CHILD_PAIRING,    // C02 pairing step
     CHILD_HISTORY,    // C05 child study history tab
     CHILD_SETTINGS,   // C06 child settings tab
+    REWARD_GUIDE,     // C03-0 보상 안내 (문제 풀기 전)
     QUIZ,             // C03
     RESULT,           // C04
     PARENT_SUB,       // P03/P04/P05/P06/P07/P08 detail pages
@@ -78,6 +79,7 @@ object BackNavigation {
         Screen.CHILD_PAIRING ->
             if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
             else BackAction.TO_ROLE_SELECT
+        Screen.REWARD_GUIDE -> BackAction.TO_CHILD_HOME
         Screen.QUIZ -> BackAction.CONFIRM_ABANDON_QUIZ
         Screen.RESULT -> BackAction.TO_CHILD_HOME
         // Child tabs return to the child home; a nested page opened

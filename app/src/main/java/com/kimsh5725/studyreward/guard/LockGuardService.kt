@@ -1,7 +1,11 @@
 package com.kimsh5725.studyreward.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -11,6 +15,7 @@ import com.kimsh5725.studyreward.domain.GuardAction
 import com.kimsh5725.studyreward.domain.GuardPolicy
 import com.kimsh5725.studyreward.domain.LockEventType
 import com.kimsh5725.studyreward.domain.RewardDayKey
+import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 
 /**
@@ -19,8 +24,11 @@ import com.kimsh5725.studyreward.widget.WidgetUpdater
  * Three layers, fastest first:
  *  1. Accessibility window-state events: react to an actual foreground
  *     switch within ~300ms.
- *  2. A 2-second poll of the active window package, in case an event was
+ *  2. An 8-second poll of the active window package, in case an event was
  *     missed (also refreshes the heartbeat the parent timeline reads).
+ *     Battery (v0.10.32): while the screen is off the poll pauses
+ *     entirely; ACTION_SCREEN_ON restarts lock check + heartbeat at
+ *     once, and the local heartbeat write is throttled to 1/minute.
  *  3. (Later step) alarm-based checks for when this service is killed;
  *     the heartbeat gap itself is shown as "확인 불가 구간" meanwhile.
  *
@@ -35,33 +43,100 @@ class LockGuardService : AccessibilityService() {
     private var graceStartedAtMs = 0L
     private var lastMeterElapsedMs = 0L
     private var lastWallMs = 0L
+    private var screenOff = false
+    private var lastHeartbeatWriteMs = 0L
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> pauseForScreenOff()
+                Intent.ACTION_SCREEN_ON -> resumeFromScreenOn()
+            }
+        }
+    }
 
     private val poll = object : Runnable {
         override fun run() {
-            val now = System.currentTimeMillis()
-            GuardState.heartbeat(this@LockGuardService, now)
-            GuardState.recordHeartbeatApplied(
-                this@LockGuardService,
-                GuardState.heartbeatIntervalMinutes(this@LockGuardService),
-                now,
-            )
-            val pkg = rootInActiveWindow?.packageName?.toString()
-            if (pkg != null && pkg != lastForegroundPkg) {
-                onForeground(pkg)
+            // Screen off: no metering, no heartbeat writes. The
+            // SCREEN_ON receiver restarts us; this slow re-check is
+            // only a fallback if that broadcast was missed.
+            if (screenOff || !isScreenInteractive()) {
+                screenOff = true
+                handler.postDelayed(this, SCREEN_OFF_RECHECK_MS)
+                return
             }
-            meterUsage(pkg, now)
+            tick()
             handler.postDelayed(this, Policy.DEFAULT_CONFIG.pollMs)
         }
     }
 
+    private fun isScreenInteractive(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.isInteractive ?: true
+
+    /** One guard pass: throttled heartbeat, foreground, metering. */
+    private fun tick(forceHeartbeat: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (forceHeartbeat || now - lastHeartbeatWriteMs >= HEARTBEAT_WRITE_MS) {
+            lastHeartbeatWriteMs = now
+            GuardState.heartbeat(this, now)
+            GuardState.recordHeartbeatApplied(
+                this, GuardState.heartbeatIntervalMinutes(this), now,
+            )
+        }
+        val pkg = rootInActiveWindow?.packageName?.toString()
+        if (pkg != null && pkg != lastForegroundPkg) {
+            onForeground(pkg)
+        }
+        meterUsage(pkg, now)
+    }
+
+    private fun pauseForScreenOff() {
+        screenOff = true
+        handler.removeCallbacks(poll)
+        // Screen-off time must never be metered on wake.
+        lastMeterElapsedMs = 0L
+        lastWallMs = 0L
+        DiagLog.log("screen_off_pause", role = "child")
+        DiagLog.flush()
+    }
+
+    private fun resumeFromScreenOn() {
+        val wasOff = screenOff
+        screenOff = false
+        lastMeterElapsedMs = 0L
+        lastWallMs = 0L
+        // Force the foreground re-judge: whatever is up now is
+        // checked against the lock immediately, not next poll.
+        lastForegroundPkg = null
+        handler.removeCallbacks(poll)
+        if (wasOff) DiagLog.log("screen_on_resume", role = "child")
+        tick(forceHeartbeat = true)
+        handler.postDelayed(poll, Policy.DEFAULT_CONFIG.pollMs)
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        DiagLog.init(this)
+        try {
+            registerReceiver(
+                screenReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                },
+            )
+        } catch (e: Exception) {
+            // Poll fallback still pauses via PowerManager check.
+        }
+        screenOff = !isScreenInteractive()
         handler.removeCallbacks(poll)
         handler.post(poll)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (screenOff || !isScreenInteractive()) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == lastForegroundPkg) return
@@ -72,6 +147,12 @@ class LockGuardService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (e: Exception) {
+            // Already unregistered; nothing to clean up.
+        }
+        DiagLog.flush()
         super.onDestroy()
     }
 
@@ -206,7 +287,10 @@ class LockGuardService : AccessibilityService() {
                             snap, childId, deviceId,
                         ),
                     )
-                    if (usable > 0) GuardState.setLocked(this, false)
+                    if (usable > 0) {
+                        GuardState.setLocked(this, false)
+                        DiagLog.log("lock_off", role = "child")
+                    }
                 }
             }
         }
@@ -215,7 +299,7 @@ class LockGuardService : AccessibilityService() {
         if (pkg == packageName) return
         if (pkg in GuardState.effectiveAllowedPackages(this)) return
         if (GuardState.activeChildId(this) == null) return
-        val elapsedSec = ((elapsedNowMs - previousElapsed) / 1000).toInt().coerceIn(0, 10)
+        val elapsedSec = ((elapsedNowMs - previousElapsed) / 1000).toInt().coerceIn(0, 15)
         if (elapsedSec <= 0) return
         var remainder = GuardState.meterRemainderSec(this) + elapsedSec
         while (remainder >= UsageMeter.config.deltaSec) {
@@ -231,6 +315,7 @@ class LockGuardService : AccessibilityService() {
             if (remaining <= 0) {
                 GuardState.setMeterRemainderSec(this, 0, todayKey)
                 GuardState.setLocked(this, true)
+                DiagLog.log("lock_on", role = "child")
                 Toast.makeText(
                     this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
                 ).show()
@@ -250,5 +335,7 @@ class LockGuardService : AccessibilityService() {
 
     companion object {
         private const val GRACE_TOKEN = "guard_grace"
+        private const val SCREEN_OFF_RECHECK_MS = 30_000L
+        private const val HEARTBEAT_WRITE_MS = 60_000L
     }
 }
