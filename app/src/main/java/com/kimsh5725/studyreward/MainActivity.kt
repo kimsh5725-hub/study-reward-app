@@ -15,7 +15,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.text.Editable
 import android.text.InputFilter
+import android.text.TextWatcher
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -4202,6 +4204,9 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
 
         fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
+            // Search-to-add (user direction 2026-12-24): never dump
+            // the whole installed list; show only allowed apps and
+            // search results for adding more.
             box.removeAllViews()
             if (note != null) {
                 box.addView(text(note, 14f, COLOR_MUTED).withBottomMargin(8))
@@ -4216,51 +4221,119 @@ class MainActivity : Activity() {
                 )
                 return
             }
-            for ((index, app) in apps.withIndex()) {
-                if (index > 0) {
-                    box.addView(View(this).apply {
-                        setBackgroundColor(COLOR_BORDER)
-                        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
-                    })
-                }
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(6), dp(4), dp(6))
-                }
-                row.addView(
-                    text(app.label, 16f, COLOR_INK).apply {
-                        maxLines = 1
-                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    },
-                )
-                row.addView(Switch(this).apply {
-                    contentDescription = "${app.label} 허용"
-                    isChecked = app.packageName in allowed
-                    setOnCheckedChangeListener { _, checked ->
-                        if (checked) allowed.add(app.packageName) else allowed.remove(app.packageName)
-                        if (localOnly) {
-                            GuardState.setAllowedPackages(this@MainActivity, allowed)
-                            GuardState.setExpiredPackages(this@MainActivity, emptySet())
-                        } else {
-                            DeviceAppPolicySync.saveAllowed(
-                                this@MainActivity, device.id, allowed,
-                            ) { ok, message ->
-                                if (!ok) {
-                                    Toast.makeText(
-                                        this@MainActivity, message, Toast.LENGTH_LONG,
-                                    ).show()
-                                    showDeviceAppSettings(device)
-                                }
-                            }
-                            if (FamilyAuth.pairedDeviceId(this@MainActivity) == device.id) {
-                                GuardState.setAllowedPackages(this@MainActivity, allowed)
-                            }
+            fun save() {
+                if (localOnly) {
+                    GuardState.setAllowedPackages(this@MainActivity, allowed)
+                    GuardState.setExpiredPackages(this@MainActivity, emptySet())
+                } else {
+                    DeviceAppPolicySync.saveAllowed(
+                        this@MainActivity, device.id, allowed,
+                    ) { ok, message ->
+                        if (!ok) {
+                            Toast.makeText(
+                                this@MainActivity, message, Toast.LENGTH_LONG,
+                            ).show()
+                            showDeviceAppSettings(device)
                         }
                     }
-                })
-                box.addView(row)
+                    if (FamilyAuth.pairedDeviceId(this@MainActivity) == device.id) {
+                        GuardState.setAllowedPackages(this@MainActivity, allowed)
+                    }
+                }
             }
+            val allowedBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            fun renderAllowed() {
+                allowedBox.removeAllViews()
+                val allowedApps = apps.filter { it.packageName in allowed }
+                if (allowedApps.isEmpty()) {
+                    allowedBox.addView(
+                        text(
+                            "아직 허용한 앱이 없어요. 아래에서 검색해 추가해 주세요.",
+                            15f, COLOR_MUTED,
+                        ).withBottomMargin(8),
+                    )
+                }
+                for (app in allowedApps) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(4), dp(6), dp(4), dp(6))
+                    }
+                    row.addView(
+                        text(app.label, 16f, COLOR_INK).apply {
+                            maxLines = 1
+                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        },
+                    )
+                    row.addView(compactButton("빼기") {
+                        allowed.remove(app.packageName)
+                        save()
+                        renderAllowed()
+                    })
+                    allowedBox.addView(row)
+                }
+            }
+            renderAllowed()
+            box.addView(allowedBox)
+            val searchInput = EditText(this).apply {
+                hint = "앱 검색해서 추가"
+                textSize = 16f
+                setSingleLine(true)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply {
+                    topMargin = dp(10)
+                }
+            }
+            box.addView(searchInput)
+            val resultsBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            box.addView(resultsBox)
+            fun renderResults(query: String) {
+                resultsBox.removeAllViews()
+                val q = query.trim()
+                if (q.isEmpty()) return
+                val matches = apps.filter {
+                    it.packageName !in allowed &&
+                        (it.label.contains(q, ignoreCase = true) ||
+                            it.packageName.contains(q, ignoreCase = true))
+                }.take(20)
+                if (matches.isEmpty()) {
+                    resultsBox.addView(
+                        text("이 기기에서 '$q' 앱을 찾지 못했어요.", 14f, COLOR_MUTED)
+                            .withBottomMargin(4),
+                    )
+                    return
+                }
+                for (app in matches) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(4), dp(6), dp(4), dp(6))
+                    }
+                    row.addView(
+                        text(app.label, 16f, COLOR_INK).apply {
+                            maxLines = 1
+                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        },
+                    )
+                    row.addView(compactButton("추가") {
+                        allowed.add(app.packageName)
+                        save()
+                        renderAllowed()
+                        renderResults(searchInput.text.toString())
+                    })
+                    resultsBox.addView(row)
+                }
+            }
+            searchInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    renderResults(s?.toString().orEmpty())
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
         }
 
         val isThisDevice = FamilyAuth.pairedDeviceId(this) == device.id

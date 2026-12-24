@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.21",
+            date = "2026-12-24",
+            items = listOf(
+                "허용 앱 화면을 검색해서 추가하는 방식으로 바꿨어요. 설치된 앱 전체를 나열하지 않고 허용한 앱만 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.20",
             date = "2026-12-24",
             items = listOf(
