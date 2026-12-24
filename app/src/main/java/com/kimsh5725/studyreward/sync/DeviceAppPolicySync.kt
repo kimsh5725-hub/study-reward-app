@@ -81,20 +81,24 @@ object DeviceAppPolicySync {
             val lastAt = prefs.getLong("published_at_ms", 0L)
             val changed = prefs.getInt("published_fingerprint", 0) != fingerprint
             if (changed || System.currentTimeMillis() - lastAt > 30 * 60_000L) {
-                prefs.edit()
-                    .putInt("published_fingerprint", fingerprint)
-                    .putLong("published_at_ms", System.currentTimeMillis())
-                    .apply()
                 ref.set(
-                mapOf(
-                    "installedApps" to apps.map {
-                        mapOf("label" to it.label, "packageName" to it.packageName)
-                    },
-                    "installedAppsUpdatedAtMs" to System.currentTimeMillis(),
-                    "installedAppsUpdatedAt" to FieldValue.serverTimestamp(),
-                ),
+                    mapOf(
+                        "installedApps" to apps.map {
+                            mapOf("label" to it.label, "packageName" to it.packageName)
+                        },
+                        "installedAppsUpdatedAtMs" to System.currentTimeMillis(),
+                        "installedAppsUpdatedAt" to FieldValue.serverTimestamp(),
+                    ),
                     SetOptions.merge(),
-                )
+                ).addOnSuccessListener {
+                    // Record the throttle only after the write lands (#8
+                    // P1-4): a failed upload used to block retries for
+                    // 30 minutes. Failure simply retries next visit.
+                    prefs.edit()
+                        .putInt("published_fingerprint", fingerprint)
+                        .putLong("published_at_ms", System.currentTimeMillis())
+                        .apply()
+                }
             }
             ref.get()
                 .addOnSuccessListener { doc ->
