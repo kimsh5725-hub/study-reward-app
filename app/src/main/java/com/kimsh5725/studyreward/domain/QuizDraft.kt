@@ -25,6 +25,8 @@ data class QuizDraft(
     /** Half-typed answer on the current question ("" when none). */
     val currentInput: String,
     val savedAtMs: Long,
+    /** Active solving seconds so far, excluding time away (v0.10.29). */
+    val elapsedSeconds: Long = 0L,
 ) {
     /** 1-based position for the 이어서 풀기 (n/m) label. */
     val progressLabel: String
@@ -52,6 +54,7 @@ data class QuizDraft(
             encMap(retryAnswers),
             enc(currentInput),
             savedAtMs.toString(),
+            elapsedSeconds.toString(),
         ).joinToString("\n")
     }
 
@@ -59,7 +62,10 @@ data class QuizDraft(
         fun deserialize(raw: String?): QuizDraft? {
             if (raw.isNullOrBlank()) return null
             val lines = raw.split("\n")
-            if (lines.size != 12 || lines[0] != "v1") return null
+            // 12 lines: pre-v0.10.29 (no elapsed time).
+            if ((lines.size != 12 && lines.size != 13) || lines[0] != "v1") {
+                return null
+            }
             fun dec(value: String): String = URLDecoder.decode(value, "UTF-8")
             fun decList(value: String): List<String> =
                 if (value.isEmpty()) emptyList()
@@ -88,6 +94,11 @@ data class QuizDraft(
                 retryAnswers = decMap(lines[9]),
                 currentInput = dec(lines[10]),
                 savedAtMs = lines[11].toLongOrNull() ?: 0L,
+                elapsedSeconds = if (lines.size == 13) {
+                    lines[12].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                } else {
+                    0L
+                },
             )
         }
     }

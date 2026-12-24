@@ -20,6 +20,7 @@ class QuizDraftTest {
         retryAnswers = emptyMap(),
         currentInput = "7",
         savedAtMs = 1234L,
+        elapsedSeconds = 95L,
     )
 
     @Test

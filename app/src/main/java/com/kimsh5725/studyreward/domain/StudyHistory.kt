@@ -32,6 +32,9 @@ data class StudyRecord(
     val questionIds: List<String> = emptyList(),
     /** 풀이노트 strokes per question id, [SolutionNote] wire form. */
     val noteStrokes: Map<String, String> = emptyMap(),
+    /** Active solving time of this session in seconds (v0.10.29).
+     *  0 on records written before 소요시간 existed. */
+    val durationSeconds: Long = 0L,
 ) {
     init {
         require(sessionId.isNotBlank() && '|' !in sessionId && '\n' !in sessionId) { "bad sessionId" }
@@ -40,6 +43,20 @@ data class StudyRecord(
     }
 
     val perfect: Boolean get() = totalQuestions > 0 && firstCorrect == totalQuestions
+
+    /** "3분 20초" / "45초" / "1시간 2분", null when unknown (old records). */
+    val durationText: String?
+        get() {
+            if (durationSeconds <= 0L) return null
+            val h = durationSeconds / 3600
+            val m = (durationSeconds % 3600) / 60
+            val sec = durationSeconds % 60
+            return when {
+                h > 0 -> if (m > 0) "${h}시간 ${m}분" else "${h}시간"
+                m > 0 -> if (sec > 0) "${m}분 ${sec}초" else "${m}분"
+                else -> "${sec}초"
+            }
+        }
 }
 
 data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
@@ -72,6 +89,7 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
             encodeAnswers(r.firstAnswers), encodeAnswers(r.retryAnswers),
             r.questionIds.joinToString(","),
             encodeAnswers(r.noteStrokes),
+            r.durationSeconds,
         ).joinToString("|")
     }
 
@@ -97,7 +115,10 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
             val parsed = raw.lineSequence().mapNotNull { line ->
                 val p = line.split("|")
                 // 15 fields: pre-v0.10.26 (no question order/notes).
-                if (p.size != 15 && p.size != 17) return@mapNotNull null
+                // 17 fields: pre-v0.10.29 (no duration).
+                if (p.size != 15 && p.size != 17 && p.size != 18) {
+                    return@mapNotNull null
+                }
                 try {
                     StudyRecord(
                         sessionId = p[0], childId = p[1], dayKey = p[2],
@@ -109,15 +130,20 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
                         wrongQuestionIds = p[12].split(",").filter { it.isNotBlank() },
                         firstAnswers = decodeAnswers(p[13]),
                         retryAnswers = decodeAnswers(p[14]),
-                        questionIds = if (p.size == 17) {
+                        questionIds = if (p.size >= 17) {
                             p[15].split(",").filter { it.isNotBlank() }
                         } else {
                             emptyList()
                         },
-                        noteStrokes = if (p.size == 17) {
+                        noteStrokes = if (p.size >= 17) {
                             decodeAnswers(p[16])
                         } else {
                             emptyMap()
+                        },
+                        durationSeconds = if (p.size == 18) {
+                            p[17].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                        } else {
+                            0L
                         },
                     )
                 } catch (e: Exception) {

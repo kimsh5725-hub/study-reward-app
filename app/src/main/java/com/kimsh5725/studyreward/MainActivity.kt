@@ -87,6 +87,19 @@ class MainActivity : Activity() {
 
     private var session: QuizSession? = null
     private var sessionId: String = ""
+    /** 소요시간: finished segments + the running segment's start. */
+    private var sessionElapsedBaseSeconds: Long = 0L
+    private var sessionSegmentStartedAtMs: Long = 0L
+    private var challengeStartedAtMs: Long = 0L
+
+    private fun currentSessionElapsedSeconds(): Long {
+        val segment = if (sessionSegmentStartedAtMs > 0L) {
+            (System.currentTimeMillis() - sessionSegmentStartedAtMs) / 1000L
+        } else {
+            0L
+        }
+        return (sessionElapsedBaseSeconds + segment).coerceAtLeast(0L)
+    }
     /** 풀이노트 strokes of the running session, by question id. */
     private val sessionNotes = mutableMapOf<String, String>()
     /** 풀이노트 접기/크게보기 상태는 문제 사이에서도 유지한다. */
@@ -1566,6 +1579,7 @@ class MainActivity : Activity() {
             .ifEmpty { questions.filter { it.level >= targetLevel } }
             .ifEmpty { questions }
         val question = pool.random()
+        challengeStartedAtMs = System.currentTimeMillis()
         recordChallengeAttempt(child.id, "pending")
         screen = Screen.QUIZ
         stopSpeaking(); onHome = false
@@ -1741,6 +1755,13 @@ class MainActivity : Activity() {
                             ?.takeIf { it.isNotBlank() }
                             ?.let { mapOf(question.id to it) }
                             ?: emptyMap(),
+                        durationSeconds = if (challengeStartedAtMs > 0L) {
+                            ((System.currentTimeMillis() -
+                                challengeStartedAtMs) / 1000L)
+                                .coerceAtLeast(0L)
+                        } else {
+                            0L
+                        },
                     ),
                 ),
             )
@@ -1862,7 +1883,9 @@ class MainActivity : Activity() {
                                 " · +${"%,d".format(record.allowanceWon)}원"
                             } else {
                                 ""
-                            }),
+                            }) +
+                            (record.durationText?.let { " · 소요 $it" }
+                                ?: ""),
                         14f, COLOR_MUTED,
                     ).withBottomMargin(6),
                 )
@@ -2977,9 +3000,16 @@ class MainActivity : Activity() {
                         "+${entry.creditedMinutes}분"
                     else -> "-${entry.creditedMinutes}분"
                 }
+                val record = if (entry.totalQuestions > 0) {
+                    loadStudyHistory().records
+                        .firstOrNull { it.sessionId == entry.sessionId }
+                } else {
+                    null
+                }
                 val detail = if (entry.totalQuestions > 0) {
                     "${entry.score}점 · 처음 정답 ${entry.firstCorrect} · " +
-                        "다시 푼 정답 ${entry.retryCorrect} / ${entry.totalQuestions}문제"
+                        "다시 푼 정답 ${entry.retryCorrect} / ${entry.totalQuestions}문제" +
+                        (record?.durationText?.let { " · 소요 $it" } ?: "")
                 } else {
                     whenText
                 }
@@ -3003,8 +3033,6 @@ class MainActivity : Activity() {
                     ).withBottomMargin(6),
                 )
                 if (entry.totalQuestions > 0) {
-                    val record = loadStudyHistory().records
-                        .firstOrNull { it.sessionId == entry.sessionId }
                     if (record != null) {
                         row.addView(
                             compactButton("문항별 보기", heightDp = 44) {
@@ -4078,6 +4106,8 @@ class MainActivity : Activity() {
     private fun startQuiz() {
         val picked = questions.shuffled().take(childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN).coerceIn(1, 30))
         sessionId = UUID.randomUUID().toString()
+        sessionElapsedBaseSeconds = 0L
+        sessionSegmentStartedAtMs = System.currentTimeMillis()
         sessionNotes.clear()
         session = QuizSession(picked)
         queue = picked
@@ -4124,6 +4154,7 @@ class MainActivity : Activity() {
             retryAnswers = current.retryAnswersSnapshot(),
             currentInput = currentAnswerProvider?.invoke() ?: "",
             savedAtMs = System.currentTimeMillis(),
+            elapsedSeconds = currentSessionElapsedSeconds(),
         )
         prefs().edit().putString(draftKey(activeChildId), draft.serialize())
             .apply()
@@ -4137,6 +4168,8 @@ class MainActivity : Activity() {
             clearQuizDraft(draft.childId); startQuiz(); return
         }
         sessionId = draft.sessionId
+        sessionElapsedBaseSeconds = draft.elapsedSeconds
+        sessionSegmentStartedAtMs = System.currentTimeMillis()
         session = QuizSession(picked).apply {
             draft.firstAnswers.forEach { (id, answer) ->
                 if (picked.any { it.id == id }) answerFirst(id, answer)
@@ -4637,6 +4670,7 @@ class MainActivity : Activity() {
                         retryAnswers = current.retryAnswersSnapshot(),
                         questionIds = current.questions.map { it.id },
                         noteStrokes = sessionNotes.toMap(),
+                        durationSeconds = currentSessionElapsedSeconds(),
                     ),
                 ),
             )

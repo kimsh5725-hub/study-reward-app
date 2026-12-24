@@ -13,6 +13,7 @@ class StudyHistoryTest {
         wrongQuestionIds = listOf("q2", "q4"),
         firstAnswers = mapOf("q2" to "1|2", "q4" to "답;예시=값"),
         retryAnswers = mapOf("q2" to "3"),
+        durationSeconds = 200L,
     )
 
     @Test
@@ -22,6 +23,17 @@ class StudyHistoryTest {
         assertEquals(history.records, restored.records)
         assertEquals(2, restored.todayWrongCount("child-a", "2026-12-23"))
         assertEquals(300, restored.allowanceBalanceWon("child-a"))
+        assertEquals("3분 20초", restored.records[0].durationText)
+    }
+
+    @Test
+    fun legacyRecordWithoutDurationStillLoads() {
+        val raw = StudyHistory().add(record("s1")).serialize()
+            .substringBeforeLast("|")
+        val restored = StudyHistory.deserialize(raw)
+        assertEquals(1, restored.records.size)
+        assertEquals(0L, restored.records[0].durationSeconds)
+        assertEquals(null, restored.records[0].durationText)
     }
 
     @Test

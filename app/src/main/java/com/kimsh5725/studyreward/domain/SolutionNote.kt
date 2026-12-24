@@ -42,7 +42,7 @@ object SolutionNote {
                 if (xy.size != 2) return@mapNotNull null
                 val x = xy[0].trim().toIntOrNull() ?: return@mapNotNull null
                 val y = xy[1].trim().toIntOrNull() ?: return@mapNotNull null
-                x.coerceIn(0, 1000) to y.coerceIn(0, 1000)
+                x.coerceIn(0, 1000) to y.coerceIn(0, MAX_Y)
             }.take(remaining)
             remaining -= points.size
             if (points.isNotEmpty()) strokes += points
