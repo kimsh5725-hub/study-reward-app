@@ -33,15 +33,33 @@ class LockOverlay(private val service: AccessibilityService) {
     private val windowManager: WindowManager? =
         service.getSystemService(WindowManager::class.java)
     private var root: View? = null
+    private var titleView: TextView? = null
+    private var subtitleView: TextView? = null
+    private var shownReason: String? = null
 
     val isShowing: Boolean get() = root != null
 
+    private fun applyReason(reason: String?) {
+        val noProfile = reason == LockRule.REASON_NO_PROFILE
+        titleView?.text = if (noProfile) "기기 연결을 확인해 주세요" else "시간을 다 썼어요"
+        subtitleView?.text = if (noProfile) {
+            "부모님께서 기기 연결을 다시 확인해 주셔야 해요."
+        } else {
+            "문제를 풀면 시간을 더 얻을 수 있어요."
+        }
+        shownReason = reason
+    }
+
     fun show(reason: String?) {
-        if (root != null) return
+        if (root != null) {
+            // Already covering the screen: refresh the wording when the
+            // lock reason changed (time 0 ↔ no-profile, review memo #2).
+            if (reason != shownReason) applyReason(reason)
+            return
+        }
         val manager = windowManager ?: return
         val density = service.resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
-        val noProfile = reason == LockRule.REASON_NO_PROFILE
 
         val layout = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
@@ -52,26 +70,25 @@ class LockOverlay(private val service: AccessibilityService) {
             setOnClickListener { }
             setPadding(dp(28), dp(40), dp(28), dp(40))
         }
-        layout.addView(TextView(service).apply {
-            text = if (noProfile) "기기 연결을 확인해 주세요" else "시간을 다 썼어요"
+        val title = TextView(service).apply {
             textSize = 28f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#1F2937"))
             gravity = Gravity.CENTER
-        })
-        layout.addView(TextView(service).apply {
-            text = if (noProfile) {
-                "부모님께서 기기 연결을 다시 확인해 주셔야 해요."
-            } else {
-                "문제를 풀면 시간을 더 얻을 수 있어요."
-            }
+        }
+        val subtitle = TextView(service).apply {
             textSize = 16f
             setTextColor(Color.parseColor("#6B7280"))
             gravity = Gravity.CENTER
             setPadding(0, dp(10), 0, dp(28))
-        })
+        }
+        titleView = title
+        subtitleView = subtitle
+        applyReason(reason)
+        layout.addView(title)
+        layout.addView(subtitle)
         layout.addView(Button(service).apply {
-            text = if (noProfile) "앱 열기" else "문제 풀어 시간 얻기"
+            text = "문제 풀어 시간 얻기"
             textSize = 19f
             isAllCaps = false
             typeface = Typeface.DEFAULT_BOLD
@@ -123,6 +140,9 @@ class LockOverlay(private val service: AccessibilityService) {
     fun hide() {
         val view = root ?: return
         root = null
+        titleView = null
+        subtitleView = null
+        shownReason = null
         try {
             windowManager?.removeView(view)
         } catch (_: Exception) {

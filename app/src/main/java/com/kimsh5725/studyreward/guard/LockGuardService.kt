@@ -307,7 +307,7 @@ class LockGuardService : AccessibilityService() {
         val meterDayKey = GuardState.meterDayKey(this)
         if (meterDayKey != null && meterDayKey != todayKey) {
             val pending = GuardState.meterRemainderSec(this)
-            if (pending > 0 && GuardState.activeChildId(this) != null) {
+            if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
                 UsageMeter.drawDelta(
                     context = this,
                     pkg = pkg ?: "",
