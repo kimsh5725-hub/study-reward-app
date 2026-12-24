@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -57,20 +58,26 @@ class ChildWidgetConfigActivity : Activity() {
             setPadding(0, 16, 0, 24)
         })
         val group = RadioGroup(this)
-        group.addView(RadioButton(this).apply {
+        var selectedId = -1
+        val follow = RadioButton(this).apply {
+            id = View.generateViewId()
             text = "지금 쓰는 아이 (프로필 따라가기)"
             textSize = 18f
             tag = ""
-            isChecked = existing == null
-        })
+        }
+        if (existing == null) selectedId = follow.id
+        group.addView(follow)
         for (child in family.children) {
-            group.addView(RadioButton(this).apply {
+            val radio = RadioButton(this).apply {
+                id = View.generateViewId()
                 text = "${child.name} · ${child.gradeLabel}"
                 textSize = 18f
                 tag = child.id
-                isChecked = child.id == existing
-            })
+            }
+            if (child.id == existing) selectedId = radio.id
+            group.addView(radio)
         }
+        if (selectedId >= 0) group.check(selectedId)
         layout.addView(group)
         layout.addView(Button(this).apply {
             text = "저장"

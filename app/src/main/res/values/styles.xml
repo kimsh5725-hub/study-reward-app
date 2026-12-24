@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#E8873A</item>
+        <item name="android:colorControlActivated">#E8873A</item>
+        <item name="android:windowBackground">#FFF6EB</item>
+    </style>
+    <style name="DapulgoDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#E8873A</item>
+        <item name="android:colorControlActivated">#E8873A</item>
+        <item name="android:windowBackground">#FFFDF8</item>
+        <item name="android:textColorPrimary">#2B2118</item>
+    </style>
+</resources>

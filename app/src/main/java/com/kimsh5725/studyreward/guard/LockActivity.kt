@@ -111,7 +111,7 @@ class LockActivity : Activity() {
                     }
                     if (isEmpty()) append("부모님이 요청을 확인하셨어요.")
                 }
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
                     .setTitle("부모님 답장")
                     .setMessage(body)
                     .setPositiveButton("확인", null)
@@ -164,9 +164,9 @@ class LockActivity : Activity() {
         })
 
         val allowed = listOf(
-            AllowedApp("전화", "📞", Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))),
+            AllowedApp("전화", "", Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))),
             AllowedApp(
-                "문자", "💬",
+                "문자", "",
                 Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             ),
@@ -344,7 +344,7 @@ class LockActivity : Activity() {
             }
         }
         root.addView(messageInput)
-        root.addView(primaryButton("💬 부모님께 메시지 보내기") {
+        root.addView(primaryButton(" 부모님께 메시지 보내기") {
             val childId = GuardState.activeChildId(this)
             val deviceId = FamilyAuth.pairedDeviceId(this)
                 ?: GuardState.activeDeviceId(this)
@@ -484,7 +484,7 @@ class LockActivity : Activity() {
                 root.addView(row)
             }
         }
-        dialog = AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setView(ScrollView(this).apply {
                 clipChildren = false
                 clipToPadding = false

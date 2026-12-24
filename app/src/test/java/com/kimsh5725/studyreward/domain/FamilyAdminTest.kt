@@ -62,6 +62,17 @@ class FamilyAdminTest {
     }
 
     @Test
+    fun historyKeepsMoreThanTwentyEntriesForHistoryTab() {
+        // 이력 탭에서 다 확인하는 기록 (2026-12-24): 기본 한도 100건.
+        var state = FamilyAdminState.sample()
+        repeat(30) { i ->
+            state = state.recordHistory("child-1", "기록 $i", "아빠", i.toLong())
+        }
+        assertEquals(30, state.historyFor("child-1").size)
+        assertEquals("기록 29", state.historyFor("child-1").first().summary)
+    }
+
+    @Test
     fun pairingCodeExpiresAndRevokeClearsIt() {
         val issued = FamilyAdminState.sample()
             .issuePairingCode("device-phone", "482913", nowMs = 0L)

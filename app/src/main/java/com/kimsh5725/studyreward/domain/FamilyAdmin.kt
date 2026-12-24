@@ -12,7 +12,8 @@ package com.kimsh5725.studyreward.domain
  */
 data class FamilyAdminConfig(
     val pairingTtlMs: Long = 5 * 60 * 1000L,
-    val historyLimit: Int = 20,
+    // 이력 탭에서 다 확인하는 기록이라 20건은 금방 밀린다 (2026-12-24).
+    val historyLimit: Int = 100,
     val profileColors: List<String> = listOf("coral", "mint", "sky", "butter", "lavender", "rose"),
 ) {
     init {

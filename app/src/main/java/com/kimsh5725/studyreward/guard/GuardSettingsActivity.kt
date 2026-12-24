@@ -71,11 +71,11 @@ class GuardSettingsActivity : Activity() {
         val card = card()
         val accessibilityOn = isAccessibilityEnabled()
         val listenerOn = isNotificationListenerEnabled()
-        card.addView(body("잠금 워치독(접근성): ${if (accessibilityOn) "켜짐 ✅" else "꺼짐 — 켜야 잠금이 강제돼요"}"))
+        card.addView(body("잠금 워치독(접근성): ${if (accessibilityOn) "켜짐 " else "꺼짐 — 켜야 잠금이 강제돼요"}"))
         card.addView(button("접근성 설정 열기") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        card.addView(body("알림 클릭 확인: ${if (listenerOn) "켜짐 ✅" else "꺼짐 — 꺼져 있으면 전환 경로가 '기타'로 남아요"}"))
+        card.addView(body("알림 클릭 확인: ${if (listenerOn) "켜짐 " else "꺼짐 — 꺼져 있으면 전환 경로가 '기타'로 남아요"}"))
         card.addView(button("알림 접근 설정 열기") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
@@ -86,7 +86,7 @@ class GuardSettingsActivity : Activity() {
         layout.addView(section("잠금 테스트"))
         val card = card()
         val locked = GuardState.isLocked(this)
-        card.addView(body("현재 잠금 상태: ${if (locked) "잠김 🔒" else "풀림"}"))
+        card.addView(body("현재 잠금 상태: ${if (locked) "잠김 " else "풀림"}"))
         card.addView(button(if (locked) "잠금 끄기" else "잠금 켜고 잠금 화면 열기") {
             if (locked) {
                 GuardState.setLocked(this, false)
@@ -124,13 +124,13 @@ class GuardSettingsActivity : Activity() {
                 layout.addView(body("워치독 heartbeat 기록이 아직 없어요. 접근성을 켜면 기록이 시작돼요."))
             now - heartbeatAt > HEARTBEAT_GAP_MS ->
                 layout.addView(
-                    body("⚠️ 확인 불가 구간: 마지막 heartbeat ${formatTime(heartbeatAt)} 이후 ${(now - heartbeatAt) / 60_000}분째 기록이 없어요."),
+                    body(" 확인 불가 구간: 마지막 heartbeat ${formatTime(heartbeatAt)} 이후 ${(now - heartbeatAt) / 60_000}분째 기록이 없어요."),
                 )
             else ->
                 layout.addView(body("워치독 정상 동작 중 (마지막 heartbeat ${formatTime(heartbeatAt)})"))
         }
         if (events.isNotEmpty() && !LockLogChain.verify(events)) {
-            layout.addView(body("⚠️ 로그 무결성 검증 실패: 기록이 수정·삭제됐을 수 있어요."))
+            layout.addView(body(" 로그 무결성 검증 실패: 기록이 수정·삭제됐을 수 있어요."))
         }
         if (events.isEmpty()) {
             layout.addView(body("아직 기록된 잠금 이벤트가 없어요."))

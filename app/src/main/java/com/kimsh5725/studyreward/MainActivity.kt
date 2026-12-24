@@ -227,7 +227,7 @@ class MainActivity : Activity() {
         val labels = AppTheme.entries.map {
             (if (it == current) "● " else "○ ") + it.label + "\n" + it.description
         }.toTypedArray()
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle(if (parentRole) "부모 화면 테마" else "내 화면 테마")
             .setItems(labels) { _, which ->
                 val picked = AppTheme.entries[which]
@@ -477,7 +477,7 @@ class MainActivity : Activity() {
             }
             BackAction.TO_ROLE_SELECT -> showDeviceHome()
             BackAction.TO_CHILD_HOME -> showChildHome()
-            BackAction.CONFIRM_ABANDON_QUIZ -> AlertDialog.Builder(this)
+            BackAction.CONFIRM_ABANDON_QUIZ -> AlertDialog.Builder(this, R.style.DapulgoDialog)
                 .setTitle("그만할까요?")
                 .setMessage("지금까지 푼 내용은 임시저장돼요. 나중에 이어서 풀 수 있어요!")
                 .setPositiveButton("저장하고 나가기") { _, _ ->
@@ -493,7 +493,7 @@ class MainActivity : Activity() {
         // no-op while the network check runs (on-device check
         // 2026-12-24: tap_no_change on 업데이트 확인).
         val progress = if (manual) {
-            AlertDialog.Builder(this)
+            AlertDialog.Builder(this, R.style.DapulgoDialog)
                 .setTitle("업데이트 확인 중…")
                 .setMessage("최신 버전을 확인하고 있어요. 잠시만 기다려 주세요.")
                 .setCancelable(false)
@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             when (result) {
                 is AppUpdater.CheckResult.Available -> {
                     val info = result.info
-                    AlertDialog.Builder(this)
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
                         .setTitle("새 버전이 있어요")
                         .setMessage(
                             "다풀고 ${info.version.versionName} 버전으로 업데이트할 수 있어요. " +
@@ -577,12 +577,12 @@ class MainActivity : Activity() {
                 17f, COLOR_MUTED, center = true,
             ).withBottomMargin(24),
         )
-        layout.addView(primaryButton("🧒 아이에요") {
+        layout.addView(primaryButton(" 아이에요") {
             setDeviceRole(ROLE_CHILD)
             parentSessionOnChildDevice = false
             showChildOnboarding()
         }.withBottomMargin(12))
-        layout.addView(secondaryButton("👨‍👩‍👧 부모에요") {
+        layout.addView(secondaryButton(" 부모에요") {
             setDeviceRole(ROLE_PARENT)
             parentSessionOnChildDevice = false
             showParentOnboarding()
@@ -658,7 +658,7 @@ class MainActivity : Activity() {
                 )
             paired != null && familyId != null ->
                 pairCard.addView(
-                    text("✅ 부모 기기와 연결됐어요.", 16f, COLOR_MINT, bold = true)
+                    text(" 부모 기기와 연결됐어요.", 16f, COLOR_MINT, bold = true)
                         .withBottomMargin(8),
                 )
             else -> {
@@ -727,7 +727,7 @@ class MainActivity : Activity() {
         if (FamilyAuth.isParentSignedIn(this)) {
             layout.addView(
                 text(
-                    "✅ 로그인됨" +
+                    " 로그인됨" +
                         (FamilyAuth.parentDisplayName(this)?.let { " · $it" } ?: ""),
                     16f, COLOR_MINT, bold = true, center = true,
                 ).withBottomMargin(12),
@@ -939,17 +939,17 @@ class MainActivity : Activity() {
         val guide = card()
         val lines = if (child) {
             listOf(
-                "📚 문제를 풀면 놀 수 있는 시간이 늘어나요.",
+                " 문제를 풀면 놀 수 있는 시간이 늘어나요.",
                 "⏰ 시간이 다 되면 잠금 화면이 나와요. 문제를 더 풀거나 부모님께 메시지로 부탁할 수 있어요.",
-                "💬 부모님께 보낸 메시지는 부모님 앱에 알림으로 가고, 답장이나 보너스 시간이 올 수 있어요.",
-                "🔒 부모님 설정은 부모님 PIN을 눌러야 열려요.",
+                " 부모님께 보낸 메시지는 부모님 앱에 알림으로 가고, 답장이나 보너스 시간이 올 수 있어요.",
+                " 부모님 설정은 부모님 PIN을 눌러야 열려요.",
             )
         } else {
             listOf(
-                "📚 자녀가 문제를 풀면 놀 수 있는 시간이 늘어나요. 기본 시간·보상은 부모 홈에서 정해요.",
-                "💬 자녀가 시간 요청 메시지를 보내면 이 앱에 알림이 와요. 바로 답장하거나 보너스 버튼으로 시간을 줄 수 있어요.",
-                "📱 자녀 기기는 부모 홈의 자녀 카드에서 페어링 코드로 연결해요.",
-                "🔒 자녀 기기의 부모 설정은 PIN을 눌러야 열려요.",
+                " 자녀가 문제를 풀면 놀 수 있는 시간이 늘어나요. 기본 시간·보상은 부모 홈에서 정해요.",
+                " 자녀가 시간 요청 메시지를 보내면 이 앱에 알림이 와요. 바로 답장하거나 보너스 버튼으로 시간을 줄 수 있어요.",
+                " 자녀 기기는 부모 홈의 자녀 카드에서 페어링 코드로 연결해요.",
+                " 자녀 기기의 부모 설정은 PIN을 눌러야 열려요.",
             )
         }
         for (line in lines) {
@@ -969,7 +969,7 @@ class MainActivity : Activity() {
                 14f, COLOR_MUTED,
             ).withBottomMargin(10),
         )
-        permCard.addView(secondaryButton("🔔 알림 허용하기") {
+        permCard.addView(secondaryButton(" 알림 허용하기") {
             if (Build.VERSION.SDK_INT >= 33) {
                 requestPermissions(
                     arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4106,
@@ -979,11 +979,11 @@ class MainActivity : Activity() {
             }
         }.withBottomMargin(8))
         if (child) {
-            permCard.addView(secondaryButton("🔒 잠금·사용 시간 권한 켜기") {
+            permCard.addView(secondaryButton(" 잠금·사용 시간 권한 켜기") {
                 startActivity(Intent(this, GuardSettingsActivity::class.java))
             }.withBottomMargin(8))
         } else {
-            permCard.addView(secondaryButton("⬇️ 앱 업데이트 설치 허용하기") {
+            permCard.addView(secondaryButton("⬇ 앱 업데이트 설치 허용하기") {
                 runCatching {
                     startActivity(
                         Intent(
@@ -1000,7 +1000,7 @@ class MainActivity : Activity() {
         if (child) {
             layout.addView(deletionProtectionCard(childDevice = true))
         }
-        layout.addView(primaryButton(if (child) "다음: 자녀 홈으로" else "다음: 부모 홈으로") {
+        layout.addView(primaryButton("다음") {
             finishOnboarding()
             if (child) {
                 if (thisDeviceShared() && familyAdmin().children.size > 1) {
@@ -1118,7 +1118,7 @@ class MainActivity : Activity() {
      * window to content (92% width, WRAP height) so every row shows.
      */
     private fun showSizedDialog(root: LinearLayout): AlertDialog {
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setView(ScrollView(this).apply {
                 clipChildren = false
                 clipToPadding = false
@@ -1228,7 +1228,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         greetingText.addView(
-            text("안녕, ${child.name}! 👋", 26f, COLOR_INK, bold = true),
+            text("안녕, ${child.name}! ", 26f, COLOR_INK, bold = true),
         )
         greetingText.addView(
             text(
@@ -1317,9 +1317,9 @@ class MainActivity : Activity() {
             gauge.addView(
                 text(
                     if (Carryover.conditionMet(carryConfig, sessionsToday)) {
-                        "🌙 내일 06:00에 지난번 남은 시간으로 +${planned}분 이월 예정이에요."
+                        " 내일 06:00에 지난번 남은 시간으로 +${planned}분 이월 예정이에요."
                     } else {
-                        "🌙 오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
+                        " 오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
                             "${carryConfig.ratioPercent}%가 지난번 남은 시간으로 넘어가요."
                     },
                     14f, COLOR_MUTED,
@@ -1378,7 +1378,7 @@ class MainActivity : Activity() {
                     }
                 }
                 actionRow.addView(
-                    secondaryButton("💬 부모님께 메시지") { parentMessageDialog() }
+                    secondaryButton(" 부모님께 메시지") { parentMessageDialog() }
                         .apply { layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f) },
                 )
                 if (thisDeviceShared() && familyAdmin().children.size > 1) {
@@ -1409,7 +1409,7 @@ class MainActivity : Activity() {
             draft != null -> primaryButton(
                 "▶  이어서 풀기 (${draft.progressLabel})",
             ) { resumeQuiz(draft) }
-            else -> primaryButton("✏️  문제 풀고 시간 벌기") { showRewardGuide() }
+            else -> primaryButton(" 문제 풀고 시간 벌기") { showRewardGuide() }
         }
         setContentView(screenWithBottom(layout, start))
     }
@@ -1502,7 +1502,7 @@ class MainActivity : Activity() {
         // 가운데 날짜를 누르면 달력이 뜬다 (달력 버튼 제거, 2026-12-24).
         bar.addView(
             text(
-                if (showAll) "전체 날짜 📅" else "$day 📅", 16f, COLOR_INK,
+                if (showAll) "전체 날짜 " else "$day ", 16f, COLOR_INK,
                 bold = true, center = true,
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(44), 1.4f)
@@ -1615,7 +1615,7 @@ class MainActivity : Activity() {
         val sticky = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        sticky.addView(subHeader("🏆 도전 문제"))
+        sticky.addView(subHeader(" 도전 문제"))
         sticky.addView(
             text(
                 "하루 딱 한 번이에요. 맞히면 보너스 +${challengeBonusMinutes(child.id)}분!",
@@ -1635,7 +1635,7 @@ class MainActivity : Activity() {
             },
         )
         head.addView(
-            compactButton("🔊", heightDp = 40) { speak(question) }.apply {
+            compactButton("", heightDp = 40) { speak(question) }.apply {
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(40)).apply {
                     leftMargin = dp(8)
                 }
@@ -1816,7 +1816,7 @@ class MainActivity : Activity() {
             val resultLayout = screenLayout()
             resultLayout.addView(
                 text(
-                    if (succeeded) "🏆 도전 성공!" else "아쉬워요, 도전 실패",
+                    if (succeeded) " 도전 성공!" else "아쉬워요, 도전 실패",
                     30f, COLOR_INK, bold = true, center = true,
                 ).withBottomMargin(12),
             )
@@ -1884,9 +1884,9 @@ class MainActivity : Activity() {
                         "${timeFormat.format(Date(record.createdAtMs))} · " +
                             if (isChallenge) {
                                 if (record.score >= 100) {
-                                    "🏆 도전문제 성공"
+                                    " 도전문제 성공"
                                 } else {
-                                    "🏆 도전문제 실패"
+                                    " 도전문제 실패"
                                 }
                             } else {
                                 "${record.score}점"
@@ -1920,7 +1920,7 @@ class MainActivity : Activity() {
                 )
                 if (record.wrongQuestionIds.isEmpty() && !isChallenge) {
                     item.addView(
-                        text("틀린 문제 없음 · 완벽해요! 🎉", 14f, COLOR_SUCCESS, bold = true)
+                        text("틀린 문제 없음 · 완벽해요! ", 14f, COLOR_SUCCESS, bold = true)
                             .withBottomMargin(6),
                     )
                 }
@@ -2001,9 +2001,9 @@ class MainActivity : Activity() {
             val first = record.firstAnswers[questionId]
             val retry = record.retryAnswers[questionId]
             val status = when {
-                QuizSession.isCorrect(question, first) -> "처음에 정답 ✅"
-                QuizSession.isCorrect(question, retry) -> "다시 풀어 정답 🔁"
-                else -> "틀림 ❌"
+                QuizSession.isCorrect(question, first) -> "처음에 정답 "
+                QuizSession.isCorrect(question, retry) -> "다시 풀어 정답 "
+                else -> "틀림 "
             }
             val item = card()
             item.addView(
@@ -2110,7 +2110,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         head.addView(
-            text("📚 오늘의 공부", 19f, COLOR_INK, bold = true).apply {
+            text(" 오늘의 공부", 19f, COLOR_INK, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
@@ -2158,7 +2158,7 @@ class MainActivity : Activity() {
         if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
             rewardTile.addView(
                 text(
-                    "💯 처음에 전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
+                    " 처음에 전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
                     15f, COLOR_ACCENT_INK, bold = true, center = true,
                 ).apply {
                     layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
@@ -2172,7 +2172,7 @@ class MainActivity : Activity() {
         // live parent numbers the pre-quiz guide shows in full.
         card.addView(
             text(
-                "🎁 " + settings.policySummary(earnedToday),
+                " " + settings.policySummary(earnedToday),
                 14f, COLOR_MUTED, center = true,
             ).withBottomMargin(10),
         )
@@ -2186,7 +2186,7 @@ class MainActivity : Activity() {
             )
             if (maxWon > 0) {
                 card.addView(text(
-                    "🪙 용돈도 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원 쌓여요" +
+                    " 용돈도 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원 쌓여요" +
                         " (잔액 ${"%,d".format(history.allowanceBalanceWon(childId))}원)",
                     15f, COLOR_MUTED,
                 ).withBottomMargin(10))
@@ -2210,7 +2210,7 @@ class MainActivity : Activity() {
                         Triple("최근 점수", "${recent.score}점", COLOR_MINT_BG),
                         Triple(
                             "틀린 문제",
-                            if (wrongCount == 0) "없음 🎉" else "${wrongCount}개",
+                            if (wrongCount == 0) "없음 " else "${wrongCount}개",
                             COLOR_PINK_BG,
                         ),
                     ),
@@ -2294,9 +2294,9 @@ class MainActivity : Activity() {
             }
         }
         if (shown == 0) {
-            layout.addView(text("오늘 틀린 문제가 없어요. 완벽해요! 🎉", 17f, COLOR_INK, center = true))
+            layout.addView(text("오늘 틀린 문제가 없어요. 완벽해요! ", 17f, COLOR_INK, center = true))
         }
-        setContentView(screenWithBottom(layout, primaryButton("자녀 홈으로") { showChildHome() }))
+        setContentView(screenWithBottom(layout, null))
     }
 
     /**
@@ -2360,7 +2360,7 @@ class MainActivity : Activity() {
         }
         card.addView(
             text(
-                "💬 ${request.childName}의 시간 요청" +
+                " ${request.childName}의 시간 요청" +
                     if (whenText.isNotEmpty()) " · $whenText" else "",
                 17f, COLOR_INK, bold = true,
             ).withBottomMargin(4),
@@ -2445,7 +2445,7 @@ class MainActivity : Activity() {
         } else {
             boundChildIds.first()
         }
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("부모님께 메시지 보내기")
             .setView(form)
             .setPositiveButton("보내기") { _, _ ->
@@ -2486,7 +2486,7 @@ class MainActivity : Activity() {
         }
         titleBox.addView(text("다풀고 · 부모 홈", 13f, COLOR_PRIMARY_DARK, bold = true)
             .apply { maxLines = 1 })
-        titleBox.addView(text("${family.parentName}님, 안녕하세요 👋", 22f, COLOR_INK, bold = true)
+        titleBox.addView(text("${family.parentName}님, 안녕하세요 ", 22f, COLOR_INK, bold = true)
             .apply { maxLines = 1 })
         titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
             .apply { maxLines = 1 })
@@ -2673,8 +2673,8 @@ class MainActivity : Activity() {
                 if (linked.isEmpty()) {
                     "연결된 기기 없음"
                 } else {
-                    linked.joinToString("  ") {
-                        (if (it.deviceType == "tablet") "📲 " else "📱 ") + it.name +
+                    linked.joinToString(" ") {
+                        (if (it.deviceType == "tablet") " " else " ") + it.name +
                             if (it.isShared) " · 공용" else ""
                     }
                 },
@@ -2683,7 +2683,7 @@ class MainActivity : Activity() {
         )
         if (linked.isEmpty()) {
             info.addView(
-                secondaryButton("📱 자녀 기기 페어링하기") {
+                secondaryButton(" 자녀 기기 페어링하기") {
                     afterParentDialog = { showParentHome() }
                     approvePairingDialog()
                 }.withBottomMargin(8),
@@ -2746,7 +2746,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
         }
         infoButtons.addView(
-            primaryButton("🎁 보너스 주기") { bonusDialog(managed.id, managed.name) }
+            primaryButton(" 보너스 주기") { bonusDialog(managed.id, managed.name) }
                 .apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
         infoButtons.addView(View(this).apply {
@@ -2764,7 +2764,7 @@ class MainActivity : Activity() {
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
         val historyBox = card()
         historyBox.addView(
-            text("📚 오늘 문제풀이", 18f, COLOR_INK, bold = true).withBottomMargin(8),
+            text(" 오늘 문제풀이", 18f, COLOR_INK, bold = true).withBottomMargin(8),
         )
         if (stats.sessions == 0) {
             historyBox.addView(
@@ -2806,7 +2806,7 @@ class MainActivity : Activity() {
         // Box 3: reward/carryover settings status for this child.
         val settingsBox = card()
         settingsBox.addView(
-            text("🎁 보상 설정 현황", 18f, COLOR_INK, bold = true).withBottomMargin(8),
+            text(" 보상 설정 현황", 18f, COLOR_INK, bold = true).withBottomMargin(8),
         )
         settingsBox.addView(
             statRow(
@@ -2879,9 +2879,9 @@ class MainActivity : Activity() {
             System.currentTimeMillis(),
         )
         val label = when (status) {
-            HeartbeatStatus.NORMAL -> "🟢 정상"
-            HeartbeatStatus.DELAYED -> "🟡 지연"
-            HeartbeatStatus.UNVERIFIABLE -> "🔴 확인 불가"
+            HeartbeatStatus.NORMAL -> " 정상"
+            HeartbeatStatus.DELAYED -> " 지연"
+            HeartbeatStatus.UNVERIFIABLE -> " 확인 불가"
         }
         val lastText = if (last > 0) {
             SimpleDateFormat("HH:mm", Locale.KOREAN).format(Date(last))
@@ -3130,22 +3130,31 @@ class MainActivity : Activity() {
                 ),
             ),
         )
+        // 정책 변경·보너스 지급 기록도 이력 탭에서 다 본다
+        // (2026-12-24 사용자: 보상 탭 변경 이력 삭제). 별도 섹션으로
+        // 아래에 묻지 않고, 같은 날짜 기준(전체/날짜별)으로 최근
+        // 기록 타임라인에 시간순으로 섞어 보여준다.
+        val policyEntries = family.historyFor(childId)
+            .filter { showAll || RewardDayKey.of(it.updatedAtMs) == day }
         layout.addView(sectionLabel("최근 기록"))
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && policyEntries.isEmpty()) {
             val empty = card()
             empty.addView(
                 text("아직 기록이 없어요.", 15f, COLOR_MUTED, center = true),
             )
             layout.addView(empty)
         } else {
+            val rows = mutableListOf<Pair<Long, View>>()
             for (entry in entries) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.createdAtMs))
                 val (kind, pillFill, pillInk) = when {
                     entry.sessionId.startsWith("challenge-") ->
-                        Triple("🏆 도전문제", COLOR_ACCENT_BG, COLOR_ACCENT_INK)
+                        Triple(" 도전문제", COLOR_ACCENT_BG, COLOR_ACCENT_INK)
                     entry.sessionId.startsWith("settle-") ->
                         Triple("06:00 정산", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK)
+                    entry.sessionId.startsWith("bonus-") ->
+                        Triple("부모 보너스", COLOR_ACCENT_BG, COLOR_ACCENT_INK)
                     entry.practice ->
                         Triple("연습(미지급)", COLOR_TRACK, COLOR_MUTED)
                     entry.kind == RewardEntryKind.SPEND ->
@@ -3216,28 +3225,23 @@ class MainActivity : Activity() {
                         )
                     }
                 }
-                layout.addView(row)
+                rows += entry.createdAtMs to row
             }
-        }
-        val history = family.historyFor(childId)
-        layout.addView(sectionLabel("지급·정책 이력"))
-        if (history.isEmpty()) {
-            val empty = card()
-            empty.addView(
-                text("아직 지급·정책 변경 기록이 없어요.", 15f, COLOR_MUTED, center = true),
-            )
-            layout.addView(empty)
-        } else {
-            for (entry in history) {
+            for (entry in policyEntries) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.updatedAtMs))
                 val row = card()
+                row.addView(statusPill("지급·정책", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK).withBottomMargin(6))
                 row.addView(
-                    text(entry.summary, 15f, COLOR_INK, bold = true),
+                    text(entry.summary, 15f, COLOR_INK, bold = true)
+                        .withBottomMargin(4),
                 )
                 row.addView(
                     text("$whenText · ${entry.updatedBy}", 13f, COLOR_MUTED),
                 )
+                rows += entry.updatedAtMs to row
+            }
+            for ((_, row) in rows.sortedByDescending { it.first }) {
                 layout.addView(row)
             }
         }
@@ -3273,7 +3277,7 @@ class MainActivity : Activity() {
             contentDescription = "$title 설명 보기"
             isClickable = true
             setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity, R.style.DapulgoDialog)
                     .setTitle(title)
                     .setMessage(body)
                     .setPositiveButton("알겠어요", null)
@@ -3434,13 +3438,13 @@ class MainActivity : Activity() {
                 value = "${child.gradeLabel} · 난이도 ${child.level}단계",
                 colorName = child.colorName,
             ) {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
                     .setTitle("${child.name} · ${child.gradeLabel}")
                     .setItems(arrayOf("수정", "삭제")) { _, which ->
                         if (which == 0) {
                             childEditDialog(child)
                         } else {
-                            AlertDialog.Builder(this)
+                            AlertDialog.Builder(this, R.style.DapulgoDialog)
                                 .setTitle("${child.name} 삭제")
                                 .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
                                 .setPositiveButton("삭제") { _, _ ->
@@ -3535,7 +3539,7 @@ class MainActivity : Activity() {
                 val other = if (role == ROLE_CHILD) ROLE_PARENT else ROLE_CHILD
                 val otherLabel =
                     if (other == ROLE_CHILD) "자녀 기기로 바꾸기" else "부모 기기로 바꾸기"
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
                     .setTitle(otherLabel)
                     .setMessage(
                         "이 기기를 " +
@@ -3571,11 +3575,6 @@ class MainActivity : Activity() {
             }
             layout.addView(accountCard)
         }
-        layout.addView(textButton("부모 홈으로") { showParentHome() }.apply {
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -3634,7 +3633,7 @@ class MainActivity : Activity() {
             }
             syncCard.addView(
                 text(
-                    "⚠️ 마지막 동기화 실패: $atText$error",
+                    " 마지막 동기화 실패: $atText$error",
                     14f, COLOR_DANGER,
                 ).withBottomMargin(8),
             )
@@ -4009,7 +4008,6 @@ class MainActivity : Activity() {
             }.withBottomMargin(12))
         }
         layout.addView(deletionProtectionCard(childDevice = true))
-        layout.addView(secondaryButton("자녀 홈으로") { showChildHome() })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -4137,7 +4135,7 @@ class MainActivity : Activity() {
             renderDevices()
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("자녀 기기 페어링")
             .setMessage("자녀 기기에 뜬 6자리 코드를 입력해 주세요.")
             .setView(form)
@@ -4231,7 +4229,7 @@ class MainActivity : Activity() {
             filters = arrayOf(InputFilter.LengthFilter(10))
             gravity = Gravity.CENTER; textSize = 24f
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("배우자(공동 부모) 추가 승인")
             .setMessage("배우자 기기에 뜬 P- 코드를 입력해 주세요. 자녀 기기 코드(숫자 6자리)와 달라요.")
             .setView(input)
@@ -4253,7 +4251,7 @@ class MainActivity : Activity() {
                     if (info == null) {
                         Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                     } else {
-                        AlertDialog.Builder(this)
+                        AlertDialog.Builder(this, R.style.DapulgoDialog)
                             .setTitle("공동 부모로 추가할까요?")
                             .setMessage(
                                 "요청한 계정: ${info.requesterName}\n" +
@@ -4288,7 +4286,7 @@ class MainActivity : Activity() {
             setText(FirebaseSync.familyId(this@MainActivity) ?: "")
             setSelection(text.length)
         }
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("가족 ID 연결")
             .setMessage(
                 "페어링 흐름이 완성되기 전까지 쓰는 임시 연결이에요. " +
@@ -4339,9 +4337,9 @@ class MainActivity : Activity() {
             layout.addView(card)
         }
 
-        layout.addView(secondaryButton("👨‍👩‍👧  부모 모드") { showParent() }.withBottomMargin(12))
+        layout.addView(secondaryButton(" 부모 모드") { showParent() }.withBottomMargin(12))
         layout.addView(
-            secondaryButton("🔄  업데이트 확인") { checkForUpdate(manual = true) }
+            secondaryButton(" 업데이트 확인") { checkForUpdate(manual = true) }
                 .withBottomMargin(20),
         )
         layout.addView(
@@ -4425,7 +4423,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         policyCard.addView(
-            text("🎁 보상 규칙", 18f, COLOR_INK, bold = true).withBottomMargin(10),
+            text(" 보상 규칙", 18f, COLOR_INK, bold = true).withBottomMargin(10),
         )
         for (line in settings.policyLines(perRun, earnedToday)) {
             policyCard.addView(
@@ -4448,7 +4446,7 @@ class MainActivity : Activity() {
             if (maxWon > 0) {
                 policyCard.addView(
                     text(
-                        "· 🪙 용돈도 +${"%,d".format(minWon)}~" +
+                        "·  용돈도 +${"%,d".format(minWon)}~" +
                             "${"%,d".format(maxWon)}원 쌓여요.",
                         16f, COLOR_INK,
                     ).withBottomMargin(6),
@@ -4456,10 +4454,6 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(policyCard)
-        layout.addView(
-            secondaryButton("홈으로 돌아가기") { showChildHome() }
-                .withBottomMargin(12),
-        )
         setContentView(
             screenWithBottom(
                 layout,
@@ -4576,7 +4570,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val phaseLabel = if (retryPhase) "🔁 다시 풀기" else "✏️ 문제 풀기"
+        val phaseLabel = if (retryPhase) " 다시 풀기" else " 문제 풀기"
         header.addView(statusPill(phaseLabel, COLOR_SELECTED_BG, COLOR_PRIMARY_DARK))
         header.addView(
             text("${queueIndex + 1} / ${queue.size}", 18f, COLOR_INK, bold = true)
@@ -4620,7 +4614,7 @@ class MainActivity : Activity() {
         // Small speaker icon beside the prompt (2026-12-24 user order:
         // 문제+작은 스피커 → 풀이노트 → 정답 입력).
         promptHead.addView(
-            compactButton("🔊", heightDp = 40) { speak(question) }.apply {
+            compactButton("", heightDp = 40) { speak(question) }.apply {
                 layoutParams = LinearLayout.LayoutParams(dp(48), dp(40)).apply {
                     leftMargin = dp(8)
                 }
@@ -4798,7 +4792,7 @@ class MainActivity : Activity() {
         }
 
         val last = queueIndex == queue.size - 1
-        val next = primaryButton(if (last) "✔  제출하기" else "다음 문제  ▶") {
+        val next = primaryButton(if (last) " 제출하기" else "다음 문제  ▶") {
             val answer = when (question.kind) {
                 QuestionKind.CHOICE -> selectedChoice
                 QuestionKind.SHORT -> shortInput.text.toString().trim().ifEmpty { null }
@@ -4858,7 +4852,7 @@ class MainActivity : Activity() {
         layout.addView(text(
             "제출하면 점수가 정해져요. 답을 다시 보고 고칠 수 있어요." +
                 if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
-                    " 처음에 전부 맞히면 💯 스페셜 +${settings.perfectBonusMinutes}분!"
+                    " 처음에 전부 맞히면  스페셜 +${settings.perfectBonusMinutes}분!"
                 } else {
                     ""
                 },
@@ -4898,7 +4892,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmQuit() {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("그만할까요?")
             .setMessage("지금까지 푼 내용은 임시저장돼요. 나중에 이어서 풀 수 있어요!")
             .setPositiveButton("저장하고 나가기") { _, _ ->
@@ -5053,10 +5047,10 @@ class MainActivity : Activity() {
 
         val layout = screenLayout()
         val encouragement = when {
-            result.score >= 90 -> "정말 잘했어요! 🎉"
-            result.score >= 70 -> "잘했어요! 👏"
-            result.score >= 40 -> "조금만 더 힘내요! 💪"
-            else -> "다음엔 더 잘할 수 있어요! 🌱"
+            result.score >= 90 -> "정말 잘했어요! "
+            result.score >= 70 -> "잘했어요! "
+            result.score >= 40 -> "조금만 더 힘내요! "
+            else -> "다음엔 더 잘할 수 있어요! "
         }
         // Score hero: mascot, encouragement, big score and the three
         // counts as stat tiles in one card.
@@ -5138,14 +5132,14 @@ class MainActivity : Activity() {
         }
         if (breakdown.perfectAchieved && breakdown.perfectBonusMinutes > 0) {
             rewardCard.addView(text(
-                "💯 100점 스페셜 보너스 +${breakdown.perfectBonusMinutes}분! " +
+                " 100점 스페셜 보너스 +${breakdown.perfectBonusMinutes}분! " +
                     "처음에 전부 맞혔어요 (기본 ${breakdown.baseMinutes}분 + 스페셜)",
                 16f, COLOR_ACCENT_INK, bold = true, center = true,
             ))
         }
         if (allowanceWon > 0) {
             rewardCard.addView(text(
-                "🪙 용돈 +${"%,d".format(allowanceWon)}원 적립됐어요",
+                " 용돈 +${"%,d".format(allowanceWon)}원 적립됐어요",
                 16f, COLOR_ACCENT_INK, bold = true, center = true,
             ))
         }
@@ -5165,10 +5159,10 @@ class MainActivity : Activity() {
             val retry = current.retryAnswer(question.id)
             val (status, fill, ink) = when {
                 QuizSession.isCorrect(question, first) ->
-                    Triple("✅ 처음에 맞혔어요", COLOR_MINT_BG, COLOR_MINT)
+                    Triple(" 처음에 맞혔어요", COLOR_MINT_BG, COLOR_MINT)
                 QuizSession.isCorrect(question, retry) ->
-                    Triple("🔁 다시 풀어 맞혔어요", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK)
-                else -> Triple("❌ 틀렸어요", COLOR_PINK_BG, COLOR_DANGER)
+                    Triple(" 다시 풀어 맞혔어요", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK)
+                else -> Triple(" 틀렸어요", COLOR_PINK_BG, COLOR_DANGER)
             }
             val item = card()
             item.addView(statusPill(status, fill, ink).withBottomMargin(8))
@@ -5196,11 +5190,11 @@ class MainActivity : Activity() {
             layout.addView(item)
         }
         if (reviewFirst.isNotEmpty()) {
-            layout.addView(sectionLabel("🔍 다시 볼 문제 (${reviewFirst.size}개)"))
+            layout.addView(sectionLabel(" 다시 볼 문제 (${reviewFirst.size}개)"))
             for ((index, question) in reviewFirst) questionCard(index, question)
         }
         if (correctFirst.isNotEmpty()) {
-            layout.addView(sectionLabel("✅ 처음에 맞힌 문제 (${correctFirst.size}개)"))
+            layout.addView(sectionLabel(" 처음에 맞힌 문제 (${correctFirst.size}개)"))
             for ((index, question) in correctFirst) {
                 val row = card().apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
                 row.addView(
@@ -5221,10 +5215,10 @@ class MainActivity : Activity() {
         ) {
             val attempt = challengeAttemptToday(activeChildId)
             val label = when (attempt) {
-                null -> "🏆 도전 문제"
-                "success" -> "🏆 도전 문제 · 성공"
-                "fail" -> "🏆 도전 문제 · 실패"
-                else -> "🏆 도전 문제 · 도전 중"
+                null -> " 도전 문제"
+                "success" -> " 도전 문제 · 성공"
+                "fail" -> " 도전 문제 · 실패"
+                else -> " 도전 문제 · 도전 중"
             }
             bottom.addView(
                 secondaryButton(label) { startChallenge() }.apply {
@@ -5298,7 +5292,7 @@ class MainActivity : Activity() {
                 }.withBottomMargin(8),
             )
         }
-        dialog = AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("${childName} 기본 시간 벌점")
             .setView(form)
             .setNegativeButton("취소", null)
@@ -5320,7 +5314,7 @@ class MainActivity : Activity() {
             form, "난이도", (1..5).toList(), existing?.level ?: 1, last = true,
         ) { "$it" }
         val color = colorChoice(form, existing?.colorName)
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle(if (existing == null) "자녀 추가" else "자녀 수정")
             .setView(form)
             .setPositiveButton(if (existing == null) "추가" else "저장") { _, _ ->
@@ -5390,7 +5384,7 @@ class MainActivity : Activity() {
             val c = card()
             c.addView(
                 text(
-                    "${device.name} · ${if (device.deviceType == "tablet") "📲 태블릿" else "📱 폰"} · " +
+                    "${device.name} · ${if (device.deviceType == "tablet") " 태블릿" else " 폰"} · " +
                         if (device.isShared) "공용" else "개인",
                     18f, COLOR_INK, bold = true,
                 ),
@@ -5408,7 +5402,7 @@ class MainActivity : Activity() {
                 showDeviceAdmin()
             }.withBottomMargin(8))
             c.addView(secondaryButton("연결 해제·삭제") {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
                     .setTitle("${device.name} 연결 해제·삭제")
                     .setMessage(
                         "해제하면 이 기기는 목록에서 바로 삭제돼요. " +
@@ -5426,12 +5420,18 @@ class MainActivity : Activity() {
         val form = card()
         val deviceName = labeledInput(form, "기기 이름 (예: 거실 태블릿)", "", numeric = false)
         val typeGroup = RadioGroup(this)
-        for ((value, label) in listOf("phone" to "📱 폰", "tablet" to "📲 태블릿")) {
-            typeGroup.addView(RadioButton(this).apply {
-                text = label; textSize = 17f; tag = value
-                isChecked = value == "tablet"; minHeight = dp(52)
-            })
+        var tabletRadioId = -1
+        for ((value, label) in listOf("phone" to "폰", "tablet" to "태블릿")) {
+            val radio = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label; textSize = 17f; tag = value; minHeight = dp(52)
+            }
+            if (value == "tablet") tabletRadioId = radio.id
+            typeGroup.addView(radio)
         }
+        // check() after ids exist: preset isChecked without ids left
+        // both buttons lit (user report 2026-12-24).
+        if (tabletRadioId >= 0) typeGroup.check(tabletRadioId)
         form.addView(text("기기 종류", 15f, COLOR_MUTED, bold = true))
         form.addView(typeGroup)
         form.addView(text("연결할 자녀 (2명 이상이면 공용)", 15f, COLOR_MUTED, bold = true))
@@ -5459,7 +5459,6 @@ class MainActivity : Activity() {
             )
             showDeviceAdmin()
         }.withBottomMargin(12))
-        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -5782,20 +5781,12 @@ class MainActivity : Activity() {
                     carryoverConfig = carryover,
                 ),
             )
-            Toast.makeText(this, "저장했어요. 변경 이력에 남겼어요.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "저장했어요. 이력 탭에서 확인할 수 있어요.", Toast.LENGTH_SHORT).show()
             WidgetUpdater.refreshAll(this)
             showChildPolicy(childId)
         }.withBottomMargin(12))
-        layout.addView(sectionLabel("변경 이력"))
-        val history = state.historyFor(childId)
-        if (history.isEmpty()) {
-            layout.addView(text("아직 변경 이력이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
-        } else {
-            for (entry in history) {
-                val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN).format(Date(entry.updatedAtMs))
-                layout.addView(text("$whenText · ${entry.updatedBy} · ${entry.summary}", 15f, COLOR_MUTED).withBottomMargin(6))
-            }
-        }
+        // 변경 이력은 보상 화면에 두지 않는다 (2026-12-24 사용자):
+        // 정책 변경·지급 기록은 이력 탭 타임라인에서 다 본다.
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -6184,6 +6175,15 @@ class MainActivity : Activity() {
                 .putBoolean(childKey(KEY_CHALLENGE_ENABLED, childId), challengeSwitch.isChecked)
                 .putInt(childKey(KEY_CHALLENGE_BONUS_MINUTES, childId), challengeBonus.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 30)
                 .apply()
+            // 보상 방식·값 변경도 이력 탭에서 확인할 수 있게 남긴다.
+            saveFamilyAdmin(
+                familyAdmin().recordHistory(
+                    childId = childId,
+                    summary = "보상 방식·값 설정 저장",
+                    updatedBy = familyAdmin().parentName,
+                    nowMs = System.currentTimeMillis(),
+                ),
+            )
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
         }
         setContentView(screenWithBottom(layout, save))
@@ -6460,7 +6460,7 @@ class MainActivity : Activity() {
      * account picker (prompt=select_account in FamilyAuth).
      */
     private fun confirmParentLogout(onDone: () -> Unit) {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("구글 로그아웃")
             .setMessage(
                 "부모 구글 계정에서 로그아웃할까요?\n" +
@@ -6566,10 +6566,10 @@ class MainActivity : Activity() {
                     Triple("history", "▦\n이력") {
                         if (childId != null) goTab { showChildHistory(childId) }
                     },
-                    Triple("reward", "♥\n보상") {
+                    Triple("reward", "\n보상") {
                         if (childId != null) goTab { showChildPolicy(childId) }
                     },
-                    Triple("settings", "⚙\n설정") {
+                    Triple("settings", "\n설정") {
                         goTab { showCommonSettings() }
                     },
                 )
@@ -6577,11 +6577,11 @@ class MainActivity : Activity() {
             Screen.CHILD_HOME, Screen.CHILD_HISTORY,
             Screen.CHILD_SETTINGS -> listOf(
                 Triple("home", "⌂\n홈") { showChildHome() },
-                Triple("study", "✎\n문제풀기") {
+                Triple("study", "\n문제풀기") {
                     if (questions.isNotEmpty()) showRewardGuide()
                 },
                 Triple("history", "▦\n이력") { showChildStudyHistory() },
-                Triple("settings", "⚙\n설정") { showChildSettings() },
+                Triple("settings", "\n설정") { showChildSettings() },
             )
             else -> return null
         }
@@ -6909,7 +6909,7 @@ class MainActivity : Activity() {
         }
 
     private fun styleChoice(view: TextView, choice: String, selected: Boolean) {
-        view.text = if (selected) "✓  $choice" else "○  $choice"
+        view.text = if (selected) " $choice" else "○  $choice"
         view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
         view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
         view.background = if (selected) {
@@ -7084,7 +7084,7 @@ class MainActivity : Activity() {
             }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
         )
         form.addView(stepRow)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("${dayLabel} 기본 시간")
             .setView(form)
             .setPositiveButton("확인") { _, _ -> onPicked(value) }
@@ -7203,7 +7203,7 @@ class MainActivity : Activity() {
                 presets = presets, step = step, min = min, max = max,
                 suffix = suffix, allowOff = allowOff, last = true,
             )
-            AlertDialog.Builder(this)
+            AlertDialog.Builder(this, R.style.DapulgoDialog)
                 .setTitle(label)
                 .setView(form)
                 .setPositiveButton("확인") { _, _ ->
@@ -7407,13 +7407,13 @@ class MainActivity : Activity() {
             penButton.alpha = if (noteView.eraserMode) 0.45f else 1f
             eraserButton.alpha = if (noteView.eraserMode) 1f else 0.45f
         }
-        penButton = compactButton("✏️ 펜", heightDp = 44) {
+        penButton = compactButton(" 펜", heightDp = 44) {
             noteView.eraserMode = false; styleTools()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                 .apply { rightMargin = dp(6) }
         }
-        eraserButton = compactButton("🧽 일부 지우개", heightDp = 44) {
+        eraserButton = compactButton(" 일부 지우개", heightDp = 44) {
             noteView.eraserMode = true; styleTools()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
