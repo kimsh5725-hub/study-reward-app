@@ -1418,13 +1418,279 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
+
+    /** 이력 날짜 이동 바: ◀ 전날 · 날짜 · 다음날 ▶ · 📅 달력 · 전체/날짜별. */
+    private fun historyDateBar(
+        day: String,
+        showAll: Boolean,
+        onPick: (String, Boolean) -> Unit,
+    ): LinearLayout {
+        fun shift(days: Int): String {
+            val cal = java.util.Calendar.getInstance()
+            val parts = day.split("-").mapNotNull { it.toIntOrNull() }
+            if (parts.size == 3) cal.set(parts[0], parts[1] - 1, parts[2])
+            cal.add(java.util.Calendar.DAY_OF_YEAR, days)
+            return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun btn(label: String, weight: Float, action: () -> Unit) =
+            compactButton(label, heightDp = 44) { action() }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), weight)
+                    .apply { rightMargin = dp(6) }
+            }
+        bar.addView(btn("◀ 전날", 1f) { onPick(shift(-1), false) })
+        bar.addView(
+            text(
+                if (showAll) "전체 날짜" else day, 16f, COLOR_INK,
+                bold = true, center = true,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f)
+            },
+        )
+        bar.addView(btn("다음날 ▶", 1f) { onPick(shift(1), false) })
+        bar.addView(btn("📅 달력", 1f) {
+            val parts = day.split("-").mapNotNull { it.toIntOrNull() }
+            val cal = java.util.Calendar.getInstance()
+            if (parts.size == 3) cal.set(parts[0], parts[1] - 1, parts[2])
+            android.app.DatePickerDialog(
+                this,
+                { _, y, m, d ->
+                    onPick("%04d-%02d-%02d".format(y, m + 1, d), false)
+                },
+                cal.get(java.util.Calendar.YEAR),
+                cal.get(java.util.Calendar.MONTH),
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+            ).show()
+        })
+        bar.addView(
+            compactButton(if (showAll) "날짜별" else "전체", heightDp = 44) {
+                onPick(day, !showAll)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 0.9f)
+            },
+        )
+        return bar.withBottomMargin(12)
+    }
+
+    // ---------- 도전 문제 (하루 1회, 2026-12-24) ----------
+
+    private fun challengeAttemptToday(childId: String): String? =
+        prefs().getString(childKey(KEY_CHALLENGE_ATTEMPT, childId), null)
+            ?.takeIf { it.startsWith(todayKey() + "|") }
+            ?.substringAfter("|")
+
+    private fun recordChallengeAttempt(childId: String, state: String) {
+        prefs().edit()
+            .putString(childKey(KEY_CHALLENGE_ATTEMPT, childId), todayKey() + "|" + state)
+            .apply()
+    }
+
+    private fun challengeEnabled(childId: String): Boolean =
+        childPrefBoolean(KEY_CHALLENGE_ENABLED, childId, true)
+
+    private fun challengeBonusMinutes(childId: String): Int =
+        childPrefInt(KEY_CHALLENGE_BONUS_MINUTES, childId, 30).coerceAtLeast(0)
+
+    /**
+     * 도전 문제 1문항: 현재 난이도 +2단계, 문제를 보여준 시점에
+     * 오늘 도전으로 기록해 껐다 켜도 두 번째 기회가 없다.
+     */
+    private fun startChallenge() {
+        val child = activeChild()
+        if (previewChildId != null || !challengeEnabled(child.id) ||
+            challengeAttemptToday(child.id) != null || questions.isEmpty()
+        ) {
+            showResult(); return
+        }
+        val targetLevel = DailyChallengeSettings().challengeLevel(child.level, 5)
+        val pool = questions.filter { it.level == targetLevel }
+            .ifEmpty { questions.filter { it.level >= targetLevel } }
+            .ifEmpty { questions }
+        val question = pool.random()
+        recordChallengeAttempt(child.id, "pending")
+        screen = Screen.QUIZ
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        layout.addView(subHeader("🏆 도전 문제"))
+        layout.addView(
+            text(
+                "하루 딱 한 번이에요. 맞히면 보너스 +${challengeBonusMinutes(child.id)}분!",
+                16f, COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
+        val promptCard = card().apply { setPadding(dp(20), dp(18), dp(20), dp(16)) }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (question.unit.isNotBlank()) head.addView(chip(question.unit))
+        head.addView(
+            text("난이도 L${question.level}", 14f, COLOR_MUTED, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                gravity = Gravity.END
+            },
+        )
+        head.addView(
+            compactButton("🔊", heightDp = 40) { speak(question) }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(40)).apply {
+                    leftMargin = dp(8)
+                }
+                contentDescription = "문제 읽어주기"
+            },
+        )
+        promptCard.addView(head.withBottomMargin(12))
+        promptCard.addView(
+            text(question.prompt, 28f, COLOR_INK, bold = true).apply {
+                setLineSpacing(0f, 1.35f)
+            },
+        )
+        layout.addView(promptCard)
+        val noteKey = "challenge-" + question.id
+        layout.addView(sectionLabel("풀이노트 (손가락으로 써요)"))
+        val noteView = SolutionNoteView(
+            this, sessionNotes[noteKey] ?: "", readOnly = false,
+        ) { encoded ->
+            if (encoded.isBlank()) sessionNotes.remove(noteKey)
+            else sessionNotes[noteKey] = encoded
+        }
+        noteView.layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+        noteView.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+        layout.addView(noteView.withBottomMargin(12))
+        var picked: String? = null
+        val input = EditText(this).apply {
+            hint = "답을 입력하세요"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(COLOR_INK)
+            setHintTextColor(COLOR_MUTED)
+            background = rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
+            setPadding(dp(16), dp(18), dp(16), dp(18))
+        }
+        val unitInputs = mutableListOf<EditText>()
+        when (question.kind) {
+            QuestionKind.CHOICE -> {
+                layout.addView(sectionLabel("답을 골라요"))
+                val views = mutableListOf<TextView>()
+                for (choice in question.choices) {
+                    val view = choiceCard(choice) {
+                        picked = choice
+                        for (other in views) {
+                            val label = other.tag as String
+                            styleChoice(other, label, selected = label == choice)
+                        }
+                    }
+                    views.add(view)
+                    layout.addView(view.withBottomMargin(8))
+                }
+            }
+            QuestionKind.SHORT -> {
+                layout.addView(sectionLabel("답을 입력해요"))
+                layout.addView(input.withBottomMargin(12))
+            }
+            QuestionKind.UNIT_SPLIT -> {
+                layout.addView(sectionLabel("단위칸마다 숫자를 입력해요"))
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                for (field in question.unitFields) {
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                            .apply { rightMargin = dp(6) }
+                    }
+                    val box = EditText(this).apply {
+                        hint = "0"; textSize = 32f; gravity = Gravity.CENTER
+                        setTextColor(COLOR_INK); setHintTextColor(COLOR_MUTED)
+                        background = rounded(COLOR_CARD, COLOR_BORDER, 20, strokeDp = 2)
+                        setPadding(dp(8), dp(16), dp(8), dp(16))
+                        inputType = InputType.TYPE_CLASS_NUMBER or
+                            InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                            InputType.TYPE_NUMBER_FLAG_SIGNED
+                    }
+                    unitInputs.add(box)
+                    cell.addView(box.withBottomMargin(6))
+                    cell.addView(
+                        text(field.label, 17f, COLOR_MUTED, bold = true, center = true),
+                    )
+                    row.addView(cell)
+                }
+                layout.addView(row.withBottomMargin(12))
+            }
+        }
+        val submit = primaryButton("도전 제출하기") {
+            val answer = when (question.kind) {
+                QuestionKind.CHOICE -> picked
+                QuestionKind.SHORT -> input.text.toString().trim().ifEmpty { null }
+                QuestionKind.UNIT_SPLIT ->
+                    unitInputs.joinToString("|") { it.text.toString().trim() }
+            }
+            if (answer == null || QuizSession.isAllBlankUnitInput(answer)) {
+                Toast.makeText(this, "답을 먼저 입력해 주세요.", Toast.LENGTH_SHORT).show()
+                return@primaryButton
+            }
+            val succeeded = QuizSession.isCorrect(question, answer)
+            recordChallengeAttempt(child.id, if (succeeded) "success" else "fail")
+            var bonus = 0
+            if (succeeded) {
+                bonus = challengeBonusMinutes(child.id)
+                if (bonus > 0) {
+                    val outcome = loadRewardLedger().credit(
+                        sessionId = "challenge-${child.id}-${todayKey()}",
+                        childId = child.id,
+                        computedMinutes = bonus,
+                        score = 100, totalQuestions = 1,
+                        firstCorrect = 1, retryCorrect = 0,
+                        practice = false,
+                        createdAtMs = System.currentTimeMillis(),
+                        dayKey = todayKey(),
+                    )
+                    if (outcome is RewardLedger.CreditResult.Credited) {
+                        saveRewardLedger(outcome.ledger)
+                        WidgetUpdater.refreshAll(this)
+                    }
+                }
+            }
+            val resultLayout = screenLayout()
+            resultLayout.addView(
+                text(
+                    if (succeeded) "🏆 도전 성공!" else "아쉬워요, 도전 실패",
+                    30f, COLOR_INK, bold = true, center = true,
+                ).withBottomMargin(12),
+            )
+            resultLayout.addView(
+                text(
+                    if (succeeded) {
+                        "보너스 +${bonus}분이 적립됐어요."
+                    } else {
+                        "정답은 ${formatAnswer(question, question.answer)} 였어요. " +
+                            "내일 다시 도전할 수 있어요."
+                    },
+                    17f, COLOR_MUTED, center = true,
+                ).withBottomMargin(16),
+            )
+            for (step in question.solutionSteps) {
+                resultLayout.addView(text("· $step", 15f, COLOR_MUTED))
+            }
+            setContentView(
+                screenWithBottom(
+                    resultLayout,
+                    primaryButton("처음으로") { showHome() },
+                ),
+            )
+        }
+        setContentView(screenWithBottom(layout, submit))
+    }
+
     /**
      * C05 child study history tab (user 2026-12-24): the child sees
      * their own problem history — every finished session, newest
      * first, with the wrong questions of that session one tap away.
      * Parent-only ledger/penalty entries stay on the parent 이력.
      */
-    private fun showChildStudyHistory() {
+    private fun showChildStudyHistory(selectedDay: String? = null, showAll: Boolean = false) {
         backStack.clear()
         navTab = "history"
         screen = Screen.CHILD_HISTORY
@@ -1432,14 +1698,19 @@ class MainActivity : Activity() {
         val child = activeChild()
         val layout = screenLayout()
         layout.addView(subHeader("문제 이력"))
+        val day = selectedDay ?: todayKey()
+        layout.addView(historyDateBar(day, showAll) { picked, all ->
+            showChildStudyHistory(picked, all)
+        })
         val records = loadStudyHistory().records
-            .filter { it.childId == child.id }
+            .filter { it.childId == child.id && (showAll || it.dayKey == day) }
             .sortedByDescending { it.createdAtMs }
             .take(50)
         if (records.isEmpty()) {
             layout.addView(
                 text(
-                    "아직 푼 문제가 없어요. 문제를 풀면 여기에 기록돼요.",
+                    if (showAll) "아직 푼 문제가 없어요. 문제를 풀면 여기에 기록돼요."
+                    else "이 날짜에는 푼 기록이 없어요. ◀ ▶ 로 날짜를 옮겨 보세요.",
                     15f, COLOR_MUTED, center = true,
                 ).withBottomMargin(12),
             )
@@ -1484,7 +1755,7 @@ class MainActivity : Activity() {
                 }
                 item.addView(
                     compactButton("문항별 보기", heightDp = 44) {
-                        goDeeper({ showChildStudyHistory() }) {
+                        goDeeper({ showChildStudyHistory(day, showAll) }) {
                             showRecordDetail(record)
                         }
                     },
@@ -2504,7 +2775,7 @@ class MainActivity : Activity() {
     }
 
     /** P06 minimum: this child's ledger history + penalty entry. */
-    private fun showChildHistory(childId: String) {
+    private fun showChildHistory(childId: String, selectedDay: String? = null, showAll: Boolean = false) {
         navTab = "history"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -2512,8 +2783,12 @@ class MainActivity : Activity() {
         val child = family.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
         layout.addView(subHeader("${child.name} 이력"))
+        val day = selectedDay ?: todayKey()
+        layout.addView(historyDateBar(day, showAll) { picked, all ->
+            showChildHistory(childId, picked, all)
+        })
         val entries = loadRewardLedger().entries
-            .filter { it.childId == childId }
+            .filter { it.childId == childId && (showAll || it.dayKey == day) }
             .sortedByDescending { it.createdAtMs }
             .take(30)
         // Summary tiles (v0.10.23 redesign): totals over the rows below.
@@ -2601,7 +2876,7 @@ class MainActivity : Activity() {
                     if (record != null) {
                         row.addView(
                             compactButton("문항별 보기", heightDp = 44) {
-                                goDeeper({ showChildHistory(childId) }) {
+                                goDeeper({ showChildHistory(childId, day, showAll) }) {
                                     showRecordDetail(record)
                                 }
                             },
@@ -3807,14 +4082,21 @@ class MainActivity : Activity() {
                 gravity = Gravity.END
             },
         )
+        // Small speaker icon beside the prompt (2026-12-24 user order:
+        // 문제+작은 스피커 → 풀이노트 → 정답 입력).
+        promptHead.addView(
+            compactButton("🔊", heightDp = 40) { speak(question) }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(40)).apply {
+                    leftMargin = dp(8)
+                }
+                contentDescription = "문제 읽어주기"
+            },
+        )
         promptCard.addView(promptHead.withBottomMargin(12))
         promptCard.addView(
             text(question.prompt, 28f, COLOR_INK, bold = true).apply {
                 setLineSpacing(0f, 1.35f)
             }.withBottomMargin(14),
-        )
-        promptCard.addView(
-            compactButton("🔊  문제 읽어주기", heightDp = 48) { speak(question) },
         )
         layout.addView(promptCard)
         if (previewChildId != null) {
@@ -3823,6 +4105,68 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "문항 검토 접수는 다음 단계에서 연결돼요. QID ${question.id}", Toast.LENGTH_LONG).show()
             }.withBottomMargin(12))
         }
+
+        // 풀이노트: finger drawing kept as stroke coordinates per
+        // question; revisiting the question restores its note.
+        val noteHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        noteHead.addView(
+            text("풀이노트 (손가락으로 써요)", 16f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        lateinit var noteViewRef: SolutionNoteView
+        noteHead.addView(
+            compactButton("⛶ 크게 보기", heightDp = 40) {
+                val big = SolutionNoteView(
+                    this, sessionNotes[question.id] ?: "", readOnly = false,
+                ) { encoded ->
+                    if (encoded.isBlank()) sessionNotes.remove(question.id)
+                    else sessionNotes[question.id] = encoded
+                    noteViewRef.load(encoded)
+                }
+                big.layoutParams = LinearLayout.LayoutParams(-1, dp(520))
+                big.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(16), dp(16), dp(8))
+                }
+                box.addView(big)
+                AlertDialog.Builder(this)
+                    .setTitle("풀이노트 크게 보기")
+                    .setView(box)
+                    .setPositiveButton("닫기", null)
+                    .show()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(110), dp(40))
+            },
+        )
+        layout.addView(noteHead.withBottomMargin(8))
+        val noteView = SolutionNoteView(
+            this,
+            sessionNotes[question.id] ?: "",
+            readOnly = false,
+        ) { encoded ->
+            if (encoded.isBlank()) {
+                sessionNotes.remove(question.id)
+            } else {
+                sessionNotes[question.id] = encoded
+            }
+        }
+        noteViewRef = noteView
+        noteView.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(220),
+        )
+        noteView.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+        layout.addView(noteView.withBottomMargin(8))
+        layout.addView(
+            compactButton("풀이노트 지우기", heightDp = 44) {
+                noteView.clear()
+                sessionNotes.remove(question.id)
+            }.withBottomMargin(12),
+        )
 
         // Answer area.
         val shortInput = EditText(this).apply {
@@ -3952,32 +4296,6 @@ class MainActivity : Activity() {
                 layout.addView(numericKeypad { activeInput })
             }
         }
-
-        // 풀이노트: finger drawing kept as stroke coordinates per
-        // question; revisiting the question restores its note.
-        layout.addView(sectionLabel("풀이노트 (손가락으로 써요)"))
-        val noteView = SolutionNoteView(
-            this,
-            sessionNotes[question.id] ?: "",
-            readOnly = false,
-        ) { encoded ->
-            if (encoded.isBlank()) {
-                sessionNotes.remove(question.id)
-            } else {
-                sessionNotes[question.id] = encoded
-            }
-        }
-        noteView.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(220),
-        )
-        noteView.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
-        layout.addView(noteView.withBottomMargin(8))
-        layout.addView(
-            compactButton("풀이노트 지우기", heightDp = 44) {
-                noteView.clear()
-                sessionNotes.remove(question.id)
-            }.withBottomMargin(12),
-        )
 
         currentAnswerProvider = {
             when (question.kind) {
@@ -4142,7 +4460,7 @@ class MainActivity : Activity() {
                     secondaryButton("바로 결과 보기") { showResult() }.withBottomMargin(12),
                 )
                 val retry = primaryButton("틀린 문제 다시 풀기") {
-                    queue = wrong
+                    queue = wrong.shuffled()
                     queueIndex = 0
                     retryPhase = true
                     pendingDraftInput = null
@@ -4408,9 +4726,20 @@ class MainActivity : Activity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        if (previewChildId == null && questions.isNotEmpty()) {
+        if (previewChildId == null && questions.isNotEmpty() &&
+            challengeEnabled(activeChildId)
+        ) {
+            val attempt = challengeAttemptToday(activeChildId)
+            val label = when (attempt) {
+                null -> "🏆 도전 문제"
+                "success" -> "🏆 도전 문제 · 성공"
+                "fail" -> "🏆 도전 문제 · 실패"
+                else -> "🏆 도전 문제 · 도전 중"
+            }
             bottom.addView(
-                secondaryButton("한 번 더 풀기") { startQuiz() }.apply {
+                secondaryButton(label) { startChallenge() }.apply {
+                    isEnabled = attempt == null
+                    alpha = if (attempt == null) 1f else 0.45f
                     layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
                         .apply { rightMargin = dp(8) }
                 },
@@ -4977,7 +5306,6 @@ class MainActivity : Activity() {
                 layout.addView(text("$whenText · ${entry.updatedBy} · ${entry.summary}", 15f, COLOR_MUTED).withBottomMargin(6))
             }
         }
-        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -5285,7 +5613,18 @@ class MainActivity : Activity() {
             commonCard, "한 번에 풀 문제 수",
             childPrefInt(KEY_QUESTIONS_PER_RUN, childId, QUESTIONS_PER_RUN).toString(),
             presets = listOf(3, 5, 10, 15), step = 1, min = 1, max = 30,
-            suffix = "개", last = true,
+            suffix = "개",
+        )
+        val challengeSwitch = Switch(this).apply {
+            text = "도전 문제 사용 (하루 1회, 난이도 +2단계)"; textSize = 16f
+            isChecked = challengeEnabled(childId)
+        }
+        commonCard.addView(challengeSwitch)
+        val challengeBonus = presetRowInput(
+            commonCard, "도전 성공 보너스 시간",
+            challengeBonusMinutes(childId).toString(),
+            presets = listOf(10, 20, 30, 60), step = 5, max = 600,
+            suffix = "분", last = true,
         )
         layout.addView(commonCard)
 
@@ -5352,6 +5691,8 @@ class MainActivity : Activity() {
                 .putBoolean(childKey(KEY_ALLOWANCE_ENABLED, childId), allowanceSwitch.isChecked)
                 .putString(childKey(KEY_ALLOWANCE_WON_PER_POINT, childId), allowanceWonPerPoint.text.toString().trim())
                 .putString(childKey(KEY_ALLOWANCE_CAP, childId), allowanceCap.text.toString().trim())
+                .putBoolean(childKey(KEY_CHALLENGE_ENABLED, childId), challengeSwitch.isChecked)
+                .putInt(childKey(KEY_CHALLENGE_BONUS_MINUTES, childId), challengeBonus.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 30)
                 .apply()
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
         }
@@ -6537,6 +6878,9 @@ class MainActivity : Activity() {
         private const val KEY_ALLOWANCE_ENABLED = "allowance_enabled"
         private const val KEY_ALLOWANCE_WON_PER_POINT = "allowance_won_per_point"
         private const val KEY_ALLOWANCE_CAP = "allowance_cap_per_attempt"
+        private const val KEY_CHALLENGE_ENABLED = "challenge_enabled"
+        private const val KEY_CHALLENGE_BONUS_MINUTES = "challenge_bonus_minutes"
+        private const val KEY_CHALLENGE_ATTEMPT = "challenge_attempt"
 
         /**
          * Active design theme (see AppTheme). Views are built in
@@ -6595,6 +6939,14 @@ private class SolutionNoteView(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+    }
+
+    fun load(encoded: String) {
+        strokes.clear()
+        strokes.addAll(
+            SolutionNote.decode(encoded).map { it.toMutableList() },
+        )
+        invalidate()
     }
 
     fun clear() {

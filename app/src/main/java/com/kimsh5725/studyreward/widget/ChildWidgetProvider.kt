@@ -33,15 +33,19 @@ class ChildWidgetProvider : AppWidgetProvider() {
             !it.revoked && it.isShared &&
                 (it.id == activeDeviceId || activeChildId in it.childIds)
         }
-        val state = WidgetSnapshot.childWidget(
-            family = snap.family,
-            wallet = snap.wallet,
-            ledger = snap.ledger,
-            activeChildId = activeChildId,
-            sharedDevice = shared,
-            dayKey = snap.dayKey,
-        )
         for (id in ids) {
+            // Per-widget child pin (config screen) wins over the
+            // active profile; an explicit pin also shows on shared
+            // devices because a parent chose that child for it.
+            val pinned = ChildWidgetConfigActivity.pinnedChildId(context, id)
+            val state = WidgetSnapshot.childWidget(
+                family = snap.family,
+                wallet = snap.wallet,
+                ledger = snap.ledger,
+                activeChildId = pinned ?: activeChildId,
+                sharedDevice = shared && pinned == null,
+                dayKey = snap.dayKey,
+            )
             val views = RemoteViews(context.packageName, R.layout.widget_child)
             views.setImageViewResource(
                 R.id.widget_child_mascot,
@@ -84,6 +88,10 @@ class ChildWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_child_button, tap)
             manager.updateAppWidget(id, views)
         }
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        for (id in ids) ChildWidgetConfigActivity.clearPinned(context, id)
     }
 
     override fun onAppWidgetOptionsChanged(

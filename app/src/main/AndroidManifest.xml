@@ -102,6 +102,11 @@
         </receiver>
 
         <activity
+            android:name=".widget.ChildWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_child_label" />
+
+        <activity
             android:name=".widget.ParentWidgetConfigActivity"
             android:exported="true"
             android:label="@string/widget_parent_label" />
