@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.domain.OrderedIdSet
 import com.kimsh5725.studyreward.guard.UsageMeter
 import java.util.UUID
 
@@ -317,11 +318,21 @@ object TimeRequests {
     @Synchronized
     private fun claimOnce(context: Context, key: String, id: String): Boolean {
         val p = prefs(context)
-        val seen = p.getStringSet(key, emptySet())?.toSet() ?: emptySet()
-        if (id in seen) return false
-        // Keep the sets bounded; ids are UUIDs, old ones never recur.
-        val kept = (seen + id).toList().takeLast(200).toSet()
-        p.edit().putStringSet(key, kept).commit()
+        val orderedKey = "${key}_ordered"
+        val raw = p.getString(orderedKey, null)
+        // One-time migration from the legacy unordered StringSet: sort
+        // once so the carried-over ids are deterministic.
+        val existing = if (raw != null) {
+            OrderedIdSet.parse(raw)
+        } else {
+            p.getStringSet(key, emptySet())?.toList()?.sorted() ?: emptyList()
+        }
+        val (next, added) = OrderedIdSet.add(existing, id)
+        if (!added) return false
+        // commit() (not apply) so MainActivity and LockActivity listeners
+        // cannot both claim the same bonus/reply. Permanent, no eviction
+        // (#11 P1-7): evicting an old id could re-pay an old bonus.
+        p.edit().putString(orderedKey, OrderedIdSet.encode(next)).commit()
         return true
     }
 
