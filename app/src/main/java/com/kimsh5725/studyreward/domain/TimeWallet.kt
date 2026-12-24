@@ -124,7 +124,9 @@ data class TimeWalletState(
                         settlementMigrated = true,
                     ),
                 )
-            } else if (existing.dayKey != dayKey) {
+            } else if (dayKey > existing.dayKey) {
+                // Monotonic refill (#13 P1-9): a clock rollback
+                // (dayKey < existing.dayKey) never re-grants base time.
                 val policySec = managed.baseMinutesOn(weekdayIndex) * 60
                 val grant = (policySec - existing.carryoverPenaltySec).coerceAtLeast(0)
                 val carry = (existing.carryoverPenaltySec - policySec).coerceAtLeast(0)

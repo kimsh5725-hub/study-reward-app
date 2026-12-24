@@ -303,9 +303,13 @@ class LockGuardService : AccessibilityService() {
         }
         // 06:00 reset boundary: flush the sub-minute remainder against
         // the previous reward day before today's pool is touched.
+        // Monotonic (#13 P1-9): only a forward day change triggers it;
+        // a clock rolled back keeps the later day key.
         val todayKey = RewardDayKey.of(nowMs)
         val meterDayKey = GuardState.meterDayKey(this)
-        if (meterDayKey != null && meterDayKey != todayKey) {
+        val effectiveDayKey =
+            if (meterDayKey != null && todayKey < meterDayKey) meterDayKey else todayKey
+        if (meterDayKey != null && todayKey > meterDayKey) {
             val pending = GuardState.meterRemainderSec(this)
             if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
                 UsageMeter.drawDelta(
@@ -358,7 +362,7 @@ class LockGuardService : AccessibilityService() {
             val wasLocked = GuardState.isLocked(this)
             val lockedNow = LockReconciler.reconcile(this, nowMs)
             if (lockedNow) {
-                GuardState.setMeterRemainderSec(this, 0, todayKey)
+                GuardState.setMeterRemainderSec(this, 0, effectiveDayKey)
                 if (!wasLocked) {
                     Toast.makeText(
                         this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
@@ -368,7 +372,7 @@ class LockGuardService : AccessibilityService() {
                 return
             }
         }
-        GuardState.setMeterRemainderSec(this, remainder, todayKey)
+        GuardState.setMeterRemainderSec(this, remainder, effectiveDayKey)
     }
 
     /**

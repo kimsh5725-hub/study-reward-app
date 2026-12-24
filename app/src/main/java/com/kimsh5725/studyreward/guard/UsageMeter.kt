@@ -46,20 +46,28 @@ object UsageMeter {
         val prefs = prefs(context)
         val family = FamilyAdminState.deserialize(prefs.getString(KEY_FAMILY_ADMIN, null))
         val ledger = RewardLedger.deserialize(prefs.getString(KEY_REWARD_LEDGER, null))
-        val dayKey = RewardDayKey.of(nowMs)
+        val requestedDayKey = RewardDayKey.of(nowMs)
         val result = DailySettlement.settleDay(
             family = family,
             wallet = TimeWalletState.deserialize(prefs.getString(KEY_TIME_WALLET, null)),
             ledger = ledger,
-            newDayKey = dayKey,
+            newDayKey = requestedDayKey,
             weekdayIndex = RewardDayKey.weekdayIndex(nowMs),
             nowMs = nowMs,
         )
+        // #13 P1-9: if the clock was rolled back, keep the wallet's
+        // future day key as the effective day so draws/usage are not
+        // labelled with a past day and no refill re-runs.
+        val effectiveDayKey = result.wallet.children
+            .map { it.dayKey }
+            .maxOrNull()
+            ?.takeIf { it > requestedDayKey }
+            ?: requestedDayKey
         val editor = prefs.edit()
             .putString(KEY_TIME_WALLET, result.wallet.serialize())
             .putString(KEY_REWARD_LEDGER, result.ledger.serialize())
         if (result.events.isEmpty()) editor.apply() else editor.commit()
-        return Snapshot(family, result.wallet, result.ledger, dayKey, result.events)
+        return Snapshot(family, result.wallet, result.ledger, effectiveDayKey, result.events)
     }
 
     /**

@@ -82,7 +82,11 @@ object DailySettlement {
         val events = mutableListOf<SettlementEvent>()
         for (managed in family.children) {
             val child = currentWallet.child(managed.id) ?: continue
-            if (child.dayKey == newDayKey) continue
+            // #13 P1-9: settlement only moves FORWARD. A device clock
+            // set back (newDayKey < child.dayKey) must not re-settle or
+            // re-grant base time; moving forward again later sees the
+            // same dayKey and is a no-op too.
+            if (newDayKey <= child.dayKey) continue
             val fromDayKey = child.dayKey
             val ledgerBalanceMin = currentLedger.balanceMinutes(managed.id)
                 .coerceAtLeast(0)
