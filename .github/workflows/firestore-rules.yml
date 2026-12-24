@@ -207,7 +207,9 @@ jobs:
               status, op = http_json("PATCH", f"{API}/{release_name}", token, patch_body)
               if status != 200:
                   fail(f"릴리즈 업데이트 실패 (HTTP {status})", json.dumps(op, ensure_ascii=False)[:2000])
-              op_name = op.get("name")
+              # PATCH 응답은 Release(즉시 반영) 또는 Operation(장기 작업) 중 하나다.
+              is_operation = ("done" in op) or ("/operations/" in str(op.get("name", "")))
+              op_name = op.get("name") if is_operation else None
               deadline = time.time() + 180
               while op_name and not op.get("done"):
                   if time.time() > deadline:
@@ -216,7 +218,7 @@ jobs:
                   st, op = http_json("GET", f"{API}/{op_name}", token)
                   if st != 200:
                       fail(f"작업 상태 조회 실패 (HTTP {st})", json.dumps(op, ensure_ascii=False)[:1000])
-              if op.get("error"):
+              if is_operation and op.get("error"):
                   fail("릴리즈 업데이트 작업 오류", json.dumps(op["error"], ensure_ascii=False)[:2000])
 
               # 4) 다시 읽어 활성 규칙이 저장소 firestore.rules 와 같은지 대조
