@@ -1812,7 +1812,7 @@ class MainActivity : Activity() {
                 ),
             )
         }
-        setContentView(screenWithBottom(layout, submit, sticky))
+        setContentView(screenWithBottom(layout, quizBottomBar(submit), sticky))
     }
 
     /**
@@ -4476,7 +4476,7 @@ class MainActivity : Activity() {
                 showQuestion()
             }
         }
-        setContentView(screenWithBottom(layout, next, sticky))
+        setContentView(screenWithBottom(layout, quizBottomBar(next), sticky))
     }
 
     /**
@@ -6275,6 +6275,54 @@ class MainActivity : Activity() {
         return root
     }
 
+    /**
+     * Quiz/challenge bottom bar: a fixed "정답 ↓" jump button beside
+     * the next/submit button. The 풀이노트 canvas consumes every
+     * drag on it (drawing), so once the note fills the scroll
+     * viewport there is no surface left to scroll with and the
+     * answer input below becomes unreachable (2026-12-24 user
+     * report). This button is outside the scroll area, so it is
+     * always tappable and scrolls straight to the answer area.
+     */
+    private fun quizBottomBar(next: View): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val jump = compactButton("정답 ↓", heightDp = 58) { }
+        jump.layoutParams = LinearLayout.LayoutParams(dp(92), dp(58))
+            .apply { rightMargin = dp(10) }
+        jump.contentDescription = "정답 입력으로 이동"
+        jump.setOnClickListener { view -> scrollContentToBottom(view) }
+        next.layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+        row.addView(jump)
+        row.addView(next)
+        return row
+    }
+
+    /** Scrolls the screen's ScrollView (found from [from]) to its end. */
+    private fun scrollContentToBottom(from: View) {
+        var root: View = from
+        while (root.parent is View) {
+            root = root.parent as View
+        }
+        fun findScroll(view: View): ScrollView? {
+            if (view is ScrollView) return view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    findScroll(view.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+        val scroll = findScroll(root) ?: return
+        scroll.post {
+            val content = scroll.getChildAt(0)
+            if (content != null) {
+                scroll.smoothScrollTo(0, content.height)
+            }
+        }
+    }
+
     private fun card(fill: Int = COLOR_CARD, stroke: Int? = null): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -6946,6 +6994,24 @@ class MainActivity : Activity() {
         }
         noteView.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
 
+        // Scroll rail beside the canvas: the canvas itself eats
+        // every drag (drawing), so without a non-drawing strip the
+        // page cannot be scrolled while the note fills the viewport
+        // (2026-12-24 user report). Dragging this strip scrolls.
+        val scrollRail = text("↕\n스\n크\n롤", 13f, COLOR_MUTED, bold = true, center = true)
+            .apply {
+                gravity = Gravity.CENTER
+                background = rounded(COLOR_MINT_BG, COLOR_BORDER, 16)
+                contentDescription = "이 영역을 위아래로 밀면 화면이 스크롤돼요"
+                layoutParams = LinearLayout.LayoutParams(dp(36), -1)
+                    .apply { leftMargin = dp(8) }
+            }
+        val noteRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        noteRow.addView(noteView)
+        noteRow.addView(scrollRail)
+
         val toolRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -6995,12 +7061,29 @@ class MainActivity : Activity() {
             expandButton.text = if (noteExpanded) "작게보기" else "크게보기"
             expandButton.isEnabled = !noteCollapsed
             expandButton.alpha = if (noteCollapsed) 0.35f else 1f
-            noteView.visibility = if (noteCollapsed) View.GONE else View.VISIBLE
+            noteRow.visibility = if (noteCollapsed) View.GONE else View.VISIBLE
             toolRow.visibility = if (noteCollapsed) View.GONE else View.VISIBLE
+            // 크게보기 height is capped by screen height: at a fixed
+            // 520dp the canvas alone was taller than the scroll
+            // viewport under the sticky prompt, so the tool row and
+            // answer input below could never be reached by dragging
+            // (2026-12-24 user report). The cap keeps part of what
+            // follows visible as a scroll surface on any screen.
+            val screenHeightDp = (resources.displayMetrics.heightPixels /
+                resources.displayMetrics.density).toInt()
+            val expandedDp = minOf(520, maxOf(300, screenHeightDp * 42 / 100))
+            val noteHeightDp = if (noteExpanded) expandedDp else 220
             noteView.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(if (noteExpanded) 520 else 220),
-            ).apply { bottomMargin = dp(8) }
+                0,
+                dp(noteHeightDp),
+                1f,
+            )
+            scrollRail.layoutParams = LinearLayout.LayoutParams(
+                dp(36),
+                dp(noteHeightDp),
+            ).apply { leftMargin = dp(8) }
+            noteRow.layoutParams = LinearLayout.LayoutParams(-1, -2)
+                .apply { bottomMargin = dp(8) }
         }
         collapseButton = compactButton("접어두기", heightDp = 40) {
             noteCollapsed = !noteCollapsed; renderNote()
@@ -7016,7 +7099,7 @@ class MainActivity : Activity() {
         head.addView(collapseButton)
         head.addView(expandButton)
         section.addView(head.withBottomMargin(8))
-        section.addView(noteView)
+        section.addView(noteRow)
         section.addView(toolRow.withBottomMargin(12))
         renderNote()
         return section
@@ -7255,6 +7338,27 @@ private class SolutionNoteView(
         }
     }
 
+    // Two-finger scroll (2026-12-24): one finger draws, two fingers
+    // scroll the page, so the canvas can never trap the user even
+    // when it fills the viewport. [multiTouchY] is the last
+    // centroid Y while a multi-touch gesture is active.
+    private var multiTouchY: Float? = null
+
+    private fun centroidY(event: MotionEvent): Float {
+        var sum = 0f
+        for (i in 0 until event.pointerCount) sum += event.getY(i)
+        return sum / event.pointerCount
+    }
+
+    private fun ancestorScrollView(): ScrollView? {
+        var view = parent
+        while (view is View) {
+            if (view is ScrollView) return view
+            view = view.parent
+        }
+        return null
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (readOnly || width == 0 || height == 0) return false
         val point = ((event.x / width) * 1000).toInt().coerceIn(0, 1000) to
@@ -7263,11 +7367,45 @@ private class SolutionNoteView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                multiTouchY = null
                 if (eraserMode) eraseAt(event.x, event.y, point)
                 else strokes.add(mutableListOf(point))
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Second finger: this is a scroll, not a stroke.
+                // Drop the partial stroke the first finger started.
+                if (!eraserMode && strokes.isNotEmpty()) {
+                    strokes.removeAt(strokes.lastIndex)
+                }
+                eraserPoint = null
+                multiTouchY = centroidY(event)
+                onChange(SolutionNote.encode(strokes))
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // Re-baseline on the remaining finger(s) so lifting
+                // one finger does not make the page jump; drawing
+                // does not resume until every finger is up.
+                if (multiTouchY != null) {
+                    val remaining = (0 until event.pointerCount)
+                        .filter { it != event.actionIndex }
+                    multiTouchY = if (remaining.isEmpty()) {
+                        null
+                    } else {
+                        remaining.sumOf { event.getY(it).toDouble() }
+                            .toFloat() / remaining.size
+                    }
+                }
+            }
             MotionEvent.ACTION_MOVE -> {
-                if (eraserMode) {
+                val lastY = multiTouchY
+                if (lastY != null) {
+                    val currentY = centroidY(event)
+                    ancestorScrollView()?.scrollBy(
+                        0,
+                        (lastY - currentY).toInt(),
+                    )
+                    multiTouchY = currentY
+                } else if (eraserMode) {
                     eraseAt(event.x, event.y, point)
                 } else {
                     val current = strokes.lastOrNull() ?: return true
@@ -7283,6 +7421,7 @@ private class SolutionNoteView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 eraserPoint = null
+                multiTouchY = null
                 onChange(SolutionNote.encode(strokes))
             }
             else -> return false
