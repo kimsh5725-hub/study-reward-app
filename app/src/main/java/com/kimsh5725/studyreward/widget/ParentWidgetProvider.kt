@@ -14,10 +14,12 @@ import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.domain.Heartbeat
 import com.kimsh5725.studyreward.domain.HeartbeatConfig
 import com.kimsh5725.studyreward.domain.ParentHomeModel
+import com.kimsh5725.studyreward.domain.StudyHistory
 import com.kimsh5725.studyreward.domain.TimePools
 import com.kimsh5725.studyreward.domain.WidgetSnapshot
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.UsageMeter
+import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.domain.SyncPlan
 import java.text.SimpleDateFormat
@@ -56,12 +58,19 @@ class ParentWidgetProvider : AppWidgetProvider() {
             GuardState.events(context),
             System.currentTimeMillis() - 24 * 60 * 60 * 1000L,
         )
+        val pendingHistory = StudyHistory.deserialize(
+            context.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString("study_history_v1", null),
+        )
+        val pendingDeviceId = FamilyAuth.pairedDeviceId(context)
+            ?: GuardState.activeDeviceId(context) ?: "widget"
         val pendingSync = SyncPlan.pendingCount(
             ledger = snap.ledger,
             wallet = snap.wallet,
             lockEvents = GuardState.events(context),
             syncedIds = FirebaseSync.syncedIds(context),
-            deviceId = GuardState.activeDeviceId(context) ?: "widget",
+            deviceId = pendingDeviceId,
+            history = pendingHistory,
         )
         val heartbeatDotColor = when (status.name) {
             "NORMAL" -> 0xFF34D399.toInt()

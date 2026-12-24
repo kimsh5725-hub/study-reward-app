@@ -30,6 +30,8 @@ object GuardState {
     private const val KEY_LAST_CLICK_AT = "last_click_at"
     private const val KEY_ESCAPES = "recent_escapes"
     private const val KEY_LOG = "lock_log"
+    private const val KEY_LOG_PRUNED_SEQ = "lock_log_pruned_seq"
+    private const val KEY_LOG_PRUNED_HASH = "lock_log_pruned_hash"
     private const val KEY_HEARTBEAT_AT = "heartbeat_at"
     private const val KEY_ACTIVE_CHILD = "active_child_id"
     private const val KEY_ACTIVE_DEVICE = "active_device_id"
@@ -240,6 +242,17 @@ object GuardState {
         (prefs(context).getString(KEY_LOG, "") ?: "")
             .lines().filter { it.isNotBlank() }.mapNotNull { LockEvent.parse(it) }
 
+    /**
+     * Last hash-chain event dropped by the 500-event queue trim (#17
+     * P2-17): (0, "") until the first trim. Keeping it lets callers
+     * verify the kept chain still continues from the pruned head.
+     */
+    fun logPrunedUpTo(context: Context): Pair<Long, String> {
+        val p = prefs(context)
+        return p.getLong(KEY_LOG_PRUNED_SEQ, 0L) to
+            (p.getString(KEY_LOG_PRUNED_HASH, "") ?: "")
+    }
+
     fun appendEvent(
         context: Context,
         type: LockEventType,
@@ -250,10 +263,21 @@ object GuardState {
     ): LockEvent {
         val current = events(context)
         val event = LockLogChain.next(current.lastOrNull(), atMs, type, pkg, trigger, recoverMs)
-        val kept = (current + event).takeLast(MAX_QUEUED_EVENTS)
-        prefs(context).edit()
+        val all = current + event
+        val kept = if (all.size > MAX_QUEUED_EVENTS) {
+            all.takeLast(MAX_QUEUED_EVENTS)
+        } else {
+            all
+        }
+        val editor = prefs(context).edit()
             .putString(KEY_LOG, kept.joinToString("\n") { it.serialize() })
-            .apply()
+        if (kept.size < all.size) {
+            // The last pruned event is the one just before the kept head.
+            val lastPruned = all[all.size - kept.size - 1]
+            editor.putLong(KEY_LOG_PRUNED_SEQ, lastPruned.seq)
+            editor.putString(KEY_LOG_PRUNED_HASH, lastPruned.hash)
+        }
+        editor.apply()
         return event
     }
 }

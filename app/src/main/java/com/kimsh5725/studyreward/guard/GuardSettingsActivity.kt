@@ -142,7 +142,10 @@ class GuardSettingsActivity : Activity() {
             else ->
                 layout.addView(body("워치독 정상 동작 중 (마지막 heartbeat ${formatTime(heartbeatAt)})"))
         }
-        if (events.isNotEmpty() && !LockLogChain.verify(events)) {
+        val (prunedSeq, prunedHash) = GuardState.logPrunedUpTo(this)
+        if (events.isNotEmpty() &&
+            !LockLogChain.verifyWithAnchor(events, prunedSeq, prunedHash)
+        ) {
             layout.addView(body(" 로그 무결성 검증 실패: 기록이 수정·삭제됐을 수 있어요."))
         }
         if (events.isEmpty()) {

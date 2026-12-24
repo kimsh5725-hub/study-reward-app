@@ -83,6 +83,24 @@ object LockLogChain {
         events.isEmpty() || verifyFrom(events, events.first().seq, events.first().prevHash)
 
     /**
+     * Verify a queue whose tail was trimmed at 500 events (#17 P2-17).
+     * [prunedUpToSeq]/[prunedUpToHash] are the last event dropped from
+     * the head (0/"" when nothing was dropped), so the kept list must
+     * continue exactly after it. Removing the first kept event after a
+     * trim now fails the check (the old head-anchored check could not
+     * detect that).
+     */
+    fun verifyWithAnchor(
+        events: List<LockEvent>,
+        prunedUpToSeq: Long,
+        prunedUpToHash: String,
+    ): Boolean {
+        if (events.isEmpty()) return true
+        if (events.first().seq != prunedUpToSeq + 1) return false
+        return verifyFrom(events, prunedUpToSeq + 1, prunedUpToHash)
+    }
+
+    /**
      * Verify a queue whose head was trimmed after upload: the first kept
      * event anchors at ([startSeq], [startPrevHash]) instead of seq 1, so
      * a legitimately trimmed queue does not read as tampering, while edits
