@@ -33,7 +33,6 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
-import com.kimsh5725.studyreward.domain.ParentPin
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.update.AppUpdater
@@ -482,27 +481,32 @@ class LockActivity : Activity() {
                 }
                 renderDots()
                 if (pin.length == 6) {
-                    val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
-                    if (ParentPin.isValidFormat(pin) && ParentPin.hash(pin, salt) == saved) {
-                        dialog.dismiss()
-                        if (!preview) {
-                            // Parent unlock is an explicit override: keep
-                            // the lock off for a short grace window while
-                            // the derived lock would still say 0 minutes.
-                            GuardState.setParentUnlockUntil(
-                                this,
-                                System.currentTimeMillis() + LockRule.PARENT_UNLOCK_GRACE_MS,
+                    // Shared ParentUnlockPolicy throttle (#10 P1-6): the
+                    // lock screen used to allow unlimited PIN attempts.
+                    val outcome = ParentPinGate.verify(this, pin)
+                    when (outcome.result) {
+                        com.kimsh5725.studyreward.domain.ParentUnlockPolicy.Result.UNLOCKED -> {
+                            dialog.dismiss()
+                            if (!preview) {
+                                // Parent unlock is an explicit override: keep
+                                // the lock off for a short grace window while
+                                // the derived lock would still say 0 minutes.
+                                GuardState.setParentUnlockUntil(
+                                    this,
+                                    System.currentTimeMillis() + LockRule.PARENT_UNLOCK_GRACE_MS,
+                                )
+                                LockReconciler.reconcile(this)
+                            }
+                            startActivity(
+                                Intent(this, MainActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
                             )
-                            LockReconciler.reconcile(this)
+                            finish()
                         }
-                        startActivity(
-                            Intent(this, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                        )
-                        finish()
-                    } else {
-                        Toast.makeText(this, "PIN이 맞지 않아요.", Toast.LENGTH_LONG).show()
-                        pin = ""; renderDots()
+                        else -> {
+                            Toast.makeText(this, outcome.message, Toast.LENGTH_LONG).show()
+                            pin = ""; renderDots()
+                        }
                     }
                 }
             }

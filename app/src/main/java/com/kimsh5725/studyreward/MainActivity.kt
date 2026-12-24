@@ -48,6 +48,7 @@ import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
 import com.kimsh5725.studyreward.guard.LockReconciler
+import com.kimsh5725.studyreward.guard.ParentPinGate
 import com.kimsh5725.studyreward.guard.RemainingTimeNotification
 import com.kimsh5725.studyreward.guard.StudyDeviceAdminReceiver
 import com.kimsh5725.studyreward.guard.UsageMeter
@@ -1142,8 +1143,8 @@ class MainActivity : Activity() {
 
     private fun parentGate(onSuccess: () -> Unit) {
         val prefs = prefs(); val saved = prefs.getString(KEY_PIN_HASH, null)
-        val lockedUntil = prefs.getLong(KEY_PIN_LOCKED_UNTIL, 0)
-        if (System.currentTimeMillis() < lockedUntil) {
+        val delay = ParentPinGate.delayRemainingMs(this)
+        if (delay > 0L) {
             Toast.makeText(this, "잠시 뒤 다시 시도해 주세요.", Toast.LENGTH_LONG).show(); return
         }
         showPinPad(if (saved == null) "부모 PIN 설정" else "부모님 확인이 필요해요") { pin ->
@@ -1151,17 +1152,15 @@ class MainActivity : Activity() {
                 val salt = System.currentTimeMillis().toString()
                 prefs.edit().putString(KEY_PIN_SALT, salt)
                     .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
+                ParentPinGate.resetFailures(this)
                 onSuccess(); true
             } else {
-                val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
-                if (ParentPin.hash(pin, salt) == saved) {
-                    prefs.edit().putInt(KEY_PIN_FAILS, 0).apply(); onSuccess(); true
+                // Same policy + storage as LockActivity's PIN pad (#10 P1-6).
+                val outcome = ParentPinGate.verify(this, pin)
+                if (outcome.result == com.kimsh5725.studyreward.domain.ParentUnlockPolicy.Result.UNLOCKED) {
+                    onSuccess(); true
                 } else {
-                    val fails = prefs.getInt(KEY_PIN_FAILS, 0) + 1
-                    val e = prefs.edit().putInt(KEY_PIN_FAILS, fails)
-                    if (fails >= 5) e.putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + 30_000)
-                    e.apply()
-                    Toast.makeText(this, "PIN이 맞지 않아요 ($fails/5)", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, outcome.message, Toast.LENGTH_LONG).show()
                     false
                 }
             }
@@ -4006,8 +4005,8 @@ class MainActivity : Activity() {
         showPinPad("새 부모 PIN") { pin ->
             val salt = System.currentTimeMillis().toString()
             prefs().edit().putString(KEY_PIN_SALT, salt)
-                .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt))
-                .putInt(KEY_PIN_FAILS, 0).apply()
+                .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
+            ParentPinGate.resetFailures(this)
             Toast.makeText(this, "PIN을 바꿨어요.", Toast.LENGTH_SHORT).show()
             true
         }
@@ -7807,8 +7806,6 @@ class MainActivity : Activity() {
         private const val ROLE_CHILD = "child"
         private const val KEY_PIN_HASH = "parent_pin_hash"
         private const val KEY_PIN_SALT = "parent_pin_salt"
-        private const val KEY_PIN_FAILS = "parent_pin_fails"
-        private const val KEY_PIN_LOCKED_UNTIL = "parent_pin_locked_until"
         private const val PREFS = "parent_settings"
         private const val KEY_MODE = "reward_mode"
         private const val KEY_MINUTES_PER_POINT = "minutes_per_point"
