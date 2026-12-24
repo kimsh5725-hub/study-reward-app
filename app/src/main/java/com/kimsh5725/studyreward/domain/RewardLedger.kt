@@ -134,6 +134,21 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             it.childId == childId && it.dayKey == dayKey && it.kind == RewardEntryKind.SPEND
         }.sumOf { it.creditedMinutes }
 
+    /**
+     * Merge entries downloaded from Firestore (v0.10.31 sync P0):
+     * append-only union by sessionId, existing local record wins.
+     * Returns the merged ledger and how many entries were new, so
+     * the caller can refresh the screen only when something landed.
+     */
+    fun mergedWith(remote: List<RewardEntry>): Pair<RewardLedger, Int> {
+        val known = entries.map { it.sessionId }.toSet()
+        val fresh = remote.filter { it.sessionId !in known }
+            .distinctBy { it.sessionId }
+        if (fresh.isEmpty()) return this to 0
+        return copy(entries = (entries + fresh)
+            .sortedBy { it.createdAtMs }) to fresh.size
+    }
+
     fun recent(limit: Int = RewardLedgerConfig().recentLimit): List<RewardEntry> =
         entries.sortedByDescending { it.createdAtMs }.take(limit.coerceAtLeast(0))
 

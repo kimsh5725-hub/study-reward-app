@@ -154,6 +154,10 @@ class MainActivity : Activity() {
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     private var lastPendingRequestIds: Set<String> = emptySet()
+    /** Remote child-device heartbeats by device id (v0.10.31). */
+    private var remoteHeartbeats: Map<String, Long> = emptyMap()
+    private var autoSyncInFlight = false
+    private var lastAutoSyncMs = 0L
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
@@ -365,6 +369,15 @@ class MainActivity : Activity() {
         // Silent update check on launch; only speaks up when a newer
         // GitHub Release exists (docs/RELEASE.md).
         checkForUpdate(manual = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Sync P0 (v0.10.31): returning to the app is a sync point —
+        // child heartbeat goes out immediately instead of waiting
+        // for the 120-minute interval, pending records upload, and
+        // the remote ledger merges in.
+        autoSyncNow("resume")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1781,6 +1794,8 @@ class MainActivity : Activity() {
                     if (outcome is RewardLedger.CreditResult.Credited) {
                         saveRewardLedger(outcome.ledger)
                         WidgetUpdater.refreshAll(this)
+                        lastAutoSyncMs = 0L
+                        autoSyncNow("challenge")
                     }
                 }
             }
@@ -2394,6 +2409,7 @@ class MainActivity : Activity() {
         navTab = "home"
         RemainingTimeNotification.cancel(this)
         ensureParentRequestListener()
+        autoSyncNow("parent-home")
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
         val layout = screenLayout()
@@ -2560,11 +2576,22 @@ class MainActivity : Activity() {
         // never a fake green.
         val thisDeviceLinked = FamilyAuth.pairedDeviceId(this)
             ?.let { pairedId -> linked.any { it.id == pairedId } } == true
-        val badgeHeartbeat = if (thisDeviceLinked) {
-            val last = GuardState.lastHeartbeatAt(this)
+        // Remote heartbeat from the child's device document wins;
+        // the local reading only covers this same device. Before
+        // v0.10.31 a separate parent phone always showed 확인 필요
+        // because no heartbeat ever left the child device.
+        val remoteLast = linked.mapNotNull { remoteHeartbeats[it.id] }
+            .maxOrNull()
+        val localLast = if (thisDeviceLinked) {
+            GuardState.lastHeartbeatAt(this).takeIf { it > 0 }
+        } else {
+            null
+        }
+        val badgeLast = listOfNotNull(remoteLast, localLast).maxOrNull()
+        val badgeHeartbeat = if (badgeLast != null) {
             Heartbeat.status(
                 HeartbeatConfig(GuardState.heartbeatIntervalMinutes(this)),
-                if (last > 0) last else null,
+                badgeLast,
                 System.currentTimeMillis(),
             )
         } else {
@@ -2576,7 +2603,7 @@ class MainActivity : Activity() {
         }
         titleRow.addView(
             childTitleText(
-                "${managed.name} · ${managed.gradeLabel} · ${colorLabel(managed.colorName)}",
+                "${managed.name} · ${managed.gradeLabel} · 난이도 ${managed.level}단계",
                 managed.colorName, 20f,
             ).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
         )
@@ -2815,6 +2842,68 @@ class MainActivity : Activity() {
         return "$label · 이 기기 기준 마지막 확인 $lastText · 주기 ${interval}분$appliedNote"
     }
 
+    /**
+     * Automatic two-way sync (v0.10.31 P0). Before this, uploads ran
+     * only from the developer-settings manual button and the ledger
+     * never downloaded, so parent and child balances silently
+     * diverged. Throttled to once per 15s per process; study /
+     * pairing / bonus callers reset the throttle for immediacy.
+     * Failures are recorded by [FirebaseSync] for diagnosis and
+     * never block the screen.
+     */
+    private fun autoSyncNow(reason: String) {
+        val now = System.currentTimeMillis()
+        if (autoSyncInFlight || now - lastAutoSyncMs < 15_000L) return
+        if (!FirebaseSync.isConfigured(this)) return
+        val fid = FirebaseSync.familyId(this) ?: return
+        autoSyncInFlight = true
+        lastAutoSyncMs = now
+        val pairedId = FamilyAuth.pairedDeviceId(this)
+        if (pairedId != null) {
+            FirebaseSync.sendHeartbeat(
+                this, pairedId, reason,
+                GuardState.heartbeatIntervalMinutes(this),
+            )
+            GuardState.heartbeat(this, now)
+        }
+        val snap = UsageMeter.snapshot(this)
+        val docs = SyncPlan.pendingDocuments(
+            familyId = fid,
+            ledger = snap.ledger,
+            wallet = snap.wallet,
+            lockEvents = GuardState.events(this),
+            deviceId = pairedId
+                ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
+            syncedIds = FirebaseSync.syncedIds(this),
+            history = loadStudyHistory(),
+        )
+        FirebaseSync.uploadPending(this, docs) {
+            FirebaseSync.fetchLedgerEntries(this) { remote ->
+                if (remote.isNotEmpty()) {
+                    val (merged, fresh) =
+                        loadRewardLedger().mergedWith(remote)
+                    if (fresh > 0) {
+                        saveRewardLedger(merged)
+                        WidgetUpdater.refreshAll(this)
+                        when (screen) {
+                            Screen.PARENT_HOME -> showParentHome()
+                            Screen.CHILD_HOME -> showChildHome()
+                            else -> Unit
+                        }
+                    }
+                }
+                FirebaseSync.fetchDeviceHeartbeats(this) { beats ->
+                    val changed = beats != remoteHeartbeats
+                    remoteHeartbeats = beats
+                    autoSyncInFlight = false
+                    if (changed && screen == Screen.PARENT_HOME) {
+                        showParentHome()
+                    }
+                }
+            }
+        }
+    }
+
     private fun pendingSyncCount(snap: UsageMeter.Snapshot): Int {
         val syncDeviceId = FamilyAuth.pairedDeviceId(this)
             ?: GuardState.activeDeviceId(this) ?: activeDeviceId
@@ -2905,7 +2994,29 @@ class MainActivity : Activity() {
         root.addView(stepperRow)
         lateinit var dialog: AlertDialog
         root.addView(primaryButton("보너스 지급하기") {
-            UsageMeter.grantBonus(this, childId, minutes)
+            if (request == null) {
+                // Direct grant (v0.10.31): record as a ledger CREDIT
+                // so it uploads and the child device merges it into
+                // its balance. The old wallet-only grant never left
+                // the parent phone.
+                val outcome = loadRewardLedger().credit(
+                    sessionId = "bonus-" + java.util.UUID.randomUUID(),
+                    childId = childId,
+                    computedMinutes = minutes,
+                    score = 0, totalQuestions = 0,
+                    firstCorrect = 0, retryCorrect = 0,
+                    practice = false,
+                    createdAtMs = System.currentTimeMillis(),
+                    dayKey = todayKey(),
+                )
+                if (outcome is RewardLedger.CreditResult.Credited) {
+                    saveRewardLedger(outcome.ledger)
+                }
+                lastAutoSyncMs = 0L
+                autoSyncNow("bonus")
+            } else {
+                UsageMeter.grantBonus(this, childId, minutes)
+            }
             WidgetUpdater.refreshAll(this)
             dialog.dismiss()
             if (request != null) {
@@ -3265,7 +3376,7 @@ class MainActivity : Activity() {
         for (child in state.children) {
             settingsRow(
                 childrenCard, child.name,
-                value = "${child.gradeLabel} · 난이도 ${child.level} · ${colorLabel(child.colorName)}",
+                value = "${child.gradeLabel} · 난이도 ${child.level}단계",
                 colorName = child.colorName,
             ) {
                 AlertDialog.Builder(this)
@@ -3458,6 +3569,21 @@ class MainActivity : Activity() {
                     }
         }
         syncCard.addView(text(syncStatus, 15f, COLOR_MUTED).withBottomMargin(8))
+        FirebaseSync.lastError(this)?.let { error ->
+            val at = FirebaseSync.lastErrorMs(this)
+            val atText = if (at > 0) {
+                SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
+                    .format(Date(at)) + " · "
+            } else {
+                ""
+            }
+            syncCard.addView(
+                text(
+                    "⚠️ 마지막 동기화 실패: $atText$error",
+                    14f, COLOR_DANGER,
+                ).withBottomMargin(8),
+            )
+        }
         syncCard.addView(secondaryButton("지금 동기화") {
             val fid = FirebaseSync.familyId(this)
             if (!FirebaseSync.isConfigured(this)) {
@@ -3697,6 +3823,10 @@ class MainActivity : Activity() {
             activeDeviceId = deviceId
             GuardState.setActiveProfile(this, adopted, deviceId)
         }
+        // Pairing just completed: heartbeat + first upload now, so
+        // the parent phone leaves 확인 필요 immediately (v0.10.31).
+        lastAutoSyncMs = 0L
+        autoSyncNow("pairing")
     }
 
     /** Child device: mint a pairing code and poll for parent approval.
@@ -4645,6 +4775,10 @@ class MainActivity : Activity() {
             if (outcome is RewardLedger.CreditResult.Credited) {
                 saveRewardLedger(outcome.ledger)
                 WidgetUpdater.refreshAll(this)
+                // Study credit must reach the parent phone without
+                // a manual sync button (v0.10.31 P0).
+                lastAutoSyncMs = 0L
+                autoSyncNow("study")
             }
             outcome.entry
         }
@@ -6968,12 +7102,23 @@ class MainActivity : Activity() {
             }
             .sumOf { it.creditedMinutes }
         val challengeMin = minOf(challengeCreditedMin, ledgerBalanceMin)
-        val quizMin = ledgerBalanceMin - challengeMin
+        // Direct parent grants ride the ledger as bonus-* CREDIT
+        // since v0.10.31 so they sync to the child device.
+        val parentBonusMin = minOf(
+            ledger.entries.filter {
+                it.childId == childId &&
+                    it.kind == RewardEntryKind.CREDIT &&
+                    it.sessionId.startsWith("bonus-")
+            }.sumOf { it.creditedMinutes },
+            (ledgerBalanceMin - challengeMin).coerceAtLeast(0),
+        )
+        val quizMin = ledgerBalanceMin - challengeMin - parentBonusMin
         val otherSec = (walletChild?.childWideBonusSec ?: 0)
             .coerceAtLeast(0) +
             (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
         return "문제풀이 ${quizMin}분 · 도전문제 ${challengeMin}분 · " +
-            "랜덤·부모 지급 ${TimePools.format(otherSec)}"
+            "부모 지급 ${parentBonusMin}분 · " +
+            "랜덤 ${TimePools.format(otherSec)}"
     }
 
     /**

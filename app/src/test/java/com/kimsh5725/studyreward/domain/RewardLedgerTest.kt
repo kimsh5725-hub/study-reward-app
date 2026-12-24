@@ -116,4 +116,28 @@ class RewardLedgerTest {
         cal.set(2026, 11, 23, 12, 0, 0)
         assertEquals(2, RewardDayKey.weekdayIndex(cal.timeInMillis, timeZone = tz))
     }
+
+    @Test
+    fun mergedWithAppendsOnlyNewRemoteEntries() {
+        val local = RewardLedger().credit(
+            "quiz-1", "child-1", 30, 100, 10, 10, 0,
+            practice = false, createdAtMs = 1000, dayKey = "2026-12-24",
+        ).ledger
+        val remote = listOf(
+            local.entries.single(),
+            RewardEntry(
+                sessionId = "bonus-1", childId = "child-1",
+                creditedMinutes = 5, computedMinutes = 5, score = 0,
+                totalQuestions = 0, firstCorrect = 0, retryCorrect = 0,
+                practice = false, createdAtMs = 2000,
+                dayKey = "2026-12-24",
+            ),
+        )
+        val (merged, fresh) = local.mergedWith(remote)
+        assertEquals(1, fresh)
+        assertEquals(35, merged.balanceMinutes("child-1"))
+        val (again, freshAgain) = merged.mergedWith(remote)
+        assertEquals(0, freshAgain)
+        assertEquals(merged, again)
+    }
 }

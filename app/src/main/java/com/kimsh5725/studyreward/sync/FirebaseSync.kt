@@ -5,6 +5,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.kimsh5725.studyreward.domain.RewardEntry
+import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.domain.SyncDocument
 
 /**
@@ -36,6 +39,8 @@ object FirebaseSync {
     private const val KEY_FAMILY_ID = "family_id"
     private const val KEY_SYNCED_IDS = "synced_ids"
     private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+    private const val KEY_LAST_ERROR = "last_sync_error"
+    private const val KEY_LAST_ERROR_MS = "last_sync_error_ms"
 
     data class UploadResult(
         val uploaded: Int,
@@ -103,6 +108,170 @@ object FirebaseSync {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * Last write failure, kept for diagnosis (v0.10.31): the parent
+     * home heartbeat badge alone cannot tell PERMISSION_DENIED from
+     * a network failure or a write that never ran, so the failing
+     * operation + Firestore error code stay on the device and show
+     * in 개발자 설정. Cleared by the next successful write.
+     */
+    fun lastError(context: Context): String? =
+        prefs(context).getString(KEY_LAST_ERROR, null)?.takeIf { it.isNotBlank() }
+
+    fun lastErrorMs(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_ERROR_MS, 0L)
+
+    private fun recordError(context: Context, op: String, e: Exception) {
+        val code = (e as? FirebaseFirestoreException)?.code?.name
+            ?: e.javaClass.simpleName
+        prefs(context).edit()
+            .putString(KEY_LAST_ERROR, "$op 실패 · $code")
+            .putLong(KEY_LAST_ERROR_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun clearError(context: Context) {
+        prefs(context).edit().remove(KEY_LAST_ERROR)
+            .remove(KEY_LAST_ERROR_MS).apply()
+    }
+
+    /**
+     * Child device heartbeat (v0.10.31): written onto the bound
+     * device document the parent already reads, immediately on
+     * pairing completion and on every app resume — never only on
+     * the 120-minute interval, which left a freshly paired tablet
+     * showing 확인 필요 on the parent phone. Rules allow the bound
+     * device to touch only these heartbeat fields (plus the
+     * installed-app list).
+     */
+    fun sendHeartbeat(
+        context: Context,
+        deviceId: String,
+        reason: String,
+        intervalMinutes: Int,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null || deviceId.isBlank()) {
+            onDone(false)
+            return
+        }
+        ensureAnonymousAuth(context) { uid ->
+            if (uid == null) {
+                prefs(context).edit()
+                    .putString(KEY_LAST_ERROR, "하트비트 실패 · 인증 실패")
+                    .putLong(KEY_LAST_ERROR_MS, System.currentTimeMillis())
+                    .apply()
+                onDone(false)
+                return@ensureAnonymousAuth
+            }
+            FirebaseFirestore.getInstance()
+                .collection("families").document(fid)
+                .collection("devices").document(deviceId)
+                .update(
+                    mapOf<String, Any>(
+                        "lastHeartbeatAtMs" to System.currentTimeMillis(),
+                        "lastHeartbeatAt" to FieldValue.serverTimestamp(),
+                        "heartbeatReason" to reason.take(24),
+                        "heartbeatIntervalMinutes" to intervalMinutes.toLong(),
+                    ),
+                )
+                .addOnSuccessListener { clearError(context); onDone(true) }
+                .addOnFailureListener { e ->
+                    recordError(context, "하트비트", e)
+                    onDone(false)
+                }
+        }
+    }
+
+    /** Parent side: last heartbeat per device id (empty on failure). */
+    fun fetchDeviceHeartbeats(
+        context: Context,
+        onDone: (Map<String, Long>) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) {
+            onDone(emptyMap())
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("devices").get()
+            .addOnSuccessListener { snap ->
+                onDone(
+                    snap.documents.mapNotNull { doc ->
+                        val at = (doc.data?.get("lastHeartbeatAtMs")
+                            as? Number)?.toLong() ?: return@mapNotNull null
+                        if (at > 0) doc.id to at else null
+                    }.toMap(),
+                )
+            }
+            .addOnFailureListener { e ->
+                recordError(context, "하트비트 조회", e)
+                onDone(emptyMap())
+            }
+    }
+
+    /**
+     * Download the family reward ledger (v0.10.31). Until now the
+     * ledger only ever uploaded (and only from a manual button), so
+     * a child's study credit never appeared on the parent phone and
+     * a parent bonus never reached the tablet. Callers merge by
+     * sessionId ([com.kimsh5725.studyreward.domain.RewardLedger.mergedWith]).
+     */
+    fun fetchLedgerEntries(
+        context: Context,
+        onDone: (List<RewardEntry>) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) {
+            onDone(emptyList())
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("ledger").limit(500).get()
+            .addOnSuccessListener { snap ->
+                onDone(snap.documents.mapNotNull { doc ->
+                    parseLedgerEntry(doc.id, doc.data ?: emptyMap())
+                })
+            }
+            .addOnFailureListener { e ->
+                recordError(context, "원장 조회", e)
+                onDone(emptyList())
+            }
+    }
+
+    private fun parseLedgerEntry(
+        id: String,
+        data: Map<String, Any?>,
+    ): RewardEntry? = try {
+        fun num(key: String): Long =
+            (data[key] as? Number)?.toLong() ?: 0L
+        RewardEntry(
+            sessionId = id,
+            childId = data["childId"] as? String ?: return null,
+            creditedMinutes = num("creditedMinutes").toInt(),
+            computedMinutes = num("computedMinutes").toInt()
+                .coerceAtLeast(num("creditedMinutes").toInt()),
+            score = num("score").toInt().coerceIn(0, 100),
+            totalQuestions = num("totalQuestions").toInt()
+                .coerceAtLeast(0),
+            firstCorrect = num("firstCorrect").toInt().coerceAtLeast(0),
+            retryCorrect = num("retryCorrect").toInt().coerceAtLeast(0),
+            practice = data["practice"] as? Boolean ?: false,
+            createdAtMs = num("createdAtMs"),
+            dayKey = data["dayKey"] as? String ?: return null,
+            kind = when (data["kind"] as? String) {
+                "spend" -> RewardEntryKind.SPEND
+                "penalty" -> RewardEntryKind.PENALTY
+                else -> RewardEntryKind.CREDIT
+            },
+        )
+    } catch (e: Exception) {
+        null
+    }
 
     /**
      * Upload [docs] one by one. [onDone] runs on the main thread
@@ -183,6 +352,7 @@ object FirebaseSync {
                 true
             }
         }.addOnSuccessListener { created ->
+            clearError(context)
             markSynced(context, doc.id)
             uploadNext(
                 context, docs, index + 1, uid,
@@ -190,8 +360,9 @@ object FirebaseSync {
                 alreadyPresent + if (created) 0 else 1,
                 failed, onDone,
             )
-        }.addOnFailureListener {
-            // Keep going: one parent-only CREDIT must not starve the
+        }.addOnFailureListener { e ->
+            recordError(context, "기록 업로드(${doc.id.substringBefore(':')})", e)
+            // Keep going: one rejected document must not starve the
             // SPEND/usage/lock documents behind it. The failed id is
             // not marked synced, so the next run retries it.
             uploadNext(
