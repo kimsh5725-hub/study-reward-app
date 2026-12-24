@@ -81,6 +81,16 @@ object FamilyAuth {
         val childIds: List<String> = emptyList(),
         val deviceId: String? = null,
         val profiles: List<PairedProfile> = emptyList(),
+        /**
+         * How the pairingRequests document was read (v0.10.37 review
+         * MEDIUM 3): the child waiting screen keeps waiting on PENDING
+         * and reports any other non-approved state instead of dropping
+         * it silently. Null when the answer did not come from a doc read
+         * (e.g. minting a request).
+         */
+        val state: PairingRequestDoc.State? = null,
+        /** True when the read/listen failed (network, permission). */
+        val error: Boolean = false,
     )
 
     private fun prefs(context: Context) =
@@ -132,6 +142,15 @@ object FamilyAuth {
     fun pendingPairingCode(context: Context): String? =
         prefs(context).getString(KEY_PAIRING_CODE, null)
             ?.takeIf { PairingCode.isValid(it) }
+
+    /**
+     * Drops the stored pending code once it expired or no longer exists
+     * on the server (v0.10.37 MEDIUM 3), so the waiting screen asks for
+     * a fresh code instead of watching a dead one.
+     */
+    fun clearPendingPairingCode(context: Context) {
+        prefs(context).edit().remove(KEY_PAIRING_CODE).apply()
+    }
 
     /** Co-parent join request minted on this device, if any. */
     data class ParentJoinStatus(
@@ -657,7 +676,14 @@ object FamilyAuth {
                 resolvePairingDocument(context, doc, code, onDone)
             }
             .addOnFailureListener { e ->
-                onDone(PairingStatus(false, "승인 여부를 확인하지 못했어요: ${friendlyError(e)}", code))
+                onDone(
+                    PairingStatus(
+                        false,
+                        "승인 여부를 확인하지 못했어요: ${friendlyError(e)}",
+                        code,
+                        error = true,
+                    ),
+                )
             }
     }
 
@@ -690,6 +716,7 @@ object FamilyAuth {
                             false,
                             "승인 여부를 확인하지 못했어요: ${friendlyError(error)}",
                             code,
+                            error = true,
                         ),
                     )
                     return@addSnapshotListener
@@ -718,19 +745,35 @@ object FamilyAuth {
         )
         when (parsed.state) {
             PairingRequestDoc.State.MISSING ->
-                onDone(PairingStatus(false, "페어링 요청을 찾지 못했어요. 코드를 다시 받아 주세요.", code))
+                onDone(
+                    PairingStatus(
+                        false, "페어링 요청을 찾지 못했어요. 코드를 다시 받아 주세요.", code,
+                        state = parsed.state,
+                    ),
+                )
             PairingRequestDoc.State.INCOMPLETE ->
                 onDone(
                     PairingStatus(
                         false,
                         "승인 정보가 완전하지 않아요. 부모님께 다시 승인해 달라고 해 주세요.",
                         code,
+                        state = parsed.state,
                     ),
                 )
             PairingRequestDoc.State.EXPIRED ->
-                onDone(PairingStatus(false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code))
+                onDone(
+                    PairingStatus(
+                        false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code,
+                        state = parsed.state,
+                    ),
+                )
             PairingRequestDoc.State.PENDING ->
-                onDone(PairingStatus(false, "아직 승인 대기 중이에요.", code))
+                onDone(
+                    PairingStatus(
+                        false, "아직 승인 대기 중이에요.", code,
+                        state = parsed.state,
+                    ),
+                )
             PairingRequestDoc.State.APPROVED -> {
                 val familyId = parsed.familyId!!
                 val deviceId = parsed.deviceId!!
@@ -745,9 +788,11 @@ object FamilyAuth {
                         PairingStatus(
                             true,
                             "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
+                            code,
                             childIds = parsed.childIds,
                             deviceId = deviceId,
                             profiles = resolved,
+                            state = parsed.state,
                         ),
                     )
                 }

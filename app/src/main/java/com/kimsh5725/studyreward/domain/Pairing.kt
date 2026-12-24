@@ -98,6 +98,49 @@ object PairingRequestDoc {
 }
 
 /**
+ * What the child waiting screen does with one answer from the pairing
+ * watch (v0.10.37 review MEDIUM 3): keep listening on PENDING, finish
+ * on APPROVED, and surface anything else instead of dropping it.
+ */
+enum class PairingWatchAction { KEEP_WAITING, FINISH, RECOVER }
+
+object PairingWatchPolicy {
+
+    fun actionFor(
+        state: PairingRequestDoc.State?,
+        approved: Boolean,
+        error: Boolean,
+    ): PairingWatchAction = when {
+        approved -> PairingWatchAction.FINISH
+        error -> PairingWatchAction.RECOVER
+        state == PairingRequestDoc.State.PENDING -> PairingWatchAction.KEEP_WAITING
+        else -> PairingWatchAction.RECOVER
+    }
+
+    /**
+     * onResume re-arms the watcher only while the waiting screen is the
+     * visible screen and its pending code is still the one that was
+     * being watched (v0.10.37 review MEDIUM 2: a widget deep link left
+     * the waiting screen but the stale code still re-armed it).
+     */
+    fun shouldRearmOnResume(
+        onWaitingScreen: Boolean,
+        resumeCode: String?,
+        pendingCode: String?,
+    ): Boolean = onWaitingScreen && resumeCode != null && resumeCode == pendingCode
+
+    /**
+     * EXPIRED / MISSING / INCOMPLETE codes are dead: drop the stored code
+     * so the waiting screen offers 새 코드 받기. A listener error keeps the
+     * code (it may still be valid) and asks for a retry.
+     */
+    fun clearsPendingCode(state: PairingRequestDoc.State?, error: Boolean): Boolean =
+        !error && (state == PairingRequestDoc.State.EXPIRED ||
+            state == PairingRequestDoc.State.MISSING ||
+            state == PairingRequestDoc.State.INCOMPLETE)
+}
+
+/**
  * Parent flow after saving a child profile (user 2026-12-25): a newly
  * created child continues straight to 기기·페어링 so the parent can
  * register the child's device and get a pairing code; editing an
@@ -117,7 +160,10 @@ object ChildPairingFlow {
     fun suggestedDeviceName(childName: String): String {
         val base = childName.trim()
         if (base.isEmpty()) return ""
-        return (base + DEVICE_NAME_SUFFIX).take(DEVICE_NAME_MAX)
+        // Keep the " 기기" suffix intact (v0.10.37 review LOW 5): a long
+        // child name is trimmed instead, not the suffix.
+        val maxBase = (DEVICE_NAME_MAX - DEVICE_NAME_SUFFIX.length).coerceAtLeast(0)
+        return base.take(maxBase).trimEnd() + DEVICE_NAME_SUFFIX
     }
 }
 
