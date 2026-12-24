@@ -1005,7 +1005,8 @@ class MainActivity : Activity() {
             if (prefs().getString(KEY_PIN_HASH, null) == null) {
                 Toast.makeText(this, "부모 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
                 return@primaryButton
-            }            val updated = onboardingBaseState().copy(
+            }
+            val updated = onboardingBaseState().copy(
                 familyName = familyInput.text.toString().trim()
                     .ifBlank { "우리 가족" }.take(20),
                 parentName = kind,
@@ -7347,7 +7348,7 @@ class MainActivity : Activity() {
         return RippleDrawable(ColorStateList.valueOf(COLOR_RIPPLE), content, mask)
     }
 
-    private fun View.withBottomMargin(marginDp: Int): View {
+    private fun <T : View> T.withBottomMargin(marginDp: Int): T {
         val params = (layoutParams as? LinearLayout.LayoutParams)
             ?: LinearLayout.LayoutParams(-1, -2)
         params.bottomMargin = dp(marginDp)
