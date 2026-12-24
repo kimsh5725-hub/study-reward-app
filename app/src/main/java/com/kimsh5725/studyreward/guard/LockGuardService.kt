@@ -94,7 +94,10 @@ class LockGuardService : AccessibilityService() {
             ownPkg = packageName,
             locked = GuardState.isLocked(this),
             allowedPackages = GuardState.effectiveAllowedPackages(this),
-            expiredPackages = GuardState.expiredPackages(this),
+            // No per-app expiry list: time is one shared pool, so
+            // while locked everything except allowed apps is blocked
+            // and while time remains every app may run (2026-12-24).
+            expiredPackages = emptySet(),
             recentEscapeAtMs = GuardState.recentEscapes(this),
             nowMs = now,
             trigger = trigger,

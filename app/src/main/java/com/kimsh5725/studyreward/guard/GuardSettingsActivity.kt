@@ -3,21 +3,17 @@ package com.kimsh5725.studyreward.guard
 import android.app.Activity
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.text.TextUtils
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.domain.LockEventType
@@ -30,8 +26,8 @@ import java.util.Locale
  * Parent-side guard screens, first cut:
  *  - C02 permission setup: accessibility watchdog + notification listener
  *    status, with shortcuts into system settings.
- *  - Allowed / expired app pickers (launcher apps only; no broad package
- *    query permission) feeding [GuardState] for the watchdog.
+ *  - Allowed apps are NOT picked here: they are per-device
+ *    (공통 설정 → 기기 관리 → 기기별 설정) and sync to [GuardState].
  *  - P06 device timeline: hash-chained lock events, heartbeat age, and an
  *    explicit "확인 불가 구간" note instead of hiding gaps.
  *
@@ -60,9 +56,12 @@ class GuardSettingsActivity : Activity() {
             setBackgroundColor(Color.parseColor("#FFF8F0"))
         }
         layout.addView(title("잠금·권한 설정"))
+        layout.addView(
+            body("허용 앱은 기기마다 설치된 앱이 달라서 공통 설정이 아니라 " +
+                "공통 설정 → 기기 관리 → 기기별 설정에서 정해요."),
+        )
         permissionSection(layout)
         lockTestSection(layout)
-        appPickerSection(layout)
         timelineSection(layout)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
@@ -98,94 +97,6 @@ class GuardSettingsActivity : Activity() {
             }
         })
         layout.addView(card)
-    }
-
-    private fun appPickerSection(layout: LinearLayout) {
-        layout.addView(section("허용 앱 · 만료 앱"))
-        layout.addView(
-            body("허용: 잠금 중에도 열 수 있어요. 만료 차단: 시간이 끝난 뒤 열면 몇 초 뒤 잠금으로 돌아와요."),
-        )
-        val allowed = GuardState.allowedPackages(this).toMutableSet()
-        val expired = GuardState.expiredPackages(this).toMutableSet()
-        val card = card()
-        // Column header aligned with the two switch columns below.
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
-        }
-        header.addView(headerLabel("앱", weight = true))
-        header.addView(headerLabel("허용"))
-        header.addView(headerLabel("만료 차단"))
-        card.addView(header)
-        val apps = launcherApps()
-        for ((index, entry) in apps.withIndex()) {
-            val (label, pkg) = entry
-            if (index > 0) card.addView(divider())
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            row.addView(TextView(this).apply {
-                text = label; textSize = 14f
-                setTextColor(Color.parseColor("#1F2937"))
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            })
-            row.addView(appSwitch("$label 허용", pkg in allowed) { checked ->
-                if (checked) allowed.add(pkg) else allowed.remove(pkg)
-                GuardState.setAllowedPackages(this@GuardSettingsActivity, allowed)
-            })
-            row.addView(appSwitch("$label 만료 시 차단", pkg in expired) { checked ->
-                if (checked) expired.add(pkg) else expired.remove(pkg)
-                GuardState.setExpiredPackages(this@GuardSettingsActivity, expired)
-            })
-            card.addView(row)
-        }
-        if (apps.isEmpty()) card.addView(body("표시할 앱이 없어요."))
-        layout.addView(card)
-    }
-
-    private fun headerLabel(value: String, weight: Boolean = false) = TextView(this).apply {
-        text = value; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.parseColor("#6B7280"))
-        gravity = if (weight) Gravity.START else Gravity.CENTER
-        layoutParams = if (weight) {
-            LinearLayout.LayoutParams(0, -2, 1f)
-        } else {
-            LinearLayout.LayoutParams(dp(64), -2)
-        }
-    }
-
-    private fun appSwitch(desc: String, checked: Boolean, onChange: (Boolean) -> Unit) =
-        Switch(this).apply {
-            contentDescription = desc
-            isChecked = checked
-            val states = arrayOf(
-                intArrayOf(android.R.attr.state_checked),
-                intArrayOf(),
-            )
-            thumbTintList = ColorStateList(
-                states,
-                intArrayOf(Color.WHITE, Color.WHITE),
-            )
-            trackTintList = ColorStateList(
-                states,
-                intArrayOf(
-                    Color.parseColor("#FF7A59"),
-                    Color.parseColor("#E5E7EB"),
-                ),
-            )
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply {
-                gravity = Gravity.CENTER
-            }
-            setOnCheckedChangeListener { _, value -> onChange(value) }
-        }
-
-    private fun divider() = View(this).apply {
-        setBackgroundColor(Color.parseColor("#F3E2D3"))
-        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -249,17 +160,6 @@ class GuardSettingsActivity : Activity() {
             layout.addView(body(detail))
         }
         layout.addView(button("새로고침") { show() })
-    }
-
-    private fun launcherApps(): List<Pair<String, String>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        @Suppress("DEPRECATION")
-        val resolved = packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-        return resolved
-            .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
-            .filter { it.second != packageName }
-            .distinctBy { it.second }
-            .sortedBy { it.first }
     }
 
     private fun appLabel(pkg: String): String = try {

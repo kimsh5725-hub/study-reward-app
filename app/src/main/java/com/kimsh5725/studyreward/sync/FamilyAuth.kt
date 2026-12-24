@@ -9,6 +9,7 @@ import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.kimsh5725.studyreward.domain.ManagedChild
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.PairingCode
@@ -619,6 +620,10 @@ object FamilyAuth {
                                         "authUid" to childUid,
                                         "pairedAt" to FieldValue.serverTimestamp(),
                                     ),
+                                    // Merge: re-pairing must not wipe the
+                                    // per-device allowed-app policy or the
+                                    // published installed-app list.
+                                    SetOptions.merge(),
                                 )
                                 for (child in children.filter { it.id in device.childIds }) {
                                     batch.set(

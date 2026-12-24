@@ -1,0 +1,70 @@
+package com.kimsh5725.studyreward.domain
+
+/**
+ * Per-device allowed-app policy (user direction 2026-12-24).
+ *
+ * Installed apps differ per device, so the allowed list belongs to a
+ * device, never to the family-common settings: 공통 설정 → 기기 관리 →
+ * 기기별 설정. The child device publishes its launcher-app list; the
+ * parent picks allowed apps from that device's own list; the child
+ * device applies the result to its local guard state.
+ *
+ * There is deliberately no separate "만료 차단" (expired-app) list:
+ * study time is one shared pool, not a per-app quota. While time
+ * remains every app may run (and drains the pool); once it ends the
+ * lock allows only [allowedPackages] and blocks everything else.
+ */
+data class InstalledApp(
+    val label: String,
+    val packageName: String,
+)
+
+data class DeviceAppPolicy(
+    val installedApps: List<InstalledApp> = emptyList(),
+    val allowedPackages: Set<String> = emptySet(),
+    /** When the child device last published its installed list. */
+    val installedAppsUpdatedAtMs: Long = 0L,
+    /** When a parent last changed the allowed list. */
+    val policyUpdatedAtMs: Long = 0L,
+) {
+    /**
+     * Allowed entries that are no longer installed on this device are
+     * dropped from display, but kept out of the effective set so a
+     * reinstalled app does not silently become allowed again without
+     * the parent seeing it in the list first.
+     */
+    fun prunedToInstalled(): DeviceAppPolicy {
+        if (installedApps.isEmpty()) return this
+        val installed = installedApps.map { it.packageName }.toSet()
+        return copy(allowedPackages = allowedPackages intersect installed)
+    }
+
+    fun withAllowed(packageName: String, allowed: Boolean, nowMs: Long): DeviceAppPolicy =
+        copy(
+            allowedPackages = if (allowed) {
+                allowedPackages + packageName
+            } else {
+                allowedPackages - packageName
+            },
+            policyUpdatedAtMs = nowMs,
+        )
+
+    companion object {
+        /** Cap the published list so a device doc stays small. */
+        const val MAX_INSTALLED_APPS = 300
+
+        fun normalizeInstalled(apps: List<InstalledApp>, ownPackage: String): List<InstalledApp> =
+            apps.asSequence()
+                .filter { it.packageName.isNotBlank() && it.packageName != ownPackage }
+                .map {
+                    InstalledApp(
+                        label = it.label.trim().ifBlank { it.packageName }.take(60),
+                        packageName = it.packageName.trim(),
+                    )
+                }
+                .distinctBy { it.packageName }
+                .sortedBy { it.label.lowercase() }
+                .take(MAX_INSTALLED_APPS)
+                .toList()
+    }
+}

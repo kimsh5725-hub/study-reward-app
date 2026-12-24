@@ -139,6 +139,17 @@ service cloud.firestore {
           && request.resource.data.childIds is list
           && (!('authUid' in request.resource.data)
             || request.resource.data.authUid is string);
+        // Per-device allowed apps (2026-12-24): the bound child
+        // device may publish only its own installed-app list.
+        // allowedPackages stays parent-only, so a child can never
+        // allow its own apps, and childIds/authUid are immutable here.
+        allow update: if isBoundDevice(familyId, deviceId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['installedApps', 'installedAppsUpdatedAtMs',
+                         'installedAppsUpdatedAt'])
+          && request.resource.data.installedApps is list
+          && request.resource.data.installedApps.size() <= 300
+          && request.resource.data.installedAppsUpdatedAtMs is int;
         allow delete: if false;
       }
 

@@ -51,6 +51,7 @@ import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
 import com.kimsh5725.studyreward.update.ReleaseNotes
 import com.kimsh5725.studyreward.widget.WidgetUpdater
+import com.kimsh5725.studyreward.sync.DeviceAppPolicySync
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
@@ -1120,6 +1121,11 @@ class MainActivity : Activity() {
                 GuardState.setActiveProfile(
                     this, child.id, FamilyAuth.pairedDeviceId(this) ?: device.id,
                 )
+            }
+        }
+        if (previewChildId == null) {
+            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                DeviceAppPolicySync.publishAndApply(this, pairedId)
             }
         }
         val snap = UsageMeter.snapshot(this)
@@ -2453,9 +2459,6 @@ class MainActivity : Activity() {
             familyCard, "기기 관리",
             value = "${state.devices.count { !it.revoked }}대",
         ) { goDeeper({ showCommonSettings() }) { showDeviceAdmin() } }
-        settingsRow(familyCard, "잠금·권한 설정") {
-            startActivity(Intent(this, GuardSettingsActivity::class.java))
-        }
         if (FamilyAuth.isParentSignedIn(this)) {
             settingsRow(familyCard, "구글 로그아웃", danger = true) {
                 confirmParentLogout { showCommonSettings() }
@@ -4100,6 +4103,9 @@ class MainActivity : Activity() {
             if (device.isShared) {
                 c.addView(text("공용 기기라 사후 증빙 촬영이 켜지는 구성이에요.", 14f, COLOR_MUTED))
             }
+            c.addView(secondaryButton("기기별 설정 · 허용 앱") {
+                goDeeper({ showDeviceAdmin() }) { showDeviceAppSettings(device) }
+            }.withBottomMargin(8))
             c.addView(secondaryButton("코드 다시 발급") {
                 saveFamilyAdmin(familyAdmin().issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()))
                 showDeviceAdmin()
@@ -4158,6 +4164,136 @@ class MainActivity : Activity() {
         }.withBottomMargin(12))
         layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
         setContentView(screenWithBottom(layout, null))
+    }
+
+
+    /**
+     * 기기별 설정 (user direction 2026-12-24): 공통 설정 → 기기 관리 →
+     * 기기별 설정. Installed apps differ per device, so the allowed
+     * list is picked from THIS device's published app list, never a
+     * family-common list. No separate 만료 차단 toggle: study time is
+     * one shared pool — while it remains every app may run, and once
+     * it ends the lock allows only these apps and blocks the rest.
+     */
+    private fun showDeviceAppSettings(device: ManagedDevice) {
+        navTab = "settings"
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        layout.addView(subHeader("${device.name} · 기기별 설정"))
+        layout.addView(sectionLabel("허용 앱"))
+        layout.addView(
+            text(
+                "시간이 끝난 뒤 잠금 중에도 열 수 있는 앱이에요. " +
+                    "허용하지 않은 앱은 잠금 중에 전부 차단돼요. " +
+                    "이 기기에 설치된 앱만 보여요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(10),
+        )
+        val box = card()
+        box.addView(text("이 기기의 앱 목록을 불러오는 중…", 15f, COLOR_MUTED))
+        layout.addView(box)
+        if (FamilyAuth.pairedDeviceId(this) == device.id) {
+            layout.addView(secondaryButton("이 기기 잠금·권한·타임라인") {
+                startActivity(Intent(this, GuardSettingsActivity::class.java))
+            }.withBottomMargin(8))
+        }
+        layout.addView(secondaryButton("기기 관리로") { showDeviceAdmin() })
+        setContentView(screenWithBottom(layout, null))
+
+        fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
+            box.removeAllViews()
+            if (note != null) {
+                box.addView(text(note, 14f, COLOR_MUTED).withBottomMargin(8))
+            }
+            if (apps.isEmpty()) {
+                box.addView(
+                    text(
+                        "아직 이 기기의 앱 목록이 올라오지 않았어요. " +
+                            "자녀 기기에서 다풀고를 한 번 열면 설치된 앱 목록이 올라와요.",
+                        15f, COLOR_MUTED,
+                    ),
+                )
+                return
+            }
+            for ((index, app) in apps.withIndex()) {
+                if (index > 0) {
+                    box.addView(View(this).apply {
+                        setBackgroundColor(COLOR_BORDER)
+                        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+                    })
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                }
+                row.addView(
+                    text(app.label, 16f, COLOR_INK).apply {
+                        maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    },
+                )
+                row.addView(Switch(this).apply {
+                    contentDescription = "${app.label} 허용"
+                    isChecked = app.packageName in allowed
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) allowed.add(app.packageName) else allowed.remove(app.packageName)
+                        if (localOnly) {
+                            GuardState.setAllowedPackages(this@MainActivity, allowed)
+                            GuardState.setExpiredPackages(this@MainActivity, emptySet())
+                        } else {
+                            DeviceAppPolicySync.saveAllowed(
+                                this@MainActivity, device.id, allowed,
+                            ) { ok, message ->
+                                if (!ok) {
+                                    Toast.makeText(
+                                        this@MainActivity, message, Toast.LENGTH_LONG,
+                                    ).show()
+                                    showDeviceAppSettings(device)
+                                }
+                            }
+                            if (FamilyAuth.pairedDeviceId(this@MainActivity) == device.id) {
+                                GuardState.setAllowedPackages(this@MainActivity, allowed)
+                            }
+                        }
+                    }
+                })
+                box.addView(row)
+            }
+        }
+
+        val isThisDevice = FamilyAuth.pairedDeviceId(this) == device.id
+        DeviceAppPolicySync.load(this, device.id) { result ->
+            val policy = result.policy
+            when {
+                result.ok && policy != null && policy.installedApps.isNotEmpty() ->
+                    render(
+                        policy.installedApps,
+                        policy.prunedToInstalled().allowedPackages.toMutableSet(),
+                        localOnly = false,
+                        note = null,
+                    )
+                isThisDevice -> {
+                    // This is the child device itself (or no family
+                    // link yet): its own launcher list is the truth.
+                    DeviceAppPolicySync.publishAndApply(this, device.id)
+                    render(
+                        DeviceAppPolicySync.localInstalledApps(this),
+                        GuardState.allowedPackages(this).toMutableSet(),
+                        localOnly = FirebaseSync.familyId(this) == null,
+                        note = "이 기기에 설치된 앱이에요.",
+                    )
+                }
+                result.ok ->
+                    render(emptyList(), mutableSetOf(), localOnly = false, note = null)
+                else ->
+                    render(
+                        emptyList(), mutableSetOf(), localOnly = false,
+                        note = result.message,
+                    )
+            }
+        }
     }
 
     private fun newPairingCode(): String = "%06d".format((0..999999).random())

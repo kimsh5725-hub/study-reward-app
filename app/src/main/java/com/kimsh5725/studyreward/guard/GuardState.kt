@@ -36,6 +36,7 @@ object GuardState {
     private const val KEY_HEARTBEAT_INTERVAL_MIN = "heartbeat_interval_min"
     private const val KEY_HEARTBEAT_APPLIED_MIN = "heartbeat_applied_min"
     private const val KEY_HEARTBEAT_APPLIED_AT = "heartbeat_applied_at"
+    private const val KEY_APP_POLICY_APPLIED_AT = "app_policy_applied_at_ms"
     private const val MAX_QUEUED_EVENTS = 500
 
     private fun prefs(context: Context) =
@@ -92,6 +93,14 @@ object GuardState {
 
     fun setExpiredPackages(context: Context, packages: Set<String>) {
         prefs(context).edit().putStringSet(KEY_EXPIRED, packages).apply()
+    }
+
+    /** Parent app-policy version last applied on this device. */
+    fun appPolicyAppliedAtMs(context: Context): Long =
+        prefs(context).getLong(KEY_APP_POLICY_APPLIED_AT, 0L)
+
+    fun setAppPolicyAppliedAtMs(context: Context, atMs: Long) {
+        prefs(context).edit().putLong(KEY_APP_POLICY_APPLIED_AT, atMs).apply()
     }
 
     /** Recorded by the notification listener on REASON_CLICK removals. */
