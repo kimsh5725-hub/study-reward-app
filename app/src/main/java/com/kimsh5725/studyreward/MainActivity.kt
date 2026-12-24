@@ -213,7 +213,7 @@ class MainActivity : Activity() {
     private fun applyThemeForScreen() {
         val parentRole = when (screen) {
             Screen.PARENT_HOME, Screen.PARENT_SUB -> true
-            Screen.CHILD_HOME, Screen.QUIZ, Screen.RESULT,
+            Screen.CHILD_HOME, Screen.QUIZ, Screen.RESULT, Screen.REWARD_GUIDE,
             Screen.PROFILE_SELECT, Screen.CHILD_PAIRING,
             Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS -> false
             Screen.ROLE_SELECT -> deviceRole() != ROLE_CHILD
