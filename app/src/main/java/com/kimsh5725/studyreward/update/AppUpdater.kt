@@ -119,7 +119,7 @@ object AppUpdater {
         val downloadManager =
             activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val request = DownloadManager.Request(Uri.parse(info.downloadUrl))
-            .setTitle("풀고놀이 ${info.version.versionName} 업데이트")
+            .setTitle("다풀고 ${info.version.versionName} 업데이트")
             .setMimeType(APK_MIME)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(

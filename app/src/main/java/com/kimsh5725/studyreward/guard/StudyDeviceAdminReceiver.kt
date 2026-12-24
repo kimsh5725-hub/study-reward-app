@@ -28,7 +28,7 @@ class StudyDeviceAdminReceiver : DeviceAdminReceiver() {
      * is the last chance to tell the child this is a parent decision.
      */
     override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
-        "풀고놀이 삭제 방지를 끄려고 해요. 부모님이 정한 보호예요. " +
+        "다풀고 삭제 방지를 끄려고 해요. 부모님이 정한 보호예요. " +
             "끄면 이 기록이 부모님께 바로 남아요."
 
     override fun onDisabled(context: Context, intent: Intent) {

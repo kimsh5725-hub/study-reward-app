@@ -62,7 +62,7 @@ object WidgetSnapshot {
         if (family.children.isEmpty()) {
             return ChildWidget(
                 childId = null,
-                name = "풀고놀이",
+                name = "다풀고",
                 remainingSec = null,
                 gaugePercent = 0,
                 todayQuestions = 0,
