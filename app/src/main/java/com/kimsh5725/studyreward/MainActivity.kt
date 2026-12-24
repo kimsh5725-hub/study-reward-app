@@ -443,7 +443,20 @@ class MainActivity : Activity() {
     }
 
     private fun checkForUpdate(manual: Boolean) {
+        // Immediate feedback: without it a manual tap looks like a
+        // no-op while the network check runs (on-device check
+        // 2026-12-24: tap_no_change on 업데이트 확인).
+        val progress = if (manual) {
+            AlertDialog.Builder(this)
+                .setTitle("업데이트 확인 중…")
+                .setMessage("최신 버전을 확인하고 있어요. 잠시만 기다려 주세요.")
+                .setCancelable(false)
+                .show()
+        } else {
+            null
+        }
         AppUpdater.check(this) { result ->
+            progress?.dismiss()
             when (result) {
                 is AppUpdater.CheckResult.Available -> {
                     val info = result.info
@@ -462,10 +475,16 @@ class MainActivity : Activity() {
                         .show()
                 }
                 AppUpdater.CheckResult.UpToDate -> if (manual) {
-                    Toast.makeText(this, "이미 최신 버전이에요.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        "이미 최신 버전이에요 (v${AppUpdater.currentVersionName(this)}).",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
                 is AppUpdater.CheckResult.Failed -> if (manual) {
-                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        this, "업데이트 확인 실패: ${result.message}", Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
         }
@@ -1884,13 +1903,9 @@ class MainActivity : Activity() {
         titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
             .apply { maxLines = 1 })
         headerRow.addView(titleBox)
-        headerRow.addView(
-                compactButton("공통 설정") {
-                    goDeeper({ showParentHome() }) { showCommonSettings() }
-                }.apply {
-                layoutParams = LinearLayout.LayoutParams(dp(104), dp(44))
-            },
-        )
+        // No 공통 설정 button here: the bottom 설정 tab opens the
+        // same screen, so the header entry was a duplicate
+        // (parent-home review 2026-12-24).
         header.addView(headerRow)
         layout.addView(header)
         // In-app time requests from children: reply / bonus right here.
@@ -2067,6 +2082,14 @@ class MainActivity : Activity() {
                 14f, COLOR_MUTED,
             ).withBottomMargin(6),
         )
+        if (linked.isEmpty()) {
+            info.addView(
+                secondaryButton("📱 자녀 기기 페어링하기") {
+                    afterParentDialog = { showParentHome() }
+                    approvePairingDialog()
+                }.withBottomMargin(8),
+            )
+        }
         info.addView(
             text("⏰ 오늘 남은 시간", 15f, COLOR_INK, bold = true, center = true)
                 .withBottomMargin(2),
@@ -2432,10 +2455,15 @@ class MainActivity : Activity() {
                         Triple("사용", COLOR_PINK_BG, COLOR_DANGER)
                     entry.kind == RewardEntryKind.PENALTY ->
                         Triple("벌점", COLOR_PINK_BG, COLOR_DANGER)
+                    entry.totalQuestions > 0 && entry.score == 0 &&
+                        entry.creditedMinutes == 0 ->
+                        Triple("0점 · 보상 없음", COLOR_TRACK, COLOR_MUTED)
                     else -> Triple("문제풀이 보상", COLOR_MINT_BG, COLOR_MINT)
                 }
                 val amount = when {
                     entry.practice -> "0분"
+                    entry.totalQuestions > 0 && entry.score == 0 &&
+                        entry.creditedMinutes == 0 -> "0분"
                     entry.kind == RewardEntryKind.CREDIT &&
                         !entry.sessionId.startsWith("settle-") ->
                         "+${entry.creditedMinutes}분"

@@ -19,6 +19,16 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.25",
+            date = "2026-12-24",
+            items = listOf(
+                "업데이트 확인을 누르면 확인 중 창이 뜨고, 최신 버전이면 버전과 함께 알려줘요.",
+                "부모 홈 상단의 공통 설정 버튼을 없앴어요. 아래 설정 탭과 같은 화면이었어요.",
+                "연결된 기기가 없으면 자녀 카드에서 바로 페어링을 시작할 수 있어요.",
+                "이력에서 0점이라 보상이 없는 기록을 따로 표시해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.24",
             date = "2026-12-24",
             items = listOf(
