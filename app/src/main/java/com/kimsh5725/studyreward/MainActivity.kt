@@ -7135,12 +7135,28 @@ class MainActivity : Activity() {
                         backStack.clear(); showParentHome()
                     },
                     Triple("history", "▦\n이력") {
-                        if (childId != null) goTab { showChildHistory(childId) }
+                        if (childId != null) {
+                            goTab { showChildHistory(childId) }
+                        } else {
+                            // No child yet: say so and open the add-child form
+                            // instead of an unexplained dead tap (v0.10.37).
+                            Toast.makeText(
+                                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
+                            ).show()
+                            childEditDialog(null)
+                        }
                     },
-                    Triple("reward", "\n보상") {
-                        if (childId != null) goTab { showChildPolicy(childId) }
+                    Triple("reward", "★\n보상") {
+                        if (childId != null) {
+                            goTab { showChildPolicy(childId) }
+                        } else {
+                            Toast.makeText(
+                                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
+                            ).show()
+                            childEditDialog(null)
+                        }
                     },
-                    Triple("settings", "\n설정") {
+                    Triple("settings", "⚙\n설정") {
                         goTab { showCommonSettings() }
                     },
                 )
@@ -7148,11 +7164,11 @@ class MainActivity : Activity() {
             Screen.CHILD_HOME, Screen.CHILD_HISTORY,
             Screen.CHILD_SETTINGS -> listOf(
                 Triple("home", "⌂\n홈") { showChildHome() },
-                Triple("study", "\n문제풀기") {
+                Triple("study", "✎\n문제풀기") {
                     if (questions.isNotEmpty()) showRewardGuide()
                 },
                 Triple("history", "▦\n이력") { showChildStudyHistory() },
-                Triple("settings", "\n설정") { showChildSettings() },
+                Triple("settings", "⚙\n설정") { showChildSettings() },
             )
             else -> return null
         }
