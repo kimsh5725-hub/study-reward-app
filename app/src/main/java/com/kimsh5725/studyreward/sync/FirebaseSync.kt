@@ -246,7 +246,8 @@ object FirebaseSync {
     private fun parseLedgerEntry(
         id: String,
         data: Map<String, Any?>,
-    ): RewardEntry? = try {
+    ): RewardEntry? {
+        return try {
         fun num(key: String): Long =
             (data[key] as? Number)?.toLong() ?: 0L
         RewardEntry(
@@ -269,8 +270,9 @@ object FirebaseSync {
                 else -> RewardEntryKind.CREDIT
             },
         )
-    } catch (e: Exception) {
-        null
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
