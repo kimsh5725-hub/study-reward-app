@@ -16,6 +16,8 @@ import android.graphics.drawable.Drawable
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -189,14 +191,7 @@ class LockActivity : Activity() {
             )
         })
 
-        val allowed = listOf(
-            AllowedApp("전화", "", Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))),
-            AllowedApp(
-                "문자", "",
-                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            ),
-        )
+        val allowed = buildAllowedApps()
         layout.addView(text("허용된 앱", 13f, muted = true).apply {
             gravity = Gravity.START
             layoutParams = LinearLayout.LayoutParams(
@@ -223,6 +218,53 @@ class LockActivity : Activity() {
             isFillViewport = true
             addView(layout)
         })
+    }
+
+    /**
+     * Lock-screen shortcuts (#14 P1-10): the parent's allowed list
+     * (GuardState.allowedPackages) instead of the old hard-coded
+     * phone/SMS pair, plus a safety guard that keeps 전화(긴급전화 포함)
+     * and 문자 reachable no matter what the list holds.
+     */
+    private fun buildAllowedApps(): List<AllowedApp> {
+        val apps = mutableListOf<AllowedApp>()
+        val shownPackages = mutableSetOf<String>()
+        // Safety guard: dialer (emergency call) always stays reachable.
+        apps += AllowedApp(
+            "전화", "",
+            Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        runCatching {
+            getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+        }.getOrNull()?.let { shownPackages += it }
+        val defaultSms = runCatching { Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
+        if (defaultSms != null) {
+            apps += AllowedApp(
+                "문자", "",
+                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            shownPackages += defaultSms
+        }
+        val systemBasics = GuardState.systemAllowedPackages(this)
+        val parentAllowed = GuardState.allowedPackages(this)
+            .filter { it != packageName && it !in shownPackages && it !in systemBasics }
+            .sorted()
+        for (pkg in parentAllowed) {
+            val launch = runCatching {
+                packageManager.getLaunchIntentForPackage(pkg)
+            }.getOrNull() ?: continue
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val label = runCatching {
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(pkg, 0),
+                ).toString()
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: pkg
+            apps += AllowedApp(label, "", launch)
+            shownPackages += pkg
+        }
+        return apps
     }
 
     /** Round-icon grid: [COLUMNS] per row, extra apps wrap to the next row. */
