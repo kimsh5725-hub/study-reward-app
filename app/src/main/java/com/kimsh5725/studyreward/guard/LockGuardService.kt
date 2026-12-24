@@ -307,9 +307,7 @@ class LockGuardService : AccessibilityService() {
         val meterDayKey = GuardState.meterDayKey(this)
         if (meterDayKey != null && meterDayKey != todayKey) {
             val pending = GuardState.meterRemainderSec(this)
-            if (pending > 0 && GuardState.activeChildId(this) != null &&
-                !GuardState.isLocked(this)
-            ) {
+            if (pending > 0 && GuardState.activeChildId(this) != null) {
                 UsageMeter.drawDelta(
                     context = this,
                     pkg = pkg ?: "",
@@ -326,29 +324,46 @@ class LockGuardService : AccessibilityService() {
             LockReconciler.reconcile(this, nowMs)
         }
         if (pkg == null || previousElapsed == 0L) return
-        if (GuardState.isLocked(this)) return
+        // #3 P0-3: metering continues while locked. Being locked is a
+        // consequence of 0 time, not a switch that stops the clock —
+        // a stale lock or a brief escape must still charge (clamped at 0).
         if (pkg == packageName) return
         if (pkg in GuardState.effectiveAllowedPackages(this)) return
-        if (GuardState.activeChildId(this) == null) return
-        val elapsedSec = ((elapsedNowMs - previousElapsed) / 1000).toInt().coerceIn(0, 15)
-        if (elapsedSec <= 0) return
+        val rawElapsedSec = ((elapsedNowMs - previousElapsed) / 1000).toInt().coerceAtLeast(0)
+        if (rawElapsedSec <= 0) return
+        val maxCatchUp = UsageMeter.config.maxCatchUpSec
+        val elapsedSec = if (rawElapsedSec > maxCatchUp) {
+            DiagLog.log("meter_gap_clamped", role = "child", count = rawElapsedSec)
+            maxCatchUp
+        } else {
+            rawElapsedSec
+        }
         var remainder = GuardState.meterRemainderSec(this) + elapsedSec
         while (remainder >= UsageMeter.config.deltaSec) {
-            remainder -= UsageMeter.config.deltaSec
             val remaining = UsageMeter.drawDelta(
                 context = this,
                 pkg = pkg,
                 windowStartMs = nowMs - UsageMeter.config.deltaSec * 1000L,
                 windowEndMs = nowMs,
-            ) ?: break
+            )
+            if (remaining == null) {
+                // Profile unresolved: keep the remainder instead of
+                // silently dropping 60s; fail-closed reconcile locks (#4).
+                DiagLog.log("meter_no_profile", role = "child")
+                break
+            }
+            remainder -= UsageMeter.config.deltaSec
             // Minute-level change: keep home widgets honest.
             WidgetUpdater.refreshAll(this)
-            if (remaining <= 0) {
+            val wasLocked = GuardState.isLocked(this)
+            val lockedNow = LockReconciler.reconcile(this, nowMs)
+            if (lockedNow) {
                 GuardState.setMeterRemainderSec(this, 0, todayKey)
-                LockReconciler.reconcile(this, nowMs)
-                Toast.makeText(
-                    this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
-                ).show()
+                if (!wasLocked) {
+                    Toast.makeText(
+                        this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
+                    ).show()
+                }
                 showLock()
                 return
             }

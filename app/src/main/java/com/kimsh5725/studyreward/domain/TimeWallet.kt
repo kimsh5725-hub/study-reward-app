@@ -31,10 +31,19 @@ package com.kimsh5725.studyreward.domain
 data class UsageConfig(
     val deltaSec: Int = 60,
     val maxDeltasKept: Int = 1000,
+    /**
+     * Largest wall gap one tick may charge (#3 P0-3). Polling is 8s;
+     * a busy main thread or a delayed wake used to lose everything past
+     * 15s. Gaps up to this many seconds are charged in full (catch-up),
+     * anything larger is an abnormal jump and clamps here so a clock /
+     * Doze anomaly cannot dump hours into one draw.
+     */
+    val maxCatchUpSec: Int = 120,
 ) {
     init {
         require(deltaSec > 0) { "deltaSec must be > 0" }
         require(maxDeltasKept > 0) { "maxDeltasKept must be > 0" }
+        require(maxCatchUpSec >= deltaSec) { "maxCatchUpSec must be >= deltaSec" }
     }
 }
 
