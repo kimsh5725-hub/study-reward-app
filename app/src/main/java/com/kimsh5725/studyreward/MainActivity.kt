@@ -4839,9 +4839,12 @@ class MainActivity : Activity() {
     }
     /**
      * Weekday base-time sheet (design opt1): slider in 10-minute
-     * steps up to just under 24h, 60/90/120 presets, -/+ fine tune.
-     * Rendered as a dialog sheet; confirming returns the value,
-     * cancelling keeps the row unchanged.
+     * steps over 0..240 minutes (a 24h slider pinned 60 minutes
+     * to the left edge, user screenshot 2026-12-24), 60/90/120
+     * presets with the current one filled, -/+ fine tune. A
+     * stored value over 240 stays intact: the slider only shows
+     * it clamped at the right end and +10 keeps raising it.
+     * Confirming returns the value, cancelling keeps the row.
      */
     private fun weekdayMinutesSheet(
         dayLabel: String,
@@ -4863,12 +4866,24 @@ class MainActivity : Activity() {
             }
         form.addView(valueText)
         val slider = SeekBar(this).apply {
-            max = 143
-            progress = value / 10
+            max = 24
+            progress = value.coerceAtMost(240) / 10
+            progressTintList = ColorStateList.valueOf(COLOR_PRIMARY)
+            thumbTintList = ColorStateList.valueOf(COLOR_PRIMARY)
+            progressBackgroundTintList = ColorStateList.valueOf(COLOR_TRACK)
         }
+        val presetButtons = mutableListOf<Pair<Int, Button>>()
         fun render() {
             valueText.text = "${value}분"
-            if (slider.progress != value / 10) slider.progress = value / 10
+            val shown = value.coerceAtMost(240) / 10
+            if (slider.progress != shown) slider.progress = shown
+            for ((preset, button) in presetButtons) {
+                val selected = preset == value
+                button.background = ripple(
+                    if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 14,
+                )
+                button.setTextColor(if (selected) Color.WHITE else COLOR_PRIMARY_DARK)
+            }
         }
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -4880,20 +4895,31 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(bar: SeekBar?) = Unit
             override fun onStopTrackingTouch(bar: SeekBar?) = Unit
         })
-        form.addView(slider.withBottomMargin(10))
+        form.addView(slider.withBottomMargin(2))
+        val sliderLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        sliderLabels.addView(
+            text("0분", 12f, COLOR_MUTED).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        sliderLabels.addView(text("240분", 12f, COLOR_MUTED))
+        form.addView(sliderLabels.withBottomMargin(10))
         val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((index, preset) in listOf(60, 90, 120).withIndex()) {
-            presetRow.addView(
-                compactButton("${preset}분", heightDp = 40) {
-                    value = preset
-                    render()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                        if (index > 0) leftMargin = dp(6)
-                    }
-                },
-            )
+            val button = compactButton("${preset}분", heightDp = 40) {
+                value = preset
+                render()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                    if (index > 0) leftMargin = dp(6)
+                }
+            }
+            presetButtons.add(preset to button)
+            presetRow.addView(button)
         }
+        render()
         form.addView(presetRow.withBottomMargin(8))
         val stepRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         stepRow.addView(
@@ -4912,12 +4938,19 @@ class MainActivity : Activity() {
             }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
         )
         form.addView(stepRow)
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("${dayLabel} 기본 시간")
             .setView(form)
             .setPositiveButton("확인") { _, _ -> onPicked(value) }
             .setNegativeButton("취소", null)
             .show()
+        dialog.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
     }
 
     /**
