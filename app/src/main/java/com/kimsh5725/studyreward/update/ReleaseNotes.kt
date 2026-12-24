@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.41",
+            date = "2026-12-25",
+            items = listOf(
+                "[로그] 진단 로그를 파일에 쓰는 동안에도 화면이 멈추지 않도록 내부 잠금을 나눴어요. 오류가 반복돼도 버벅임이 없어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.40",
             date = "2026-12-25",
             items = listOf(
