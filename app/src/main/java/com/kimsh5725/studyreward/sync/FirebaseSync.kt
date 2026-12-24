@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardEntryKind
+import com.kimsh5725.studyreward.domain.StudyRecord
 import com.kimsh5725.studyreward.domain.UsageDelta
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.SyncDocument
@@ -469,6 +470,86 @@ object FirebaseSync {
         )
     } catch (e: Exception) {
         null
+    }
+
+    /**
+     * Download 문항별 상세 + 풀이노트 + 소요시간 (#7 P1-3). studyHistory
+     * was upload-only, so the parent phone never saw a session's
+     * questions, notes or duration. Callers merge by sessionId through
+     * [com.kimsh5725.studyreward.domain.StudyHistory.mergedWith].
+     */
+    fun fetchStudyHistory(
+        context: Context,
+        onDone: (List<StudyRecord>) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) {
+            onDone(emptyList())
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("studyHistory").limit(500).get()
+            .addOnSuccessListener { snap ->
+                onDone(snap.documents.mapNotNull { doc ->
+                    parseStudyRecord(doc.id, doc.data ?: emptyMap())
+                })
+            }
+            .addOnFailureListener { e ->
+                recordError(context, "문항별 기록 조회", e)
+                onDone(emptyList())
+            }
+    }
+
+    private fun parseStudyRecord(
+        id: String,
+        data: Map<String, Any?>,
+    ): StudyRecord? = try {
+        fun num(key: String): Long = (data[key] as? Number)?.toLong() ?: 0L
+        fun ids(key: String): List<String> =
+            (data[key] as? String)?.split(",")
+                ?.filter { it.isNotBlank() } ?: emptyList()
+        val childId = data["childId"] as? String ?: return null
+        val dayKey = data["dayKey"] as? String ?: return null
+        StudyRecord(
+            sessionId = id,
+            childId = childId,
+            dayKey = dayKey,
+            createdAtMs = num("createdAtMs"),
+            score = num("score").toInt().coerceIn(0, 100),
+            totalQuestions = num("totalQuestions").toInt().coerceAtLeast(0),
+            firstCorrect = num("firstCorrect").toInt().coerceAtLeast(0),
+            retryCorrect = num("retryCorrect").toInt().coerceAtLeast(0),
+            creditedMinutes = num("creditedMinutes").toInt().coerceAtLeast(0),
+            allowanceWon = num("allowanceWon").toInt().coerceAtLeast(0),
+            perfectBonusMinutes = num("perfectBonusMinutes").toInt().coerceAtLeast(0),
+            perfectBonusWon = num("perfectBonusWon").toInt().coerceAtLeast(0),
+            wrongQuestionIds = ids("wrongQuestionIds"),
+            firstAnswers = decodeSyncAnswers(data["firstAnswers"] as? String),
+            retryAnswers = decodeSyncAnswers(data["retryAnswers"] as? String),
+            questionIds = ids("questionIds"),
+            noteStrokes = decodeSyncAnswers(data["noteStrokes"] as? String),
+            durationSeconds = num("durationSeconds").coerceAtLeast(0L),
+        )
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun decodeSyncAnswers(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split(";").mapNotNull { entry ->
+            val eq = entry.indexOf('=')
+            if (eq <= 0) {
+                null
+            } else {
+                try {
+                    entry.substring(0, eq) to
+                        java.net.URLDecoder.decode(entry.substring(eq + 1), "UTF-8")
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }.toMap()
     }
 
     private fun parseLedgerEntry(

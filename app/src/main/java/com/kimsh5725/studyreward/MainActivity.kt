@@ -2969,7 +2969,7 @@ class MainActivity : Activity() {
         // parallel (v0.10.34): chaining the downloads inside the
         // upload callback meant one slow/failed upload also blocked
         // receiving a parent bonus on the child device.
-        var branchesLeft = 4
+        var branchesLeft = 5
         fun branchDone() {
             branchesLeft -= 1
             if (branchesLeft > 0) return
@@ -3048,6 +3048,21 @@ class MainActivity : Activity() {
                     Screen.CHILD_HOME -> showChildHome()
                     Screen.PARENT_HOME -> showParentHome()
                     else -> Unit
+                }
+            }
+            branchDone()
+        }
+        // #7 P1-3: 문항별 상세·풀이노트·소요시간을 내려받아 부모 이력과 연결.
+        FirebaseSync.fetchStudyHistory(this) { remote ->
+            if (remote.isNotEmpty()) {
+                val (merged, fresh) = loadStudyHistory().mergedWith(remote)
+                if (fresh > 0) {
+                    saveStudyHistory(merged)
+                    when (screen) {
+                        Screen.CHILD_HOME -> showChildHome()
+                        Screen.PARENT_HOME -> showParentHome()
+                        else -> Unit
+                    }
                 }
             }
             branchDone()

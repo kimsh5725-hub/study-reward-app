@@ -66,6 +66,19 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
         if (records.any { it.sessionId == record.sessionId }) this
         else copy(records = records + record)
 
+    /**
+     * Merge records downloaded from Firestore (#7 P1-3): append-only
+     * union by sessionId, existing local record wins. Returns the newly
+     * merged history and how many records were added.
+     */
+    fun mergedWith(remote: List<StudyRecord>): Pair<StudyHistory, Int> {
+        val known = records.map { it.sessionId }.toSet()
+        val fresh = remote.filter { it.sessionId !in known }
+            .distinctBy { it.sessionId }
+        if (fresh.isEmpty()) return this to 0
+        return copy(records = (records + fresh).sortedBy { it.createdAtMs }) to fresh.size
+    }
+
     fun today(childId: String, dayKey: String): List<StudyRecord> =
         records.filter { it.childId == childId && it.dayKey == dayKey }
             .sortedBy { it.createdAtMs }

@@ -127,6 +127,11 @@ object SyncPlan {
                     "firstAnswers" to encodeSyncAnswers(record.firstAnswers),
                     "retryAnswers" to encodeSyncAnswers(record.retryAnswers),
                     "noteStrokes" to encodeSyncAnswers(record.noteStrokes),
+                    "creditedMinutes" to record.creditedMinutes.toLong(),
+                    "allowanceWon" to record.allowanceWon.toLong(),
+                    "perfectBonusMinutes" to record.perfectBonusMinutes.toLong(),
+                    "perfectBonusWon" to record.perfectBonusWon.toLong(),
+                    "durationSeconds" to record.durationSeconds,
                 ),
             )
         }
