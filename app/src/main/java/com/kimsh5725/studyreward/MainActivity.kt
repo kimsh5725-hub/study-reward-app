@@ -473,6 +473,12 @@ class MainActivity : Activity() {
                 else -> Unit
             }
         }
+        // v0.10.40: onPause stopped the 1s child-home tick; re-render
+        // on resume so the countdown/watchdog card restart instead of
+        // freezing at the pre-pause value (P1).
+        if (screen == Screen.CHILD_HOME && deletionWasOn == null) {
+            showChildHome()
+        }
         if (PairingWatchPolicy.shouldRearmOnResume(
                 onWaitingScreen = pairingWaitingVisible,
                 resumeCode = resumePairingCode,
@@ -497,8 +503,7 @@ class MainActivity : Activity() {
         if (granted && permissions.contains(
                 android.Manifest.permission.POST_NOTIFICATIONS,
             )
-        ) {
-            RemainingTimeNotification.refresh(this)
+        ) {            RemainingTimeNotification.refresh(this)
             if (screen == Screen.CHILD_HOME) showChildHome()
         }
     }
@@ -607,7 +612,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun checkForUpdate(manual: Boolean) {
+    private fun checkForUpdate(manual: Boolean, openNotesOnNoUpdate: Boolean = false) {
         // Immediate feedback: without it a manual tap looks like a
         // no-op while the network check runs (on-device check
         // 2026-12-24: tap_no_change on 업데이트 확인).
@@ -645,11 +650,14 @@ class MainActivity : Activity() {
                         "이미 최신 버전이에요 (v${AppUpdater.currentVersionName(this)}).",
                         Toast.LENGTH_LONG,
                     ).show()
+                    if (openNotesOnNoUpdate) showReleaseNotes()
                 }
                 is AppUpdater.CheckResult.Failed -> if (manual) {
                     Toast.makeText(
                         this, "업데이트 확인 실패: ${result.message}", Toast.LENGTH_LONG,
                     ).show()
+                    // Offline/failed: notes are bundled, so still open.
+                    if (openNotesOnNoUpdate) showReleaseNotes()
                 }
             }
         }
@@ -997,8 +1005,7 @@ class MainActivity : Activity() {
             if (prefs().getString(KEY_PIN_HASH, null) == null) {
                 Toast.makeText(this, "부모 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
                 return@primaryButton
-            }
-            val updated = onboardingBaseState().copy(
+            }            val updated = onboardingBaseState().copy(
                 familyName = familyInput.text.toString().trim()
                     .ifBlank { "우리 가족" }.take(20),
                 parentName = kind,
@@ -1453,6 +1460,19 @@ class MainActivity : Activity() {
                 15f, COLOR_MUTED,
             ).apply { setLineSpacing(0f, 1.3f) },
         )
+        greetingText.addView(
+            text(
+                "다풀고 v${AppUpdater.currentVersionName(this)} · 눌러서 업데이트 확인",
+                12f, COLOR_MUTED,
+            ).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = "버전 확인"
+                setOnClickListener {
+                    checkForUpdate(manual = true, openNotesOnNoUpdate = true)
+                }
+            },
+        )
         greetingRow.addView(greetingText)
         greetingRow.addView(
             mascot(R.drawable.mascot_default, COLOR_CARD, sizeDp = 92).apply {
@@ -1497,8 +1517,7 @@ class MainActivity : Activity() {
         }
         gauge.addView(
             statRow(
-                listOf(
-                    Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
+                listOf(                    Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
                     Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_MINT_BG),
                     Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_PINK_BG),
                 ),
@@ -1892,6 +1911,11 @@ class MainActivity : Activity() {
                     leftMargin = dp(8)
                 }
                 contentDescription = "문제 읽어주기"
+                setCompoundDrawablesWithIntrinsicBounds(
+                    R.drawable.ic_dapulgo_sound_tint, 0, 0, 0,
+                )
+                compoundDrawableTintList =
+                    ColorStateList.valueOf(COLOR_PRIMARY_DARK)
             },
         )
         promptCard.addView(head.withBottomMargin(12))
@@ -1997,8 +2021,7 @@ class MainActivity : Activity() {
                 QuestionKind.CHOICE -> picked
                 QuestionKind.SHORT -> input.text.toString().trim().ifEmpty { null }
                 QuestionKind.UNIT_SPLIT ->
-                    unitInputs.joinToString("|") { it.text.toString().trim() }
-            }
+                    unitInputs.joinToString("|") { it.text.toString().trim() }            }
             if (answer == null || QuizSession.isAllBlankUnitInput(answer)) {
                 Toast.makeText(this, "답을 먼저 입력해 주세요.", Toast.LENGTH_SHORT).show()
                 return@primaryButton
@@ -2497,8 +2520,7 @@ class MainActivity : Activity() {
                         "${record.firstCorrect}/${record.totalQuestions}개 처음에 정답" +
                             if (record.perfectBonusMinutes > 0) {
                                 " · 스페셜 +${record.perfectBonusMinutes}분 포함"
-                            } else {
-                                ""
+                            } else {                                ""
                             },
                         13f, COLOR_MUTED,
                     ),
@@ -2741,8 +2763,16 @@ class MainActivity : Activity() {
             .apply { maxLines = 1 })
         titleBox.addView(text("${family.parentName}님, 안녕하세요 ", 22f, COLOR_INK, bold = true)
             .apply { maxLines = 1 })
-        titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
-            .apply { maxLines = 1 })
+        titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)} · 눌러서 업데이트 확인", 13f, COLOR_MUTED)
+            .apply {
+                maxLines = 1
+                isClickable = true
+                isFocusable = true
+                contentDescription = "버전 확인"
+                setOnClickListener {
+                    checkForUpdate(manual = true, openNotesOnNoUpdate = true)
+                }
+            })
         headerRow.addView(titleBox)
         // No 공통 설정 button here: the bottom 설정 tab opens the
         // same screen, so the header entry was a duplicate
@@ -2997,8 +3027,7 @@ class MainActivity : Activity() {
                 ).withBottomMargin(4),
             )
         }
-        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
-            info.addView(
+        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {            info.addView(
             text(
                     "내일 이월 벌점 ${TimePools.format(walletChild!!.carryoverPenaltySec)}",
                     14f, COLOR_DANGER,
@@ -3497,8 +3526,7 @@ class MainActivity : Activity() {
             if (request != null) {
                 // Answer the child's in-app request too: the child
                 // device applies the same bonus once on receipt.
-                TimeRequests.grant(this, request, minutes, replyText) { result ->
-                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                TimeRequests.grant(this, request, minutes, replyText) { result ->                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     showParentHome()
                 }
             } else {
@@ -3997,7 +4025,6 @@ class MainActivity : Activity() {
         }
         setContentView(screenWithBottom(layout, null))
     }
-
     /**
      * Developer/check buttons (sync, family ID, heartbeat) live apart
      * from everyday parent settings (user direction 2026-12-23).
@@ -4997,8 +5024,7 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Pre-quiz reward guide (v0.10.32): the parent's live reward
-     * numbers first, problems only after 시작하기. Every entry
+     * Pre-quiz reward guide (v0.10.32): the parent's live reward     * numbers first, problems only after 시작하기. Every entry
      * point (home button, study tab, widget) lands here; resuming a
      * draft skips it because that run already started.
      */
@@ -5039,7 +5065,7 @@ class MainActivity : Activity() {
         )
         hero.addView(
             text(
-                if (maxMin > 0 && minMin > 0) {
+                if (maxMin > 0) {
                     if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분"
                 } else {
                     "보상 규칙 설정 전이에요"
@@ -5255,6 +5281,11 @@ class MainActivity : Activity() {
                     leftMargin = dp(8)
                 }
                 contentDescription = "문제 읽어주기"
+                setCompoundDrawablesWithIntrinsicBounds(
+                    R.drawable.ic_dapulgo_sound_tint, 0, 0, 0,
+                )
+                compoundDrawableTintList =
+                    ColorStateList.valueOf(COLOR_PRIMARY_DARK)
             },
         )
         promptCard.addView(promptHead.withBottomMargin(12))
@@ -5997,8 +6028,7 @@ class MainActivity : Activity() {
                         showParentHome()
                         afterParentDialog = { showParentHome() }
                         approvePairingDialog(preselectChildId = newChildId)
-                    }
-                    ChildSaveNext.STAY_IN_SETTINGS -> showFamilyAdmin()
+                    }                    ChildSaveNext.STAY_IN_SETTINGS -> showFamilyAdmin()
                 }
             }
             .setNegativeButton("취소", null).show()
@@ -6497,8 +6527,7 @@ class MainActivity : Activity() {
             if (draftForChild) {
                 policyDraftRatio ?: child.carryoverConfig.ratioPercent.toString()
             } else {
-                child.carryoverConfig.ratioPercent.toString()
-            },
+                child.carryoverConfig.ratioPercent.toString()            },
             presets = listOf(0, 30, 50, 100), step = 5, max = 100, suffix = "%",
         )
         val minScoreInput = presetStepperInput(
@@ -6997,8 +7026,7 @@ class MainActivity : Activity() {
             KEY_MODE, childId, RewardCalculator.RewardMode.PER_POINT.name,
         ),
         "minutes_per_point" to (childPrefString(KEY_MINUTES_PER_POINT, childId, "") ?: ""),
-        "threshold_score" to (childPrefString(KEY_THRESHOLD_SCORE, childId, "") ?: ""),
-        "threshold_minutes" to (childPrefString(KEY_THRESHOLD_MINUTES, childId, "") ?: ""),
+        "threshold_score" to (childPrefString(KEY_THRESHOLD_SCORE, childId, "") ?: ""),        "threshold_minutes" to (childPrefString(KEY_THRESHOLD_MINUTES, childId, "") ?: ""),
         "score_bands" to (childPrefString(KEY_SCORE_BANDS, childId, "") ?: ""),
         "cap_minutes_per_attempt" to (childPrefString(KEY_CAP_MINUTES, childId, "") ?: ""),
         "questions_per_run" to childPrefInt(KEY_QUESTIONS_PER_RUN, childId, QUESTIONS_PER_RUN).toLong(),
@@ -7397,32 +7425,32 @@ class MainActivity : Activity() {
                     childEditDialog(null)
                 }
                 listOf(
-                    Tab("home", "홈", R.drawable.ic_tab_home) {
+                    Tab("home", "홈", R.drawable.ic_dapulgo_home_tint) {
                         backStack.clear(); showParentHome()
                     },
-                    Tab("history", "이력", R.drawable.ic_tab_history) {
+                    Tab("history", "이력", R.drawable.ic_dapulgo_history_tint) {
                         if (childId != null) {
                             goTab { showChildHistory(childId) }
                         } else {
                             needChild()
                         }
                     },
-                    Tab("reward", "보상", R.drawable.ic_tab_reward) {
+                    Tab("reward", "보상", R.drawable.ic_dapulgo_reward_tint) {
                         if (childId != null) {
                             goTab { showChildPolicy(childId) }
                         } else {
                             needChild()
                         }
                     },
-                    Tab("settings", "설정", R.drawable.ic_tab_settings) {
+                    Tab("settings", "설정", R.drawable.ic_dapulgo_settings_tint) {
                         goTab { showCommonSettings() }
                     },
                 )
             }
             Screen.CHILD_HOME, Screen.CHILD_HISTORY,
             Screen.CHILD_SETTINGS -> listOf(
-                Tab("home", "홈", R.drawable.ic_tab_home) { showChildHome() },
-                Tab("study", "문제풀기", R.drawable.ic_tab_study) {
+                Tab("home", "홈", R.drawable.ic_dapulgo_home_tint) { showChildHome() },
+                Tab("study", "문제풀기", R.drawable.ic_dapulgo_study_tint) {
                     if (questions.isNotEmpty()) {
                         showRewardGuide()
                     } else {
@@ -7432,10 +7460,10 @@ class MainActivity : Activity() {
                         ).show()
                     }
                 },
-                Tab("history", "이력", R.drawable.ic_tab_history) {
+                Tab("history", "이력", R.drawable.ic_dapulgo_history_tint) {
                     showChildStudyHistory()
                 },
-                Tab("settings", "설정", R.drawable.ic_tab_settings) {
+                Tab("settings", "설정", R.drawable.ic_dapulgo_settings_tint) {
                     showChildSettings()
                 },
             )
@@ -7463,7 +7491,7 @@ class MainActivity : Activity() {
                     setImageResource(tab.iconRes)
                     setColorFilter(tint)
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
             )

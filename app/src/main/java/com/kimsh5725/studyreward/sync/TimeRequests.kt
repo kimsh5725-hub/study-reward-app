@@ -368,7 +368,7 @@ object TimeRequests {
             @Suppress("DEPRECATION") android.app.Notification.Builder(context)
         }
         val notification = builder
-            .setSmallIcon(R.drawable.ic_stat_remaining)
+            .setSmallIcon(R.drawable.ic_dapulgo_stat_time)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))

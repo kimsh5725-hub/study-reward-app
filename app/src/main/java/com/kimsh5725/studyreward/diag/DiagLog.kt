@@ -34,7 +34,7 @@ object DiagLog {
         handler = h
         h.postDelayed(object : Runnable {
             override fun run() {
-                flush()
+                flushAsync()
                 h.postDelayed(this, FLUSH_INTERVAL_MS)
             }
         }, FLUSH_INTERVAL_MS)
@@ -52,14 +52,26 @@ object DiagLog {
             System.currentTimeMillis(), event, role, code, count, minutes, score,
         ) ?: return
         Log.i(TAG, line)
-        synchronized(this) {
+        val shouldFlush = synchronized(this) {
             buffer.add(line)
-            if (buffer.size >= FLUSH_AT_BUFFER_SIZE || AppLog.isError(event)) {
-                flushLocked()
-            }
+            buffer.size >= FLUSH_AT_BUFFER_SIZE || AppLog.isError(event)
         }
+        // v0.10.40: file I/O off the caller (usually main) thread;
+        // repeated sync failures no longer jank the UI.
+        if (shouldFlush) flushAsync()
     }
 
+    private val ioExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "dapulgo-diaglog").apply { isDaemon = true }
+        }
+
+    /** Async flush for the periodic/error paths. */
+    fun flushAsync() {
+        ioExecutor.execute { synchronized(this) { flushLocked() } }
+    }
+
+    /** Synchronous flush: onPause/export/crash need it done now. */
     @Synchronized
     fun flush() = flushLocked()
 
@@ -80,9 +92,9 @@ object DiagLog {
             )
             buffer.clear()
         } catch (e: Exception) {
-            // Disk trouble must never break the app; keep a bounded
-            // buffer so a later flush can still succeed.
-            while (buffer.size > 200) buffer.removeAt(0)
+            // Disk trouble must never break the app. Keep the
+            // earliest (root-cause) lines; drop only past a hard cap.
+            while (buffer.size > 500) buffer.removeAt(buffer.lastIndex)
         }
     }
 

@@ -140,4 +140,19 @@ class RewardLedgerTest {
         assertEquals(0, freshAgain)
         assertEquals(merged, again)
     }
+
+    @Test
+    fun deserializeDropsNegativeAndUnknownKind() {
+        // v0.10.40 ledger parsing defense: a corrupt/foreign line
+        // must be dropped, never crash or mint free minutes.
+        val raw = listOf(
+            "ok|child-1|10|10|80|10|7|1|0|1000|2026-12-23|CREDIT",
+            "neg|child-1|-50|-50|0|0|0|0|0|1000|2026-12-23|CREDIT",
+            "unk|child-1|50|50|0|0|0|0|0|1000|2026-12-23|BONUS",
+            "spendneg|child-1|-5|-5|0|0|0|0|0|1000|2026-12-23|SPEND",
+        ).joinToString("\n")
+        val ledger = RewardLedger.deserialize(raw)
+        assertEquals(1, ledger.entries.size)
+        assertEquals(10, ledger.balanceMinutes("child-1"))
+    }
 }

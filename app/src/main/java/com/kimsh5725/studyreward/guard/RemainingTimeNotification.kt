@@ -37,7 +37,7 @@ object RemainingTimeNotification {
             @Suppress("DEPRECATION") android.app.Notification.Builder(context)
         }
         val notification = builder
-            .setSmallIcon(R.drawable.ic_stat_remaining)
+            .setSmallIcon(R.drawable.ic_dapulgo_stat_time)
             .setContentTitle(
                 if (locked) "$childName · 오늘 시간 끝"
                 else "$childName 남은 시간 ${TimePools.format(totalSec)}",
