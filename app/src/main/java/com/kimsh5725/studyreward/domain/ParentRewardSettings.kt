@@ -107,6 +107,17 @@ data class ParentRewardSettings(
      * live parent-set numbers, so a settings change shows at once.
      */
     fun policySummary(alreadyEarnedTodayMinutes: Int = 0): String {
+        // The perfect bonus defaults on, so an unset base mode still
+        // has a positive range max; judge "unset" by the mode itself.
+        val configured = when (mode) {
+            RewardCalculator.RewardMode.PER_POINT ->
+                (minutesPerPoint ?: 0.0) > 0.0
+            RewardCalculator.RewardMode.THRESHOLD ->
+                thresholdScore != null && (thresholdMinutes ?: 0) > 0
+            RewardCalculator.RewardMode.SCORE_BANDS ->
+                scoreBands.any { it.minutes > 0 }
+        }
+        if (!configured) return "보상 규칙이 아직 설정되지 않았어요"
         val (min, max) = expectedRangeMinutes(alreadyEarnedTodayMinutes)
         return when {
             max <= 0 -> "보상 규칙이 아직 설정되지 않았어요"

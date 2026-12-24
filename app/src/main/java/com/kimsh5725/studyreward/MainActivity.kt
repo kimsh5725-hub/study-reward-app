@@ -4405,7 +4405,7 @@ class MainActivity : Activity() {
         )
         hero.addView(
             text(
-                if (maxMin > 0) {
+                if (maxMin > 0 && minMin > 0) {
                     if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분"
                 } else {
                     "보상 규칙 설정 전이에요"
