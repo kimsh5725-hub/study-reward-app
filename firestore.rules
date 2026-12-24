@@ -175,6 +175,9 @@ service cloud.firestore {
       // challenge reward, capped) — before v0.10.31 child CREDIT
       // was denied here, so a +30분 study reward could never reach
       // the parent phone. PENALTY stays parent-only.
+      // #12 P1-8: one child CREDIT entry caps at 1440 minutes (24h),
+      // aligned with RewardLimits.MAX_CREDIT_MINUTES_PER_ENTRY in the app
+      // (was 240 while the UI allowed 600 / unlimited per-point).
       match /ledger/{entryId} {
         allow read: if isMember(familyId);
         allow create: if hasUploadStamp() && (
@@ -189,10 +192,10 @@ service cloud.firestore {
               || (request.resource.data.kind == 'credit'
               && request.resource.data.deltaMinutes is int
               && request.resource.data.deltaMinutes >= 0
-              && request.resource.data.deltaMinutes <= 240
+              && request.resource.data.deltaMinutes <= 1440
               && request.resource.data.computedMinutes is int
               && request.resource.data.computedMinutes >= 0
-              && request.resource.data.computedMinutes <= 240
+              && request.resource.data.computedMinutes <= 1440
               && request.resource.data.score is int
               && request.resource.data.score >= 0
               && request.resource.data.score <= 100
@@ -202,7 +205,7 @@ service cloud.firestore {
               && request.resource.data.practice is bool))
             && request.resource.data.creditedMinutes is int
             && request.resource.data.creditedMinutes >= 0
-            && request.resource.data.creditedMinutes <= 240)
+            && request.resource.data.creditedMinutes <= 1440)
         );
         allow update, delete: if false;
       }

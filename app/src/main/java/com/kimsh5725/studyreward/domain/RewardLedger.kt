@@ -174,11 +174,17 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             return CreditResult.Duplicate(this, it)
         }
         require(computedMinutes >= 0) { "computedMinutes must be >= 0" }
+        // #12 P1-8: a single CREDIT document is capped at a full day in
+        // firestore.rules; clamp here too so an over-large setting can
+        // never produce an entry the rules reject forever.
+        val safeComputed = computedMinutes.coerceAtMost(
+            RewardLimits.MAX_CREDIT_MINUTES_PER_ENTRY,
+        )
         val credited = when {
             practice -> 0
-            config.dailyCapMinutes == null -> computedMinutes
+            config.dailyCapMinutes == null -> safeComputed
             else -> minOf(
-                computedMinutes,
+                safeComputed,
                 (config.dailyCapMinutes - creditedOn(childId, dayKey)).coerceAtLeast(0),
             )
         }
@@ -186,7 +192,7 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             sessionId = sessionId,
             childId = childId,
             creditedMinutes = credited,
-            computedMinutes = computedMinutes,
+            computedMinutes = safeComputed,
             score = score,
             totalQuestions = totalQuestions,
             firstCorrect = firstCorrect,
