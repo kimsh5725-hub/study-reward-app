@@ -1866,7 +1866,10 @@ class MainActivity : Activity() {
         val ledger = snap.ledger
 
         val dateText = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(Date())
-        val header = LinearLayout(this).apply {
+        // Hero header (v0.10.23 redesign): greeting on a tinted card
+        // so the parent home reads as a dashboard, not a text list.
+        val header = card(fill = COLOR_SELECTED_BG)
+        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -1874,21 +1877,22 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        titleBox.addView(text("다풀고", 20f, COLOR_PRIMARY_DARK, bold = true)
+        titleBox.addView(text("다풀고 · 부모 홈", 13f, COLOR_PRIMARY_DARK, bold = true)
             .apply { maxLines = 1 })
-        titleBox.addView(text("부모 홈 · ${family.parentName}님", 21f, COLOR_INK, bold = true)
+        titleBox.addView(text("${family.parentName}님, 안녕하세요 👋", 22f, COLOR_INK, bold = true)
             .apply { maxLines = 1 })
         titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
             .apply { maxLines = 1 })
-        header.addView(titleBox)
-        header.addView(
+        headerRow.addView(titleBox)
+        headerRow.addView(
                 compactButton("공통 설정") {
                     goDeeper({ showParentHome() }) { showCommonSettings() }
                 }.apply {
-                layoutParams = LinearLayout.LayoutParams(dp(112), dp(40))
+                layoutParams = LinearLayout.LayoutParams(dp(104), dp(44))
             },
         )
-        layout.addView(header.withBottomMargin(14))
+        header.addView(headerRow)
+        layout.addView(header)
         // In-app time requests from children: reply / bonus right here.
         for (request in pendingTimeRequests) {
             layout.addView(timeRequestCard(request))
@@ -2063,12 +2067,15 @@ class MainActivity : Activity() {
                 14f, COLOR_MUTED,
             ).withBottomMargin(6),
         )
-        info.addView(text("오늘 남은 시간", 13f, COLOR_MUTED, bold = true))
+        info.addView(
+            text("⏰ 오늘 남은 시간", 15f, COLOR_INK, bold = true, center = true)
+                .withBottomMargin(2),
+        )
         info.addView(
             text(
                 TimePools.format(breakdown.totalSec),
-                32f, COLOR_INK, bold = true,
-            ),
+                44f, COLOR_PRIMARY_DARK, bold = true, center = true,
+            ).withBottomMargin(6),
         )
         val parentPoolSec =
             breakdown.baseSec + breakdown.bonusSec + breakdown.carriedSec
@@ -2081,12 +2088,13 @@ class MainActivity : Activity() {
             )
         }
         info.addView(
-            text(
-                "기본 ${TimePools.format(breakdown.baseSec)} · " +
-                    "보너스 ${TimePools.format(breakdown.bonusSec)} · " +
-                    "지난번 남은 시간 ${TimePools.format(breakdown.carriedSec)}",
-                14f, COLOR_MUTED,
-            ).withBottomMargin(4),
+            statRow(
+                listOf(
+                    Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
+                    Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_PINK_BG),
+                    Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_MINT_BG),
+                ),
+            ),
         )
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
@@ -2109,16 +2117,16 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
         }
         infoButtons.addView(
-            compactButton("보너스") { bonusDialog(managed.id, managed.name) }
-                .apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+            primaryButton("🎁 보너스 주기") { bonusDialog(managed.id, managed.name) }
+                .apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
         infoButtons.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(8), 1)
         })
         infoButtons.addView(
-            compactButton("아이 화면 보기") {
+            secondaryButton("아이 화면 보기") {
                 previewChildId = managed.id; activeChildId = managed.id; showChildHome()
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
         info.addView(infoButtons)
         cardBox.addView(info)
@@ -2126,39 +2134,75 @@ class MainActivity : Activity() {
         // Box 2: today's quiz history for this child only.
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
         val historyBox = card()
-        historyBox.addView(text("오늘 문제풀이", 17f, COLOR_INK, bold = true))
-        historyBox.addView(text(stats.summary, 15f, COLOR_MUTED).withBottomMargin(4))
         historyBox.addView(
-            text(
-                "오늘 사용 ${TimePools.format(walletChild?.usedTodaySec ?: 0)} · " +
-                    "오늘 기본 시간 ${managed.baseMinutesOn(weekdayIndex())}분",
-                14f, COLOR_MUTED,
-            ).withBottomMargin(10),
+            text("📚 오늘 문제풀이", 18f, COLOR_INK, bold = true).withBottomMargin(8),
         )
-        historyBox.addView(compactButton("이력 보기") {
+        if (stats.sessions == 0) {
+            historyBox.addView(
+                text("오늘 푼 문제가 아직 없어요", 15f, COLOR_MUTED).withBottomMargin(8),
+            )
+        } else {
+            historyBox.addView(
+                statRow(
+                    listOf(
+                        Triple("풀이 횟수", "${stats.sessions}회", COLOR_SELECTED_BG),
+                        Triple("푼 문제", "${stats.questions}문제", COLOR_PINK_BG),
+                        Triple("정답", "${stats.correct}개", COLOR_MINT_BG),
+                        Triple("받은 시간", "+${stats.creditedMinutes}분", COLOR_ACCENT_BG),
+                    ),
+                ),
+            )
+        }
+        historyBox.addView(
+            statRow(
+                listOf(
+                    Triple(
+                        "오늘 사용",
+                        TimePools.format(walletChild?.usedTodaySec ?: 0),
+                        COLOR_SELECTED_BG,
+                    ),
+                    Triple(
+                        "오늘 기본 시간",
+                        "${managed.baseMinutesOn(weekdayIndex())}분",
+                        COLOR_MINT_BG,
+                    ),
+                ),
+            ),
+        )
+        historyBox.addView(secondaryButton("이력 보기 ›") {
             goDeeper({ showParentHome() }) { showChildHistory(managed.id) }
         })
         cardBox.addView(historyBox)
 
         // Box 3: reward/carryover settings status for this child.
         val settingsBox = card()
-        settingsBox.addView(text("보상 설정 현황", 17f, COLOR_INK, bold = true))
         settingsBox.addView(
-            text(
-                "난이도 ${managed.level} · " +
-                    ParentHomeModel.rewardSummary(loadRewardSettings(managed.id)),
-                15f, COLOR_MUTED,
-            ).withBottomMargin(4),
+            text("🎁 보상 설정 현황", 18f, COLOR_INK, bold = true).withBottomMargin(8),
         )
         settingsBox.addView(
-            text(
-                ParentHomeModel.carryoverSummary(managed.carryoverConfig) +
-                    " · 매일 06:00 정산",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(10),
+            statRow(
+                listOf(
+                    Triple("난이도", "${managed.level}단계", COLOR_SELECTED_BG),
+                    Triple(
+                        "보상 방식",
+                        ParentHomeModel.rewardSummary(loadRewardSettings(managed.id))
+                            .removePrefix("보상 방식 "),
+                        COLOR_PINK_BG,
+                    ),
+                    Triple(
+                        "이월",
+                        ParentHomeModel.carryoverSummary(managed.carryoverConfig)
+                            .removePrefix("이월 "),
+                        COLOR_MINT_BG,
+                    ),
+                ),
+            ),
         )
         settingsBox.addView(
-            compactButton("설정 변경") {
+            text("매일 06:00에 정산해요", 13f, COLOR_MUTED).withBottomMargin(8),
+        )
+        settingsBox.addView(
+            secondaryButton("설정 변경 ›") {
                 goDeeper({ showParentHome() }) { showChildPolicy(managed.id) }
             },
         )
@@ -2348,31 +2392,81 @@ class MainActivity : Activity() {
             .filter { it.childId == childId }
             .sortedByDescending { it.createdAtMs }
             .take(30)
+        // Summary tiles (v0.10.23 redesign): totals over the rows below.
+        val earnedMin = entries
+            .filter { it.kind == RewardEntryKind.CREDIT && !it.practice }
+            .sumOf { it.creditedMinutes }
+        val usedMin = entries
+            .filter {
+                it.kind == RewardEntryKind.SPEND ||
+                    it.kind == RewardEntryKind.PENALTY
+            }
+            .sumOf { it.creditedMinutes }
+        val quizCount = entries.count { it.totalQuestions > 0 }
+        layout.addView(
+            statRow(
+                listOf(
+                    Triple("받은 시간", "+${earnedMin}분", COLOR_MINT_BG),
+                    Triple("사용·벌점", "-${usedMin}분", COLOR_PINK_BG),
+                    Triple("문제풀이", "${quizCount}회", COLOR_SELECTED_BG),
+                ),
+            ),
+        )
+        layout.addView(sectionLabel("최근 기록"))
         if (entries.isEmpty()) {
-            layout.addView(text("아직 기록이 없어요.", 15f, COLOR_MUTED).withBottomMargin(12))
+            val empty = card()
+            empty.addView(
+                text("아직 기록이 없어요.", 15f, COLOR_MUTED, center = true),
+            )
+            layout.addView(empty)
         } else {
             for (entry in entries) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.createdAtMs))
-                val kind = when {
+                val (kind, pillFill, pillInk) = when {
                     entry.sessionId.startsWith("settle-") ->
-                        "06:00 정산 -${entry.creditedMinutes}분"
-                    entry.practice -> "연습(미지급)"
+                        Triple("06:00 정산", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK)
+                    entry.practice ->
+                        Triple("연습(미지급)", COLOR_TRACK, COLOR_MUTED)
                     entry.kind == RewardEntryKind.SPEND ->
-                        "사용 -${entry.creditedMinutes}분"
+                        Triple("사용", COLOR_PINK_BG, COLOR_DANGER)
                     entry.kind == RewardEntryKind.PENALTY ->
-                        "벌점 -${entry.creditedMinutes}분"
-                    else -> "+${entry.creditedMinutes}분"
+                        Triple("벌점", COLOR_PINK_BG, COLOR_DANGER)
+                    else -> Triple("문제풀이 보상", COLOR_MINT_BG, COLOR_MINT)
+                }
+                val amount = when {
+                    entry.practice -> "0분"
+                    entry.kind == RewardEntryKind.CREDIT &&
+                        !entry.sessionId.startsWith("settle-") ->
+                        "+${entry.creditedMinutes}분"
+                    else -> "-${entry.creditedMinutes}분"
                 }
                 val detail = if (entry.totalQuestions > 0) {
-                    " · ${entry.score}점 (${entry.firstCorrect}+${entry.retryCorrect}" +
-                        "/${entry.totalQuestions})"
+                    "${entry.score}점 · 정답 ${entry.firstCorrect + entry.retryCorrect}" +
+                        "/${entry.totalQuestions}문제"
                 } else {
-                    ""
+                    whenText
                 }
-                layout.addView(
-                    text("$whenText · $kind$detail", 15f, COLOR_MUTED).withBottomMargin(6),
+                val row = card()
+                val rowTop = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                rowTop.addView(statusPill(kind, pillFill, pillInk))
+                rowTop.addView(
+                    text(amount, 18f, COLOR_INK, bold = true).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        gravity = Gravity.END
+                    },
                 )
+                row.addView(rowTop)
+                row.addView(
+                    text(
+                        if (entry.totalQuestions > 0) "$whenText · $detail" else detail,
+                        14f, COLOR_MUTED,
+                    ),
+                )
+                layout.addView(row)
             }
         }
         val history = family.historyFor(childId)
@@ -2381,10 +2475,14 @@ class MainActivity : Activity() {
             for (entry in history) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.updatedAtMs))
-                layout.addView(
-                    text("$whenText · ${entry.updatedBy} · ${entry.summary}", 15f, COLOR_MUTED)
-                        .withBottomMargin(6),
+                val row = card()
+                row.addView(
+                    text(entry.summary, 15f, COLOR_INK, bold = true),
                 )
+                row.addView(
+                    text("$whenText · ${entry.updatedBy}", 13f, COLOR_MUTED),
+                )
+                layout.addView(row)
             }
         }
         layout.addView(

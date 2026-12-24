@@ -19,6 +19,15 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.23",
+            date = "2026-12-24",
+            items = listOf(
+                "부모 홈을 개편했어요. 인사 카드와 큰 남은 시간, 기본·보너스·지난번 남은 시간 타일이 한눈에 보여요.",
+                "오늘 문제풀이와 보상 설정도 숫자 타일로 바꿨어요.",
+                "이력 화면에 받은 시간·사용·문제풀이 요약과 기록 카드가 생겼어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.22",
             date = "2026-12-24",
             items = listOf(
