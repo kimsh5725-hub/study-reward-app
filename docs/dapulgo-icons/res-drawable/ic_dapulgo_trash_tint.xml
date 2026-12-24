@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · trash (전체 지우기) · tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.14"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.4,7.2 V5.8 Q9.4,4.5 10.7,4.5 H13.3 Q14.6,4.5 14.6,5.8 V7.2" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.30"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6.8,7.2 L7.5,18.4 Q7.6,19.9 9.1,19.9 H14.9 Q16.4,19.9 16.5,18.4 L17.2,7.2 Z" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.4,7.2 L18.6,7.2" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="0.60"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10.1,10.4 L10.1,16.8 M13.9,10.4 L13.9,16.8" />
+</vector>

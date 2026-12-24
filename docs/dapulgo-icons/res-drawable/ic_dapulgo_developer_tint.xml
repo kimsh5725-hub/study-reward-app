@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · developer (개발자 설정/진단) · tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.14"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.28"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.38,17.6 L13.2,12.78 A1.4,1.4 0 0 0 11.22,10.8 L6.4,15.62 A1.4,1.4 0 0 0 8.38,17.6 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.28"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M17.49,4.57 L16.15,4.22 L14.76,4.34 L13.51,4.92 L12.52,5.91 L11.94,7.16 L11.82,8.55 L12.17,9.89 L12.97,11.03 L14.11,11.83 L15.45,12.18 L16.84,12.06 L18.09,11.48 L19.08,10.49 L19.66,9.24 L19.78,7.85 L19.43,6.51 L17.39,7.46 L17.54,8.05 L17.49,8.65 L17.23,9.2 L16.8,9.63 L16.25,9.89 L15.65,9.94 L15.06,9.79 L14.56,9.44 L14.21,8.94 L14.06,8.35 L14.11,7.75 L14.37,7.2 L14.8,6.77 L15.35,6.51 L15.95,6.46 L16.54,6.61 Z" />
+</vector>

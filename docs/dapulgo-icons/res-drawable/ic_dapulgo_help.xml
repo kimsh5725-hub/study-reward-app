@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · help (도움말) · color -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFF6EB"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:strokeColor="#6B4A3A"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.8,9.2 C8.8,6.3 15.0,5.7 15.2,9.0 C15.3,10.9 12.2,11.2 12.2,13.9" />
+    <path
+        android:fillColor="#FF7E5F"
+        android:pathData="M11.15,17 A1.05,1.05 0 1 1 13.25,17 A1.05,1.05 0 1 1 11.15,17 Z" />
+</vector>

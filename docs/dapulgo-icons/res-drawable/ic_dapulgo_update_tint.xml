@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · update (업데이트) · tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.14"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.30"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3.8,12 A8.2,8.2 0 1 1 20.2,12 A8.2,8.2 0 1 1 3.8,12 Z" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,16.4 L12,8" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.8,11.0 L12.0,7.8 L15.2,11.0" />
+</vector>

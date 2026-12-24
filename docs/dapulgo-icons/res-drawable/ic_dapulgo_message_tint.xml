@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · message (부모님께 메시지) · tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.14"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.10"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4.4,6.6 Q4.4,4.4 6.6,4.4 H17.4 Q19.6,4.4 19.6,6.6 V13.8 Q19.6,16.0 17.4,16.0 H10.6 L6.0,19.6 V16.0 H6.6 Q4.4,16.0 4.4,13.8 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.58"
+        android:pathData="M7.85,10.2 A0.95,0.95 0 1 1 9.75,10.2 A0.95,0.95 0 1 1 7.85,10.2 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.58"
+        android:pathData="M11.05,10.2 A0.95,0.95 0 1 1 12.95,10.2 A0.95,0.95 0 1 1 11.05,10.2 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.58"
+        android:pathData="M14.25,10.2 A0.95,0.95 0 1 1 16.15,10.2 A0.95,0.95 0 1 1 14.25,10.2 Z" />
+</vector>

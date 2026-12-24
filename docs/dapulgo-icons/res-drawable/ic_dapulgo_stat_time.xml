@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · stat_time (알림 상태바(남은 시간)) · single -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.9,5.9 A2,2 0 1 1 8.9,5.9 A2,2 0 1 1 4.9,5.9 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.1,5.9 A2,2 0 1 1 19.1,5.9 A2,2 0 1 1 15.1,5.9 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4,12.9 A8,8 0 1 1 20,12.9 A8,8 0 1 1 4,12.9 Z M11.1,7.4 L12.9,7.4 L12.9,12.2 L16.2,14.1 L15.4,15.5 L11.1,12.9 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.6,19 L9.3,17.5 L10.1,19.2 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.4,19 L14.7,17.5 L13.9,19.2 Z" />
+</vector>

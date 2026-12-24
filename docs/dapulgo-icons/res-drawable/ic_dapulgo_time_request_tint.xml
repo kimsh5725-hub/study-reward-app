@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · time_request (시간 요청) · tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.14"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.10"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3.8,7.8 Q3.8,4.6 7.0,4.6 H17.0 Q20.2,4.6 20.2,7.8 V13.8 Q20.2,17.0 17.0,17.0 H11.6 L7.8,20.0 V17.0 H7.0 Q3.8,17.0 3.8,13.8 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.42"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.5,10.8 A3.5,3.5 0 1 1 15.5,10.8 A3.5,3.5 0 1 1 8.5,10.8 Z" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,8.9 L12,10.8 M12,10.8 L13.8,11.8" />
+</vector>

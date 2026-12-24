@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · settings (설정) · tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.14"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.28"
+        android:fillType="evenOdd"
+        android:strokeColor="#FF000000"
+        android:strokeAlpha="1.00"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M14.39,6.23 L13.57,3.75 L10.43,3.75 L9.61,6.23 L9.61,6.23 L7.28,5.05 L5.05,7.28 L6.23,9.61 L6.23,9.61 L3.75,10.43 L3.75,13.57 L6.23,14.39 L6.23,14.39 L5.05,16.72 L7.28,18.95 L9.61,17.77 L9.61,17.77 L10.43,20.25 L13.57,20.25 L14.39,17.77 L14.39,17.77 L16.72,18.95 L18.95,16.72 L17.77,14.39 L17.77,14.39 L20.25,13.57 L20.25,10.43 L17.77,9.61 L17.77,9.61 L18.95,7.28 L16.72,5.05 L14.39,6.23 Z M9.4,12 A2.6,2.6 0 1 1 14.6,12 A2.6,2.6 0 1 1 9.4,12 Z" />
+</vector>

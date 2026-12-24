@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다풀고 아이콘 · eraser (지우개) · color -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFF6EB"
+        android:pathData="M1,12 A11,11 0 1 1 23,12 A11,11 0 1 1 1,12 Z" />
+    <path
+        android:fillColor="#FFE0E4"
+        android:strokeColor="#6B4A3A"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M11.71,7.91 L12.29,7.52 L12.98,7.38 L13.67,7.52 L14.25,7.91 L16.09,9.75 L16.48,10.33 L16.62,11.02 L16.48,11.71 L16.09,12.29 L10.29,18.09 L9.71,18.48 L9.02,18.62 L8.33,18.48 L7.75,18.09 L5.91,16.25 L5.52,15.67 L5.38,14.98 L5.52,14.29 L5.91,13.71 Z" />
+    <path
+        android:fillColor="#CBE4FF"
+        android:strokeColor="#6B4A3A"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M13.36,6.25 L13.95,5.86 L14.63,5.73 L15.32,5.86 L15.91,6.25 L17.75,8.09 L18.14,8.68 L18.27,9.37 L18.14,10.05 L17.75,10.64 L17.04,11.35 L16.45,11.74 L15.77,11.87 L15.08,11.74 L14.49,11.35 L12.65,9.51 L12.26,8.92 L12.13,8.23 L12.26,7.55 L12.65,6.96 Z" />
+    <path
+        android:fillColor="#EBD9CC"
+        android:pathData="M4.8,19.2 A0.6,0.6 0 1 1 6,19.2 A0.6,0.6 0 1 1 4.8,19.2 Z" />
+    <path
+        android:fillColor="#EBD9CC"
+        android:pathData="M6.95,20 A0.45,0.45 0 1 1 7.85,20 A0.45,0.45 0 1 1 6.95,20 Z" />
+</vector>
