@@ -161,6 +161,9 @@ class MainActivity : Activity() {
     private var remoteHeartbeats: Map<String, Long> = emptyMap()
     private var autoSyncInFlight = false
     private var lastAutoSyncMs = 0L
+    /** Sync requested while one was already running; rerun after. */
+    private var pendingAutoSyncReason: String? = null
+    private var pairedDeviceFetchInFlight = false
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
@@ -1180,6 +1183,10 @@ class MainActivity : Activity() {
         navTab = "home"
         screen = Screen.CHILD_HOME
         stopSpeaking(); onHome = true
+        // Entering the child home is a sync point (v0.10.34,
+        // throttled inside): a parent bonus granted while this app
+        // stayed open must land without a force-stop/reopen.
+        if (previewChildId == null) autoSyncNow("child-home")
         val child = activeChild(); val device = activeDevice()
         // Metering charges this profile; preview never sets it, and
         // the no-device placeholder must never be charged.
@@ -2908,11 +2915,21 @@ class MainActivity : Activity() {
      */
     private fun autoSyncNow(reason: String) {
         val now = System.currentTimeMillis()
-        if (autoSyncInFlight || now - lastAutoSyncMs < 15_000L) return
+        if (autoSyncInFlight) {
+            // v0.10.34: a bonus granted (or study finished) while a
+            // sync was already running used to be dropped entirely —
+            // the new ledger entry waited for some later trigger that
+            // might never come while the app stayed open. Queue one
+            // rerun instead; it starts as soon as this run finishes.
+            pendingAutoSyncReason = reason
+            return
+        }
+        if (now - lastAutoSyncMs < 15_000L) return
         if (!FirebaseSync.isConfigured(this)) return
         val fid = FirebaseSync.familyId(this) ?: return
         autoSyncInFlight = true
         lastAutoSyncMs = now
+        ensureLocalPairedDevice()
         val pairedId = FamilyAuth.pairedDeviceId(this)
         if (pairedId != null) {
             FirebaseSync.sendHeartbeat(
@@ -2932,29 +2949,67 @@ class MainActivity : Activity() {
             syncedIds = FirebaseSync.syncedIds(this),
             history = loadStudyHistory(),
         )
-        FirebaseSync.uploadPending(this, docs) {
-            FirebaseSync.fetchLedgerEntries(this) { remote ->
-                if (remote.isNotEmpty()) {
-                    val (merged, fresh) =
-                        loadRewardLedger().mergedWith(remote)
-                    if (fresh > 0) {
-                        saveRewardLedger(merged)
-                        WidgetUpdater.refreshAll(this)
-                        when (screen) {
-                            Screen.PARENT_HOME -> showParentHome()
-                            Screen.CHILD_HOME -> showChildHome()
-                            else -> Unit
-                        }
+        // Upload, ledger download and heartbeat download run in
+        // parallel (v0.10.34): chaining the downloads inside the
+        // upload callback meant one slow/failed upload also blocked
+        // receiving a parent bonus on the child device.
+        var branchesLeft = 3
+        fun branchDone() {
+            branchesLeft -= 1
+            if (branchesLeft > 0) return
+            autoSyncInFlight = false
+            val pending = pendingAutoSyncReason
+            pendingAutoSyncReason = null
+            if (pending != null) {
+                lastAutoSyncMs = 0L
+                autoSyncNow(pending)
+            }
+        }
+        FirebaseSync.uploadPending(this, docs) { branchDone() }
+        FirebaseSync.fetchLedgerEntries(this) { remote ->
+            if (remote.isNotEmpty()) {
+                val (merged, fresh) =
+                    loadRewardLedger().mergedWith(remote)
+                if (fresh > 0) {
+                    saveRewardLedger(merged)
+                    WidgetUpdater.refreshAll(this)
+                    when (screen) {
+                        Screen.PARENT_HOME -> showParentHome()
+                        Screen.CHILD_HOME -> showChildHome()
+                        else -> Unit
                     }
                 }
-                FirebaseSync.fetchDeviceHeartbeats(this) { beats ->
-                    val changed = beats != remoteHeartbeats
-                    remoteHeartbeats = beats
-                    autoSyncInFlight = false
-                    if (changed && screen == Screen.PARENT_HOME) {
-                        showParentHome()
-                    }
-                }
+            }
+            branchDone()
+        }
+        FirebaseSync.fetchDeviceHeartbeats(this) { beats ->
+            val changed = beats != remoteHeartbeats
+            remoteHeartbeats = beats
+            if (changed && screen == Screen.PARENT_HOME) {
+                showParentHome()
+            }
+            branchDone()
+        }
+    }
+
+    /**
+     * Heal the child device's local registry (v0.10.34): installs
+     * paired before this version never stored their own device, so
+     * the child home showed the "연결된 기기 없음" fallback even
+     * though pairing itself was fine. Fetch the parent-registered
+     * record once and upsert it; no re-pairing needed.
+     */
+    private fun ensureLocalPairedDevice() {
+        val pairedId = FamilyAuth.pairedDeviceId(this) ?: return
+        if (pairedDeviceFetchInFlight) return
+        val local = familyAdmin().device(pairedId)
+        if (local != null && !local.revoked) return
+        pairedDeviceFetchInFlight = true
+        FirebaseSync.fetchPairedDevice(this, pairedId) { remote ->
+            pairedDeviceFetchInFlight = false
+            if (remote != null) {
+                saveFamilyAdmin(familyAdmin().withPairedDevice(remote))
+                if (screen == Screen.CHILD_HOME) showChildHome()
             }
         }
     }
@@ -3943,10 +3998,34 @@ class MainActivity : Activity() {
                 }
             }
         }
+        // Register this device locally too (v0.10.34): adopting only
+        // the profiles left the child home on the no-device
+        // fallback. Name/type are provisional until
+        // ensureLocalPairedDevice reads the parent-registered
+        // record during the sync below.
+        val deviceId = status.deviceId
+        if (deviceId != null) {
+            val linkedIds = status.childIds.ifEmpty {
+                profiles.map { it.id }
+            }
+            state = state.withPairedDevice(
+                ManagedDevice(
+                    id = deviceId,
+                    name = "자녀 기기",
+                    deviceType = if (
+                        resources.configuration.smallestScreenWidthDp >= 600
+                    ) {
+                        "tablet"
+                    } else {
+                        "phone"
+                    },
+                    childIds = linkedIds,
+                ),
+            )
+        }
         saveFamilyAdmin(state)
         prefs().edit().putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
         activeChildId = adopted
-        val deviceId = status.deviceId
         if (deviceId != null) {
             activeDeviceId = deviceId
             GuardState.setActiveProfile(this, adopted, deviceId)

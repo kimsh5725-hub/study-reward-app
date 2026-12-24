@@ -128,6 +128,42 @@ class FamilyAdminTest {
     }
 
     @Test
+    fun withPairedDeviceRegistersAndHealsChildDevice() {
+        // Pairing adopted profiles only, so the child home fell back
+        // to the no-device placeholder (v0.10.34 fix).
+        val state = FamilyAdminState(
+            children = listOf(
+                ManagedChild(
+                    "child-1", "민서", 2, 3, "coral",
+                    listOf(60, 60, 60, 60, 90, 120, 120),
+                ),
+            ),
+        )
+        assertEquals(
+            FamilyAdminState.NO_DEVICE.id,
+            state.deviceProfileFor("child-1").id,
+        )
+        val healed = state.withPairedDevice(
+            ManagedDevice("dev-1", "거실 태블릿", "tablet", listOf("child-1")),
+        )
+        assertEquals("거실 태블릿", healed.deviceProfileFor("child-1", "dev-1").name)
+        assertEquals("tablet", healed.deviceProfileFor("child-1", "dev-1").deviceType)
+        // Re-upsert refreshes identity but keeps local bonus fields.
+        val withBonus = healed.copy(
+            devices = healed.devices.map { it.copy(bonusRemainingSec = 900) },
+        ).withPairedDevice(
+            ManagedDevice("dev-1", "나은 태블릿", "tablet", listOf("child-1")),
+        )
+        assertEquals("나은 태블릿", withBonus.device("dev-1")!!.name)
+        assertEquals(900, withBonus.device("dev-1")!!.bonusRemainingSec)
+        // Unknown children are dropped; nothing known, nothing stored.
+        val unknown = state.withPairedDevice(
+            ManagedDevice("dev-2", "폰", "phone", listOf("ghost")),
+        )
+        assertEquals(null, unknown.device("dev-2"))
+    }
+
+    @Test
     fun carryoverConfigRoundTripsAndOldFormatDefaults() {
         val state = FamilyAdminState(
             children = listOf(

@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.diag.DiagLog
@@ -308,6 +309,64 @@ object FirebaseSync {
                 recordError(context, "하트비트 조회", e)
                 onDone(emptyMap())
             }
+    }
+
+    /**
+     * This device's own registry record (v0.10.34): name, type and
+     * linked children as the parent registered them. The child
+     * device uses it to heal local state that pairing never filled
+     * in, so the home screen stops showing the no-device fallback.
+     */
+    fun fetchPairedDevice(
+        context: Context,
+        deviceId: String,
+        onDone: (ManagedDevice?) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null || deviceId.isBlank()) {
+            onDone(null)
+            return
+        }
+        ensureAnonymousAuth(context) { uid ->
+            if (uid == null) {
+                onDone(null)
+                return@ensureAnonymousAuth
+            }
+            FirebaseFirestore.getInstance()
+                .collection("families").document(fid)
+                .collection("devices").document(deviceId).get()
+                .addOnSuccessListener { doc ->
+                    val data = doc.data
+                    if (!doc.exists() || data == null) {
+                        onDone(null)
+                        return@addOnSuccessListener
+                    }
+                    @Suppress("UNCHECKED_CAST")
+                    val childIds = (data["childIds"] as? List<String>)
+                        ?.filter { it.isNotBlank() } ?: emptyList()
+                    val name = (data["name"] as? String)
+                        ?.takeIf { it.isNotBlank() } ?: "자녀 기기"
+                    val type = (data["deviceType"] as? String)
+                        ?.takeIf { it == "tablet" || it == "phone" }
+                        ?: "phone"
+                    onDone(
+                        if (childIds.isEmpty()) {
+                            null
+                        } else {
+                            ManagedDevice(
+                                id = deviceId,
+                                name = name.take(40),
+                                deviceType = type,
+                                childIds = childIds,
+                            )
+                        },
+                    )
+                }
+                .addOnFailureListener { e ->
+                    recordError(context, "기기 정보 조회", e)
+                    onDone(null)
+                }
+        }
     }
 
     /**

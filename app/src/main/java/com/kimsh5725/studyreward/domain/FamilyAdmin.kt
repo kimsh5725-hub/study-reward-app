@@ -269,6 +269,35 @@ data class FamilyAdminState(
         return copy(devices = devices + device)
     }
 
+    /**
+     * Upsert this device's own pairing record (v0.10.34). Pairing
+     * approval used to adopt only the child profiles on the child
+     * device, never the device itself, so the child home fell back
+     * to the "연결된 기기 없음" placeholder and sync bookkeeping keyed
+     * off a device the local state did not know. Existing local
+     * bonus/pairing fields survive; only identity fields refresh.
+     * Child ids not present locally are dropped, and a device left
+     * with no known child is not stored at all.
+     */
+    fun withPairedDevice(device: ManagedDevice): FamilyAdminState {
+        val known = device.childIds.filter { id -> children.any { it.id == id } }
+        if (known.isEmpty()) return this
+        val existing = device(device.id)
+        val merged = (existing ?: device).copy(
+            name = device.name,
+            deviceType = device.deviceType,
+            childIds = known,
+            revoked = false,
+        )
+        return copy(
+            devices = if (existing == null) {
+                devices + merged
+            } else {
+                devices.map { if (it.id == device.id) merged else it }
+            },
+        )
+    }
+
     fun issuePairingCode(
         deviceId: String,
         code: String,
