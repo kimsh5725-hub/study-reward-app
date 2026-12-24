@@ -18,6 +18,8 @@ enum class Screen {
     CHILD_HOME,       // C01
     PARENT_HOME,      // P02
     CHILD_PAIRING,    // C02 pairing step
+    CHILD_HISTORY,    // C05 child study history tab
+    CHILD_SETTINGS,   // C06 child settings tab
     QUIZ,             // C03
     RESULT,           // C04
     PARENT_SUB,       // P03/P04/P05/P06/P07/P08 detail pages
@@ -78,6 +80,11 @@ object BackNavigation {
             else BackAction.TO_ROLE_SELECT
         Screen.QUIZ -> BackAction.CONFIRM_ABANDON_QUIZ
         Screen.RESULT -> BackAction.TO_CHILD_HOME
+        // Child tabs return to the child home; a nested page opened
+        // from a tab (wrong-question detail) returns one step.
+        Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS ->
+            if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
+            else BackAction.TO_CHILD_HOME
         Screen.PARENT_SUB ->
             if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
             else BackAction.TO_PARENT_HOME_KEEP_CHILD

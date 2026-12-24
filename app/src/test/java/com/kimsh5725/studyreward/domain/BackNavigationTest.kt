@@ -52,6 +52,24 @@ class BackNavigationTest {
     }
 
     @Test
+    fun childTabsBackToChildHome() {
+        // 자녀 이력/설정 탭에서 뒤로가면 자녀 홈으로, 틀린 문제
+        // 상세처럼 한 단계 들어간 화면에서는 이전 페이지로.
+        assertEquals(
+            BackAction.TO_CHILD_HOME,
+            BackNavigation.actionFor(Screen.CHILD_HISTORY),
+        )
+        assertEquals(
+            BackAction.TO_CHILD_HOME,
+            BackNavigation.actionFor(Screen.CHILD_SETTINGS),
+        )
+        assertEquals(
+            BackAction.TO_PREVIOUS_PAGE,
+            BackNavigation.actionFor(Screen.CHILD_HISTORY, hasPreviousPage = true),
+        )
+    }
+
+    @Test
     fun quizAndResultBack() {
         assertEquals(
             BackAction.CONFIRM_ABANDON_QUIZ,

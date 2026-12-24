@@ -183,7 +183,8 @@ class MainActivity : Activity() {
         val parentRole = when (screen) {
             Screen.PARENT_HOME, Screen.PARENT_SUB -> true
             Screen.CHILD_HOME, Screen.QUIZ, Screen.RESULT,
-            Screen.PROFILE_SELECT, Screen.CHILD_PAIRING -> false
+            Screen.PROFILE_SELECT, Screen.CHILD_PAIRING,
+            Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS -> false
             Screen.ROLE_SELECT -> deviceRole() != ROLE_CHILD
         }
         applyTheme(parentRole)
@@ -1252,22 +1253,15 @@ class MainActivity : Activity() {
         }
         if (previewChildId == null) {
             ensureChildRequestListener()
-            if (FamilyAuth.pairedDeviceId(this) == null ||
-                FirebaseSync.familyId(this) == null
+            // No "부모와 연결하기" on the child home (user
+            // 2026-12-24): child mode only starts after pairing, so
+            // the button was dead weight here. Theme, parent
+            // settings and the lock preview moved to the 설정 tab
+            // (showChildSettings); pairing status / re-pair lives
+            // there too, so recovery stays reachable.
+            if (FamilyAuth.pairedDeviceId(this) != null &&
+                FirebaseSync.familyId(this) != null
             ) {
-                layout.addView(secondaryButton("부모와 연결하기") {
-                        goDeeper({ showChildHome() }) { showChildPairing() }
-                    }.withBottomMargin(12))
-            } else {
-                layout.addView(text("부모와 연결됨", 14f, COLOR_MUTED, center = true).withBottomMargin(12))
-                // Pairing request stays reachable even when paired
-                // (re-pair / new parent device), user rule 2026-12-23.
-                layout.addView(
-                    secondaryButton("페어링 다시 요청하기") {
-                        goDeeper({ showChildHome() }) { showChildPairing() }
-                    }
-                        .withBottomMargin(12),
-                )
                 layout.addView(
                     secondaryButton("💬 부모님께 메시지 보내기") {
                         parentMessageDialog()
@@ -1277,30 +1271,6 @@ class MainActivity : Activity() {
             if (thisDeviceShared() && familyAdmin().children.size > 1) {
                 layout.addView(secondaryButton("프로필 바꾸기") { showProfileSelect() }.withBottomMargin(12))
             }
-            val themeCard = card()
-            settingsRow(
-                themeCard, "테마 바꾸기",
-                value = themeFor(parentRole = false).label,
-            ) { themePickerDialog(parentRole = false) { showChildHome() } }
-            layout.addView(themeCard)
-            layout.addView(
-                text("부모님 설정", 14f, COLOR_MUTED, center = true).apply {
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    isClickable = true
-                    setOnClickListener {
-                        parentGate {
-                            parentSessionOnChildDevice = true
-                            showParentHome()
-                        }
-                    }
-                }.withBottomMargin(12),
-            )
-            layout.addView(secondaryButton("잠금 화면 미리보기") {
-                startActivity(
-                    Intent(this, LockActivity::class.java)
-                        .putExtra(LockActivity.EXTRA_PREVIEW, true),
-                )
-            }.withBottomMargin(12))
         }
         val draft = if (previewChildId == null) loadQuizDraft(child.id) else null
         if (draft != null && questions.isNotEmpty()) {
@@ -1319,6 +1289,176 @@ class MainActivity : Activity() {
             else -> primaryButton("▶  문제 풀기 시작") { startQuiz() }
         }
         setContentView(screenWithBottom(layout, start))
+    }
+
+    /**
+     * C06 child settings tab (user 2026-12-24): everything that used
+     * to sit under the child home cards — theme, parent settings
+     * (PIN), lock preview — plus pairing status / re-pair, which
+     * stays reachable here instead of on the home.
+     */
+    private fun showChildSettings() {
+        backStack.clear()
+        navTab = "settings"
+        screen = Screen.CHILD_SETTINGS
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        layout.addView(subHeader("설정"))
+        val themeCard = card()
+        settingsRow(
+            themeCard, "테마 바꾸기",
+            value = themeFor(parentRole = false).label,
+        ) { themePickerDialog(parentRole = false) { showChildSettings() } }
+        layout.addView(themeCard)
+        val parentCard = card()
+        val paired = FamilyAuth.pairedDeviceId(this) != null &&
+            FirebaseSync.familyId(this) != null
+        parentCard.addView(
+            infoRow("부모와 연결", if (paired) "연결됨" else "연결 안 됨"),
+        )
+        settingsRow(parentCard, "부모님 설정", value = "PIN 확인") {
+            parentGate {
+                parentSessionOnChildDevice = true
+                showParentHome()
+            }
+        }
+        settingsRow(parentCard, "잠금 화면 미리보기") {
+            startActivity(
+                Intent(this, LockActivity::class.java)
+                    .putExtra(LockActivity.EXTRA_PREVIEW, true),
+            )
+        }
+        if (paired) {
+            // Pairing request stays reachable even when paired
+            // (re-pair / new parent device), user rule 2026-12-23.
+            settingsRow(parentCard, "페어링 다시 요청하기") {
+                goDeeper({ showChildSettings() }) { showChildPairing() }
+            }
+        }
+        layout.addView(parentCard)
+        layout.addView(
+            text(
+                "다풀고 v${AppUpdater.currentVersionName(this)}",
+                12f, COLOR_MUTED, center = true,
+            ),
+        )
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * C05 child study history tab (user 2026-12-24): the child sees
+     * their own problem history — every finished session, newest
+     * first, with the wrong questions of that session one tap away.
+     * Parent-only ledger/penalty entries stay on the parent 이력.
+     */
+    private fun showChildStudyHistory() {
+        backStack.clear()
+        navTab = "history"
+        screen = Screen.CHILD_HISTORY
+        stopSpeaking(); onHome = false
+        val child = activeChild()
+        val layout = screenLayout()
+        layout.addView(subHeader("문제 이력"))
+        val records = loadStudyHistory().records
+            .filter { it.childId == child.id }
+            .sortedByDescending { it.createdAtMs }
+            .take(50)
+        if (records.isEmpty()) {
+            layout.addView(
+                text(
+                    "아직 푼 문제가 없어요. 문제를 풀면 여기에 기록돼요.",
+                    15f, COLOR_MUTED, center = true,
+                ).withBottomMargin(12),
+            )
+        } else {
+            val timeFormat = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
+            for (record in records) {
+                val item = card()
+                item.addView(
+                    text(
+                        "${timeFormat.format(Date(record.createdAtMs))} · " +
+                            "${record.score}점",
+                        16f, COLOR_INK, bold = true,
+                    ).withBottomMargin(4),
+                )
+                item.addView(
+                    text(
+                        "${record.firstCorrect}/${record.totalQuestions}개 처음에 정답" +
+                            (if (record.retryCorrect > 0) {
+                                " · 다시 풀어 ${record.retryCorrect}개"
+                            } else {
+                                ""
+                            }) +
+                            " · +${record.creditedMinutes}분" +
+                            (if (record.perfectBonusMinutes > 0) {
+                                " (스페셜 +${record.perfectBonusMinutes}분 포함)"
+                            } else {
+                                ""
+                            }) +
+                            (if (record.allowanceWon > 0) {
+                                " · +${"%,d".format(record.allowanceWon)}원"
+                            } else {
+                                ""
+                            }),
+                        14f, COLOR_MUTED,
+                    ).withBottomMargin(6),
+                )
+                if (record.wrongQuestionIds.isEmpty()) {
+                    item.addView(
+                        text("틀린 문제 없음 · 완벽해요! 🎉", 14f, COLOR_SUCCESS, bold = true),
+                    )
+                } else {
+                    item.addView(
+                        compactButton(
+                            "틀린 문제 보기 (${record.wrongQuestionIds.size}개)",
+                            heightDp = 44,
+                        ) {
+                            goDeeper({ showChildStudyHistory() }) {
+                                showRecordWrong(record)
+                            }
+                        },
+                    )
+                }
+                layout.addView(item)
+            }
+        }
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /** One past session's wrong questions: prompt, my answer, answer, steps. */
+    private fun showRecordWrong(record: StudyRecord) {
+        screen = Screen.CHILD_HISTORY
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        val timeFormat = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
+        layout.addView(
+            subHeader(
+                "${timeFormat.format(Date(record.createdAtMs))} 틀린 문제",
+            ),
+        )
+        val byId = questions.associateBy { it.id }
+        var shown = 0
+        for (questionId in record.wrongQuestionIds) {
+            val question = byId[questionId] ?: continue
+            shown++
+            val item = card()
+            item.addView(text(question.prompt, 18f, COLOR_INK, bold = true).withBottomMargin(8))
+            val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]
+            if (mine != null) {
+                item.addView(text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED).withBottomMargin(4))
+            }
+            item.addView(text("정답: ${formatAnswer(question, question.answer)}", 17f, COLOR_SUCCESS, bold = true).withBottomMargin(8))
+            for (step in question.solutionSteps) {
+                item.addView(text("· $step", 15f, COLOR_MUTED))
+            }
+            layout.addView(item)
+        }
+        if (shown == 0) {
+            layout.addView(
+                text("틀린 문제를 찾을 수 없어요.", 15f, COLOR_MUTED, center = true),
+            )
+        }
+        setContentView(screenWithBottom(layout, null))
     }
 
     private fun loadStudyHistory(): StudyHistory =
@@ -4891,8 +5031,9 @@ class MainActivity : Activity() {
 
     /**
      * Fixed bottom tab bar (mockup 구성). Parent: 홈/이력/보상/설정
-     * for the selected child; child: 홈/문제풀기/모양. Hidden in
-     * quiz/result/onboarding and during parent preview.
+     * for the selected child; child: 홈/문제풀기/이력/설정 (user
+     * 2026-12-24; the old 모양 tab is the theme row in 설정).
+     * Hidden in quiz/result/onboarding and during parent preview.
      */
     private fun bottomNav(): LinearLayout? {
         if (previewChildId != null) return null
@@ -4917,14 +5058,14 @@ class MainActivity : Activity() {
                     },
                 )
             }
-            Screen.CHILD_HOME -> listOf(
+            Screen.CHILD_HOME, Screen.CHILD_HISTORY,
+            Screen.CHILD_SETTINGS -> listOf(
                 Triple("home", "⌂\n홈") { showChildHome() },
                 Triple("study", "✎\n문제풀기") {
                     if (questions.isNotEmpty()) startQuiz()
                 },
-                Triple("theme", "◐\n모양") {
-                    themePickerDialog(parentRole = false) { showChildHome() }
-                },
+                Triple("history", "▦\n이력") { showChildStudyHistory() },
+                Triple("settings", "⚙\n설정") { showChildSettings() },
             )
             else -> return null
         }

@@ -19,6 +19,15 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.19",
+            date = "2026-12-24",
+            items = listOf(
+                "자녀 하단 탭을 홈·문제풀기·이력·설정으로 바꿨어요.",
+                "자녀 홈에서 '부모와 연결하기' 버튼을 없애고, 테마·부모님 설정·잠금 화면 미리보기는 설정 탭으로 옮겼어요.",
+                "자녀도 이력 탭에서 푼 문제 기록과 틀린 문제를 볼 수 있어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.18",
             date = "2026-12-24",
             items = listOf(
