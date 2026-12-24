@@ -350,6 +350,83 @@ data class TimeWalletState(
         )
     }
 
+    /**
+     * Apply usage deltas synced from the child device (#5 P1-1).
+     *
+     * The child device owns the real draw; the parent copies the same
+     * consumption so its remaining time and 오늘 사용 match. Ledger SPEND
+     * entries already reduce the ledger balance through the ledger merge,
+     * so only the static-style pools (base / device / carried / static
+     * child-wide bonus) are deducted here. Deltas from an older reward
+     * day are recorded for idempotency without touching today's pools.
+     * Idempotent by delta id. Returns (new state, applied count).
+     */
+    fun withRemoteUsage(
+        remote: List<UsageDelta>,
+        ledger: RewardLedger,
+    ): Pair<TimeWalletState, Int> {
+        if (remote.isEmpty()) return this to 0
+        val known = deltas.map { it.id }.toSet()
+        val fresh = remote
+            .filter { it.id !in known }
+            .distinctBy { it.id }
+            .sortedBy { it.windowEndMs }
+        if (fresh.isEmpty()) return this to 0
+        var state = this
+        var applied = 0
+        for (delta in fresh) {
+            val child = state.child(delta.childId) ?: continue
+            val sameDay = delta.dayKey == child.dayKey
+            val spendMinutes = ledger.entries.firstOrNull {
+                it.sessionId == "spend-${delta.dayKey}-${delta.id}"
+            }?.creditedMinutes?.coerceAtLeast(0) ?: 0
+            val staticWideSec = (delta.childWideSec - spendMinutes * 60)
+                .coerceAtLeast(0)
+            val updatedChild = if (sameDay) {
+                child.copy(
+                    baseRemainingSec =
+                        (child.baseRemainingSec - delta.baseSec).coerceAtLeast(0),
+                    childDeviceBonusSec =
+                        (child.childDeviceBonusSec - delta.childDeviceSec)
+                            .coerceAtLeast(0),
+                    childWideBonusSec =
+                        (child.childWideBonusSec - staticWideSec).coerceAtLeast(0),
+                    carriedRemainingSec =
+                        (child.carriedRemainingSec - delta.carriedSec).coerceAtLeast(0),
+                    usedTodaySec = child.usedTodaySec +
+                        delta.appliedSec - delta.deviceCommonSec,
+                )
+            } else {
+                child
+            }
+            val updatedDevices = if (sameDay && delta.deviceCommonSec > 0) {
+                state.devices.map {
+                    if (it.deviceId == delta.deviceId) {
+                        it.copy(
+                            bonusRemainingSec =
+                                (it.bonusRemainingSec - delta.deviceCommonSec)
+                                    .coerceAtLeast(0),
+                        )
+                    } else {
+                        it
+                    }
+                }
+            } else {
+                state.devices
+            }
+            state = state.copy(
+                children = state.children.map {
+                    if (it.childId == delta.childId) updatedChild else it
+                },
+                devices = updatedDevices,
+                deltas = (state.deltas + delta).takeLast(UsageConfig().maxDeltasKept),
+                nextSeq = maxOf(state.nextSeq, delta.seq + 1),
+            )
+            applied++
+        }
+        return state to applied
+    }
+
     data class PenaltyResult(
         val wallet: TimeWalletState,
         val todaySec: Int,

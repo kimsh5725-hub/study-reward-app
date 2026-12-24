@@ -2981,25 +2981,54 @@ class MainActivity : Activity() {
                 autoSyncNow(pending)
             }
         }
-        FirebaseSync.uploadPending(this, docs) { branchDone() }
-        FirebaseSync.fetchLedgerEntries(this) { remote ->
+        // #5 P1-1: ledger merge and usage-delta apply are one logical
+        // branch — deltas need the merged SPEND entries to separate the
+        // static-bonus part from the ledger part, so apply only after
+        // both downloads land.
+        var walletBranchLeft = 2
+        var ledgerRemote: List<RewardEntry>? = null
+        var deltasRemote: List<UsageDelta>? = null
+        fun applyWalletSync() {
+            walletBranchLeft -= 1
+            if (walletBranchLeft > 0) return
+            var changed = false
+            val remote = ledgerRemote ?: emptyList()
             if (remote.isNotEmpty()) {
-                val (merged, fresh) =
-                    loadRewardLedger().mergedWith(remote)
+                val (merged, fresh) = loadRewardLedger().mergedWith(remote)
                 if (fresh > 0) {
                     saveRewardLedger(merged)
-                    WidgetUpdater.refreshAll(this)
-                    // A parent bonus merged from the ledger can release a
-                    // 0-minute lock (#1 P0-1).
-                    LockReconciler.reconcile(this)
-                    when (screen) {
-                        Screen.PARENT_HOME -> showParentHome()
-                        Screen.CHILD_HOME -> showChildHome()
-                        else -> Unit
-                    }
+                    changed = true
+                }
+            }
+            val appliedDeltas = UsageMeter.applyRemoteDeltas(
+                this, deltasRemote ?: emptyList(),
+            )
+            if (appliedDeltas > 0) changed = true
+            if (changed) {
+                WidgetUpdater.refreshAll(this)
+                // A parent bonus merged from the ledger can release a
+                // 0-minute lock (#1 P0-1).
+                LockReconciler.reconcile(this)
+                when (screen) {
+                    Screen.PARENT_HOME -> showParentHome()
+                    Screen.CHILD_HOME -> showChildHome()
+                    else -> Unit
                 }
             }
             branchDone()
+        }
+        FirebaseSync.uploadPending(this, docs) { branchDone() }
+        FirebaseSync.fetchLedgerEntries(this) { remote ->
+            ledgerRemote = remote
+            applyWalletSync()
+        }
+        val usageDayKeys = listOf(
+            todayKey(),
+            RewardDayKey.of(System.currentTimeMillis() - 24 * 60 * 60 * 1000L),
+        )
+        FirebaseSync.fetchUsageDeltas(this, usageDayKeys) { deltas ->
+            deltasRemote = deltas
+            applyWalletSync()
         }
         FirebaseSync.fetchDeviceHeartbeats(this) { beats ->
             val changed = beats != remoteHeartbeats

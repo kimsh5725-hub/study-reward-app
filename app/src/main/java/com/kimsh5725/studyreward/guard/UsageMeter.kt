@@ -7,6 +7,7 @@ import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.domain.RewardLedger
 import com.kimsh5725.studyreward.domain.TimeWalletState
 import com.kimsh5725.studyreward.domain.UsageConfig
+import com.kimsh5725.studyreward.domain.UsageDelta
 
 /**
  * Shared local store for the time wallet, used by both MainActivity
@@ -177,6 +178,24 @@ object UsageMeter {
         )
         save(context, result.wallet, result.ledger)
         return result.remainingTotalSec
+    }
+
+    /**
+     * Apply usage deltas downloaded from Firestore by delta id (#5 P1-1).
+     * The child device owns the real draw; the parent copies the same
+     * consumption so its remaining time / 오늘 사용 match. Ledger SPEND
+     * entries already reduce the ledger balance via ledger merge, so
+     * only the static-style pools (base / device / carried / static
+     * child-wide bonus) are deducted here. Deltas from an older reward
+     * day are recorded for idempotency without touching today's pools.
+     */
+    @Synchronized
+    fun applyRemoteDeltas(context: Context, remote: List<UsageDelta>): Int {
+        if (remote.isEmpty()) return 0
+        val snap = snapshot(context)
+        val (wallet, applied) = snap.wallet.withRemoteUsage(remote, snap.ledger)
+        if (applied > 0) save(context, wallet, snap.ledger)
+        return applied
     }
 
     data class PenaltyOutcome(val todayMinutes: Int, val carryoverMinutes: Int)

@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardEntryKind
+import com.kimsh5725.studyreward.domain.UsageDelta
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.SyncDocument
 
@@ -397,6 +398,77 @@ object FirebaseSync {
                 recordError(context, "원장 조회", e)
                 onDone(emptyList())
             }
+    }
+
+    /**
+     * Download 1-minute usage deltas for [dayKeys] (#5 P1-1). Until now
+     * usageLedger was upload-only, so the parent phone's wallet never
+     * saw the child's usage and "오늘 사용" stayed 0 forever. The parent
+     * merges them idempotently by delta id through
+     * [com.kimsh5725.studyreward.guard.UsageMeter.applyRemoteDeltas].
+     */
+    fun fetchUsageDeltas(
+        context: Context,
+        dayKeys: List<String>,
+        onDone: (List<UsageDelta>) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null || dayKeys.isEmpty()) {
+            onDone(emptyList())
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val found = mutableListOf<UsageDelta>()
+        fun next(index: Int) {
+            if (index >= dayKeys.size) {
+                onDone(found)
+                return
+            }
+            val dayKey = dayKeys[index]
+            db.collection("families").document(fid)
+                .collection("usageLedger").document(dayKey)
+                .collection("deltas").limit(500).get()
+                .addOnSuccessListener { snap ->
+                    for (doc in snap.documents) {
+                        parseUsageDelta(doc.id, dayKey, doc.data ?: emptyMap())
+                            ?.let { found += it }
+                    }
+                    next(index + 1)
+                }
+                .addOnFailureListener { e ->
+                    recordError(context, "사용량 조회", e)
+                    next(index + 1)
+                }
+        }
+        next(0)
+    }
+
+    private fun parseUsageDelta(
+        id: String,
+        dayKey: String,
+        data: Map<String, Any?>,
+    ): UsageDelta? = try {
+        fun num(key: String): Long = (data[key] as? Number)?.toLong() ?: 0L
+        val childId = data["childId"] as? String ?: return null
+        val deviceId = data["deviceId"] as? String ?: return null
+        UsageDelta(
+            id = id,
+            childId = childId,
+            deviceId = deviceId,
+            dayKey = dayKey,
+            seq = num("seq"),
+            pkg = data["pkg"] as? String ?: "",
+            windowStartMs = num("windowStartMs"),
+            windowEndMs = num("windowEndMs"),
+            requestedSec = num("requestedSec").toInt(),
+            baseSec = num("baseSec").toInt(),
+            childDeviceSec = num("childDeviceSec").toInt(),
+            deviceCommonSec = num("deviceCommonSec").toInt(),
+            childWideSec = num("childWideSec").toInt(),
+            carriedSec = num("carriedSec").toInt(),
+        )
+    } catch (e: Exception) {
+        null
     }
 
     private fun parseLedgerEntry(
