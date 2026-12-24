@@ -272,43 +272,6 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // In-app child messages (FamilyMessages): a bound child device
-      // sends, a parent answers with reply and/or bonus. This match
-      // was missing until v0.10.31, so every message write was
-      // denied by the default rule.
-      match /messages/{messageId} {
-        allow read: if isMember(familyId);
-        allow create: if isBoundChild(
-              familyId,
-              request.resource.data.deviceId,
-              request.resource.data.childId)
-          && request.resource.data.authUid == request.auth.uid
-          && request.resource.data.createdAt == request.time
-          && request.resource.data.status == 'pending'
-          && request.resource.data.text is string
-          && request.resource.data.text.size() >= 1
-          && request.resource.data.text.size() <= 500
-          && request.resource.data.childName is string
-          && request.resource.data.childName.size() <= 40
-          && request.resource.data.createdAtMs is int;
-        allow update: if isParent(familyId)
-          && resource.data.status == 'pending'
-          && request.resource.data.status == 'answered'
-          && request.resource.data.childId == resource.data.childId
-          && request.resource.data.deviceId == resource.data.deviceId
-          && request.resource.data.text == resource.data.text
-          && request.resource.data.authUid == resource.data.authUid
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.replyText is string
-          && request.resource.data.replyText.size() <= 500
-          && request.resource.data.bonusMinutes is int
-          && request.resource.data.bonusMinutes >= 0
-          && request.resource.data.bonusMinutes <= 180
-          && request.resource.data.answeredByUid == request.auth.uid
-          && request.resource.data.answeredAt == request.time;
-        allow delete: if false;
-      }
-
       // In-app time requests (v0.10.13): a bound child device sends a
       // typed message to the parents; a parent answers in-app with a
       // reply and/or a bonus grant. The child can never answer its

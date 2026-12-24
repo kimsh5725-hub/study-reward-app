@@ -126,7 +126,9 @@ object SyncPlan {
                         record.wrongQuestionIds.joinToString(","),
                     "firstAnswers" to encodeSyncAnswers(record.firstAnswers),
                     "retryAnswers" to encodeSyncAnswers(record.retryAnswers),
-                    "noteStrokes" to encodeSyncAnswers(record.noteStrokes),
+                    "noteStrokes" to limitNoteStrokes(
+                        encodeSyncAnswers(record.noteStrokes),
+                    ),
                     "creditedMinutes" to record.creditedMinutes.toLong(),
                     "allowanceWon" to record.allowanceWon.toLong(),
                     "perfectBonusMinutes" to record.perfectBonusMinutes.toLong(),
@@ -136,6 +138,21 @@ object SyncPlan {
             )
         }
         return docs
+    }
+
+    /**
+     * firestore.rules caps `noteStrokes` at 200,000 wire characters. A
+     * session with long notes across many questions could exceed that
+     * and be rejected forever (PERMISSION_DENIED retried every sync,
+     * #19 P2-19). Cut at the last complete `id=value;` boundary so the
+     * document always uploads; the rest of the session is kept.
+     */
+    const val MAX_NOTE_STROKES_WIRE_CHARS = 200_000
+
+    private fun limitNoteStrokes(encoded: String): String {
+        if (encoded.length <= MAX_NOTE_STROKES_WIRE_CHARS) return encoded
+        val cut = encoded.lastIndexOf(';', MAX_NOTE_STROKES_WIRE_CHARS)
+        return if (cut > 0) encoded.substring(0, cut) else ""
     }
 
     private fun encodeSyncAnswers(answers: Map<String, String>): String =
