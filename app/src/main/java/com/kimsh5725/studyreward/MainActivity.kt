@@ -161,6 +161,19 @@ class MainActivity : Activity() {
         com.google.firebase.firestore.ListenerRegistration? = null
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
+    /**
+     * Child waiting screen (v0.10.36): live watch on the pending
+     * pairingRequests document so a parent approval finishes pairing
+     * automatically. Kept only while the waiting screen is visible;
+     * onPause / screen change / onDestroy remove it.
+     */
+    private var pairingWatchListener:
+        com.google.firebase.firestore.ListenerRegistration? = null
+    private var pairingWatchCode: String? = null
+    /** Bumped on every stop so a stale queued snapshot callback is ignored. */
+    private var pairingWatchGeneration = 0
+    /** Pending code to re-arm after onPause -> onResume on the same screen. */
+    private var pairingResumeCode: String? = null
     private var lastPendingRequestIds: Set<String> = emptySet()
     /** Remote child-device heartbeats by device id (v0.10.31). */
     private var remoteHeartbeats: Map<String, Long> = emptyMap()
@@ -401,6 +414,15 @@ class MainActivity : Activity() {
         // for the 120-minute interval, pending records upload, and
         // the remote ledger merges in.
         autoSyncNow("resume")
+        // Foreground-only pairing watch: re-arm it when the activity
+        // returns to the still-visible child waiting screen (v0.10.36).
+        val resumePairingCode = pairingResumeCode
+        pairingResumeCode = null
+        if (resumePairingCode != null &&
+            FamilyAuth.pendingPairingCode(this) == resumePairingCode
+        ) {
+            startPairingWatch(resumePairingCode)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -550,14 +572,30 @@ class MainActivity : Activity() {
     override fun onPause() {
         // Backgrounding mid-quiz keeps a draft to resume from.
         if (screen == Screen.QUIZ) saveQuizDraft()
+        // Pairing watcher is foreground-only (battery): remember the
+        // waiting screen's code to re-arm on resume, then drop the
+        // Firestore listener (v0.10.36).
+        pairingResumeCode = pairingWatchCode
+        stopPairingWatch()
         // Structured log flush point (v0.10.32).
         DiagLog.flush()
         super.onPause()
     }
 
+    /**
+     * Every screen render funnels through setContentView, so leaving the
+     * child waiting screen drops its pairing-approval listener right
+     * here (v0.10.36); waiting screens re-arm after setContentView.
+     */
+    override fun setContentView(view: View) {
+        stopPairingWatch()
+        super.setContentView(view)
+    }
+
     override fun onDestroy() {
         parentRequestListener?.remove(); parentRequestListener = null
         childRequestListener?.remove(); childRequestListener = null
+        stopPairingWatch()
         tts?.stop()
         tts?.shutdown()
         AppUpdater.cancelPendingReceiver()
@@ -663,6 +701,9 @@ class MainActivity : Activity() {
         pairCard.addView(text("부모 기기 페어링 (자녀 기기 등록)", 18f, COLOR_INK, bold = true))
         val paired = FamilyAuth.pairedDeviceId(this)
         val familyId = FirebaseSync.familyId(this)
+        val pending = FamilyAuth.pendingPairingCode(this)
+        val showsPending = pending != null && FirebaseSync.isConfigured(this) &&
+            !(paired != null && familyId != null)
         when {
             !FirebaseSync.isConfigured(this) ->
                 pairCard.addView(
@@ -675,22 +716,28 @@ class MainActivity : Activity() {
                         .withBottomMargin(8),
                 )
             else -> {
-                val pending = FamilyAuth.pendingPairingCode(this)
                 if (pending != null) {
                     pairCard.addView(
                         text("부모님 앱에 이 코드를 입력해 달라고 하세요", 15f, COLOR_MUTED, center = true),
                     )
                     pairCard.addView(
                         text(pending, 44f, COLOR_PRIMARY, bold = true, center = true)
-                            .withBottomMargin(10),
+                            .withBottomMargin(6),
                     )
-                    pairCard.addView(primaryButton("승인 확인") {
+                    // v0.10.36: the approval arrives over Firestore while
+                    // this screen is visible — no confirm tap needed.
+                    pairCard.addView(
+                        text(
+                            "부모님이 승인하면 저절로 다음으로 넘어가요.",
+                            14f, COLOR_MINT, bold = true, center = true,
+                        ).withBottomMargin(6),
+                    )
+                    pairCard.addView(textButton("지금 확인") {
                         FamilyAuth.checkPairing(this) { status ->
-                            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
-                            if (status.approved) adoptPairedProfiles(status)
-                            if (FamilyAuth.pairedDeviceId(this) != null) {
-                                showOnboardingGuide(child = true)
+                            if (status.approved) {
+                                finishChildPairing(status)
                             } else {
+                                Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
                                 showChildOnboarding()
                             }
                         }
@@ -720,6 +767,8 @@ class MainActivity : Activity() {
         }
         layout.addView(textButton("← 처음으로") { showDeviceSetup() })
         setContentView(screenWithBottom(layout, null))
+        // Foreground-only: finish by itself as soon as the parent approves.
+        if (showsPending) startPairingWatch(pending!!)
     }
 
     /** Parent onboarding step 1: Google 로그인. */
@@ -4168,9 +4217,61 @@ class MainActivity : Activity() {
         autoSyncNow("pairing")
     }
 
-    /** Child device: mint a pairing code and poll for parent approval.
-     * Always reachable, paired or not: the child side asks first and
-     * the profile is decided by the parent at approval time. */
+    /** Removes the child-side pairing watcher (battery: foreground only). */
+    private fun stopPairingWatch() {
+        pairingWatchGeneration++
+        pairingWatchListener?.remove()
+        pairingWatchListener = null
+        pairingWatchCode = null
+    }
+
+    /**
+     * Child waiting screen: listen to the pending pairingRequests
+     * document so the parent's approval finishes pairing by itself
+     * (v0.10.36). The listener is kept only while the waiting screen is
+     * visible: setContentView (any screen change), onPause and onDestroy
+     * all call [stopPairingWatch], and onResume re-arms it when the same
+     * pending screen is still showing.
+     */
+    private fun startPairingWatch(code: String) {
+        if (pairingWatchListener != null && pairingWatchCode == code) return
+        stopPairingWatch()
+        val generation = pairingWatchGeneration
+        pairingWatchCode = code
+        val registration = FamilyAuth.listenPairing(this, code) { status ->
+            // A snapshot queued before the screen was left (or belonging
+            // to an earlier listener) must not act.
+            if (generation != pairingWatchGeneration || pairingWatchCode != code) {
+                return@listenPairing
+            }
+            if (status.approved) finishChildPairing(status)
+        }
+        if (registration == null) {
+            pairingWatchCode = null
+        } else {
+            pairingWatchListener = registration
+        }
+    }
+
+    /**
+     * Child device: pairing is approved — adopt the parent-decided
+     * profiles (local ManagedDevice registration, active profile
+     * binding, first sync), close onboarding when it was the first
+     * pairing, and land on the child home (v0.10.36).
+     */
+    private fun finishChildPairing(status: FamilyAuth.PairingStatus) {
+        stopPairingWatch()
+        adoptPairedProfiles(status)
+        finishOnboarding()
+        Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+        showChildHome()
+    }
+
+    /** Child device: mint a pairing code and watch for the parent's
+     * approval while this screen is visible (v0.10.36: finishes pairing
+     * automatically, no confirm tap). Always reachable, paired or not:
+     * the child side asks first and the profile is decided by the parent
+     * at approval time. */
     private fun showChildPairing() {
         screen = Screen.CHILD_PAIRING
         stopSpeaking(); onHome = false
@@ -4201,14 +4302,23 @@ class MainActivity : Activity() {
             val pending = FamilyAuth.pendingPairingCode(this)
             if (pending != null) {
                 layout.addView(text("부모님께 이 코드를 알려 주세요", 16f, COLOR_MUTED, center = true))
-                layout.addView(text(pending, 44f, COLOR_PRIMARY, bold = true, center = true).withBottomMargin(12))
-                layout.addView(primaryButton("승인 확인") {
+                layout.addView(text(pending, 44f, COLOR_PRIMARY, bold = true, center = true).withBottomMargin(6))
+                layout.addView(
+                    text(
+                        "부모님이 승인하면 자동으로 연결돼요.",
+                        14f, COLOR_MINT, bold = true, center = true,
+                    ).withBottomMargin(6),
+                )
+                layout.addView(textButton("지금 확인") {
                     FamilyAuth.checkPairing(this) { status ->
-                        Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
-                        if (status.approved) adoptPairedProfiles(status)
-                        showChildPairing()
+                        if (status.approved) {
+                            finishChildPairing(status)
+                        } else {
+                            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                            showChildPairing()
+                        }
                     }
-                }.withBottomMargin(12))
+                }.withBottomMargin(10))
             }
             layout.addView(secondaryButton(if (pending == null) "페어링 코드 받기" else "새 코드 받기") {
                 val device = activeDevice()
@@ -4220,6 +4330,8 @@ class MainActivity : Activity() {
         }
         layout.addView(deletionProtectionCard(childDevice = true))
         setContentView(screenWithBottom(layout, null))
+        // Foreground-only: finish by itself as soon as the parent approves.
+        FamilyAuth.pendingPairingCode(this)?.let { startPairingWatch(it) }
     }
 
     /**
@@ -5537,10 +5649,12 @@ class MainActivity : Activity() {
                 }
                 val g = grade()
                 val l = level()
+                val newChildId = if (existing == null) {
+                    "child-" + UUID.randomUUID().toString().take(8)
+                } else null
                 val updated = if (existing == null) {
                     familyAdmin().addChild(
-                        "child-" + UUID.randomUUID().toString().take(8),
-                        childName, g, l, colorName = color(),
+                        newChildId!!, childName, g, l, colorName = color(),
                     )
                 } else {
                     familyAdmin().updateChildBasic(
@@ -5558,12 +5672,27 @@ class MainActivity : Activity() {
                         this, updated.familyName, updated.children,
                     ) { }
                 }
-                showFamilyAdmin()
+                // User 2026-12-25 (v0.10.36): a brand-new child goes
+                // straight to 기기·페어링 with the new child pre-selected,
+                // so the parent only names the device and gets the code.
+                // Editing an existing profile stays in settings.
+                when (ChildPairingFlow.nextAfterSave(isNewChild = newChildId != null)) {
+                    ChildSaveNext.PAIRING_SCREEN ->
+                        showDeviceAdmin(preselectChildId = newChildId)
+                    ChildSaveNext.STAY_IN_SETTINGS -> showFamilyAdmin()
+                }
             }
             .setNegativeButton("취소", null).show()
     }
 
-    private fun showDeviceAdmin() {
+    /**
+     * 기기·페어링 (P03). [preselectChildId] is set when the parent just
+     * created a child profile (v0.10.36): that child is pre-checked in
+     * the 새 기기 등록 form, the device name is pre-filled with
+     * "<child> 기기", and the screen scrolls to the form so registering
+     * a device and getting the pairing code is one step away.
+     */
+    private fun showDeviceAdmin(preselectChildId: String? = null) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -5629,8 +5758,30 @@ class MainActivity : Activity() {
             layout.addView(c)
         }
         layout.addView(sectionLabel("새 기기 등록"))
+        val addedChild = preselectChildId?.let { state.child(it) }
+        if (addedChild != null) {
+            val note = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+            note.addView(
+                text(
+                    "${addedChild.name} 프로필을 저장했어요",
+                    16f, COLOR_ACCENT_INK, bold = true,
+                ).withBottomMargin(4),
+            )
+            note.addView(
+                text(
+                    "연결할 자녀가 미리 선택돼 있어요. 기기 이름과 종류만 고르고 " +
+                        "[기기 등록]을 누르면 페어링 코드가 바로 발급돼요.",
+                    14f, COLOR_ACCENT_INK,
+                ).withBottomMargin(4),
+            )
+            layout.addView(note)
+        }
         val form = card()
-        val deviceName = labeledInput(form, "기기 이름 (예: 거실 태블릿)", "", numeric = false)
+        val deviceName = labeledInput(
+            form, "기기 이름 (예: 거실 태블릿)",
+            addedChild?.let { ChildPairingFlow.suggestedDeviceName(it.name) } ?: "",
+            numeric = false,
+        )
         val typeGroup = RadioGroup(this)
         var tabletRadioId = -1
         for ((value, label) in listOf("phone" to "폰", "tablet" to "태블릿")) {
@@ -5650,6 +5801,7 @@ class MainActivity : Activity() {
         val checks = state.children.map { child ->
             CheckBox(this).apply {
                 text = "● ${child.name}"; textSize = 17f; tag = child.id; minHeight = dp(52)
+                isChecked = child.id == preselectChildId
             }.also { form.addView(it) }
         }
         layout.addView(form)
@@ -5672,6 +5824,7 @@ class MainActivity : Activity() {
             showDeviceAdmin()
         }.withBottomMargin(12))
         setContentView(screenWithBottom(layout, null))
+        if (preselectChildId != null) scrollContentToBottom(layout)
     }
 
 

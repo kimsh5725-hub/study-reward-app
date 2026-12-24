@@ -7,15 +7,18 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.OAuthProvider
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.kimsh5725.studyreward.domain.CarryoverConfig
 import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.ManagedChild
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.PairingCode
+import com.kimsh5725.studyreward.domain.PairingRequestDoc
 import com.kimsh5725.studyreward.domain.ParentJoinCode
 import java.util.UUID
 
@@ -651,83 +654,122 @@ object FamilyAuth {
         FirebaseFirestore.getInstance()
             .collection("pairingRequests").document(code).get()
             .addOnSuccessListener { doc ->
-                when {
-                    !doc.exists() ->
-                        onDone(PairingStatus(false, "페어링 요청을 찾지 못했어요. 코드를 다시 받아 주세요.", code))
-                    doc.getString("status") == "approved" -> {
-                        val familyId = doc.getString("familyId")
-                        val deviceId = doc.getString("deviceId")
-                        if (familyId.isNullOrBlank() || deviceId.isNullOrBlank()) {
-                            onDone(PairingStatus(false, "승인 정보가 완전하지 않아요. 부모님께 다시 승인해 달라고 해 주세요.", code))
-                        } else {
-                            @Suppress("UNCHECKED_CAST")
-                            val childIds =
-                                (doc.get("childIds") as? List<String>)
-                                    ?.filter { it.isNotBlank() } ?: emptyList()
-                            @Suppress("UNCHECKED_CAST")
-                            val profiles =
-                                (doc.get("childProfiles") as? List<Map<String, Any>>)
-                                    ?.mapNotNull { raw ->
-                                        val id = raw["id"] as? String
-                                        val name = raw["name"] as? String
-                                        if (id.isNullOrBlank() || name.isNullOrBlank()) {
-                                            null
-                                        } else {
-                                            PairedProfile(
-                                                id = id,
-                                                name = name,
-                                                grade = (raw["grade"] as? Number)
-                                                    ?.toInt()?.coerceIn(1, 6) ?: 1,
-                                                level = (raw["level"] as? Number)
-                                                    ?.toInt()?.coerceIn(1, 5) ?: 1,
-                                                colorName = raw["colorName"] as? String
-                                                    ?: "coral",
-                                                baseMinutesByWeekday =
-                                                    (raw["baseMinutesByWeekday"]
-                                                        as? List<Number>)
-                                                        ?.map { it.toInt().coerceIn(0, 1439) }
-                                                        ?.takeIf { it.size == 7 }
-                                                        ?: listOf(20, 20, 20, 20, 30, 60, 60),
-                                            )
-                                        }
-                                    } ?: emptyList()
-                            FirebaseSync.setFamilyId(context, familyId)
-                            prefs(context).edit()
-                                .putString(KEY_PAIRED_DEVICE_ID, deviceId)
-                                .putString(
-                                    KEY_PAIRED_CHILD_IDS, childIds.joinToString(","),
-                                )
-                                .remove(KEY_PAIRING_CODE)
-                                .apply()
-                            fun finish(resolved: List<PairedProfile>) {
-                                onDone(
-                                    PairingStatus(
-                                        true,
-                                        "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
-                                        childIds = childIds,
-                                        deviceId = deviceId,
-                                        profiles = resolved,
-                                    ),
-                                )
-                            }
-                            if (profiles.isNotEmpty()) {
-                                finish(profiles)
-                            } else {
-                                // Older parent build: no payload, read
-                                // the children docs it already wrote.
-                                fetchProfiles(familyId, childIds) { finish(it) }
-                            }
-                        }
-                    }
-                    (doc.getLong("expiresAtMs") ?: 0L) < System.currentTimeMillis() ->
-                        onDone(PairingStatus(false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code))
-                    else ->
-                        onDone(PairingStatus(false, "아직 승인 대기 중이에요.", code))                }
+                resolvePairingDocument(context, doc, code, onDone)
             }
             .addOnFailureListener { e ->
                 onDone(PairingStatus(false, "승인 여부를 확인하지 못했어요: ${friendlyError(e)}", code))
             }
     }
+
+    /**
+     * Child device: live approval watcher for the foreground waiting
+     * screen (v0.10.36). A single-document snapshot listener fires as
+     * soon as the parent approves, so the child device finishes pairing
+     * without a manual "승인 확인" tap. Callers hold the returned
+     * registration only while the waiting screen is in the foreground
+     * and remove() it on pause / screen change / destroy (battery: no
+     * listener while the app is in the background).
+     *
+     * Returns null when Firebase is not configured or [code] is not a
+     * valid pending code.
+     */
+    fun listenPairing(
+        context: Context,
+        code: String,
+        onStatus: (PairingStatus) -> Unit,
+    ): ListenerRegistration? {
+        if (!PairingCode.isValid(code)) return null
+        if (!FirebaseSync.isConfigured(context)) return null
+        val appContext = context.applicationContext
+        return FirebaseFirestore.getInstance()
+            .collection("pairingRequests").document(code)
+            .addSnapshotListener { doc, error ->
+                if (error != null) {
+                    onStatus(
+                        PairingStatus(
+                            false,
+                            "승인 여부를 확인하지 못했어요: ${friendlyError(error)}",
+                            code,
+                        ),
+                    )
+                    return@addSnapshotListener
+                }
+                if (doc == null) return@addSnapshotListener
+                resolvePairingDocument(appContext, doc, code, onStatus)
+            }
+    }
+
+    /**
+     * Shared decision for [checkPairing] and [listenPairing]: read a
+     * pairingRequests/{code} document and, once the parent approved it,
+     * store the family/device binding locally and report the approved
+     * profiles (falling back to the children docs for an older parent
+     * build that sends no childProfiles payload).
+     */
+    private fun resolvePairingDocument(
+        context: Context,
+        doc: DocumentSnapshot,
+        code: String,
+        onDone: (PairingStatus) -> Unit,
+    ) {
+        val parsed = PairingRequestDoc.parse(
+            if (doc.exists()) doc.data else null,
+            System.currentTimeMillis(),
+        )
+        when (parsed.state) {
+            PairingRequestDoc.State.MISSING ->
+                onDone(PairingStatus(false, "페어링 요청을 찾지 못했어요. 코드를 다시 받아 주세요.", code))
+            PairingRequestDoc.State.INCOMPLETE ->
+                onDone(
+                    PairingStatus(
+                        false,
+                        "승인 정보가 완전하지 않아요. 부모님께 다시 승인해 달라고 해 주세요.",
+                        code,
+                    ),
+                )
+            PairingRequestDoc.State.EXPIRED ->
+                onDone(PairingStatus(false, "코드가 만료됐어요. 새 코드를 받아 주세요.", code))
+            PairingRequestDoc.State.PENDING ->
+                onDone(PairingStatus(false, "아직 승인 대기 중이에요.", code))
+            PairingRequestDoc.State.APPROVED -> {
+                val familyId = parsed.familyId!!
+                val deviceId = parsed.deviceId!!
+                FirebaseSync.setFamilyId(context, familyId)
+                prefs(context).edit()
+                    .putString(KEY_PAIRED_DEVICE_ID, deviceId)
+                    .putString(KEY_PAIRED_CHILD_IDS, parsed.childIds.joinToString(","))
+                    .remove(KEY_PAIRING_CODE)
+                    .apply()
+                fun finish(resolved: List<PairedProfile>) {
+                    onDone(
+                        PairingStatus(
+                            true,
+                            "페어링이 완료됐어요. 이제 기록이 가족으로 동기화돼요.",
+                            childIds = parsed.childIds,
+                            deviceId = deviceId,
+                            profiles = resolved,
+                        ),
+                    )
+                }
+                if (parsed.profiles.isNotEmpty()) {
+                    finish(parsed.profiles.map { it.toPairedProfile() })
+                } else {
+                    // Older parent build: no payload, read the children
+                    // docs it already wrote.
+                    fetchProfiles(familyId, parsed.childIds) { finish(it) }
+                }
+            }
+        }
+    }
+
+    private fun PairingRequestDoc.Profile.toPairedProfile() = PairedProfile(
+        id = id,
+        name = name,
+        grade = grade,
+        level = level,
+        colorName = colorName,
+        baseMinutesByWeekday = baseMinutesByWeekday,
+    )
 
     /**
      * Parent device: approve [code] as registered [device]. Writes
@@ -840,7 +882,7 @@ object FamilyAuth {
                                             Result(
                                                 true,
                                                 "${device.name} 페어링을 승인했어요. " +
-                                                    "자녀 기기에서 승인 확인을 눌러 주세요.",
+                                                    "자녀 기기가 승인을 자동으로 받아 연결돼요.",
                                             ),
                                         )                                    }
                                     .addOnFailureListener { e ->
