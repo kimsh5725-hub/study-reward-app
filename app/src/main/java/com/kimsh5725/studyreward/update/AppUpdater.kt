@@ -29,6 +29,26 @@ object AppUpdater {
         "https://api.github.com/repos/kimsh5725-hub/study-reward-app/releases/latest"
     private const val APK_MIME = "application/vnd.android.package-archive"
 
+    /** Active DownloadManager receiver; registered on the app context so
+     * a finishing Activity is not retained (#16 P2-16). */
+    private var pendingReceiver: BroadcastReceiver? = null
+    private var pendingReceiverContext: Context? = null
+
+    /** Call from Activity.onDestroy: drop the receiver and its Activity refs. */
+    fun cancelPendingReceiver() {
+        val receiver = pendingReceiver ?: return
+        pendingReceiver = null
+        val context = pendingReceiverContext
+        pendingReceiverContext = null
+        if (context != null) {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: IllegalArgumentException) {
+                // Already unregistered.
+            }
+        }
+    }
+
     data class UpdateInfo(
         val version: ReleaseVersion,
         val downloadUrl: String,
@@ -134,6 +154,9 @@ object AppUpdater {
             return
         }
 
+        // Replace any earlier download's receiver (one install at a time).
+        cancelPendingReceiver()
+        val appContext = activity.applicationContext
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val finishedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
@@ -142,6 +165,10 @@ object AppUpdater {
                     context.unregisterReceiver(this)
                 } catch (_: IllegalArgumentException) {
                     // Already unregistered.
+                }
+                if (pendingReceiver === this) {
+                    pendingReceiver = null
+                    pendingReceiverContext = null
                 }
                 val uri = downloadManager.getUriForDownloadedFile(downloadId)
                 if (uri == null) {
@@ -160,12 +187,14 @@ object AppUpdater {
                 }
             }
         }
+        pendingReceiver = receiver
+        pendingReceiverContext = appContext
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            activity.registerReceiver(receiver, filter)
+            appContext.registerReceiver(receiver, filter)
         }
     }
 }

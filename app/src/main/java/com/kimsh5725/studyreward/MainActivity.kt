@@ -556,6 +556,7 @@ class MainActivity : Activity() {
         childRequestListener?.remove(); childRequestListener = null
         tts?.stop()
         tts?.shutdown()
+        AppUpdater.cancelPendingReceiver()
         super.onDestroy()
     }
 
@@ -1231,7 +1232,9 @@ class MainActivity : Activity() {
                     arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4104,
                 )
             }
-            RemainingTimeNotification.update(this, child.name, totalSec)
+            RemainingTimeNotification.update(
+                this, child.name, totalSec, GuardState.isLocked(this),
+            )
         }
         val layout = screenLayout()
         previewBanner(layout)

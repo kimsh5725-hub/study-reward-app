@@ -114,5 +114,7 @@ object LockReconciler {
                 .setPackage(context.packageName)
                 .putExtra(EXTRA_LOCKED, decision.locked),
         )
+        // Keep the ongoing notification's number / 잠금 중 wording in step.
+        runCatching { RemainingTimeNotification.refresh(context) }
     }
 }

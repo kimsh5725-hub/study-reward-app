@@ -357,8 +357,10 @@ class LockGuardService : AccessibilityService() {
                 break
             }
             remainder -= UsageMeter.config.deltaSec
-            // Minute-level change: keep home widgets honest.
+            // Minute-level change: keep home widgets and the ongoing
+            // notification honest (#16 P2-16).
             WidgetUpdater.refreshAll(this)
+            RemainingTimeNotification.refresh(this)
             val wasLocked = GuardState.isLocked(this)
             val lockedNow = LockReconciler.reconcile(this, nowMs)
             if (lockedNow) {

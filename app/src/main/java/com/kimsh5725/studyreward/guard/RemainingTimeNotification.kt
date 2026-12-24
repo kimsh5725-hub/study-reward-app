@@ -9,6 +9,7 @@ import android.os.Build
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.domain.TimePools
+import com.kimsh5725.studyreward.sync.FamilyAuth
 
 /** Ongoing remaining-time notification for child mode (v0.10.4).
  * Static text refreshed on child-home entry / metering; not a
@@ -17,7 +18,7 @@ object RemainingTimeNotification {
     private const val CHANNEL_ID = "remaining_time"
     private const val NOTIFICATION_ID = 4104
 
-    fun update(context: Context, childName: String, totalSec: Int) {
+    fun update(context: Context, childName: String, totalSec: Int, locked: Boolean = false) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
@@ -37,8 +38,14 @@ object RemainingTimeNotification {
         }
         val notification = builder
             .setSmallIcon(R.drawable.ic_stat_remaining)
-            .setContentTitle("$childName 남은 시간 ${TimePools.format(totalSec)}")
-            .setContentText("다풀고에서 문제를 풀면 시간이 늘어나요.")
+            .setContentTitle(
+                if (locked) "$childName · 오늘 시간 끝"
+                else "$childName 남은 시간 ${TimePools.format(totalSec)}",
+            )
+            .setContentText(
+                if (locked) "잠금 중 · 문제를 풀면 시간이 늘어나요."
+                else "다풀고에서 문제를 풀면 시간이 늘어나요.",
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pending)
@@ -48,6 +55,22 @@ object RemainingTimeNotification {
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted yet; child home still works.
         }
+    }
+
+    /**
+     * Recompute the ongoing notification from the current wallet (#16
+     * P2-16). Before v0.10.35 only showChildHome refreshed it, so the
+     * shade kept showing an old remaining time (and never said 잠금 중)
+     * while metering kept charging. Called on every metered minute and
+     * lock-state change.
+     */
+    fun refresh(context: Context) {
+        if (FamilyAuth.pairedDeviceId(context) == null) return
+        val profile = ActiveProfileResolver.resolve(context) ?: return
+        val snap = UsageMeter.snapshot(context)
+        val child = snap.family.child(profile.childId) ?: return
+        val totalSec = UsageMeter.remainingTotalSec(snap, profile.childId, profile.deviceId)
+        update(context, child.name, totalSec, GuardState.isLocked(context))
     }
 
     fun cancel(context: Context) {
