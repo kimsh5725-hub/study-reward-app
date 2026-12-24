@@ -34,6 +34,24 @@ class BackNavigationTest {
     }
 
     @Test
+    fun nestedDetailBackReturnsToPreviousPageNotHome() {
+        // 자녀 보상설정 -> 보상방식·값 설정 -> 뒤로가기: 보상설정으로.
+        assertEquals(
+            BackAction.TO_PREVIOUS_PAGE,
+            BackNavigation.actionFor(Screen.PARENT_SUB, hasPreviousPage = true),
+        )
+        assertEquals(
+            BackAction.TO_PREVIOUS_PAGE,
+            BackNavigation.actionFor(Screen.CHILD_PAIRING, hasPreviousPage = true),
+        )
+        // First-level detail pages still return home.
+        assertEquals(
+            BackAction.TO_PARENT_HOME_KEEP_CHILD,
+            BackNavigation.actionFor(Screen.PARENT_SUB, hasPreviousPage = false),
+        )
+    }
+
+    @Test
     fun quizAndResultBack() {
         assertEquals(
             BackAction.CONFIRM_ABANDON_QUIZ,

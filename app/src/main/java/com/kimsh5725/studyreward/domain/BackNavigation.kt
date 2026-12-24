@@ -44,6 +44,9 @@ enum class BackAction {
 
     /** Result is already settled: straight back to the child home. */
     TO_CHILD_HOME,
+
+    /** Nested detail page: back to the previous page, not home. */
+    TO_PREVIOUS_PAGE,
 }
 
 object BackNavigation {
@@ -54,6 +57,13 @@ object BackNavigation {
         previewingChild: Boolean = false,
         /** True on a shared device with 2+ children (C00 exists). */
         sharedDevice: Boolean = false,
+        /**
+         * True when this detail page was opened from another detail
+         * page (e.g. child reward settings -> reward mode/values):
+         * Back returns one step instead of jumping home
+         * (user report 2026-12-24).
+         */
+        hasPreviousPage: Boolean = false,
     ): BackAction = when (screen) {
         Screen.ROLE_SELECT -> BackAction.EXIT_APP
         Screen.PROFILE_SELECT -> BackAction.EXIT_APP
@@ -63,9 +73,13 @@ object BackNavigation {
             else -> BackAction.EXIT_APP
         }
         Screen.PARENT_HOME -> BackAction.EXIT_APP
-        Screen.CHILD_PAIRING -> BackAction.TO_ROLE_SELECT
+        Screen.CHILD_PAIRING ->
+            if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
+            else BackAction.TO_ROLE_SELECT
         Screen.QUIZ -> BackAction.CONFIRM_ABANDON_QUIZ
         Screen.RESULT -> BackAction.TO_CHILD_HOME
-        Screen.PARENT_SUB -> BackAction.TO_PARENT_HOME_KEEP_CHILD
+        Screen.PARENT_SUB ->
+            if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
+            else BackAction.TO_PARENT_HOME_KEEP_CHILD
     }
 }

@@ -79,7 +79,7 @@ object ParentHomeModel {
             RewardCalculator.RewardMode.SCORE_BANDS -> "점수 구간"
         }
         val cap = settings.capMinutesPerAttempt?.let { " · 1회 최대 ${it}분" } ?: ""
-        return "보상 방식 $mode$cap (가족 공통)"
+        return "보상 방식 $mode$cap"
     }
 
     /** Lock-log types that belong in the parent's "확인할 일" queue. */
