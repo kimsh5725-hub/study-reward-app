@@ -5672,6 +5672,12 @@ class MainActivity : Activity() {
         layout.addView(secondaryButton("기기 관리로") { showDeviceAdmin() })
         setContentView(screenWithBottom(layout, null))
 
+        val isThisDevice = FamilyAuth.pairedDeviceId(this) == device.id
+        // Firestore allowedPackages is parent-account-only (rules): a
+        // child device in a parent PIN session has an anonymous account,
+        // so its save must stay local instead of being rejected (#9).
+        val canWriteRemote =
+            FamilyAuth.isParentSignedIn(this) && FirebaseSync.familyId(this) != null
         fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
             // Search-to-add (user direction 2026-12-24): never dump
             // the whole installed list; show only allowed apps and
@@ -5691,10 +5697,14 @@ class MainActivity : Activity() {
                 return
             }
             fun save() {
-                if (localOnly) {
+                if (isThisDevice) {
+                    // This device's own guard reads local state first: save
+                    // locally right away even when the Firestore policy
+                    // write is parent-only (#9 P1-5).
                     GuardState.setAllowedPackages(this@MainActivity, allowed)
                     GuardState.setExpiredPackages(this@MainActivity, emptySet())
-                } else {
+                }
+                if (!localOnly) {
                     DeviceAppPolicySync.saveAllowed(
                         this@MainActivity, device.id, allowed,
                     ) { ok, message ->
@@ -5702,11 +5712,14 @@ class MainActivity : Activity() {
                             Toast.makeText(
                                 this@MainActivity, message, Toast.LENGTH_LONG,
                             ).show()
-                            showDeviceAppSettings(device)
+                            if (!isThisDevice) showDeviceAppSettings(device)
+                        } else if (isThisDevice) {
+                            // Policy landed: do not let an older applied
+                            // mark re-apply over the just-saved list.
+                            GuardState.setAppPolicyAppliedAtMs(
+                                this@MainActivity, System.currentTimeMillis(),
+                            )
                         }
-                    }
-                    if (FamilyAuth.pairedDeviceId(this@MainActivity) == device.id) {
-                        GuardState.setAllowedPackages(this@MainActivity, allowed)
                     }
                 }
             }
@@ -5805,10 +5818,26 @@ class MainActivity : Activity() {
             })
         }
 
-        val isThisDevice = FamilyAuth.pairedDeviceId(this) == device.id
         DeviceAppPolicySync.load(this, device.id) { result ->
             val policy = result.policy
             when {
+                // This-device branch must come first (#9 P1-5): the old
+                // order sent a child device with a published app list
+                // down the remote path even before checking isThisDevice.
+                isThisDevice -> {
+                    DeviceAppPolicySync.publishAndApply(this, device.id)
+                    render(
+                        DeviceAppPolicySync.localInstalledApps(this),
+                        GuardState.allowedPackages(this).toMutableSet(),
+                        localOnly = !canWriteRemote,
+                        note = if (canWriteRemote) {
+                            "이 기기에 설치된 앱이에요."
+                        } else {
+                            "이 기기에 설치된 앱이에요. 저장은 이 기기에 바로 적용되고, " +
+                                "다른 기기 허용 앱은 부모님 폰에서 바꿔 주세요."
+                        },
+                    )
+                }
                 result.ok && policy != null && policy.installedApps.isNotEmpty() ->
                     render(
                         policy.installedApps,
@@ -5816,17 +5845,6 @@ class MainActivity : Activity() {
                         localOnly = false,
                         note = null,
                     )
-                isThisDevice -> {
-                    // This is the child device itself (or no family
-                    // link yet): its own launcher list is the truth.
-                    DeviceAppPolicySync.publishAndApply(this, device.id)
-                    render(
-                        DeviceAppPolicySync.localInstalledApps(this),
-                        GuardState.allowedPackages(this).toMutableSet(),
-                        localOnly = FirebaseSync.familyId(this) == null,
-                        note = "이 기기에 설치된 앱이에요.",
-                    )
-                }
                 result.ok ->
                     render(emptyList(), mutableSetOf(), localOnly = false, note = null)
                 else ->
