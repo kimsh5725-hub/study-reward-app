@@ -149,6 +149,54 @@ class TimeWalletTest {
     }
 
     @Test
+    fun remotePenaltyAppliesOnceByEntryId() {
+        // Parent phone deducted locally; child wallet receives the
+        // PENALTY entry via ledger sync and must deduct exactly once.
+        val ledger = RewardLedger().penalty(
+            penaltyId = "penalty-child-1-1000", childId = "child-1",
+            minutes = 20, createdAtMs = 1000, dayKey = "2026-12-23",
+        ).ledger
+        val wallet = seeded(family(baseMin = 60))
+        val (applied, count) = wallet.withRemotePenalties(ledger.entries)
+        assertEquals(1, count)
+        assertEquals(40 * 60, applied.child("child-1")!!.baseRemainingSec)
+        val (again, recount) = applied.withRemotePenalties(ledger.entries)
+        assertEquals(0, recount)
+        assertEquals(40 * 60, again.child("child-1")!!.baseRemainingSec)
+        // Applied ids survive persistence.
+        val restored = TimeWalletState.deserialize(applied.serialize())
+        assertEquals(applied.appliedPenaltyIds, restored.appliedPenaltyIds)
+        val (_, afterRestore) = restored.withRemotePenalties(ledger.entries)
+        assertEquals(0, afterRestore)
+    }
+
+    @Test
+    fun localPenaltyMarkPreventsSyncDoubleDeduct() {
+        val ledger = RewardLedger().penalty(
+            penaltyId = "penalty-child-1-2000", childId = "child-1",
+            minutes = 20, createdAtMs = 2000, dayKey = "2026-12-23",
+        ).ledger
+        val wallet = seeded(family(baseMin = 60))
+            .applyPenalty("child-1", minutes = 20).wallet
+            .markPenaltyApplied("penalty-child-1-2000")
+        val (after, count) = wallet.withRemotePenalties(ledger.entries)
+        assertEquals(0, count)
+        assertEquals(40 * 60, after.child("child-1")!!.baseRemainingSec)
+    }
+
+    @Test
+    fun staleRemotePenaltyDoesNotEatTodayBase() {
+        val ledger = RewardLedger().penalty(
+            penaltyId = "penalty-child-1-3000", childId = "child-1",
+            minutes = 20, createdAtMs = 3000, dayKey = "2026-12-20",
+        ).ledger
+        val wallet = seeded(family(baseMin = 60))
+        val (after, count) = wallet.withRemotePenalties(ledger.entries)
+        assertEquals(1, count)
+        assertEquals(60 * 60, after.child("child-1")!!.baseRemainingSec)
+    }
+
+    @Test
     fun carryoverLargerThanGrantKeepsRemainder() {
         val f = family(baseMin = 10)
         val wallet = seeded(f).applyPenalty("child-1", minutes = 25).wallet

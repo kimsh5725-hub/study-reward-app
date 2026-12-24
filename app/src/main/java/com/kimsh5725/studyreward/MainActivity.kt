@@ -198,6 +198,19 @@ class MainActivity : Activity() {
      * tab switch to rebuild the screen (user report 2026-12-25).
      */
     private var deletionProtectionAtPause: Boolean? = null
+    /** Child-home hero remaining-time view, ticked per second. */
+    private var childHomeRemainingView: TextView? = null
+    private var childHomeTick: Runnable? = null
+    /**
+     * Unsaved 보상 설정 draft (v0.10.39): weekday base minutes and
+     * carryover edits survive a trip into 보상 방식·값 설정 and
+     * back instead of evaporating on re-render.
+     */
+    private var policyDraftChildId: String? = null
+    private var policyDraftWeekday: MutableList<Int>? = null
+    private var policyDraftCarryEnabled: Boolean? = null
+    private var policyDraftRatio: String? = null
+    private var policyDraftMinScore: String? = null
     /** Code whose completion already ran; a second answer for it is ignored. */
     private var pairingFinishedCode: String? = null
     private var lastPendingRequestIds: Set<String> = emptySet()
@@ -470,6 +483,34 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // v0.10.39 P0: granting notifications must post the ongoing
+        // remaining-time notification immediately; before this the
+        // shade stayed empty until the next child-home entry.
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted && permissions.contains(
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            )
+        ) {
+            RemainingTimeNotification.refresh(this)
+            if (screen == Screen.CHILD_HOME) showChildHome()
+        }
+    }
+
+    /** Lock watchdog (accessibility) enabled for this app? */
+    private fun guardAccessibilityOn(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ) ?: return false
+        return enabled.split(':').any { it.startsWith(packageName) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -615,6 +656,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        stopChildHomeTick()
         deletionProtectionAtPause = deletionProtectionOn()
         // Backgrounding mid-quiz keeps a draft to resume from.
         if (screen == Screen.QUIZ) saveQuizDraft()
@@ -635,6 +677,7 @@ class MainActivity : Activity() {
      * here (v0.10.36); waiting screens re-arm after setContentView.
      */
     override fun setContentView(view: View) {
+        stopChildHomeTick()
         stopPairingWatch()
         // Every screen change leaves the waiting screen as well: drop its
         // resume code and visibility flag so onResume cannot re-arm the
@@ -1299,6 +1342,35 @@ class MainActivity : Activity() {
         }
         setContentView(screenWithBottom(layout, null))
     }
+    private fun stopChildHomeTick() {
+        childHomeTick?.let { mainHandler.removeCallbacks(it) }
+        childHomeTick = null
+        childHomeRemainingView = null
+    }
+
+    /** 1s hero refresh while the child home is visible (v0.10.39). */
+    private fun startChildHomeTick(childId: String, deviceId: String) {
+        val view = childHomeRemainingView
+        stopChildHomeTick()
+        childHomeRemainingView = view
+        val tick = object : Runnable {
+            override fun run() {
+                val view = childHomeRemainingView ?: return
+                if (screen != Screen.CHILD_HOME) return
+                val snap = UsageMeter.snapshot(this@MainActivity)
+                view.text = TimePools.format(
+                    UsageMeter.displayRemainingSec(
+                        snap, childId, deviceId,
+                        GuardState.meterRemainderSec(this@MainActivity),
+                    ),
+                )
+                mainHandler.postDelayed(this, 1_000L)
+            }
+        }
+        childHomeTick = tick
+        mainHandler.postDelayed(tick, 1_000L)
+    }
+
     private fun showChildHome() {
         backStack.clear()
         navTab = "home"
@@ -1340,7 +1412,9 @@ class MainActivity : Activity() {
         val snap = UsageMeter.snapshot(this)
         val walletChild = snap.wallet.child(child.id)
         val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
-        val totalSec = UsageMeter.remainingTotalSec(snap, child.id, device.id)
+        val totalSec = UsageMeter.displayRemainingSec(
+            snap, child.id, device.id, GuardState.meterRemainderSec(this),
+        )
         if (previewChildId == null) {
             if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -1408,10 +1482,12 @@ class MainActivity : Activity() {
             ),
         )
         gauge.addView(gaugeHead)
-        gauge.addView(
-            text(TimePools.format(totalSec), 46f, COLOR_PRIMARY_DARK, bold = true, center = true)
-                .withBottomMargin(8),
-        )
+        val heroRemaining = text(
+            TimePools.format(totalSec), 46f, COLOR_PRIMARY_DARK,
+            bold = true, center = true,
+        ).withBottomMargin(8)
+        gauge.addView(heroRemaining)
+        childHomeRemainingView = heroRemaining
         val totalPoolSec = breakdown.baseSec + breakdown.bonusSec + breakdown.carriedSec
         if (totalPoolSec > 0) {
             gauge.addView(
@@ -1482,6 +1558,37 @@ class MainActivity : Activity() {
         }
         // Deletion protection lives on the child device, so surface it
         // here (parent PIN required to enable), not only in P08.
+        // v0.10.39 P0: without the accessibility watchdog nothing
+        // meters usage and time never decreases — say so loudly on
+        // the child home instead of failing silently.
+        if (previewChildId == null &&
+            FamilyAuth.pairedDeviceId(this) != null && !guardAccessibilityOn()
+        ) {
+            val guardNotice = card()
+            guardNotice.addView(
+                text(
+                    "⚠️ 시간 차감·잠금 권한이 꺼져 있어요",
+                    16f, COLOR_DANGER, bold = true,
+                ),
+            )
+            guardNotice.addView(
+                text(
+                    "이 권한이 꺼져 있으면 다른 앱을 써도 시간이 줄지 않고 " +
+                        "잠금도 걸리지 않아요. 부모님 확인 후 켜 주세요.",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(8),
+            )
+            guardNotice.addView(
+                compactButton("부모님 확인 후 켜기") {
+                    parentGate {
+                        startActivity(
+                            Intent(this, GuardSettingsActivity::class.java),
+                        )
+                    }
+                },
+            )
+            layout.addView(guardNotice)
+        }
         if (previewChildId == null &&
         FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
         ) {
@@ -1554,6 +1661,9 @@ class MainActivity : Activity() {
             else -> primaryButton(" 문제 풀고 시간 벌기") { showRewardGuide() }
         }
         setContentView(screenWithBottom(layout, start))
+        // setContentView stops the tick; re-arm it for this render.
+        childHomeRemainingView = heroRemaining
+        startChildHomeTick(child.id, device.id)
     }
 
     /**
@@ -6320,7 +6430,14 @@ class MainActivity : Activity() {
         // One-line rows + tap sheet (design opt1, pickle proposal
         // 2026-12-23, applied 2026-12-24): seven expanded
         // stepper+preset blocks made this screen ~35 buttons tall.
-        val weekdayValues = child.baseMinutesByWeekday.toMutableList()
+        // Restore an unsaved draft after a 보상 방식 round-trip
+        // (v0.10.39: edits used to evaporate on re-render).
+        val weekdayValues = if (policyDraftChildId == childId) {
+            policyDraftWeekday?.toMutableList()
+                ?: child.baseMinutesByWeekday.toMutableList()
+        } else {
+            child.baseMinutesByWeekday.toMutableList()
+        }
         val weekdayValueViews = mutableListOf<TextView>()
         for (index in days.indices) {
             if (index > 0) {
@@ -6365,18 +6482,33 @@ class MainActivity : Activity() {
             ),
         )
         val carryCard = card()
+        val draftForChild = policyDraftChildId == childId
         val carrySwitch = Switch(this).apply {
             text = "이월 사용"; textSize = 17f
-            isChecked = child.carryoverConfig.enabled
+            isChecked = if (draftForChild) {
+                policyDraftCarryEnabled ?: child.carryoverConfig.enabled
+            } else {
+                child.carryoverConfig.enabled
+            }
         }
         carryCard.addView(carrySwitch)
         val ratioInput = presetStepperInput(
-            carryCard, "이월 비율 % (0~100)", child.carryoverConfig.ratioPercent.toString(),
+            carryCard, "이월 비율 % (0~100)",
+            if (draftForChild) {
+                policyDraftRatio ?: child.carryoverConfig.ratioPercent.toString()
+            } else {
+                child.carryoverConfig.ratioPercent.toString()
+            },
             presets = listOf(0, 30, 50, 100), step = 5, max = 100, suffix = "%",
         )
         val minScoreInput = presetStepperInput(
             carryCard, "최소 점수 조건 (비우면 끔)",
-            child.carryoverConfig.minScorePercent?.toString() ?: "",
+            if (draftForChild) {
+                policyDraftMinScore
+                    ?: child.carryoverConfig.minScorePercent?.toString() ?: ""
+            } else {
+                child.carryoverConfig.minScorePercent?.toString() ?: ""
+            },
             presets = listOf(60, 70, 80, 90), step = 5, max = 100, allowOff = true, last = true,
         )
         layout.addView(carryCard)
@@ -6396,6 +6528,12 @@ class MainActivity : Activity() {
             ).withBottomMargin(8),
         )
         rewardCard.addView(compactButton("보상 방식·값 설정") {
+            // Keep unsaved edits across the round-trip (v0.10.39).
+            policyDraftChildId = childId
+            policyDraftWeekday = weekdayValues.toMutableList()
+            policyDraftCarryEnabled = carrySwitch.isChecked
+            policyDraftRatio = ratioInput.text.toString()
+            policyDraftMinScore = minScoreInput.text.toString()
             goDeeper({ showChildPolicy(childId) }) { showParent(childId) }
         })
         layout.addView(rewardCard)
@@ -6417,6 +6555,13 @@ class MainActivity : Activity() {
                 ),
             )
             publishChildPolicy(childId)
+            if (policyDraftChildId == childId) {
+                policyDraftChildId = null
+                policyDraftWeekday = null
+                policyDraftCarryEnabled = null
+                policyDraftRatio = null
+                policyDraftMinScore = null
+            }
             Toast.makeText(this, "저장했어요. 이력 탭에서 확인할 수 있어요.", Toast.LENGTH_SHORT).show()
             WidgetUpdater.refreshAll(this)
             showChildPolicy(childId)

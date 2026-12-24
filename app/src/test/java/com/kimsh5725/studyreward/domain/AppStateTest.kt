@@ -15,6 +15,12 @@ class AppStateTest{
   assertEquals(35*60,TimePools.usableRemainingSec(child,off))
   assertEquals(65*60,TimePools.usableRemainingSec(child,off.copy(bonusAutoDrawForPersonal=true)))
  }
+ @Test fun formatShowsSeconds(){
+  assertEquals("0초",TimePools.format(0))
+  assertEquals("45초",TimePools.format(45))
+  assertEquals("2분 3초",TimePools.format(123))
+  assertEquals("1시간 2분 3초",TimePools.format(3723))
+ }
  @Test fun pinHashAndFormat(){
   assertTrue(ParentPin.isValidFormat("123456"));assertFalse(ParentPin.isValidFormat("12345"))
   assertEquals(ParentPin.hash("123456","s"),ParentPin.hash("123456","s"))

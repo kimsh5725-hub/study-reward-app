@@ -116,6 +116,13 @@ data class TimeWalletState(
     val devices: List<DeviceWallet> = emptyList(),
     val deltas: List<UsageDelta> = emptyList(),
     val nextSeq: Long = 1,
+    /**
+     * PENALTY ledger entry ids already deducted from this wallet
+     * (v0.10.39). The parent deducts locally and records the id;
+     * every other device deducts once when the entry syncs in.
+     * Without this the child wallet never saw parent penalties.
+     */
+    val appliedPenaltyIds: Set<String> = emptySet(),
 ) {
     fun child(id: String): ChildWallet? = children.firstOrNull { it.childId == id }
     fun device(id: String): DeviceWallet? = devices.firstOrNull { it.deviceId == id }
@@ -485,6 +492,41 @@ data class TimeWalletState(
         return PenaltyResult(wallet, todaySec, carrySec)
     }
 
+    /** Record a locally-applied penalty so sync never re-applies it. */
+    fun markPenaltyApplied(penaltyId: String): TimeWalletState =
+        if (penaltyId in appliedPenaltyIds) this
+        else copy(appliedPenaltyIds = appliedPenaltyIds + penaltyId)
+
+    /**
+     * Apply PENALTY entries that arrived via ledger sync (v0.10.39
+     * P0: a parent penalty only deducted on the parent phone; the
+     * child wallet had no path to apply the synced record, so the
+     * two devices disagreed by exactly the penalty). Idempotent by
+     * entry id. An entry for a future reward day is held unmarked;
+     * one older than the previous reward day is marked without
+     * deducting (stale history on a fresh install must not eat
+     * today's base). Returns (new state, applied count).
+     */
+    fun withRemotePenalties(
+        entries: List<RewardEntry>,
+    ): Pair<TimeWalletState, Int> {
+        var state = this
+        var applied = 0
+        for (entry in entries) {
+            if (entry.kind != RewardEntryKind.PENALTY) continue
+            if (entry.sessionId in state.appliedPenaltyIds) continue
+            val child = state.child(entry.childId) ?: continue
+            if (entry.dayKey > child.dayKey) continue
+            state = if (entry.dayKey >= previousDayKey(child.dayKey)) {
+                state.applyPenalty(entry.childId, entry.creditedMinutes).wallet
+            } else {
+                state
+            }.markPenaltyApplied(entry.sessionId)
+            applied++
+        }
+        return state to applied
+    }
+
     fun serialize(): String {
         val lines = mutableListOf<String>()
         lines += "S|$nextSeq"
@@ -502,6 +544,9 @@ data class TimeWalletState(
                 if (d.bonusAutoDrawForPersonal) 1 else 0,
             ).joinToString("|")
         }
+        for (id in appliedPenaltyIds.sorted()) {
+            lines += "P|$id"
+        }
         for (u in deltas) {
             lines += listOf(
                 "U", u.id, u.childId, u.deviceId, u.dayKey, u.seq, u.pkg,
@@ -513,10 +558,26 @@ data class TimeWalletState(
     }
 
     companion object {
+        /** yyyy-MM-dd minus one day; malformed keys return themselves. */
+        fun previousDayKey(dayKey: String): String = try {
+            val cal = java.util.Calendar.getInstance()
+            val parts = dayKey.split("-")
+            cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+            "%04d-%02d-%02d".format(
+                cal.get(java.util.Calendar.YEAR),
+                cal.get(java.util.Calendar.MONTH) + 1,
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+            )
+        } catch (e: Exception) {
+            dayKey
+        }
+
         /** Malformed lines are skipped, never fatal. */
         fun deserialize(raw: String?): TimeWalletState {
             if (raw.isNullOrBlank()) return TimeWalletState()
             var nextSeq = 1L
+            val appliedPenaltyIds = mutableSetOf<String>()
             val children = mutableListOf<ChildWallet>()
             val devices = mutableListOf<DeviceWallet>()
             val deltas = mutableListOf<UsageDelta>()
@@ -525,6 +586,9 @@ data class TimeWalletState(
                 try {
                     when (p.firstOrNull()) {
                         "S" -> if (p.size == 2) nextSeq = p[1].toLong().coerceAtLeast(1)
+                        "P" -> if (p.size == 2 && p[1].isNotBlank()) {
+                            appliedPenaltyIds += p[1]
+                        }
                         // 9 = pre-carried, 10 = pre-settlement-migration.
                         "C" -> if (p.size in 9..11) {
                             children += ChildWallet(
@@ -574,6 +638,7 @@ data class TimeWalletState(
                 devices = devices.distinctBy { it.deviceId },
                 deltas = deltas.distinctBy { it.id },
                 nextSeq = maxOf(nextSeq, maxSeq + 1),
+                appliedPenaltyIds = appliedPenaltyIds,
             )
         }
     }

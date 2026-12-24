@@ -43,6 +43,10 @@ class LockGuardService : AccessibilityService() {
     private var graceStartedAtMs = 0L
     private var lastMeterElapsedMs = 0L
     private var lastWallMs = 0L
+    /** Package that was foreground during the elapsed interval. */
+    private var lastMeterPkg: String? = null
+    /** Sub-second metering carry so 1s polls do not lose fractions. */
+    private var meterCarryMs = 0L
     private var screenOff = false
     private var lastHeartbeatWriteMs = 0L
     private var lastLockShownAtMs = 0L
@@ -121,6 +125,7 @@ class LockGuardService : AccessibilityService() {
         // Screen-off time must never be metered on wake.
         lastMeterElapsedMs = 0L
         lastWallMs = 0L
+        lastMeterPkg = null
         DiagLog.log("screen_off_pause", role = "child")
         DiagLog.flush()
     }
@@ -130,6 +135,7 @@ class LockGuardService : AccessibilityService() {
         screenOff = false
         lastMeterElapsedMs = 0L
         lastWallMs = 0L
+        lastMeterPkg = null
         // Force the foreground re-judge: whatever is up now is
         // checked against the lock immediately, not next poll.
         lastForegroundPkg = null
@@ -282,11 +288,15 @@ class LockGuardService : AccessibilityService() {
     }
 
     /**
-     * 1-minute usage metering (SCREEN_PLAN §6.1): while unlocked and a
-     * restricted app (not own, not lock-allowed/system basics) is in
-     * the foreground, accumulate elapsed seconds; each full delta is
-     * charged through the waterfall. Hitting zero engages the lock.
-     * Allowed apps and this app never consume time.
+     * Usage metering (SCREEN_PLAN §6.1, v0.10.39): every 1s tick
+     * attributes the elapsed interval to the package that was
+     * actually foreground during it. Elapsed seconds accumulate in
+     * the meter remainder (displayed per second) and each full 60s
+     * delta is charged through the waterfall, so sync deltas stay
+     * 1-minute records. Lock-allowed apps consume time while time
+     * remains and are free only while locked (that is what the
+     * allowance is for); this app never consumes time. Hitting
+     * exactly zero flushes the remainder and engages the lock.
      */
     private fun meterUsage(pkg: String?, nowMs: Long) {
         // Monotonic clock: wall-clock jumps must not over/under-charge.
@@ -314,7 +324,7 @@ class LockGuardService : AccessibilityService() {
             if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
                 UsageMeter.drawDelta(
                     context = this,
-                    pkg = pkg ?: "",
+                    pkg = lastMeterPkg ?: pkg ?: "",
                     windowStartMs = nowMs - pending * 1000L,
                     windowEndMs = nowMs,
                     seconds = pending,
@@ -327,13 +337,30 @@ class LockGuardService : AccessibilityService() {
             // remaining time (#1 P0-1).
             LockReconciler.reconcile(this, nowMs)
         }
-        if (pkg == null || previousElapsed == 0L) return
-        // #3 P0-3: metering continues while locked. Being locked is a
-        // consequence of 0 time, not a switch that stops the clock —
-        // a stale lock or a brief escape must still charge (clamped at 0).
-        if (pkg == packageName) return
-        if (pkg in GuardState.effectiveAllowedPackages(this)) return
-        val rawElapsedSec = ((elapsedNowMs - previousElapsed) / 1000).toInt().coerceAtLeast(0)
+        // Attribute the interval to the previous foreground package,
+        // not the one that just appeared (v0.10.39).
+        val chargePkg = lastMeterPkg
+        lastMeterPkg = pkg
+        if (chargePkg == null || previousElapsed == 0L) return
+        if (chargePkg == packageName) {
+            meterCarryMs = 0L
+            return
+        }
+        // #3 P0-3: metering continues while locked for restricted
+        // apps (clamped at 0). Lock-allowed apps are free only
+        // while locked; while time remains they consume it like
+        // any other app (v0.10.39 P0: allowed-app use never
+        // decreased the remaining time at all).
+        if (GuardState.isLocked(this) &&
+            chargePkg in GuardState.effectiveAllowedPackages(this)
+        ) {
+            meterCarryMs = 0L
+            return
+        }
+        val rawElapsedMs = (elapsedNowMs - previousElapsed + meterCarryMs)
+            .coerceAtLeast(0L)
+        val rawElapsedSec = (rawElapsedMs / 1000).toInt()
+        meterCarryMs = rawElapsedMs % 1000
         if (rawElapsedSec <= 0) return
         val maxCatchUp = UsageMeter.config.maxCatchUpSec
         val elapsedSec = if (rawElapsedSec > maxCatchUp) {
@@ -343,28 +370,49 @@ class LockGuardService : AccessibilityService() {
             rawElapsedSec
         }
         var remainder = GuardState.meterRemainderSec(this) + elapsedSec
-        while (remainder >= UsageMeter.config.deltaSec) {
+        while (remainder > 0) {
+            // Flush a full 60s delta, or the exact remainder when it
+            // reaches the usable total so the lock engages at zero
+            // instead of up to a minute late.
+            val usable = ActiveProfileResolver.resolve(this)?.let { profile ->
+                val snap = UsageMeter.snapshot(this, nowMs)
+                snap.wallet.usableRemainingSec(
+                    childId = profile.childId,
+                    deviceId = profile.deviceId,
+                    rewardBalanceMinutes =
+                        snap.ledger.balanceMinutes(profile.childId),
+                    deviceCommonUsable =
+                        UsageMeter.deviceCommonUsable(
+                            snap, profile.childId, profile.deviceId,
+                        ),
+                )
+            }
+            val flush = remainder >= UsageMeter.config.deltaSec ||
+                (usable != null && usable in 1..remainder)
+            if (!flush) break
+            val chargeSec = minOf(remainder, UsageMeter.config.deltaSec)
             val remaining = UsageMeter.drawDelta(
                 context = this,
-                pkg = pkg,
-                windowStartMs = nowMs - UsageMeter.config.deltaSec * 1000L,
+                pkg = chargePkg,
+                windowStartMs = nowMs - chargeSec * 1000L,
                 windowEndMs = nowMs,
+                seconds = chargeSec,
             )
             if (remaining == null) {
                 // Profile unresolved: keep the remainder instead of
-                // silently dropping 60s; fail-closed reconcile locks (#4).
+                // silently dropping it; fail-closed reconcile locks (#4).
                 DiagLog.log("meter_no_profile", role = "child")
                 break
             }
-            remainder -= UsageMeter.config.deltaSec
-            // Minute-level change: keep home widgets and the ongoing
-            // notification honest (#16 P2-16).
+            remainder -= chargeSec
+            GuardState.setMeterRemainderSec(this, remainder, effectiveDayKey)
+            // Charged change: keep home widgets honest (#16 P2-16).
             WidgetUpdater.refreshAll(this)
-            RemainingTimeNotification.refresh(this)
             val wasLocked = GuardState.isLocked(this)
             val lockedNow = LockReconciler.reconcile(this, nowMs)
             if (lockedNow) {
                 GuardState.setMeterRemainderSec(this, 0, effectiveDayKey)
+                RemainingTimeNotification.refresh(this)
                 if (!wasLocked) {
                     Toast.makeText(
                         this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
@@ -375,6 +423,8 @@ class LockGuardService : AccessibilityService() {
             }
         }
         GuardState.setMeterRemainderSec(this, remainder, effectiveDayKey)
+        // Per-second visible deduction in the shade (v0.10.39).
+        RemainingTimeNotification.refresh(this)
     }
 
     /**

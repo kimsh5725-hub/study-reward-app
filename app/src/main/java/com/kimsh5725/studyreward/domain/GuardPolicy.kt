@@ -34,9 +34,10 @@ data class GuardConfig(
     val repeatWindowMs: Long = 60_000L,
     val repeatLimit: Int = 3,
     val clickMatchWindowMs: Long = 3_000L,
-    // Battery (v0.10.32): accessibility events still react at
-    // once; the poll is only a safety net, so 8s is plenty.
-    val pollMs: Long = 8_000L,
+    // v0.10.39: 1s poll so metering/deduction is visible per
+    // second (user 2026-12-25). Screen-off still pauses entirely
+    // and heartbeat writes stay throttled to 1/minute.
+    val pollMs: Long = 1_000L,
 )
 
 object GuardPolicy {

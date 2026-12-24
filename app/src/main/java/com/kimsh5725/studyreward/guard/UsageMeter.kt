@@ -46,10 +46,13 @@ object UsageMeter {
         val prefs = prefs(context)
         val family = FamilyAdminState.deserialize(prefs.getString(KEY_FAMILY_ADMIN, null))
         val ledger = RewardLedger.deserialize(prefs.getString(KEY_REWARD_LEDGER, null))
+        val storedWallet = TimeWalletState.deserialize(
+            prefs.getString(KEY_TIME_WALLET, null),
+        )
         val requestedDayKey = RewardDayKey.of(nowMs)
-        val result = DailySettlement.settleDay(
+        val settled = DailySettlement.settleDay(
             family = family,
-            wallet = TimeWalletState.deserialize(prefs.getString(KEY_TIME_WALLET, null)),
+            wallet = storedWallet,
             ledger = ledger,
             newDayKey = requestedDayKey,
             weekdayIndex = RewardDayKey.weekdayIndex(nowMs),
@@ -62,14 +65,28 @@ object UsageMeter {
         // review LOW.)
         val activeChildId = ActiveProfileResolver.resolve(context)?.childId
         val effectiveDayKey = activeChildId
-            ?.let { result.wallet.child(it)?.dayKey }
+            ?.let { settled.wallet.child(it)?.dayKey }
             ?.takeIf { it > requestedDayKey }
             ?: requestedDayKey
-        val editor = prefs.edit()
-            .putString(KEY_TIME_WALLET, result.wallet.serialize())
-            .putString(KEY_REWARD_LEDGER, result.ledger.serialize())
-        if (result.events.isEmpty()) editor.apply() else editor.commit()
-        return Snapshot(family, result.wallet, result.ledger, effectiveDayKey, result.events)
+        // v0.10.39 P0: parent penalties sync in as PENALTY ledger
+        // entries; deduct each once from this device's wallet too.
+        // Running it here means every wallet reader (guard tick,
+        // child home, sync merge) converges without a special path.
+        val (wallet, penaltiesApplied) =
+            settled.wallet.withRemotePenalties(settled.ledger.entries)
+        // 1s guard poll (v0.10.39): do not rewrite prefs when
+        // nothing changed.
+        if (wallet != storedWallet || settled.ledger != ledger) {
+            val editor = prefs.edit()
+                .putString(KEY_TIME_WALLET, wallet.serialize())
+                .putString(KEY_REWARD_LEDGER, settled.ledger.serialize())
+            if (settled.events.isEmpty() && penaltiesApplied == 0) {
+                editor.apply()
+            } else {
+                editor.commit()
+            }
+        }
+        return Snapshot(family, wallet, settled.ledger, effectiveDayKey, settled.events)
     }
 
     /**
@@ -137,6 +154,26 @@ object UsageMeter {
         childId = childId,
         rewardBalanceMinutes = snapshot.ledger.balanceMinutes(childId),
     )
+
+    /**
+     * Personal remaining as the child should see it right now:
+     * wallet total minus the sub-minute metering remainder already
+     * used but not yet charged as a 60s delta (device-open pool is
+     * spent first, so it absorbs the remainder before personal
+     * time does). This is what makes deduction visible per second
+     * without creating a sync delta every second (v0.10.39).
+     */
+    fun displayRemainingSec(
+        snapshot: Snapshot,
+        childId: String,
+        deviceId: String,
+        meterRemainderSec: Int,
+    ): Int {
+        val personal = remainingTotalSec(snapshot, childId, deviceId)
+        val deviceOpen = deviceOpenRemainingSec(snapshot, deviceId)
+        val personalRemainder = (meterRemainderSec - deviceOpen).coerceAtLeast(0)
+        return (personal - personalRemainder).coerceAtLeast(0)
+    }
 
     /** Device temporary-open seconds left; 0 means "show nothing". */
     fun deviceOpenRemainingSec(snapshot: Snapshot, deviceId: String): Int =
@@ -229,15 +266,18 @@ object UsageMeter {
         nowMs: Long = System.currentTimeMillis(),
     ): PenaltyOutcome {
         val snap = snapshot(context, nowMs)
+        val penaltyId = "penalty-$childId-$nowMs"
         val penalty = snap.wallet.applyPenalty(childId, minutes)
         val ledger = snap.ledger.penalty(
-            penaltyId = "penalty-$childId-$nowMs",
+            penaltyId = penaltyId,
             childId = childId,
             minutes = minutes,
             createdAtMs = nowMs,
             dayKey = snap.dayKey,
         ).ledger
-        save(context, penalty.wallet, ledger)
+        // Mark locally so the synced-back entry never deducts twice
+        // here; other devices apply it once via withRemotePenalties.
+        save(context, penalty.wallet.markPenaltyApplied(penaltyId), ledger)
         return PenaltyOutcome(penalty.todaySec / 60, penalty.carryoverSec / 60)
     }
 }

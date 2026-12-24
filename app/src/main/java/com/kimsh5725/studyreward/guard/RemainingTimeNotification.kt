@@ -12,8 +12,8 @@ import com.kimsh5725.studyreward.domain.TimePools
 import com.kimsh5725.studyreward.sync.FamilyAuth
 
 /** Ongoing remaining-time notification for child mode (v0.10.4).
- * Static text refreshed on child-home entry / metering; not a
- * chronometer, because time does not drain in allowed apps. */
+ * Refreshed on child-home entry and every metering tick (1s,
+ * v0.10.39) with a seconds-exact remaining time. */
 object RemainingTimeNotification {
     private const val CHANNEL_ID = "remaining_time"
     private const val NOTIFICATION_ID = 4104
@@ -69,7 +69,13 @@ object RemainingTimeNotification {
         val profile = ActiveProfileResolver.resolve(context) ?: return
         val snap = UsageMeter.snapshot(context)
         val child = snap.family.child(profile.childId) ?: return
-        val totalSec = UsageMeter.remainingTotalSec(snap, profile.childId, profile.deviceId)
+        // Seconds-exact display: subtract the not-yet-charged
+        // metering remainder so the shade ticks down per second
+        // while the guard meters (v0.10.39).
+        val totalSec = UsageMeter.displayRemainingSec(
+            snap, profile.childId, profile.deviceId,
+            GuardState.meterRemainderSec(context),
+        )
         update(context, child.name, totalSec, GuardState.isLocked(context))
     }
 

@@ -17,7 +17,7 @@ object TimePools{
  fun usableRemainingSec(child:ChildProfile,device:DeviceProfile):Int=
   personalRemainingSec(child)+deviceOpenRemainingSec(device)
  fun totalRemainingSec(child:ChildProfile,device:DeviceProfile):Int=personalRemainingSec(child)
- fun format(sec:Int):String{val m=sec/60;return if(m>=60)"${m/60}시간 ${m%60}분" else "${m}분"}
+ fun format(sec:Int):String{val s=sec.coerceAtLeast(0);val h=s/3600;val m=(s%3600)/60;val r=s%60;return when{h>0->"${h}시간 ${m}분 ${r}초";m>0->"${m}분 ${r}초";else->"${r}초"}}
 }
 object SampleFamily{
  val children=listOf(
