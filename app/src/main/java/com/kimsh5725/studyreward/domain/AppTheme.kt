@@ -15,9 +15,9 @@ package com.kimsh5725.studyreward.domain
  * Color dependency) and unit tests can pin the token values.
  */
 enum class AppTheme(val label: String, val description: String) {
-    CREAM("1안 따뜻한 크림·코랄", "크림 배경에 코랄 포인트"),
-    TOSS("2안 토스풍 화이트", "초깔끔 화이트에 블루 포인트"),
-    KIDS("3안 듀오링고풍 키즈", "부모는 틸, 자녀는 파스텔·코랄"),
+    CREAM("따뜻한 크림·코랄", "크림 배경에 코랄 포인트"),
+    TOSS("깔끔한 화이트", "초깔끔 화이트에 블루 포인트"),
+    KIDS("알록달록 키즈", "부모는 틸, 자녀는 파스텔·코랄"),
     ;
 
     data class Tokens(

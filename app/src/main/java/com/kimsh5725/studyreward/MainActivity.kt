@@ -2442,8 +2442,8 @@ class MainActivity : Activity() {
                     else -> "-${entry.creditedMinutes}분"
                 }
                 val detail = if (entry.totalQuestions > 0) {
-                    "${entry.score}점 · 정답 ${entry.firstCorrect + entry.retryCorrect}" +
-                        "/${entry.totalQuestions}문제"
+                    "${entry.score}점 · 처음 정답 ${entry.firstCorrect} · " +
+                        "다시 푼 정답 ${entry.retryCorrect} / ${entry.totalQuestions}문제"
                 } else {
                     whenText
                 }
@@ -2470,8 +2470,14 @@ class MainActivity : Activity() {
             }
         }
         val history = family.historyFor(childId)
-        if (history.isNotEmpty()) {
-            layout.addView(sectionLabel("지급·정책 이력"))
+        layout.addView(sectionLabel("지급·정책 이력"))
+        if (history.isEmpty()) {
+            val empty = card()
+            empty.addView(
+                text("아직 지급·정책 변경 기록이 없어요.", 15f, COLOR_MUTED, center = true),
+            )
+            layout.addView(empty)
+        } else {
             for (entry in history) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.updatedAtMs))
@@ -2486,10 +2492,13 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(
-            secondaryButton("기본 시간 벌점 (P06)") { penaltyDialog(childId, child.name) }
-                .withBottomMargin(12),
+            textButton("기본 시간 벌점") { penaltyDialog(childId, child.name) }.apply {
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = dp(8)
+                }
+            },
         )
-        layout.addView(secondaryButton("부모 홈으로") { showParentHome() })
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -2652,11 +2661,6 @@ class MainActivity : Activity() {
             familyCard, "기기 관리",
             value = "${state.devices.count { !it.revoked }}대",
         ) { goDeeper({ showCommonSettings() }) { showDeviceAdmin() } }
-        if (FamilyAuth.isParentSignedIn(this)) {
-            settingsRow(familyCard, "구글 로그아웃", danger = true) {
-                confirmParentLogout { showCommonSettings() }
-            }
-        }
         layout.addView(familyCard)
 
         // ---- 등록된 자녀 ----
@@ -2763,9 +2767,6 @@ class MainActivity : Activity() {
             etcCard, "업데이트 확인",
             value = "v${AppUpdater.currentVersionName(this)}",
         ) { checkForUpdate(manual = true) }
-        settingsRow(etcCard, "개발자 설정") {
-            goDeeper({ showCommonSettings() }) { showDeveloperSettings() }
-        }
         settingsRow(etcCard, "부모 PIN 변경") { changePinDialog() }
         val role = deviceRole()
         settingsRow(
@@ -2803,7 +2804,23 @@ class MainActivity : Activity() {
                     .show()
             }
         }
+        settingsRow(etcCard, "개발자 설정") {
+            goDeeper({ showCommonSettings() }) { showDeveloperSettings() }
+        }
         layout.addView(etcCard)
+
+        // ---- 계정 ----
+        // Logout sits in its own section at the very bottom so it
+        // cannot be mis-tapped next to device management
+        // (pickle on-device check 2026-12-24).
+        if (FamilyAuth.isParentSignedIn(this)) {
+            layout.addView(sectionLabel("계정"))
+            val accountCard = card()
+            settingsRow(accountCard, "구글 로그아웃", danger = true) {
+                confirmParentLogout { showCommonSettings() }
+            }
+            layout.addView(accountCard)
+        }
         layout.addView(textButton("부모 홈으로") { showParentHome() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -4247,30 +4264,48 @@ class MainActivity : Activity() {
         val snap = UsageMeter.snapshot(this)
         val baseMin = (snap.wallet.child(childId)?.baseRemainingSec ?: 0) / 60
         val options = intArrayOf(10, 20, 30, 60)
-        AlertDialog.Builder(this)
-            .setTitle("${childName} 기본 시간 벌점")
-            .setMessage(
+        // Custom view: AlertDialog setMessage + setItems together
+        // hides the item list, so the options never appeared
+        // (pickle on-device check 2026-12-24).
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        form.addView(
+            text(
                 "오늘 기본 시간 ${baseMin}분에서 먼저 차감하고, 부족하면 " +
-                    "내일 06:00 기본 시간에서 이어서 차감해요. 보너스·문제 보상 잔액은 건드리지 않아요.",
+                    "내일 06:00 기본 시간에서 이어서 차감해요. " +
+                    "보너스·문제 보상 잔액은 건드리지 않아요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(10),
+        )
+        lateinit var dialog: AlertDialog
+        for (minutes in options) {
+            form.addView(
+                secondaryButton("${minutes}분 벌점") {
+                    dialog.dismiss()
+                    val outcome = UsageMeter.applyPenalty(this, childId, minutes)
+                    WidgetUpdater.refreshAll(this)
+                    Toast.makeText(
+                        this,
+                        "벌점 ${minutes}분 적용 · 오늘 ${outcome.todayMinutes}분" +
+                            if (outcome.carryoverMinutes > 0) {
+                                " · 내일 이월 ${outcome.carryoverMinutes}분"
+                            } else {
+                                ""
+                            },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    showParentHome()
+                }.withBottomMargin(8),
             )
-            .setItems(options.map { "${it}분 벌점" }.toTypedArray()) { _, which ->
-                val minutes = options[which]
-                val outcome = UsageMeter.applyPenalty(this, childId, minutes)
-                WidgetUpdater.refreshAll(this)
-                Toast.makeText(
-                    this,
-                    "벌점 ${minutes}분 적용 · 오늘 ${outcome.todayMinutes}분" +
-                        if (outcome.carryoverMinutes > 0) {
-                            " · 내일 이월 ${outcome.carryoverMinutes}분"
-                        } else {
-                            ""
-                        },
-                    Toast.LENGTH_LONG,
-                ).show()
-                showParentHome()
-            }
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle("${childName} 기본 시간 벌점")
+            .setView(form)
             .setNegativeButton("취소", null)
-            .show()
+            .create()
+        dialog.show()
     }
 
     /** P01 child/family admin now lives inside P08 common settings. */

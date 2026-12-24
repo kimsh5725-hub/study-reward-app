@@ -19,6 +19,16 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.24",
+            date = "2026-12-24",
+            items = listOf(
+                "기본 시간 벌점 창에서 10·20·30·60분 선택이 안 보이던 버그를 고쳤어요.",
+                "이력 기록에 처음 정답과 다시 푼 정답을 나눠 보여줘요.",
+                "구글 로그아웃을 공통 설정 맨 아래 계정 칸으로 옮겨 오탭을 줄였어요.",
+                "테마 이름을 자연스럽게 바꿨어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.23",
             date = "2026-12-24",
             items = listOf(
