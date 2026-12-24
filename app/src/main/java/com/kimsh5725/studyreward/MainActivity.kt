@@ -1424,7 +1424,7 @@ class MainActivity : Activity() {
         day: String,
         showAll: Boolean,
         onPick: (String, Boolean) -> Unit,
-    ): LinearLayout {
+    ): View {
         fun shift(days: Int): String {
             val cal = java.util.Calendar.getInstance()
             val parts = day.split("-").mapNotNull { it.toIntOrNull() }
