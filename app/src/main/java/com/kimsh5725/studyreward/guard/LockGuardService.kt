@@ -45,6 +45,22 @@ class LockGuardService : AccessibilityService() {
     private var lastWallMs = 0L
     private var screenOff = false
     private var lastHeartbeatWriteMs = 0L
+    private var lastLockShownAtMs = 0L
+    private val lockOverlay by lazy { LockOverlay(this) }
+
+    /** Lock released while an overlay is up (bonus/reward): drop it now, not next tick. */
+    private val lockStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != LockReconciler.ACTION_LOCK_STATE_CHANGED) return
+            handler.post {
+                if (GuardState.isLocked(this@LockGuardService)) {
+                    tick()
+                } else {
+                    lockOverlay.hide()
+                }
+            }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -92,11 +108,16 @@ class LockGuardService : AccessibilityService() {
             onForeground(pkg)
         }
         meterUsage(pkg, now)
+        // Enforcement keeps running while a restricted app stays in
+        // front (#2 P0-2): every tick re-shows the overlay and retries
+        // the lock screen, no matter whether the package changed.
+        if (GuardState.isLocked(this)) enforceLock(pkg, now) else lockOverlay.hide()
     }
 
     private fun pauseForScreenOff() {
         screenOff = true
         handler.removeCallbacks(poll)
+        lockOverlay.hide()
         // Screen-off time must never be metered on wake.
         lastMeterElapsedMs = 0L
         lastWallMs = 0L
@@ -133,6 +154,18 @@ class LockGuardService : AccessibilityService() {
             // Poll fallback still pauses via PowerManager check.
         }
         screenOff = !isScreenInteractive()
+        GuardState.heartbeat(this, System.currentTimeMillis())
+        try {
+            val lockFilter = IntentFilter(LockReconciler.ACTION_LOCK_STATE_CHANGED)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(lockStateReceiver, lockFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(lockStateReceiver, lockFilter)
+            }
+        } catch (_: Exception) {
+            // Poll/enforcement still runs every tick.
+        }
         LockReconciler.reconcile(this)
         handler.removeCallbacks(poll)
         handler.post(poll)
@@ -143,18 +176,30 @@ class LockGuardService : AccessibilityService() {
         if (screenOff || !isScreenInteractive()) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == lastForegroundPkg) return
-        onForeground(pkg)
+        val now = System.currentTimeMillis()
+        // While locked, a same-package event is NEVER skipped (#2 P0-2):
+        // the launcher stays the same package when the home button is
+        // tapped repeatedly, which used to leave no re-lock attempt.
+        if (pkg != lastForegroundPkg) {
+            onForeground(pkg)
+        }
+        if (GuardState.isLocked(this)) enforceLock(pkg, now) else lockOverlay.hide()
     }
 
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
+        lockOverlay.hide()
         try {
             unregisterReceiver(screenReceiver)
         } catch (e: Exception) {
             // Already unregistered; nothing to clean up.
+        }
+        try {
+            unregisterReceiver(lockStateReceiver)
+        } catch (e: Exception) {
+            // Never registered.
         }
         DiagLog.flush()
         super.onDestroy()
@@ -194,7 +239,7 @@ class LockGuardService : AccessibilityService() {
                     this, LockEventType.GUARD_ESCAPED, pkg, decision.trigger,
                     recoverMs = 0, atMs = now,
                 )
-                showLock()
+                enforceLock(pkg, now)
             }
             GuardAction.RECOVER_NOW -> {
                 GuardState.recordEscape(this, now)
@@ -202,7 +247,7 @@ class LockGuardService : AccessibilityService() {
                     this, LockEventType.GUARD_ESCAPED, pkg, decision.trigger,
                     recoverMs = 0, atMs = now,
                 )
-                showLock()
+                enforceLock(pkg, now)
             }
             GuardAction.GRACE_THEN_RECOVER -> {
                 Toast.makeText(
@@ -311,16 +356,51 @@ class LockGuardService : AccessibilityService() {
         GuardState.setMeterRemainderSec(this, remainder, todayKey)
     }
 
+    /**
+     * Enforcement loop while locked (#2 P0-2): the overlay covers any
+     * restricted foreground app/launcher immediately, and the lock
+     * screen is (re)launched at most once per [LOCK_RETRY_MS] in case
+     * the Activity launch is delayed or blocked. Own package and allowed
+     * apps release the overlay.
+     */
+    private fun enforceLock(pkg: String?, now: Long) {
+        if (!GuardState.isLocked(this)) {
+            lockOverlay.hide()
+            return
+        }
+        if (pkg == null || pkg == packageName) {
+            lockOverlay.hide()
+            return
+        }
+        if (pkg in GuardState.effectiveAllowedPackages(this)) {
+            lockOverlay.hide()
+            return
+        }
+        lockOverlay.show(GuardState.lockReason(this))
+        if (now - lastLockShownAtMs >= LOCK_RETRY_MS) {
+            lastLockShownAtMs = now
+            showLock()
+        }
+    }
+
     private fun showLock() {
-        startActivity(
-            Intent(this, LockActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        )
+        runCatching {
+            startActivity(
+                Intent(this, LockActivity::class.java)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                    ),
+            )
+        }
     }
 
     companion object {
         private const val GRACE_TOKEN = "guard_grace"
         private const val SCREEN_OFF_RECHECK_MS = 30_000L
         private const val HEARTBEAT_WRITE_MS = 60_000L
+        private const val LOCK_RETRY_MS = 500L
     }
 }
