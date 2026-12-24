@@ -2969,7 +2969,7 @@ class MainActivity : Activity() {
         // parallel (v0.10.34): chaining the downloads inside the
         // upload callback meant one slow/failed upload also blocked
         // receiving a parent bonus on the child device.
-        var branchesLeft = 3
+        var branchesLeft = 4
         fun branchDone() {
             branchesLeft -= 1
             if (branchesLeft > 0) return
@@ -3035,6 +3035,20 @@ class MainActivity : Activity() {
             remoteHeartbeats = beats
             if (changed && screen == Screen.PARENT_HOME) {
                 showParentHome()
+            }
+            branchDone()
+        }
+        // #6 P1-2: child device picks up the parent's base-time,
+        // carryover and reward settings changes here.
+        FamilyAuth.fetchChildrenPolicy(this) { applied ->
+            if (applied > 0) {
+                WidgetUpdater.refreshAll(this)
+                LockReconciler.reconcile(this)
+                when (screen) {
+                    Screen.CHILD_HOME -> showChildHome()
+                    Screen.PARENT_HOME -> showParentHome()
+                    else -> Unit
+                }
             }
             branchDone()
         }
@@ -5927,6 +5941,7 @@ class MainActivity : Activity() {
                     carryoverConfig = carryover,
                 ),
             )
+            publishChildPolicy(childId)
             Toast.makeText(this, "저장했어요. 이력 탭에서 확인할 수 있어요.", Toast.LENGTH_SHORT).show()
             WidgetUpdater.refreshAll(this)
             showChildPolicy(childId)
@@ -6330,6 +6345,7 @@ class MainActivity : Activity() {
                     nowMs = System.currentTimeMillis(),
                 ),
             )
+            publishChildPolicy(childId)
             Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
         }
         setContentView(screenWithBottom(layout, save))
@@ -6345,6 +6361,37 @@ class MainActivity : Activity() {
 
     private fun saveRewardLedger(ledger: RewardLedger) {
         prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()    }
+
+    /**
+     * Reward settings as the Firestore policy map (#6 P1-2); keys match
+     * the local prefs keys so the child device applies them verbatim.
+     */
+    private fun rewardSettingsPayload(childId: String): Map<String, Any?> = mapOf(
+        "reward_mode" to childPrefString(
+            KEY_MODE, childId, RewardCalculator.RewardMode.PER_POINT.name,
+        ),
+        "minutes_per_point" to (childPrefString(KEY_MINUTES_PER_POINT, childId, "") ?: ""),
+        "threshold_score" to (childPrefString(KEY_THRESHOLD_SCORE, childId, "") ?: ""),
+        "threshold_minutes" to (childPrefString(KEY_THRESHOLD_MINUTES, childId, "") ?: ""),
+        "score_bands" to (childPrefString(KEY_SCORE_BANDS, childId, "") ?: ""),
+        "cap_minutes_per_attempt" to (childPrefString(KEY_CAP_MINUTES, childId, "") ?: ""),
+        "questions_per_run" to childPrefInt(KEY_QUESTIONS_PER_RUN, childId, QUESTIONS_PER_RUN).toLong(),
+        "perfect_bonus_enabled" to childPrefBoolean(KEY_PERFECT_ENABLED, childId, true),
+        "perfect_bonus_minutes" to childPrefInt(KEY_PERFECT_MINUTES, childId, 10).toLong(),
+        "perfect_bonus_won" to childPrefInt(KEY_PERFECT_WON, childId, 0).toLong(),
+        "perfect_bonus_cap_exempt" to childPrefBoolean(KEY_PERFECT_CAP_EXEMPT, childId, false),
+        "allowance_enabled" to childPrefBoolean(KEY_ALLOWANCE_ENABLED, childId, false),
+        "allowance_won_per_point" to (childPrefString(KEY_ALLOWANCE_WON_PER_POINT, childId, "") ?: ""),
+        "allowance_cap_per_attempt" to (childPrefString(KEY_ALLOWANCE_CAP, childId, "") ?: ""),
+        "challenge_enabled" to childPrefBoolean(KEY_CHALLENGE_ENABLED, childId, true),
+        "challenge_bonus_minutes" to childPrefInt(KEY_CHALLENGE_BONUS_MINUTES, childId, 30).toLong(),
+    )
+
+    /** Push one child's base/carryover/reward policy to Firestore (parent only, #6 P1-2). */
+    private fun publishChildPolicy(childId: String) {
+        val child = familyAdmin().child(childId) ?: return
+        FamilyAuth.publishChildPolicy(this, child, rewardSettingsPayload(childId))
+    }
 
     // ---------- reward settings ----------
 

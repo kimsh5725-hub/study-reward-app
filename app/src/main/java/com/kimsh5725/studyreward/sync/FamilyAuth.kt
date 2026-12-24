@@ -2,6 +2,7 @@ package com.kimsh5725.studyreward.sync
 
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
@@ -10,6 +11,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.kimsh5725.studyreward.domain.CarryoverConfig
+import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.ManagedChild
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.PairingCode
@@ -298,6 +301,169 @@ object FamilyAuth {
             }
     }
 
+    /**
+     * Policy document fields for one child (#6 P1-2): weekday base
+     * minutes, carryover rule and a client timestamp the child device
+     * compares against what it already applied.
+     */
+    private fun childPolicyFields(
+        child: ManagedChild,
+        nowMs: Long,
+    ): Map<String, Any?> = mapOf(
+        "name" to child.name,
+        "grade" to child.grade.toLong(),
+        "level" to child.level.toLong(),
+        "colorName" to child.colorName,
+        "baseMinutesByWeekday" to child.baseMinutesByWeekday.map { it.toLong() },
+        "carryoverEnabled" to child.carryoverConfig.enabled,
+        "carryoverRatioPercent" to child.carryoverConfig.ratioPercent.toLong(),
+        "carryoverMinScorePercent" to (child.carryoverConfig.minScorePercent ?: 0).toLong(),
+        "policyUpdatedAtMs" to nowMs,
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+
+    /**
+     * Parent: push one child's full policy (base time, carryover, reward
+     * settings) to families/{familyId}/children/{childId} (#6 P1-2).
+     * Only a signed-in parent can write; the child device picks it up in
+     * [fetchChildrenPolicy] on its next sync.
+     */
+    fun publishChildPolicy(
+        context: Context,
+        child: ManagedChild,
+        rewardSettings: Map<String, Any?> = emptyMap(),
+        nowMs: Long = System.currentTimeMillis(),
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!isParentSignedIn(context) || fid == null) {
+            onDone(false)
+            return
+        }
+        val fields = childPolicyFields(child, nowMs).toMutableMap()
+        if (rewardSettings.isNotEmpty()) fields["rewardSettings"] = rewardSettings
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("children").document(child.id)
+            .set(fields, SetOptions.merge())
+            .addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { onDone(false) }
+    }
+
+    /**
+     * Child device: download children policy documents changed since the
+     * last applied timestamp and apply them to the local family state
+     * (base minutes + carryover) and reward settings prefs (#6 P1-2).
+     * Returns how many child documents were applied.
+     */
+    fun fetchChildrenPolicy(
+        context: Context,
+        onDone: (Int) -> Unit = {},
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!FirebaseSync.isConfigured(context) || fid == null) {
+            onDone(0)
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("children").get()
+            .addOnSuccessListener { snap ->
+                var applied = 0
+                val syncPrefs = context.getSharedPreferences(
+                    "policy_sync", Context.MODE_PRIVATE,
+                )
+                for (doc in snap.documents) {
+                    val childId = doc.id
+                    val updatedAtMs =
+                        (doc.get("policyUpdatedAtMs") as? Number)?.toLong() ?: continue
+                    val appliedAt = syncPrefs.getLong("applied_ms_$childId", 0L)
+                    if (updatedAtMs <= appliedAt) continue
+                    val data = doc.data ?: continue
+                    if (applyRemotePolicy(context, childId, data)) {
+                        syncPrefs.edit()
+                            .putLong("applied_ms_$childId", updatedAtMs).apply()
+                        applied++
+                    }
+                }
+                onDone(applied)
+            }
+            .addOnFailureListener { onDone(0) }
+    }
+
+    /** Applies one downloaded child policy; false when this device has no such child. */
+    private fun applyRemotePolicy(
+        context: Context,
+        childId: String,
+        data: Map<String, Any?>,
+    ): Boolean {
+        val prefs: SharedPreferences =
+            context.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+        val family = FamilyAdminState.deserialize(prefs.getString("family_admin_v1", null))
+        val local = family.child(childId) ?: return false
+        val base = (data["baseMinutesByWeekday"] as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt() }
+            ?.takeIf { it.size == 7 }
+            ?.map { it.coerceIn(0, 1439) }
+            ?: local.baseMinutesByWeekday
+        val hasCarry = data.containsKey("carryoverEnabled") ||
+            data.containsKey("carryoverRatioPercent") ||
+            data.containsKey("carryoverMinScorePercent")
+        val carry = if (hasCarry) {
+            CarryoverConfig(
+                enabled = data["carryoverEnabled"] as? Boolean
+                    ?: local.carryoverConfig.enabled,
+                ratioPercent = (data["carryoverRatioPercent"] as? Number)
+                    ?.toInt()?.coerceIn(0, 100)
+                    ?: local.carryoverConfig.ratioPercent,
+                minScorePercent = (data["carryoverMinScorePercent"] as? Number)
+                    ?.toInt()?.takeIf { it in 1..100 },
+            )
+        } else {
+            local.carryoverConfig
+        }
+        val updatedFamily = family.withRemotePolicy(childId, base, carry)
+        if (updatedFamily != family) {
+            prefs.edit().putString("family_admin_v1", updatedFamily.serialize()).apply()
+        }
+        @Suppress("UNCHECKED_CAST")
+        val reward = data["rewardSettings"] as? Map<String, Any?>
+        if (reward != null) {
+            val editor = prefs.edit()
+            fun str(key: String) {
+                reward[key]?.let { editor.putString("$key@$childId", it.toString()) }
+            }
+            fun num(key: String) {
+                (reward[key] as? Number)?.toInt()?.let {
+                    editor.putInt("$key@$childId", it)
+                }
+            }
+            fun flag(key: String) {
+                (reward[key] as? Boolean)?.let {
+                    editor.putBoolean("$key@$childId", it)
+                }
+            }
+            str("reward_mode")
+            str("minutes_per_point")
+            str("threshold_score")
+            str("threshold_minutes")
+            str("score_bands")
+            str("cap_minutes_per_attempt")
+            num("questions_per_run")
+            flag("perfect_bonus_enabled")
+            num("perfect_bonus_minutes")
+            num("perfect_bonus_won")
+            flag("perfect_bonus_cap_exempt")
+            flag("allowance_enabled")
+            str("allowance_won_per_point")
+            str("allowance_cap_per_attempt")
+            flag("challenge_enabled")
+            num("challenge_bonus_minutes")
+            editor.apply()
+        }
+        return true
+    }
+
     private fun writeChildren(
         db: FirebaseFirestore,
         familyId: String,
@@ -313,14 +479,10 @@ object FamilyAuth {
             batch.set(
                 db.collection("families").document(familyId)
                     .collection("children").document(child.id),
-                mapOf(
-                    "name" to child.name,
-                    "grade" to child.grade.toLong(),
-                    "level" to child.level.toLong(),
-                    "colorName" to child.colorName,
-                    "baseMinutesByWeekday" to child.baseMinutesByWeekday.map { it.toLong() },
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
+                childPolicyFields(child, nowMs = System.currentTimeMillis()),
+                // Merge: a profile edit must not wipe rewardSettings
+                // published by showParent (#6 P1-2).
+                SetOptions.merge(),
             )
         }
         // Children docs are best-effort convergence; the family link
@@ -441,7 +603,7 @@ object FamilyAuth {
                     if (!name.isNullOrBlank()) {
                         @Suppress("UNCHECKED_CAST")
                         val base = (doc.get("baseMinutesByWeekday") as? List<Number>)
-                            ?.map { it.toInt().coerceIn(0, 600) }
+                            ?.map { it.toInt().coerceIn(0, 1439) }
                             ?.takeIf { it.size == 7 }
                             ?: listOf(20, 20, 20, 20, 30, 60, 60)
                         found.add(
@@ -512,7 +674,7 @@ object FamilyAuth {
                                                 baseMinutesByWeekday =
                                                     (raw["baseMinutesByWeekday"]
                                                         as? List<Number>)
-                                                        ?.map { it.toInt().coerceIn(0, 600) }
+                                                        ?.map { it.toInt().coerceIn(0, 1439) }
                                                         ?.takeIf { it.size == 7 }
                                                         ?: listOf(20, 20, 20, 20, 30, 60, 60),
                                             )
@@ -628,15 +790,7 @@ object FamilyAuth {
                                 for (child in children.filter { it.id in device.childIds }) {
                                     batch.set(
                                         familyRef.collection("children").document(child.id),
-                                        mapOf(
-                                            "name" to child.name,
-                                            "grade" to child.grade.toLong(),
-                                            "level" to child.level.toLong(),
-                                            "colorName" to child.colorName,
-                                            "baseMinutesByWeekday" to
-                                                child.baseMinutesByWeekday.map { it.toLong() },
-                                            "updatedAt" to FieldValue.serverTimestamp(),
-                                        ),
+                                        childPolicyFields(child, nowMs = System.currentTimeMillis()),
                                     )
                                 }
                                 batch.update(

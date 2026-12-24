@@ -240,6 +240,38 @@ data class FamilyAdminState(
         )
     }
 
+    /**
+     * Apply a parent policy that arrived through Firestore (#6 P1-2) to
+     * the child device's local state: weekday base minutes + carryover.
+     * No history line or summary — the parent device already recorded
+     * it; this only converges the child copy.
+     */
+    fun withRemotePolicy(
+        id: String,
+        baseMinutesByWeekday: List<Int>,
+        carryoverConfig: CarryoverConfig,
+    ): FamilyAdminState {
+        val before = child(id) ?: return this
+        val safeBase = baseMinutesByWeekday.map { it.coerceIn(0, 1439) }
+        if (safeBase.size != 7) return this
+        if (before.baseMinutesByWeekday == safeBase &&
+            before.carryoverConfig == carryoverConfig
+        ) return this
+        return copy(
+            children = children.map {
+                if (it.id == id) {
+                    it.copy(
+                        baseMinutesByWeekday = safeBase,
+                        carryoverConfig = carryoverConfig,
+                    )
+                } else {
+                    it
+                }
+            },
+            policyVersion = policyVersion + 1,
+        )
+    }
+
     /** Append one family-history line (bonus grants, settlements). */
     fun recordHistory(
         childId: String,
