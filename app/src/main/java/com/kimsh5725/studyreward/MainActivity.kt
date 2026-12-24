@@ -1425,12 +1425,19 @@ class MainActivity : Activity() {
         showAll: Boolean,
         onPick: (String, Boolean) -> Unit,
     ): View {
+        // 기록은 오늘(정산 기준일)까지만: 미래 일자로는 못 간다
+        // (사용자 요청 2026-12-24). yyyy-MM-dd는 사전순=날짜순.
+        val today = todayKey()
+        fun clampToToday(picked: String): String =
+            if (picked > today) today else picked
         fun shift(days: Int): String {
             val cal = java.util.Calendar.getInstance()
             val parts = day.split("-").mapNotNull { it.toIntOrNull() }
             if (parts.size == 3) cal.set(parts[0], parts[1] - 1, parts[2])
             cal.add(java.util.Calendar.DAY_OF_YEAR, days)
-            return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
+            return clampToToday(
+                SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time),
+            )
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1450,20 +1457,39 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f)
             },
         )
-        bar.addView(btn("다음날 ▶", 1f) { onPick(shift(1), false) })
+        bar.addView(
+            btn("다음날 ▶", 1f) { onPick(shift(1), false) }.apply {
+                // 오늘이면 다음날(미래)로 못 가게 비활성화.
+                isEnabled = day < today
+                alpha = if (isEnabled) 1f else 0.35f
+            },
+        )
         bar.addView(btn("📅 달력", 1f) {
-            val parts = day.split("-").mapNotNull { it.toIntOrNull() }
+            val parts = clampToToday(day).split("-").mapNotNull { it.toIntOrNull() }
             val cal = java.util.Calendar.getInstance()
             if (parts.size == 3) cal.set(parts[0], parts[1] - 1, parts[2])
+            val todayParts = today.split("-").mapNotNull { it.toIntOrNull() }
+            val maxCal = java.util.Calendar.getInstance()
+            if (todayParts.size == 3) {
+                maxCal.set(
+                    todayParts[0], todayParts[1] - 1, todayParts[2], 23, 59, 59,
+                )
+            }
             android.app.DatePickerDialog(
                 this,
                 { _, y, m, d ->
-                    onPick("%04d-%02d-%02d".format(y, m + 1, d), false)
+                    onPick(
+                        clampToToday("%04d-%02d-%02d".format(y, m + 1, d)),
+                        false,
+                    )
                 },
                 cal.get(java.util.Calendar.YEAR),
                 cal.get(java.util.Calendar.MONTH),
                 cal.get(java.util.Calendar.DAY_OF_MONTH),
-            ).show()
+            ).apply {
+                // 달력에서도 오늘 이후 날짜는 고를 수 없다.
+                datePicker.maxDate = maxCal.timeInMillis
+            }.show()
         })
         bar.addView(
             compactButton(if (showAll) "날짜별" else "전체", heightDp = 44) {

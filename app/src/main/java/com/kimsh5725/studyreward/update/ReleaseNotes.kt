@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.28",
+            date = "2026-12-24",
+            items = listOf(
+                "이력에서 미래 일자로는 갈 수 없어요. 오늘이면 다음날 버튼이 꺼지고, 달력에서도 오늘 이후는 고를 수 없어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.27",
             date = "2026-12-24",
             items = listOf(
