@@ -74,7 +74,7 @@ class LockGuardService : AccessibilityService() {
         (getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.isInteractive ?: true
 
-    /** One guard pass: throttled heartbeat, foreground, metering. */
+    /** One guard pass: throttled heartbeat, reconcile, foreground, metering. */
     private fun tick(forceHeartbeat: Boolean = false) {
         val now = System.currentTimeMillis()
         if (forceHeartbeat || now - lastHeartbeatWriteMs >= HEARTBEAT_WRITE_MS) {
@@ -84,6 +84,9 @@ class LockGuardService : AccessibilityService() {
                 this, GuardState.heartbeatIntervalMinutes(this), now,
             )
         }
+        // Single lock source of truth (#1 P0-1): derive the flag from
+        // the remaining time before judging the foreground window.
+        LockReconciler.reconcile(this, now)
         val pkg = rootInActiveWindow?.packageName?.toString()
         if (pkg != null && pkg != lastForegroundPkg) {
             onForeground(pkg)
@@ -130,6 +133,7 @@ class LockGuardService : AccessibilityService() {
             // Poll fallback still pauses via PowerManager check.
         }
         screenOff = !isScreenInteractive()
+        LockReconciler.reconcile(this)
         handler.removeCallbacks(poll)
         handler.post(poll)
     }
@@ -272,27 +276,9 @@ class LockGuardService : AccessibilityService() {
             }
             GuardState.setMeterRemainderSec(this, 0, todayKey)
             // 06:00 settlement/refill may have created time while the
-            // lock was up: re-read through the snapshot (which runs
-            // the settlement) and unlock when usable time exists.
-            if (GuardState.isLocked(this)) {
-                val childId = GuardState.activeChildId(this)
-                val deviceId = GuardState.activeDeviceId(this)
-                if (childId != null && deviceId != null) {
-                    val snap = UsageMeter.snapshot(this, nowMs)
-                    val usable = snap.wallet.usableRemainingSec(
-                        childId = childId,
-                        deviceId = deviceId,
-                        rewardBalanceMinutes = snap.ledger.balanceMinutes(childId),
-                        deviceCommonUsable = UsageMeter.deviceCommonUsable(
-                            snap, childId, deviceId,
-                        ),
-                    )
-                    if (usable > 0) {
-                        GuardState.setLocked(this, false)
-                        DiagLog.log("lock_off", role = "child")
-                    }
-                }
-            }
+            // lock was up: reconcile derives the lock from the new
+            // remaining time (#1 P0-1).
+            LockReconciler.reconcile(this, nowMs)
         }
         if (pkg == null || previousElapsed == 0L) return
         if (GuardState.isLocked(this)) return
@@ -314,8 +300,7 @@ class LockGuardService : AccessibilityService() {
             WidgetUpdater.refreshAll(this)
             if (remaining <= 0) {
                 GuardState.setMeterRemainderSec(this, 0, todayKey)
-                GuardState.setLocked(this, true)
-                DiagLog.log("lock_on", role = "child")
+                LockReconciler.reconcile(this, nowMs)
                 Toast.makeText(
                     this, "오늘 시간을 다 썼어요", Toast.LENGTH_LONG,
                 ).show()

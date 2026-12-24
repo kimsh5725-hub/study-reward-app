@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.domain.LockEventType
 import com.kimsh5725.studyreward.domain.LockLogChain
+import com.kimsh5725.studyreward.domain.LockRule
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,15 +87,27 @@ class GuardSettingsActivity : Activity() {
         layout.addView(section("잠금 테스트"))
         val card = card()
         val locked = GuardState.isLocked(this)
-        card.addView(body("현재 잠금 상태: ${if (locked) "잠김 " else "풀림"}"))
-        card.addView(button(if (locked) "잠금 끄기" else "잠금 켜고 잠금 화면 열기") {
-            if (locked) {
-                GuardState.setLocked(this, false)
-                show()
-            } else {
-                GuardState.setLocked(this, true)
-                startActivity(Intent(this, LockActivity::class.java))
-            }
+        val reason = GuardState.lockReason(this)
+        card.addView(body(
+            "현재 잠금 상태: " + when {
+                locked && reason == LockRule.REASON_NO_PROFILE ->
+                    "잠김 (기기 연결을 확인해 주세요)"
+                locked -> "잠김 (남은 시간 0)"
+                else -> "풀림"
+            },
+        ))
+        // Preview only (#1 P0-1, #19 P2): the real lock is derived from
+        // remaining time, so a test button must never flip it on and
+        // leave the parent's own device locked.
+        card.addView(button("잠금 화면 미리보기 (실제 잠금 아님)") {
+            startActivity(
+                Intent(this, LockActivity::class.java)
+                    .putExtra(LockActivity.EXTRA_PREVIEW, true),
+            )
+        })
+        card.addView(button("잠금 상태 다시 계산") {
+            LockReconciler.reconcile(this)
+            show()
         })
         layout.addView(card)
     }

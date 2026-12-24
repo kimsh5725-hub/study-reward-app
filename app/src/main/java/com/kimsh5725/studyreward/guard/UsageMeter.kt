@@ -85,6 +85,8 @@ object UsageMeter {
             .putString(KEY_TIME_WALLET, wallet.serialize())
             .putString(KEY_FAMILY_ADMIN, family.serialize())
             .apply()
+        // Bonus time can release a lock that was derived from 0 seconds (#1 P0-1).
+        LockReconciler.reconcile(context, nowMs)
     }
 
     private fun save(context: Context, wallet: TimeWalletState, ledger: RewardLedger) {

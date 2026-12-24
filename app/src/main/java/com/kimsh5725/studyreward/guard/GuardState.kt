@@ -22,6 +22,8 @@ import com.kimsh5725.studyreward.domain.LockLogChain
 object GuardState {
     private const val PREFS = "study_reward_guard"
     private const val KEY_LOCKED = "locked"
+    private const val KEY_LOCK_REASON = "lock_reason"
+    private const val KEY_PARENT_UNLOCK_UNTIL = "parent_unlock_until_ms"
     private const val KEY_ALLOWED = "allowed_packages"
     private const val KEY_EXPIRED = "expired_packages"
     private const val KEY_LAST_CLICK_PKG = "last_click_pkg"
@@ -44,12 +46,42 @@ object GuardState {
 
     fun isLocked(context: Context): Boolean = prefs(context).getBoolean(KEY_LOCKED, false)
 
+    /**
+     * Derived cache of [LockReconciler] (#1 P0-1): idempotent so a
+     * repeated reconcile never duplicates LOCK_ON/LOCK_OFF events.
+     */
     fun setLocked(context: Context, locked: Boolean) {
+        if (isLocked(context) == locked) return
         prefs(context).edit().putBoolean(KEY_LOCKED, locked).apply()
         appendEvent(
             context,
             if (locked) LockEventType.LOCK_ON else LockEventType.LOCK_OFF,
         )
+    }
+
+    /** Why the lock is up: [com.kimsh5725.studyreward.domain.LockRule.REASON_TIME]
+     *  or REASON_NO_PROFILE (fail-closed, #4 P0-4). */
+    fun lockReason(context: Context): String? =
+        prefs(context).getString(KEY_LOCK_REASON, null)
+
+    fun setLockReason(context: Context, reason: String) {
+        prefs(context).edit().putString(KEY_LOCK_REASON, reason).apply()
+    }
+
+    fun clearLockReason(context: Context) {
+        prefs(context).edit().remove(KEY_LOCK_REASON).apply()
+    }
+
+    /** Parent PIN unlock on the lock screen (C05) runs for a short grace window. */
+    fun parentUnlockUntil(context: Context): Long =
+        prefs(context).getLong(KEY_PARENT_UNLOCK_UNTIL, 0L)
+
+    fun setParentUnlockUntil(context: Context, untilMs: Long) {
+        prefs(context).edit().putLong(KEY_PARENT_UNLOCK_UNTIL, untilMs).apply()
+    }
+
+    fun clearParentUnlockUntil(context: Context) {
+        prefs(context).edit().remove(KEY_PARENT_UNLOCK_UNTIL).apply()
     }
 
     fun allowedPackages(context: Context): Set<String> =

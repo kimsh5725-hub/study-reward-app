@@ -3,8 +3,11 @@ package com.kimsh5725.studyreward.guard
 import android.app.Activity
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import com.kimsh5725.studyreward.domain.LockRule
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -56,6 +59,19 @@ class LockActivity : Activity() {
     private var requestListener: com.google.firebase.firestore.ListenerRegistration? = null
 
     /**
+     * The lock state is derived from the remaining time (#1 P0-1): when
+     * a bonus, reward or parent unlock releases it, this screen closes
+     * itself instead of staying up on a stale flag.
+     */
+    private val lockStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != LockReconciler.ACTION_LOCK_STATE_CHANGED) return
+            val locked = intent.getBooleanExtra(LockReconciler.EXTRA_LOCKED, true)
+            if (!locked && !preview && !isFinishing) finish()
+        }
+    }
+
+    /**
      * Lying-down mascot loop (95a1a0b) on API 28+; falls back to the
      * static mascot when animations are turned off (움직임 줄이기)
      * or decoding fails.
@@ -91,9 +107,9 @@ class LockActivity : Activity() {
         super.onCreate(savedInstanceState)
         applySystemBarInsets()
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
-        if (!preview && !GuardState.isLocked(this)) {
-            GuardState.setLocked(this, true)
-        }
+        // LockActivity never engages the lock itself (#1 P0-1): the
+        // service/derived rule decides. This screen only displays it.
+        registerLockReceiver()
         // Parent reply/bonus for an in-app message arrives here too:
         // TimeRequests applies a granted bonus once and notifies;
         // this only surfaces it on the lock screen.
@@ -293,9 +309,37 @@ class LockActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Opened while no lock is engaged (e.g. restored by the system
+        // or left over after time was granted): close at once.
+        if (!preview && !GuardState.isLocked(this)) {
+            finish()
+        }
+    }
+
+    private fun registerLockReceiver() {
+        val filter = IntentFilter(LockReconciler.ACTION_LOCK_STATE_CHANGED)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(lockStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(lockStateReceiver, filter)
+            }
+        } catch (_: Exception) {
+            // Receiver is a convenience; onResume still closes a stale screen.
+        }
+    }
+
     override fun onDestroy() {
         requestListener?.remove()
         requestListener = null
+        try {
+            unregisterReceiver(lockStateReceiver)
+        } catch (_: Exception) {
+            // Already unregistered.
+        }
         super.onDestroy()
     }
 
@@ -430,7 +474,16 @@ class LockActivity : Activity() {
                     val salt = prefs.getString(KEY_PIN_SALT, "") ?: ""
                     if (ParentPin.isValidFormat(pin) && ParentPin.hash(pin, salt) == saved) {
                         dialog.dismiss()
-                        if (!preview) GuardState.setLocked(this, false)
+                        if (!preview) {
+                            // Parent unlock is an explicit override: keep
+                            // the lock off for a short grace window while
+                            // the derived lock would still say 0 minutes.
+                            GuardState.setParentUnlockUntil(
+                                this,
+                                System.currentTimeMillis() + LockRule.PARENT_UNLOCK_GRACE_MS,
+                            )
+                            LockReconciler.reconcile(this)
+                        }
                         startActivity(
                             Intent(this, MainActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),

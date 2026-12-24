@@ -46,6 +46,7 @@ import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
+import com.kimsh5725.studyreward.guard.LockReconciler
 import com.kimsh5725.studyreward.guard.RemainingTimeNotification
 import com.kimsh5725.studyreward.guard.StudyDeviceAdminReceiver
 import com.kimsh5725.studyreward.guard.UsageMeter
@@ -1198,6 +1199,9 @@ class MainActivity : Activity() {
                     this, child.id, FamilyAuth.pairedDeviceId(this) ?: device.id,
                 )
             }
+            // Lock is derived from remaining time (#1 P0-1): re-derive
+            // when the child home (re)opens with a profile picked.
+            LockReconciler.reconcile(this)
         }
         if (previewChildId == null) {
             FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
@@ -1815,6 +1819,7 @@ class MainActivity : Activity() {
                     if (outcome is RewardLedger.CreditResult.Credited) {
                         saveRewardLedger(outcome.ledger)
                         WidgetUpdater.refreshAll(this)
+                        LockReconciler.reconcile(this)
                         lastAutoSyncMs = 0L
                         autoSyncNow("challenge")
                     }
@@ -2973,6 +2978,9 @@ class MainActivity : Activity() {
                 if (fresh > 0) {
                     saveRewardLedger(merged)
                     WidgetUpdater.refreshAll(this)
+                    // A parent bonus merged from the ledger can release a
+                    // 0-minute lock (#1 P0-1).
+                    LockReconciler.reconcile(this)
                     when (screen) {
                         Screen.PARENT_HOME -> showParentHome()
                         Screen.CHILD_HOME -> showChildHome()
@@ -5089,6 +5097,7 @@ class MainActivity : Activity() {
                 )
                 saveRewardLedger(outcome.ledger)
                 WidgetUpdater.refreshAll(this)
+                LockReconciler.reconcile(this)
                 // Study credit must reach the parent phone without
                 // a manual sync button (v0.10.31 P0).
                 lastAutoSyncMs = 0L
