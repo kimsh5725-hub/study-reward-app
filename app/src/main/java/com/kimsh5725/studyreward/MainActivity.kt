@@ -3021,18 +3021,26 @@ class MainActivity : Activity() {
             walletBranchLeft -= 1
             if (walletBranchLeft > 0) return
             var changed = false
-            val remote = ledgerRemote ?: emptyList()
-            if (remote.isNotEmpty()) {
-                val (merged, fresh) = loadRewardLedger().mergedWith(remote)
+            val ledger = ledgerRemote
+            if (ledger == null) {
+                // #5 review MEDIUM: ledger fetch failed (null ≠ empty) —
+                // skip usage-delta apply this round so a delta's ledger
+                // part is never deducted from static pools twice.
+                branchDone()
+                return
+            }
+            if (ledger.isNotEmpty()) {
+                val (merged, fresh) = loadRewardLedger().mergedWith(ledger)
                 if (fresh > 0) {
                     saveRewardLedger(merged)
                     changed = true
                 }
             }
-            val appliedDeltas = UsageMeter.applyRemoteDeltas(
-                this, deltasRemote ?: emptyList(),
-            )
-            if (appliedDeltas > 0) changed = true
+            val deltas = deltasRemote
+            if (deltas != null && deltas.isNotEmpty()) {
+                val appliedDeltas = UsageMeter.applyRemoteDeltas(this, deltas)
+                if (appliedDeltas > 0) changed = true
+            }
             if (changed) {
                 WidgetUpdater.refreshAll(this)
                 // A parent bonus merged from the ledger can release a

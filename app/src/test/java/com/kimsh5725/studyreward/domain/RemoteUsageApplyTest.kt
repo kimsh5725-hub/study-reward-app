@@ -1,6 +1,7 @@
 package com.kimsh5725.studyreward.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteUsageApplyTest {
@@ -46,20 +47,54 @@ class RemoteUsageApplyTest {
         val state = wallet().copy(
             children = listOf(before),
         )
-        // 120s draw split: 60s static + 60s ledger (SPEND 1분 = 60s).
+        // 60s draw from the ledger only (SPEND 1분 = 60s).
         val ledger = RewardLedger().credit(
             "s1", "c1", 10, 100, 10, 10, 0, false, 1L, "2026-12-24",
         ).ledger.spend(
             "spend-2026-12-24-usage-dev-1", "c1", 1, 2L, "2026-12-24",
         ).ledger
         val (after, applied) = state.withRemoteUsage(
-            listOf(delta(baseSec = 0, childWideSec = 120)), ledger,
+            listOf(delta(baseSec = 0, childWideSec = 60)), ledger,
         )
         assertEquals(1, applied)
         val child = after.child("c1")!!
-        // Only the 60s static part leaves the static bonus.
-        assertEquals(600 - 60, child.childWideBonusSec)
-        assertEquals(before.usedTodaySec + 120, child.usedTodaySec)
+        // The ledger part left the static bonus untouched.
+        assertEquals(600, child.childWideBonusSec)
+        assertEquals(before.usedTodaySec + 60, child.usedTodaySec)
+    }
+
+    @Test
+    fun implausibleDeltaIsRejectedAndNotConsumed() {
+        // baseSec > requestedSec, and parts summing over requestedSec.
+        val tooBig = delta(id = "bad1").copy(baseSec = 61)
+        val overSum = delta(id = "bad2", baseSec = 40, childWideSec = 40)
+        val badSeq = delta(id = "bad3").copy(seq = 0)
+        val (after, applied) = wallet().withRemoteUsage(
+            listOf(tooBig, overSum, badSeq), RewardLedger(),
+        )
+        assertEquals(0, applied)
+        assertEquals(wallet().deltas.size, after.deltas.size)
+        assertEquals(wallet().child("c1")!!.baseRemainingSec, after.child("c1")!!.baseRemainingSec)
+    }
+
+    @Test
+    fun futureDayDeltaIsHeldWithoutConsumingId() {
+        val future = delta(id = "future", day = "2026-12-25")
+        val (after, applied) = wallet().withRemoteUsage(listOf(future), RewardLedger())
+        assertEquals(0, applied)
+        assertTrue(after.deltas.none { it.id == "future" })
+        assertEquals(wallet().child("c1")!!.baseRemainingSec, after.child("c1")!!.baseRemainingSec)
+    }
+
+    @Test
+    fun deviceCommonTimeNeverReducesUsedTodayBelowZero() {
+        val before = wallet().child("c1")!!
+        val devOpen = delta(id = "dev", baseSec = 0).copy(deviceCommonSec = 60)
+        val state = wallet().copy(devices = listOf(DeviceWallet("dev", bonusRemainingSec = 600)))
+        val (after, applied) = state.withRemoteUsage(listOf(devOpen), RewardLedger())
+        assertEquals(1, applied)
+        assertEquals(before.usedTodaySec, after.child("c1")!!.usedTodaySec)
+        assertEquals(540, after.device("dev")!!.bonusRemainingSec)
     }
 
     @Test

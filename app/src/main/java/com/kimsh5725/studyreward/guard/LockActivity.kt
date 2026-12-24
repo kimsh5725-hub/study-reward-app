@@ -239,13 +239,19 @@ class LockActivity : Activity() {
             getSystemService(TelecomManager::class.java)?.defaultDialerPackage
         }.getOrNull()?.let { shownPackages += it }
         val defaultSms = runCatching { Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
-        if (defaultSms != null) {
-            apps += AllowedApp(
-                "문자", "",
-                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-            shownPackages += defaultSms
+        // #14 review LOW: no default SMS app (or no SENDTO handler) → do
+        // not show a dead 문자 shortcut; the system may still resolve a
+        // smsto handler, in which case keep it.
+        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val hasSms = defaultSms != null || runCatching {
+            packageManager.resolveActivity(
+                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")), 0,
+            ) != null
+        }.getOrDefault(false)
+        if (hasSms) {
+            apps += AllowedApp("문자", "", smsIntent)
+            defaultSms?.let { shownPackages += it }
         }
         val systemBasics = GuardState.systemAllowedPackages(this)
         val parentAllowed = GuardState.allowedPackages(this)

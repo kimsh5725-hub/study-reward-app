@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardEntryKind
@@ -380,7 +381,7 @@ object FirebaseSync {
      */
     fun fetchLedgerEntries(
         context: Context,
-        onDone: (List<RewardEntry>) -> Unit,
+        onDone: (List<RewardEntry>?) -> Unit,
     ) {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) {
@@ -389,7 +390,9 @@ object FirebaseSync {
         }
         FirebaseFirestore.getInstance()
             .collection("families").document(fid)
-            .collection("ledger").limit(500).get()
+            .collection("ledger")
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .limit(500).get()
             .addOnSuccessListener { snap ->
                 onDone(snap.documents.mapNotNull { doc ->
                     parseLedgerEntry(doc.id, doc.data ?: emptyMap())
@@ -397,7 +400,11 @@ object FirebaseSync {
             }
             .addOnFailureListener { e ->
                 recordError(context, "원장 조회", e)
-                onDone(emptyList())
+                // null = fetch FAILED (distinct from an empty ledger): the
+                // caller must not apply usage deltas this round (#5 review
+                // MEDIUM: without the SPEND entries the ledger part of a
+                // delta would be deducted from the static pools twice).
+                onDone(null)
             }
     }
 
@@ -411,7 +418,7 @@ object FirebaseSync {
     fun fetchUsageDeltas(
         context: Context,
         dayKeys: List<String>,
-        onDone: (List<UsageDelta>) -> Unit,
+        onDone: (List<UsageDelta>?) -> Unit,
     ) {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null || dayKeys.isEmpty()) {
@@ -420,15 +427,20 @@ object FirebaseSync {
         }
         val db = FirebaseFirestore.getInstance()
         val found = mutableListOf<UsageDelta>()
+        var failed = false
         fun next(index: Int) {
             if (index >= dayKeys.size) {
-                onDone(found)
+                // null = a fetch failed: skip this round instead of applying
+                // a partial set (#5 review MEDIUM).
+                onDone(if (failed) null else found)
                 return
             }
             val dayKey = dayKeys[index]
             db.collection("families").document(fid)
                 .collection("usageLedger").document(dayKey)
-                .collection("deltas").limit(500).get()
+                .collection("deltas")
+                .orderBy("windowEndMs", Query.Direction.DESCENDING)
+                .limit(500).get()
                 .addOnSuccessListener { snap ->
                     for (doc in snap.documents) {
                         parseUsageDelta(doc.id, dayKey, doc.data ?: emptyMap())
@@ -438,6 +450,7 @@ object FirebaseSync {
                 }
                 .addOnFailureListener { e ->
                     recordError(context, "사용량 조회", e)
+                    failed = true
                     next(index + 1)
                 }
         }
@@ -448,28 +461,33 @@ object FirebaseSync {
         id: String,
         dayKey: String,
         data: Map<String, Any?>,
-    ): UsageDelta? = try {
-        fun num(key: String): Long = (data[key] as? Number)?.toLong() ?: 0L
-        val childId = data["childId"] as? String ?: return null
-        val deviceId = data["deviceId"] as? String ?: return null
-        UsageDelta(
-            id = id,
-            childId = childId,
-            deviceId = deviceId,
-            dayKey = dayKey,
-            seq = num("seq"),
-            pkg = data["pkg"] as? String ?: "",
-            windowStartMs = num("windowStartMs"),
-            windowEndMs = num("windowEndMs"),
-            requestedSec = num("requestedSec").toInt(),
-            baseSec = num("baseSec").toInt(),
-            childDeviceSec = num("childDeviceSec").toInt(),
-            deviceCommonSec = num("deviceCommonSec").toInt(),
-            childWideSec = num("childWideSec").toInt(),
-            carriedSec = num("carriedSec").toInt(),
-        )
-    } catch (e: Exception) {
-        null
+    ): UsageDelta? {
+        return try {
+            fun num(key: String): Long = (data[key] as? Number)?.toLong() ?: 0L
+            val childId = data["childId"] as? String ?: return null
+            val deviceId = data["deviceId"] as? String ?: return null
+            val delta = UsageDelta(
+                id = id,
+                childId = childId,
+                deviceId = deviceId,
+                dayKey = dayKey,
+                seq = num("seq"),
+                pkg = data["pkg"] as? String ?: "",
+                windowStartMs = num("windowStartMs"),
+                windowEndMs = num("windowEndMs"),
+                requestedSec = num("requestedSec").toInt(),
+                baseSec = num("baseSec").toInt(),
+                childDeviceSec = num("childDeviceSec").toInt(),
+                deviceCommonSec = num("deviceCommonSec").toInt(),
+                childWideSec = num("childWideSec").toInt(),
+                carriedSec = num("carriedSec").toInt(),
+            )
+            // #5 review HIGH: reject implausible pool parts (each <= requested,
+            // sum <= requested, sane seq) before they can reach the wallet.
+            if (!delta.isPlausible()) null else delta
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
@@ -489,7 +507,9 @@ object FirebaseSync {
         }
         FirebaseFirestore.getInstance()
             .collection("families").document(fid)
-            .collection("studyHistory").limit(500).get()
+            .collection("studyHistory")
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .limit(500).get()
             .addOnSuccessListener { snap ->
                 onDone(snap.documents.mapNotNull { doc ->
                     parseStudyRecord(doc.id, doc.data ?: emptyMap())

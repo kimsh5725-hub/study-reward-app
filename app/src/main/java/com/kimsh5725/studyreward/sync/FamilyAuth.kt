@@ -302,24 +302,34 @@ object FamilyAuth {
     }
 
     /**
-     * Policy document fields for one child (#6 P1-2): weekday base
-     * minutes, carryover rule and a client timestamp the child device
-     * compares against what it already applied.
+     * Profile-only fields (name/grade/level/colour) for a child document.
+     * A profile edit must not overwrite base time / carryover / reward
+     * settings with possibly stale values from this device (#6 review
+     * MEDIUM): those live in [childPolicyFields] and only change through
+     * [publishChildPolicy] or pairing approval.
      */
-    private fun childPolicyFields(
-        child: ManagedChild,
-        nowMs: Long,
-    ): Map<String, Any?> = mapOf(
+    private fun childProfileFields(child: ManagedChild): Map<String, Any?> = mapOf(
         "name" to child.name,
         "grade" to child.grade.toLong(),
         "level" to child.level.toLong(),
         "colorName" to child.colorName,
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+
+    /**
+     * Policy document fields for one child (#6 P1-2): profile + weekday
+     * base minutes, carryover rule and a client timestamp the child
+     * device compares against what it already applied.
+     */
+    private fun childPolicyFields(
+        child: ManagedChild,
+        nowMs: Long,
+    ): Map<String, Any?> = childProfileFields(child) + mapOf(
         "baseMinutesByWeekday" to child.baseMinutesByWeekday.map { it.toLong() },
         "carryoverEnabled" to child.carryoverConfig.enabled,
         "carryoverRatioPercent" to child.carryoverConfig.ratioPercent.toLong(),
         "carryoverMinScorePercent" to (child.carryoverConfig.minScorePercent ?: 0).toLong(),
         "policyUpdatedAtMs" to nowMs,
-        "updatedAt" to FieldValue.serverTimestamp(),
     )
 
     /**
@@ -479,9 +489,10 @@ object FamilyAuth {
             batch.set(
                 db.collection("families").document(familyId)
                     .collection("children").document(child.id),
-                childPolicyFields(child, nowMs = System.currentTimeMillis()),
-                // Merge: a profile edit must not wipe rewardSettings
-                // published by showParent (#6 P1-2).
+                // Merge profile-only fields: editing a name/grade/colour
+                // must never overwrite base time / carryover / rewardSettings
+                // with stale values (#6 review MEDIUM).
+                childProfileFields(child),
                 SetOptions.merge(),
             )
         }
@@ -791,6 +802,9 @@ object FamilyAuth {
                                     batch.set(
                                         familyRef.collection("children").document(child.id),
                                         childPolicyFields(child, nowMs = System.currentTimeMillis()),
+                                        // Merge: pairing approval must not wipe
+                                        // rewardSettings published earlier.
+                                        SetOptions.merge(),
                                     )
                                 }
                                 batch.update(

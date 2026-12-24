@@ -91,6 +91,24 @@ data class UsageDelta(
     val appliedSec: Int
         get() = baseSec + childDeviceSec + deviceCommonSec + childWideSec + carriedSec
     val insufficientSec: Int get() = (requestedSec - appliedSec).coerceAtLeast(0)
+
+    /**
+     * Plausibility check for usage deltas before applying them (#5 review
+     * HIGH): each pool part must be 0..requestedSec, the sum may never
+     * exceed the requested seconds, and seq must be a sane positive id.
+     * A forged/corrupt delta must never inflate or deflate pools.
+     */
+    fun isPlausible(): Boolean {
+        if (requestedSec !in 1..60) return false
+        if (seq !in 1L..MAX_SYNC_SEQ) return false
+        val parts = listOf(baseSec, childDeviceSec, deviceCommonSec, childWideSec, carriedSec)
+        if (parts.any { it < 0 || it > requestedSec }) return false
+        return parts.sum() <= requestedSec
+    }
+
+    companion object {
+        const val MAX_SYNC_SEQ = 1_000_000L
+    }
 }
 
 data class TimeWalletState(
@@ -377,7 +395,12 @@ data class TimeWalletState(
         var state = this
         var applied = 0
         for (delta in fresh) {
+            // #5 review HIGH: reject implausible deltas outright.
+            if (!delta.isPlausible()) continue
             val child = state.child(delta.childId) ?: continue
+            // A future dayKey (clock ahead on the source device) is HELD,
+            // not consumed by its id, so it can apply once the day arrives.
+            if (delta.dayKey > child.dayKey) continue
             val sameDay = delta.dayKey == child.dayKey
             val spendMinutes = ledger.entries.firstOrNull {
                 it.sessionId == "spend-${delta.dayKey}-${delta.id}"
@@ -395,8 +418,10 @@ data class TimeWalletState(
                         (child.childWideBonusSec - staticWideSec).coerceAtLeast(0),
                     carriedRemainingSec =
                         (child.carriedRemainingSec - delta.carriedSec).coerceAtLeast(0),
+                    // Gemini #5: device-open time is not the child's usage;
+                    // guard so a malformed delta can never reduce it below 0.
                     usedTodaySec = child.usedTodaySec +
-                        delta.appliedSec - delta.deviceCommonSec,
+                        (delta.appliedSec - delta.deviceCommonSec).coerceAtLeast(0),
                 )
             } else {
                 child

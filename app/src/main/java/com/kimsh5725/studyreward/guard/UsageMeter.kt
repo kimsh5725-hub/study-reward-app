@@ -55,12 +55,14 @@ object UsageMeter {
             weekdayIndex = RewardDayKey.weekdayIndex(nowMs),
             nowMs = nowMs,
         )
-        // #13 P1-9: if the clock was rolled back, keep the wallet's
-        // future day key as the effective day so draws/usage are not
-        // labelled with a past day and no refill re-runs.
-        val effectiveDayKey = result.wallet.children
-            .map { it.dayKey }
-            .maxOrNull()
+        // #13 P1-9: if the clock was rolled back, keep the ACTIVE child's
+        // wallet day as the effective day so draws/usage are not labelled
+        // with a past day and no refill re-runs. (Only that child's day:
+        // a sibling's future day must not pollute this snapshot — Gemini
+        // review LOW.)
+        val activeChildId = ActiveProfileResolver.resolve(context)?.childId
+        val effectiveDayKey = activeChildId
+            ?.let { result.wallet.child(it)?.dayKey }
             ?.takeIf { it > requestedDayKey }
             ?: requestedDayKey
         val editor = prefs.edit()

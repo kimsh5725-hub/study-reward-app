@@ -54,6 +54,9 @@ object ParentPinGate {
         if (fails < ParentUnlockPolicy.MAX_CONSECUTIVE_FAILURES) return 0L
         val lastFail = prefs.getLong(KEY_LAST_FAIL_MS, 0L)
         if (lastFail <= 0L) return 0L
+        // #10 review LOW: coerceAtLeast(0) means setting the device clock
+        // backwards only EXTENDS the delay (elapsed becomes 0), it can
+        // never shorten or skip it.
         val elapsed = (nowMs - lastFail).coerceAtLeast(0L)
         return (ParentUnlockPolicy.FAILURE_DELAY_MILLIS - elapsed).coerceAtLeast(0L)
     }

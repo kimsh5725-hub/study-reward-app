@@ -234,6 +234,9 @@ service cloud.firestore {
 
       // 1-minute usage deltas (SCREEN_PLAN 6.2b), idempotent by
       // document id (usage-{deviceId}-{seq}).
+      // #5 review HIGH: validate every pool part (0..requestedSec, sum
+      // <= requestedSec) and seq bounds so a forged delta cannot inflate
+      // or deflate the parent-applied pools.
       match /usageLedger/{dateKey}/deltas/{deltaId} {
         allow read: if isMember(familyId);
         allow create: if hasUploadStamp() && (
@@ -243,10 +246,33 @@ service cloud.firestore {
               request.resource.data.deviceId,
               request.resource.data.childId)
         )
+          && deltaId.matches('usage-.+-[0-9]+')
           && request.resource.data.seq is int
+          && request.resource.data.seq >= 1
+          && request.resource.data.seq <= 1000000
           && request.resource.data.requestedSec is int
           && request.resource.data.requestedSec > 0
-          && request.resource.data.requestedSec <= 60;
+          && request.resource.data.requestedSec <= 60
+          && request.resource.data.baseSec is int
+          && request.resource.data.baseSec >= 0
+          && request.resource.data.baseSec <= request.resource.data.requestedSec
+          && request.resource.data.childDeviceSec is int
+          && request.resource.data.childDeviceSec >= 0
+          && request.resource.data.childDeviceSec <= request.resource.data.requestedSec
+          && request.resource.data.deviceCommonSec is int
+          && request.resource.data.deviceCommonSec >= 0
+          && request.resource.data.deviceCommonSec <= request.resource.data.requestedSec
+          && request.resource.data.childWideSec is int
+          && request.resource.data.childWideSec >= 0
+          && request.resource.data.childWideSec <= request.resource.data.requestedSec
+          && request.resource.data.carriedSec is int
+          && request.resource.data.carriedSec >= 0
+          && request.resource.data.carriedSec <= request.resource.data.requestedSec
+          && (request.resource.data.baseSec
+            + request.resource.data.childDeviceSec
+            + request.resource.data.deviceCommonSec
+            + request.resource.data.childWideSec
+            + request.resource.data.carriedSec) <= request.resource.data.requestedSec;
         allow update, delete: if false;
       }
 
