@@ -30,6 +30,7 @@ object SyncPlan {
         lockEvents: List<LockEvent>,
         deviceId: String,
         syncedIds: Set<String> = emptySet(),
+        history: StudyHistory = StudyHistory(),
     ): List<SyncDocument> {
         require(familyId.isNotBlank() && '/' !in familyId) { "bad familyId" }
         val docs = mutableListOf<SyncDocument>()
@@ -101,8 +102,41 @@ object SyncPlan {
                 ),
             )
         }
+        // 문항별 상세 + 풀이노트 (v0.10.26): one append-only doc per
+        // finished session so a parent device can show every
+        // question, both answers and the note strokes. Answers and
+        // strokes ride as compact strings (SolutionNote wire form).
+        for (record in history.records) {
+            val id = "study:${record.sessionId}"
+            if (id in syncedIds) continue
+            docs += SyncDocument(
+                id = id,
+                path = "families/$familyId/studyHistory/${record.sessionId}",
+                fields = mapOf(
+                    "childId" to record.childId,
+                    "deviceId" to deviceId,
+                    "dayKey" to record.dayKey,
+                    "createdAtMs" to record.createdAtMs,
+                    "score" to record.score.toLong(),
+                    "totalQuestions" to record.totalQuestions.toLong(),
+                    "firstCorrect" to record.firstCorrect.toLong(),
+                    "retryCorrect" to record.retryCorrect.toLong(),
+                    "questionIds" to record.questionIds.joinToString(","),
+                    "wrongQuestionIds" to
+                        record.wrongQuestionIds.joinToString(","),
+                    "firstAnswers" to encodeSyncAnswers(record.firstAnswers),
+                    "retryAnswers" to encodeSyncAnswers(record.retryAnswers),
+                    "noteStrokes" to encodeSyncAnswers(record.noteStrokes),
+                ),
+            )
+        }
         return docs
     }
+
+    private fun encodeSyncAnswers(answers: Map<String, String>): String =
+        answers.entries.joinToString(";") { (id, answer) ->
+            "$id=${java.net.URLEncoder.encode(answer, "UTF-8")}"
+        }
 
     fun pendingCount(
         ledger: RewardLedger,
@@ -110,8 +144,10 @@ object SyncPlan {
         lockEvents: List<LockEvent>,
         syncedIds: Set<String> = emptySet(),
         deviceId: String = "",
+        history: StudyHistory = StudyHistory(),
     ): Int {
         var count = 0
+        count += history.records.count { "study:${it.sessionId}" !in syncedIds }
         count += ledger.entries.count { "ledger:${it.sessionId}" !in syncedIds }
         count += wallet.deltas.count { "usage:${it.id}" !in syncedIds }
         count += lockEvents.count { "lock:$deviceId:${it.seq}" !in syncedIds }

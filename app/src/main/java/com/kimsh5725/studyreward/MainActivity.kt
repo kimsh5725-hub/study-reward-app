@@ -6,7 +6,9 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -24,6 +26,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -84,6 +87,8 @@ class MainActivity : Activity() {
 
     private var session: QuizSession? = null
     private var sessionId: String = ""
+    /** 풀이노트 strokes of the running session, by question id. */
+    private val sessionNotes = mutableMapOf<String, String>()
     private var queue: List<Question> = emptyList()
     private var queueIndex = 0
     private var retryPhase = false
@@ -1473,20 +1478,17 @@ class MainActivity : Activity() {
                 )
                 if (record.wrongQuestionIds.isEmpty()) {
                     item.addView(
-                        text("틀린 문제 없음 · 완벽해요! 🎉", 14f, COLOR_SUCCESS, bold = true),
-                    )
-                } else {
-                    item.addView(
-                        compactButton(
-                            "틀린 문제 보기 (${record.wrongQuestionIds.size}개)",
-                            heightDp = 44,
-                        ) {
-                            goDeeper({ showChildStudyHistory() }) {
-                                showRecordWrong(record)
-                            }
-                        },
+                        text("틀린 문제 없음 · 완벽해요! 🎉", 14f, COLOR_SUCCESS, bold = true)
+                            .withBottomMargin(6),
                     )
                 }
+                item.addView(
+                    compactButton("문항별 보기", heightDp = 44) {
+                        goDeeper({ showChildStudyHistory() }) {
+                            showRecordDetail(record)
+                        }
+                    },
+                )
                 layout.addView(item)
             }
         }
@@ -1524,6 +1526,104 @@ class MainActivity : Activity() {
         if (shown == 0) {
             layout.addView(
                 text("틀린 문제를 찾을 수 없어요.", 15f, COLOR_MUTED, center = true),
+            )
+        }
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * 문항별 상세 (v0.10.26): every question of one session in order —
+     * 처음/다시 답, 정답, 풀이, 풀이노트. Shared by child 이력 and
+     * parent 이력; [back] re-shows the list the parent came from.
+     */
+    private fun showRecordDetail(record: StudyRecord) {
+        screen = Screen.CHILD_HISTORY
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        val timeFormat = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
+        layout.addView(
+            subHeader(
+                "${timeFormat.format(Date(record.createdAtMs))} · " +
+                    "${record.score}점 문항별",
+            ),
+        )
+        val byId = questions.associateBy { it.id }
+        val orderedIds = record.questionIds.ifEmpty {
+            (record.firstAnswers.keys + record.wrongQuestionIds)
+                .distinct()
+        }
+        var shown = 0
+        for ((index, questionId) in orderedIds.withIndex()) {
+            val question = byId[questionId] ?: continue
+            shown++
+            val first = record.firstAnswers[questionId]
+            val retry = record.retryAnswers[questionId]
+            val status = when {
+                QuizSession.isCorrect(question, first) -> "처음에 정답 ✅"
+                QuizSession.isCorrect(question, retry) -> "다시 풀어 정답 🔁"
+                else -> "틀림 ❌"
+            }
+            val item = card()
+            item.addView(
+                text(
+                    "${index + 1}. $status · 난이도 ${question.difficulty}",
+                    14f, COLOR_MUTED, bold = true,
+                ).withBottomMargin(4),
+            )
+            item.addView(
+                text(question.prompt, 18f, COLOR_INK, bold = true)
+                    .withBottomMargin(8),
+            )
+            if (first != null) {
+                item.addView(
+                    text(
+                        "처음 답: ${formatAnswer(question, first)}",
+                        16f, COLOR_MUTED,
+                    ).withBottomMargin(4),
+                )
+            }
+            if (retry != null) {
+                item.addView(
+                    text(
+                        "다시 푼 답: ${formatAnswer(question, retry)}",
+                        16f, COLOR_MUTED,
+                    ).withBottomMargin(4),
+                )
+            }
+            item.addView(
+                text(
+                    "정답: ${formatAnswer(question, question.answer)}",
+                    17f, COLOR_SUCCESS, bold = true,
+                ).withBottomMargin(8),
+            )
+            for (step in question.solutionSteps) {
+                item.addView(text("· $step", 15f, COLOR_MUTED))
+            }
+            val note = record.noteStrokes[questionId]
+            if (!note.isNullOrBlank()) {
+                item.addView(
+                    text("풀이노트", 14f, COLOR_MUTED, bold = true)
+                        .withBottomMargin(4),
+                )
+                item.addView(
+                    SolutionNoteView(this, note, readOnly = true) {}
+                        .apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, dp(160),
+                            )
+                            background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+                        },
+                )
+            }
+            layout.addView(item)
+        }
+        if (shown == 0) {
+            layout.addView(
+                text(
+                    "이 기록은 문항별 정보가 없어요. " +
+                        "새로 푼 문제부터 문항별로 볼 수 있어요.",
+                    15f, COLOR_MUTED, center = true,
+                ),
             )
         }
         setContentView(screenWithBottom(layout, null))
@@ -2300,6 +2400,7 @@ class MainActivity : Activity() {
             lockEvents = GuardState.events(this),
             syncedIds = FirebaseSync.syncedIds(this),
             deviceId = syncDeviceId,
+            history = loadStudyHistory(),
         )
     }
 
@@ -2492,8 +2593,28 @@ class MainActivity : Activity() {
                     text(
                         if (entry.totalQuestions > 0) "$whenText · $detail" else detail,
                         14f, COLOR_MUTED,
-                    ),
+                    ).withBottomMargin(6),
                 )
+                if (entry.totalQuestions > 0) {
+                    val record = loadStudyHistory().records
+                        .firstOrNull { it.sessionId == entry.sessionId }
+                    if (record != null) {
+                        row.addView(
+                            compactButton("문항별 보기", heightDp = 44) {
+                                goDeeper({ showChildHistory(childId) }) {
+                                    showRecordDetail(record)
+                                }
+                            },
+                        )
+                    } else {
+                        row.addView(
+                            text(
+                                "문항별 기록은 자녀 기기에서 동기화되면 볼 수 있어요.",
+                                13f, COLOR_MUTED,
+                            ),
+                        )
+                    }
+                }
                 layout.addView(row)
             }
         }
@@ -2918,6 +3039,7 @@ class MainActivity : Activity() {
                     deviceId = FamilyAuth.pairedDeviceId(this)
                         ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
                     syncedIds = FirebaseSync.syncedIds(this),
+                    history = loadStudyHistory(),
                 )
                 Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
                 FirebaseSync.uploadPending(this, docs) { result ->
@@ -3549,6 +3671,7 @@ class MainActivity : Activity() {
     private fun startQuiz() {
         val picked = questions.shuffled().take(childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN).coerceIn(1, 30))
         sessionId = UUID.randomUUID().toString()
+        sessionNotes.clear()
         session = QuizSession(picked)
         queue = picked
         queueIndex = 0
@@ -3830,6 +3953,32 @@ class MainActivity : Activity() {
             }
         }
 
+        // 풀이노트: finger drawing kept as stroke coordinates per
+        // question; revisiting the question restores its note.
+        layout.addView(sectionLabel("풀이노트 (손가락으로 써요)"))
+        val noteView = SolutionNoteView(
+            this,
+            sessionNotes[question.id] ?: "",
+            readOnly = false,
+        ) { encoded ->
+            if (encoded.isBlank()) {
+                sessionNotes.remove(question.id)
+            } else {
+                sessionNotes[question.id] = encoded
+            }
+        }
+        noteView.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(220),
+        )
+        noteView.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+        layout.addView(noteView.withBottomMargin(8))
+        layout.addView(
+            compactButton("풀이노트 지우기", heightDp = 44) {
+                noteView.clear()
+                sessionNotes.remove(question.id)
+            }.withBottomMargin(12),
+        )
+
         currentAnswerProvider = {
             when (question.kind) {
                 QuestionKind.CHOICE -> selectedChoice ?: ""
@@ -4087,6 +4236,8 @@ class MainActivity : Activity() {
                         wrongQuestionIds = current.wrongQuestions().map { it.id },
                         firstAnswers = current.firstAnswersSnapshot(),
                         retryAnswers = current.retryAnswersSnapshot(),
+                        questionIds = current.questions.map { it.id },
+                        noteStrokes = sessionNotes.toMap(),
                     ),
                 ),
             )
@@ -6417,5 +6568,88 @@ class MainActivity : Activity() {
         private val COLOR_ACCENT_BG get() = currentTokens.accentBg
         private val COLOR_ACCENT_BORDER get() = currentTokens.accentBorder
         private val COLOR_ACCENT_INK get() = currentTokens.accentInk
+    }
+}
+
+/**
+ * 풀이노트 canvas: draws [SolutionNote] strokes and, unless
+ * [readOnly], captures finger strokes as normalized 0..1000
+ * coordinates. The parent must not scroll while drawing, so touch
+ * events ask ancestors to stop intercepting.
+ */
+private class SolutionNoteView(
+    context: Context,
+    initialEncoded: String,
+    private val readOnly: Boolean,
+    private val onChange: (String) -> Unit,
+) : View(context) {
+
+    private val strokes: MutableList<MutableList<Pair<Int, Int>>> =
+        SolutionNote.decode(initialEncoded)
+            .map { it.toMutableList() }
+            .toMutableList()
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x3A, 0x3A, 0x3C)
+        strokeWidth = 6f
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    fun clear() {
+        strokes.clear()
+        invalidate()
+        onChange("")
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width == 0 || height == 0) return
+        for (stroke in strokes) {
+            if (stroke.size == 1) {
+                val (x, y) = stroke[0]
+                canvas.drawPoint(x / 1000f * width, y / 1000f * height, paint)
+                continue
+            }
+            for (i in 1 until stroke.size) {
+                val (x1, y1) = stroke[i - 1]
+                val (x2, y2) = stroke[i]
+                canvas.drawLine(
+                    x1 / 1000f * width, y1 / 1000f * height,
+                    x2 / 1000f * width, y2 / 1000f * height,
+                    paint,
+                )
+            }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (readOnly || width == 0 || height == 0) return false
+        val point = ((event.x / width) * 1000).toInt().coerceIn(0, 1000) to
+            ((event.y / height) * 1000).toInt().coerceIn(0, 1000)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                strokes.add(mutableListOf(point))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val current = strokes.lastOrNull() ?: return true
+                val last = current.lastOrNull()
+                if (last == null ||
+                    kotlin.math.abs(last.first - point.first) >= 4 ||
+                    kotlin.math.abs(last.second - point.second) >= 4
+                ) {
+                    current.add(point)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                onChange(SolutionNote.encode(strokes))
+            }
+            else -> return false
+        }
+        invalidate()
+        return true
     }
 }

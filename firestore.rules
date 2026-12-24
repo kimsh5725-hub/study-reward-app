@@ -175,6 +175,28 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // 문항별 상세 + 풀이노트 (v0.10.26): append-only, one doc per
+      // finished session. A bound child device appends only its own
+      // child's sessions; parents may also append (preview/test).
+      match /studyHistory/{sessionId} {
+        allow read: if isMember(familyId);
+        allow create: if hasUploadStamp() && (
+          isParent(familyId)
+          || isBoundChild(
+              familyId,
+              request.resource.data.deviceId,
+              request.resource.data.childId)
+        )
+          && request.resource.data.score is int
+          && request.resource.data.score >= 0
+          && request.resource.data.score <= 100
+          && request.resource.data.questionIds is string
+          && request.resource.data.firstAnswers is string
+          && request.resource.data.noteStrokes is string
+          && request.resource.data.noteStrokes.size() <= 200000;
+        allow update, delete: if false;
+      }
+
       // 1-minute usage deltas (SCREEN_PLAN 6.2b), idempotent by
       // document id (usage-{deviceId}-{seq}).
       match /usageLedger/{dateKey}/deltas/{deltaId} {

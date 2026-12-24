@@ -27,6 +27,11 @@ data class StudyRecord(
     val wrongQuestionIds: List<String>,
     val firstAnswers: Map<String, String>,
     val retryAnswers: Map<String, String>,
+    /** Every question of the session in quiz order (v0.10.26).
+     *  Empty on records written before 문항별 상세 existed. */
+    val questionIds: List<String> = emptyList(),
+    /** 풀이노트 strokes per question id, [SolutionNote] wire form. */
+    val noteStrokes: Map<String, String> = emptyMap(),
 ) {
     init {
         require(sessionId.isNotBlank() && '|' !in sessionId && '\n' !in sessionId) { "bad sessionId" }
@@ -65,6 +70,8 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
             r.creditedMinutes, r.allowanceWon, r.perfectBonusMinutes,
             r.perfectBonusWon, r.wrongQuestionIds.joinToString(","),
             encodeAnswers(r.firstAnswers), encodeAnswers(r.retryAnswers),
+            r.questionIds.joinToString(","),
+            encodeAnswers(r.noteStrokes),
         ).joinToString("|")
     }
 
@@ -89,7 +96,8 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
             if (raw.isNullOrBlank()) return StudyHistory()
             val parsed = raw.lineSequence().mapNotNull { line ->
                 val p = line.split("|")
-                if (p.size != 15) return@mapNotNull null
+                // 15 fields: pre-v0.10.26 (no question order/notes).
+                if (p.size != 15 && p.size != 17) return@mapNotNull null
                 try {
                     StudyRecord(
                         sessionId = p[0], childId = p[1], dayKey = p[2],
@@ -101,6 +109,16 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
                         wrongQuestionIds = p[12].split(",").filter { it.isNotBlank() },
                         firstAnswers = decodeAnswers(p[13]),
                         retryAnswers = decodeAnswers(p[14]),
+                        questionIds = if (p.size == 17) {
+                            p[15].split(",").filter { it.isNotBlank() }
+                        } else {
+                            emptyList()
+                        },
+                        noteStrokes = if (p.size == 17) {
+                            decodeAnswers(p[16])
+                        } else {
+                            emptyMap()
+                        },
                     )
                 } catch (e: Exception) {
                     null
