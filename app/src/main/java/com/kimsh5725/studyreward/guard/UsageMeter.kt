@@ -135,8 +135,11 @@ object UsageMeter {
         seconds: Int = config.deltaSec,
         chargeDayKey: String? = null,
     ): Int? {
-        val childId = GuardState.activeChildId(context) ?: return null
-        val deviceId = GuardState.activeDeviceId(context) ?: return null
+        // #4 P0-4: resolve through the paired binding, never fail open
+        // just because the active profile cache is missing.
+        val profile = ActiveProfileResolver.resolve(context) ?: return null
+        val childId = profile.childId
+        val deviceId = profile.deviceId
         // Reset-boundary flush charges the previous reward day: load
         // the wallet as of that day so the 06:00 refill has not yet
         // replaced yesterday's base pool.

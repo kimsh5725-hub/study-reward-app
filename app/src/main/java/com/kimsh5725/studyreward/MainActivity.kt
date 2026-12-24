@@ -43,6 +43,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.data.ProblemPackLoader
 import com.kimsh5725.studyreward.diag.DiagLog
+import com.kimsh5725.studyreward.guard.ActiveProfileResolver
 import com.kimsh5725.studyreward.guard.GuardSettingsActivity
 import com.kimsh5725.studyreward.guard.GuardState
 import com.kimsh5725.studyreward.guard.LockActivity
@@ -165,6 +166,7 @@ class MainActivity : Activity() {
     /** Sync requested while one was already running; rerun after. */
     private var pendingAutoSyncReason: String? = null
     private var pairedDeviceFetchInFlight = false
+    private var lastPairedDeviceFetchMs = 0L
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
@@ -1193,7 +1195,16 @@ class MainActivity : Activity() {
         // the no-device placeholder must never be charged.
         if (previewChildId == null) {
             if (device.id == FamilyAdminState.NO_DEVICE.id) {
-                GuardState.clearActiveProfile(this)
+                if (FamilyAuth.pairedDeviceId(this) == null) {
+                    GuardState.clearActiveProfile(this)
+                } else {
+                    // #4 P0-4: never clear a paired profile into fail-open.
+                    // Heal the local device record from the parent's
+                    // registry; if the profile still cannot be resolved
+                    // the reconciler locks fail-closed with a reason.
+                    ensureLocalPairedDevice()
+                    ActiveProfileResolver.resolve(this)
+                }
             } else {
                 GuardState.setActiveProfile(
                     this, child.id, FamilyAuth.pairedDeviceId(this) ?: device.id,
@@ -3010,14 +3021,32 @@ class MainActivity : Activity() {
     private fun ensureLocalPairedDevice() {
         val pairedId = FamilyAuth.pairedDeviceId(this) ?: return
         if (pairedDeviceFetchInFlight) return
-        val local = familyAdmin().device(pairedId)
-        if (local != null && !local.revoked) return
+        val pairedChildIds = FamilyAuth.pairedChildIds(this)
+        // Only heal when at least one parent-bound child exists locally
+        // (a device record needs a linked child), and when the local
+        // record is missing, revoked, or its childIds drifted from the
+        // parent's binding (#4 P0-4).
+        val family = familyAdmin()
+        val knownPaired = pairedChildIds.filter { family.child(it) != null }
+        if (knownPaired.isEmpty()) return
+        val local = family.device(pairedId)
+        val localMatches = local != null && !local.revoked &&
+            knownPaired.all { it in local.childIds } &&
+            (activeChildId !in knownPaired || activeChildId in local.childIds)
+        if (localMatches) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastPairedDeviceFetchMs < PAIRED_DEVICE_FETCH_COOLDOWN_MS) return
+        lastPairedDeviceFetchMs = nowMs
         pairedDeviceFetchInFlight = true
         FirebaseSync.fetchPairedDevice(this, pairedId) { remote ->
             pairedDeviceFetchInFlight = false
             if (remote != null) {
-                saveFamilyAdmin(familyAdmin().withPairedDevice(remote))
-                if (screen == Screen.CHILD_HOME) showChildHome()
+                val current = familyAdmin()
+                val merged = current.withPairedDevice(remote)
+                if (merged != current) {
+                    saveFamilyAdmin(merged)
+                    if (screen == Screen.CHILD_HOME) showChildHome()
+                }
             }
         }
     }
@@ -7692,6 +7721,7 @@ class MainActivity : Activity() {
         private const val KEY_CHALLENGE_ENABLED = "challenge_enabled"
         private const val KEY_CHALLENGE_BONUS_MINUTES = "challenge_bonus_minutes"
         private const val KEY_CHALLENGE_ATTEMPT = "challenge_attempt"
+        private const val PAIRED_DEVICE_FETCH_COOLDOWN_MS = 30_000L
 
         /**
          * Active design theme (see AppTheme). Views are built in

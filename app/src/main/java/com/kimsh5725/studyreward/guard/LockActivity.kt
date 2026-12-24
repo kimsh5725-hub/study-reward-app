@@ -153,10 +153,21 @@ class LockActivity : Activity() {
                 layoutParams = FrameLayout.LayoutParams(dp(124), dp(124), Gravity.CENTER)
             })
         })
-        layout.addView(text("시간을 다 썼어요", 30f, bold = true).apply {
+        val noProfile = !preview && GuardState.lockReason(this) == LockRule.REASON_NO_PROFILE
+        layout.addView(text(
+            if (noProfile) "기기 연결을 확인해 주세요" else "시간을 다 썼어요",
+            30f, bold = true,
+        ).apply {
             setPadding(0, dp(20), 0, dp(4))
         })
-        layout.addView(text("문제를 풀면 시간을 더 얻을 수 있어요.", 16f, muted = true))
+        layout.addView(text(
+            if (noProfile) {
+                "부모님께서 기기 연결을 다시 확인해 주셔야 해요."
+            } else {
+                "문제를 풀면 시간을 더 얻을 수 있어요."
+            },
+            16f, muted = true,
+        ))
         if (preview) {
             layout.addView(TextView(this).apply {
                 text = "미리보기 · 실제 잠금은 걸리지 않아요"

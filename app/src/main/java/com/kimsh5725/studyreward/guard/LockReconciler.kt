@@ -45,7 +45,7 @@ object LockReconciler {
             }
             return false
         }
-        val profile = resolveProfile(context)
+        val profile = ActiveProfileResolver.resolve(context)
         if (profile == null) {
             val decision = LockRule.decide(
                 usableRemainingSec = 0,
@@ -55,7 +55,8 @@ object LockReconciler {
             applyDecision(context, decision, nowMs)
             return true
         }
-        val (childId, deviceId) = profile
+        val childId = profile.childId
+        val deviceId = profile.deviceId
         val snap = UsageMeter.snapshot(context, nowMs)
         val walletChild = snap.wallet.child(childId)
         if (walletChild == null) {
@@ -81,12 +82,6 @@ object LockReconciler {
         )
         applyDecision(context, decision, nowMs)
         return decision.locked
-    }
-
-    private fun resolveProfile(context: Context): Pair<String, String>? {
-        val childId = GuardState.activeChildId(context) ?: return null
-        val deviceId = GuardState.activeDeviceId(context) ?: return null
-        return childId to deviceId
     }
 
     private fun applyDecision(
