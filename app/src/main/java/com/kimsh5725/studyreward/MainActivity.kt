@@ -15,6 +15,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -166,6 +168,8 @@ class MainActivity : Activity() {
     private var lastAutoSyncMs = 0L
     /** Sync requested while one was already running; rerun after. */
     private var pendingAutoSyncReason: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingThrottleRun: Runnable? = null
     private var pairedDeviceFetchInFlight = false
     private var lastPairedDeviceFetchMs = 0L
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -557,6 +561,7 @@ class MainActivity : Activity() {
         tts?.stop()
         tts?.shutdown()
         AppUpdater.cancelPendingReceiver()
+        mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -2942,7 +2947,29 @@ class MainActivity : Activity() {
             pendingAutoSyncReason = reason
             return
         }
-        if (now - lastAutoSyncMs < 15_000L) return
+        if (now - lastAutoSyncMs < 15_000L) {
+            // #18 P2-18: a call inside the 15s throttle used to be dropped
+            // entirely. Queue it and fire once the window expires.
+            pendingAutoSyncReason = reason
+            if (pendingThrottleRun == null) {
+                val waitMs = (15_000L - (now - lastAutoSyncMs)).coerceAtLeast(1L)
+                val run = Runnable {
+                    pendingThrottleRun = null
+                    if (autoSyncInFlight) return@Runnable
+                    val pending = pendingAutoSyncReason
+                    pendingAutoSyncReason = null
+                    if (pending != null) {
+                        lastAutoSyncMs = 0L
+                        autoSyncNow(pending)
+                    }
+                }
+                pendingThrottleRun = run
+                mainHandler.postDelayed(run, waitMs)
+            }
+            return
+        }
+        pendingThrottleRun?.let { mainHandler.removeCallbacks(it) }
+        pendingThrottleRun = null
         if (!FirebaseSync.isConfigured(this)) return
         val fid = FirebaseSync.familyId(this) ?: return
         autoSyncInFlight = true

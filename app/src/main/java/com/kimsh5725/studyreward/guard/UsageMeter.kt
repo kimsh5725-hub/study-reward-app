@@ -81,8 +81,17 @@ object UsageMeter {
         childId: String,
         minutes: Int,
         nowMs: Long = System.currentTimeMillis(),
-    ) {
+    ): Boolean {
         val snap = snapshot(context, nowMs)
+        // #18 P2-18: an old binding / another device's childId must not
+        // crash the listener with TimeWallet's "unknown child".
+        if (snap.family.child(childId) == null || snap.wallet.child(childId) == null) {
+            com.kimsh5725.studyreward.diag.DiagLog.init(context)
+            com.kimsh5725.studyreward.diag.DiagLog.log(
+                "bonus_unknown_child", role = "child", code = "UNKNOWN_CHILD",
+            )
+            return false
+        }
         val wallet = snap.wallet.grantBonus(childId, minutes)
         val family = snap.family.recordHistory(
             childId = childId,
@@ -96,6 +105,7 @@ object UsageMeter {
             .apply()
         // Bonus time can release a lock that was derived from 0 seconds (#1 P0-1).
         LockReconciler.reconcile(context, nowMs)
+        return true
     }
 
     private fun save(context: Context, wallet: TimeWalletState, ledger: RewardLedger) {

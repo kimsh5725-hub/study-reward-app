@@ -199,12 +199,22 @@ object TimeRequests {
                     .sortedBy { it.createdAtMs }
                 for (request in answered) {
                     if (request.status == STATUS_GRANTED &&
-                        request.bonusMinutes > 0 &&
-                        claimOnce(appContext, KEY_APPLIED_BONUS_IDS, request.id)
+                        request.bonusMinutes > 0
                     ) {
-                        UsageMeter.grantBonus(
-                            appContext, request.childId, request.bonusMinutes,
-                        )
+                        // #18 P2-18: an unknown childId (old binding / other
+                        // device) used to crash the listener in TimeWallet.
+                        // Resolve the local profile first, then claim + grant
+                        // inside runCatching.
+                        val snapshot = runCatching { UsageMeter.snapshot(appContext) }.getOrNull()
+                        if (snapshot?.wallet?.child(request.childId) != null) {
+                            runCatching {
+                                if (claimOnce(appContext, KEY_APPLIED_BONUS_IDS, request.id)) {
+                                    UsageMeter.grantBonus(
+                                        appContext, request.childId, request.bonusMinutes,
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (claimOnce(appContext, KEY_NOTIFIED_CHILD_IDS, request.id)) {
                         val title = when (request.status) {
