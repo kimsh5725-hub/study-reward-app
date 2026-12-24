@@ -1734,7 +1734,7 @@ class MainActivity : Activity() {
                         perfectBonusWon = 0,
                         wrongQuestionIds =
                             if (succeeded) emptyList() else listOf(question.id),
-                        firstAnswers = mapOf(question.id to answer),
+                        firstAnswers = mapOf(question.id to answer.orEmpty()),
                         retryAnswers = emptyMap(),
                         questionIds = listOf(question.id),
                         noteStrokes = sessionNotes[noteKey]
