@@ -1,0 +1,98 @@
+package com.kimsh5725.studyreward.update
+
+/**
+ * In-app release notes shown in developer settings
+ * (user request 2026-12-24), newest first.
+ *
+ * Add the new version's entry at the top in the same commit that
+ * bumps versionName/versionCode in app/build.gradle.kts, so the
+ * installed build always carries its own notes. Older entries
+ * below v0.10.15 summarise that release's head commit.
+ */
+object ReleaseNotes {
+
+    data class Entry(
+        val version: String,
+        val date: String,
+        val items: List<String>,
+    )
+
+    val entries: List<Entry> = listOf(
+        Entry(
+            version = "0.10.17",
+            date = "2026-12-24",
+            items = listOf(
+                "개발자 설정 안에 릴리즈노트 추가 — 버전별 변경 이력을 최신순으로 볼 수 있어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.16",
+            date = "2026-12-24",
+            items = listOf(
+                "공통 설정 화면 통일 — 섹션당 카드 1개, 큰 버튼을 얇은 한 줄 행으로 교체했어요.",
+                "보상 설정을 시간 보상 / 용돈 보상 탭으로 나눴어요.",
+                "자녀 상태 배지(미연결·연결됨·확인필요)와 요일별 한 줄 행을 넣었어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.15",
+            date = "2026-12-23",
+            items = listOf(
+                "배우자(공동 부모) 초대와 승인을 넣었어요.",
+                "요일별 기본 시간 프리셋(월~목 60분·금 90분·토·일 120분)을 넣었어요.",
+                "잠금·삭제 방지와 구글 로그인을 다듬었어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.14",
+            date = "2026-12-23",
+            items = listOf(
+                "안정화 수정이에요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.12",
+            date = "2026-12-23",
+            items = listOf(
+                "자녀-부모 앱 안 메시지에 답장과 보너스를 넣었어요.",
+                "키패드가 잘리던 문제를 고쳤어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.9",
+            date = "2026-12-23",
+            items = listOf(
+                "제목이 상태바에 가려지지 않게 여백을 고쳤어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.7",
+            date = "2026-12-23",
+            items = listOf(
+                "보너스 금액 칩과 부모 요청 팝업 기본값을 다듬었어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.5",
+            date = "2026-12-23",
+            items = listOf(
+                "자녀 홈 오늘 카드와 퍼펙트 보너스를 넣었어요.",
+                "미리보기는 보기 전용으로 바꿨어요.",
+            ),
+        ),
+        Entry(
+            version = "0.10.4",
+            date = "2026-12-23",
+            items = listOf(
+                "문제 읽어주기에서 분수 패턴을 고쳤어요.",
+            ),
+        ),
+        Entry(
+            version = "0.9.0",
+            date = "2026-12-23",
+            items = listOf(
+                "자녀용·부모용 홈 위젯을 넣었어요.",
+            ),
+        ),
+    )
+}

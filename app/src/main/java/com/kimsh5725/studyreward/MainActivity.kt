@@ -49,6 +49,7 @@ import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
 import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.update.AppUpdater
+import com.kimsh5725.studyreward.update.ReleaseNotes
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.TimeRequests
@@ -2365,6 +2366,20 @@ class MainActivity : Activity() {
                 .withBottomMargin(4),
         )
         layout.addView(heartbeatCard)
+
+        val releaseNotesCard = card()
+        releaseNotesCard.addView(
+            titleWithHelp(
+                "릴리즈노트", "릴리즈노트",
+                "버전별로 무엇이 바뀌었는지 최신순으로 봐요. " +
+                    "지금 설치된 버전이 맨 위에 표시돼요.",
+            ),
+        )
+        settingsRow(
+            releaseNotesCard, "📋 릴리즈노트",
+            value = "v${AppUpdater.currentVersionName(this)}",
+        ) { showReleaseNotes() }
+        layout.addView(releaseNotesCard)
         layout.addView(
             text(
                 "버전 ${AppUpdater.currentVersionName(this)}",
@@ -2372,6 +2387,43 @@ class MainActivity : Activity() {
             ).withBottomMargin(12),
         )
         layout.addView(secondaryButton("공통 설정으로") { showCommonSettings() })
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * Release notes (user request 2026-12-24): version history
+     * inside developer settings, newest first. Entries live in
+     * [ReleaseNotes] next to the updater so a version bump adds
+     * its entry in the same commit.
+     */
+    private fun showReleaseNotes() {
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        layout.addView(text("📋 릴리즈노트", 22f, COLOR_INK, bold = true).withBottomMargin(6))
+        layout.addView(
+            text(
+                "지금 버전 v${AppUpdater.currentVersionName(this)} · 최신순이에요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
+        for (entry in ReleaseNotes.entries) {
+            val entryCard = card()
+            entryCard.addView(
+                text(
+                    "v${entry.version}" +
+                        if (entry.date.isBlank()) "" else " · ${entry.date}",
+                    16f, COLOR_INK, bold = true,
+                ).withBottomMargin(6),
+            )
+            for (item in entry.items) {
+                entryCard.addView(
+                    text("• $item", 14f, COLOR_MUTED).withBottomMargin(4),
+                )
+            }
+            layout.addView(entryCard)
+        }
+        layout.addView(secondaryButton("개발자 설정으로") { showDeveloperSettings() })
         setContentView(screenWithBottom(layout, null))
     }
 
