@@ -261,12 +261,61 @@ class MainActivity : Activity() {
         capture()
     }
 
-    /** True when a captured draft differs from the saved prefs. */
-    private fun rewardDraftDirty(childId: String): Boolean {
+    /** 문항 화면이 소유하는 초안 키 (보상 화면과 분리, Gemini 리뷰). */
+    private val questionDraftKeys = setOf(
+        KEY_QUESTIONS_PER_RUN, KEY_CHALLENGE_ENABLED,
+        KEY_CHALLENGE_BONUS_MINUTES,
+    )
+
+    /**
+     * True when a captured draft differs from the saved prefs.
+     * [questionScope]=true면 문항 키만, false면 보상 키만 본다.
+     */
+    private fun rewardDraftDirty(
+        childId: String,
+        questionScope: Boolean? = null,
+    ): Boolean {
         val draft = rewardDraftValues ?: return false
         if (rewardDraftChildId != childId) return false
         return draft.any { (key, value) ->
-            savedRewardValue(key, childId) != value
+            val inScope = when (questionScope) {
+                true -> key in questionDraftKeys
+                false -> key !in questionDraftKeys
+                null -> true
+            }
+            inScope && savedRewardValue(key, childId) != value
+        }
+    }
+
+    /** 다른 화면 초안은 보존하고 이 화면 키만 초안에 반영한다. */
+    private fun mergeRewardDraft(
+        childId: String,
+        ownValues: Map<String, String>,
+        questionScope: Boolean,
+    ) {
+        val other = if (rewardDraftChildId == childId) {
+            (rewardDraftValues ?: emptyMap()).filterKeys { key ->
+                if (questionScope) key !in questionDraftKeys
+                else key in questionDraftKeys
+            }
+        } else {
+            emptyMap()
+        }
+        rewardDraftChildId = childId
+        rewardDraftValues = other + ownValues
+    }
+
+    /** 저장 후 이 화면 키만 초안에서 지우고 다른 화면 초안은 남긴다. */
+    private fun clearRewardDraftScope(questionScope: Boolean) {
+        val remaining = (rewardDraftValues ?: emptyMap()).filterKeys { key ->
+            if (questionScope) key !in questionDraftKeys
+            else key in questionDraftKeys
+        }
+        if (remaining.isEmpty()) {
+            rewardDraftChildId = null
+            rewardDraftValues = null
+        } else {
+            rewardDraftValues = remaining
         }
     }
 
@@ -3615,7 +3664,7 @@ class MainActivity : Activity() {
                 listOf(
                     Triple("난이도", "${managed.level}단계", COLOR_SELECTED_BG),
                     Triple(
-                        "보상 방식",
+                        "보상 방식 ›",
                         ParentHomeModel.rewardSummary(loadRewardSettings(managed.id))
                             .removePrefix("보상 방식 "),
                         COLOR_PINK_BG,
@@ -3626,6 +3675,13 @@ class MainActivity : Activity() {
                             .removePrefix("이월 "),
                         COLOR_MINT_BG,
                     ),
+                ),
+                // 홈 보상 방식 타일 -> 보상 방식·값 설정 바로 이동
+                // (2026-12-25 사용자).
+                clicks = mapOf(
+                    1 to {
+                        goDeeper({ showParentHome() }) { showParent(managed.id) }
+                    },
                 ),
             ),
         )
@@ -7849,7 +7905,7 @@ class MainActivity : Activity() {
         }
         fun initial(key: String): String =
             draft?.get(key) ?: savedRewardValue(key, childId)
-        if (rewardDraftDirty(childId)) {
+        if (rewardDraftDirty(childId, questionScope = false)) {
             layout.addView(
                 text(
                     "저장하지 않은 변경이 있어요. 아래 '보상 설정 저장'을 " +
@@ -8191,7 +8247,7 @@ class MainActivity : Activity() {
                 KEY_CAP_MINUTES to capMinutes.text.toString().trim(),
                 KEY_CAP_MINUTES_PER_DAY to
                     dailyCapMinutes.text.toString().trim(),
-                KEY_QUESTIONS_PER_RUN to initial(KEY_QUESTIONS_PER_RUN),
+                KEY_QUESTIONS_PER_RUN to savedRewardValue(KEY_QUESTIONS_PER_RUN, childId),
                 KEY_PERFECT_ENABLED to perfectSwitch.isChecked.toString(),
                 KEY_PERFECT_MINUTES to perfectMinutes.text.toString().trim(),
                 KEY_PERFECT_WON to perfectWon.text.toString().trim(),
@@ -8201,22 +8257,26 @@ class MainActivity : Activity() {
                 KEY_ALLOWANCE_WON_PER_POINT to
                     allowanceWonPerPoint.text.toString().trim(),
                 KEY_ALLOWANCE_CAP to allowanceCap.text.toString().trim(),
-                KEY_CHALLENGE_ENABLED to initial(KEY_CHALLENGE_ENABLED),
+                KEY_CHALLENGE_ENABLED to
+                    savedRewardValue(KEY_CHALLENGE_ENABLED, childId),
                 KEY_CHALLENGE_BONUS_MINUTES to
-                    initial(KEY_CHALLENGE_BONUS_MINUTES),
+                    savedRewardValue(KEY_CHALLENGE_BONUS_MINUTES, childId),
             )
         }
         rewardDraftCapture = {
-            rewardDraftChildId = childId
-            rewardDraftValues = currentValues()
+            mergeRewardDraft(childId, currentValues(), questionScope = false)
         }
         val save = primaryButton("보상 설정 저장") {
             val values = currentValues()
             // #184: required values per option; nothing is saved,
             // recorded or published while any is missing.
+            // 문항 필드 오류는 문항 화면 소관이라 보상 저장을 막지 않는다.
             val errors = RewardSettingsValidation.validate(
                 validationInput(values),
-            )
+            ).filter {
+                it.field != RewardSettingsValidation.Field.QUESTIONS_PER_RUN &&
+                    it.field != RewardSettingsValidation.Field.CHALLENGE_BONUS
+            }
             if (errors.isNotEmpty()) {
                 val first = errors.first()
                 renderTabs(
@@ -8271,13 +8331,10 @@ class MainActivity : Activity() {
                 return@primaryButton
             }
             applyRewardValues(childId, values)
-            // Saved: the draft is now the saved state. Keep the
-            // capture armed so later edits still survive leaving.
-            rewardDraftChildId = null
-            rewardDraftValues = null
+            // Saved: 보상 초안만 지우고 문항 초안은 남긴다.
+            clearRewardDraftScope(questionScope = false)
             rewardDraftCapture = {
-                rewardDraftChildId = childId
-                rewardDraftValues = currentValues()
+                mergeRewardDraft(childId, currentValues(), questionScope = false)
             }
             // 보상 방식·값 변경도 이력 탭에서 확인할 수 있게 남긴다.
             saveFamilyAdmin(
@@ -8322,7 +8379,7 @@ class MainActivity : Activity() {
         }
         fun initial(key: String): String =
             draft?.get(key) ?: savedRewardValue(key, childId)
-        if (rewardDraftDirty(childId)) {
+        if (rewardDraftDirty(childId, questionScope = true)) {
             layout.addView(
                 text(
                     "저장하지 않은 변경이 있어요. 아래 '문항 설정 저장'을 " +
@@ -8422,11 +8479,8 @@ class MainActivity : Activity() {
         // Full-map values: 문항 inputs from this screen, every other
         // key preserved from the draft/saved state (see class note).
         fun currentValues(): Map<String, String> {
-            val base = if (rewardDraftChildId == childId) {
-                rewardDraftValues ?: savedRewardValues(childId)
-            } else {
-                savedRewardValues(childId)
-            }
+            // 보상 값은 저장값 기준 — 보상 초안을 암묵 저장하지 않는다.
+            val base = savedRewardValues(childId)
             return base + mapOf(
                 KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
                 KEY_CHALLENGE_ENABLED to challengeSwitch.isChecked.toString(),
@@ -8435,14 +8489,17 @@ class MainActivity : Activity() {
             )
         }
         rewardDraftCapture = {
-            rewardDraftChildId = childId
-            rewardDraftValues = currentValues()
+            mergeRewardDraft(childId, currentValues(), questionScope = true)
         }
         val save = primaryButton("문항 설정 저장") {
             val values = currentValues()
+            // 보상 필드 오류는 보상 화면 소관이라 문항 저장을 막지 않는다.
             val errors = RewardSettingsValidation.validate(
                 validationInput(values),
-            )
+            ).filter {
+                it.field == RewardSettingsValidation.Field.QUESTIONS_PER_RUN ||
+                    it.field == RewardSettingsValidation.Field.CHALLENGE_BONUS
+            }
             if (errors.isNotEmpty()) {
                 val first = errors.first()
                 val focus = when (first.field) {
@@ -8478,11 +8535,9 @@ class MainActivity : Activity() {
                 return@primaryButton
             }
             applyRewardValues(childId, values)
-            rewardDraftChildId = null
-            rewardDraftValues = null
+            clearRewardDraftScope(questionScope = true)
             rewardDraftCapture = {
-                rewardDraftChildId = childId
-                rewardDraftValues = currentValues()
+                mergeRewardDraft(childId, currentValues(), questionScope = true)
             }
             saveFamilyAdmin(
                 familyAdmin().recordHistory(
@@ -8642,15 +8697,11 @@ class MainActivity : Activity() {
     /**
      * Reward settings as the Firestore policy map (#6 P1-2); keys match
      * the local prefs keys so the child device applies them verbatim.
-     * #183: an unsaved draft wins over the saved prefs, so a policy
-     * publish can never push the old 용돈 value over a fresh edit.
+     * 저장된 값만 보낸다 — 저장 안 한 문항/보상 초안이 다른 화면
+     * 저장·정책 게시 때 자녀 기기로 암묵 전송되지 않게 한다.
      */
     private fun rewardSettingsPayload(childId: String): Map<String, Any?> {
-        val values = if (rewardDraftChildId == childId) {
-            rewardDraftValues ?: savedRewardValues(childId)
-        } else {
-            savedRewardValues(childId)
-        }
+        val values = savedRewardValues(childId)
         fun longOf(key: String, fallback: Long): Long =
             values[key]?.toLongOrNull() ?: fallback
         return mapOf(
@@ -9387,8 +9438,11 @@ class MainActivity : Activity() {
             addView(text(label, 12f, COLOR_MUTED, bold = true, center = true))
         }
 
-    /** Row of equal-width stat tiles with gaps. */
-    private fun statRow(stats: List<Triple<String, String, Int>>): LinearLayout =
+    /** Row of equal-width stat tiles with gaps. [clicks] index별 이동. */
+    private fun statRow(
+        stats: List<Triple<String, String, Int>>,
+        clicks: Map<Int, () -> Unit> = emptyMap(),
+    ): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -9398,6 +9452,12 @@ class MainActivity : Activity() {
                 addView(statBox(label, value, fill).apply {
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
                         if (index > 0) leftMargin = dp(8)
+                    }
+                    clicks[index]?.let { onClick ->
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "$label 설정으로 이동"
+                        setOnClickListener { onClick() }
                     }
                 })
             }

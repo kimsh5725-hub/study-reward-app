@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.57",
+            date = "2026-12-25",
+            items = listOf(
+                "[홈] 홈의 '보상 방식' 칸을 누르면 보상 방식·값 설정으로 바로 가요.",
+                "[설정] 문항 설정과 보상 설정의 저장 안 한 변경이 서로 섞이지 않아요. 한쪽에서 저장해도 다른 쪽 변경이 함께 저장되거나 저장이 막히지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.56",
             date = "2026-12-25",
             items = listOf(
