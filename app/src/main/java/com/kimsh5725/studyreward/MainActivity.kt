@@ -4071,20 +4071,49 @@ class MainActivity : Activity() {
     }
 
     /** P06 minimum: this child's ledger history + penalty entry. */
-    private fun showChildHistory(childId: String, selectedDay: String? = null, showAll: Boolean = false) {
+    private fun showChildHistory(
+        childId: String,
+        selectedDay: String? = null,
+        showAll: Boolean = false,
+        filter: RecordFilter = RecordFilter.ALL,
+    ) {
         navTab = "history"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val family = familyAdmin()
         val child = family.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
-        layout.addView(subHeader("${child.name} 이력"))
+        layout.addView(subHeader("${child.name} 기록"))
         val day = selectedDay ?: todayKey()
         layout.addView(historyDateBar(day, showAll) { picked, all ->
-            showChildHistory(childId, picked, all)
+            showChildHistory(childId, picked, all, filter)
         })
+        // #206: 기록 탭 상단 필터 전체/풀이/보너스·감점/앱·시간 사용.
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        for (option in RecordFilter.entries) {
+            val selected = option == filter
+            filterRow.addView(
+                compactButton(
+                    if (selected) "● ${option.label}" else option.label,
+                    heightDp = 40,
+                ) {
+                    showChildHistory(childId, day, showAll, option)
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                        .apply { rightMargin = dp(6) }
+                    alpha = if (selected) 1f else 0.65f
+                },
+            )
+        }
+        layout.addView(filterRow.withBottomMargin(8))
         val entries = loadRewardLedger().entries
-            .filter { it.childId == childId && (showAll || it.dayKey == day) }
+            .filter {
+                it.childId == childId && (showAll || it.dayKey == day) &&
+                    RecordFilters.matches(it, filter)
+            }
             .sortedByDescending { it.createdAtMs }
             .take(30)
         // Summary tiles (v0.10.23 redesign): totals over the rows below.
@@ -4111,8 +4140,12 @@ class MainActivity : Activity() {
         // (2026-12-24 사용자: 보상 탭 변경 이력 삭제). 별도 섹션으로
         // 아래에 묻지 않고, 같은 날짜 기준(전체/날짜별)으로 최근
         // 기록 타임라인에 시간순으로 섞어 보여준다.
-        val policyEntries = family.historyFor(childId)
-            .filter { showAll || RewardDayKey.of(it.updatedAtMs) == day }
+        val policyEntries = if (RecordFilters.policyRowVisible(filter)) {
+            family.historyFor(childId)
+                .filter { showAll || RewardDayKey.of(it.updatedAtMs) == day }
+        } else {
+            emptyList()
+        }
         layout.addView(sectionLabel("최근 기록"))
         if (entries.isEmpty() && policyEntries.isEmpty()) {
             val empty = card()
@@ -4194,11 +4227,19 @@ class MainActivity : Activity() {
                         14f, COLOR_MUTED,
                     ).withBottomMargin(6),
                 )
+                RecordFilters.capTrimNote(entry)?.let { note ->
+                    row.addView(
+                        text(note, 13f, COLOR_DANGER, bold = true)
+                            .withBottomMargin(6),
+                    )
+                }
                 if (entry.totalQuestions > 0) {
                     if (record != null) {
                         row.addView(
                             compactButton("문항별 보기", heightDp = 44) {
-                                goDeeper({ showChildHistory(childId, day, showAll) }) {
+                                goDeeper({
+                                    showChildHistory(childId, day, showAll, filter)
+                                }) {
                                     showRecordDetail(record)
                                 }
                             },
@@ -4307,6 +4348,95 @@ class MainActivity : Activity() {
      * inside its card. Logout / role switch keep their confirm
      * dialogs; a child row opens an edit/delete sheet.
      */
+
+    /**
+     * #206 설정 허브: 5분류 기본·보상·문항·위치·공통. 기본은 요일별
+     * 시간·이월(showChildPolicy), 보상은 보상 방식·값(showParent),
+     * 문항은 아직 보상 화면 안 문항 섹션과 함께 있어 같은 화면으로
+     * 열고 분리는 다음 슬라이스로 남긴다. 위치는 수집 기능이 아직
+     * 없어 준비 중 화면을 정직하게 보여준다. 공통은 기존 공통 설정.
+     */
+    private fun showParentSettingsHub(childId: String?) {
+        navTab = "settings"
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val child = childId?.let { familyAdmin().child(it) }
+        val layout = screenLayout()
+        layout.addView(subHeader("설정"))
+        if (child != null) {
+            layout.addView(
+                text(
+                    "${child.name} 기준으로 바꿔요. 자녀를 바꾸려면 홈에서 골라 주세요.",
+                    14f, COLOR_MUTED,
+                ).withBottomMargin(8),
+            )
+        }
+        fun needChild() {
+            Toast.makeText(
+                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
+            ).show()
+            showParentHome()
+            addChildAfterRestore()
+        }
+        val card = card()
+        settingsRow(card, "기본", value = "요일별 시간 · 이월") {
+            if (child != null) goTab { showChildPolicy(child.id) }
+            else needChild()
+        }
+        settingsRow(card, "보상", value = "보상 방식 · 값") {
+            if (child != null) goTab { showParent(child.id) }
+            else needChild()
+        }
+        settingsRow(card, "문항", value = "문제 수 · 도전 문제") {
+            if (child != null) goTab { showParent(child.id) }
+            else needChild()
+        }
+        settingsRow(card, "위치", value = "준비 중") {
+            goTab { showParentLocation(child?.id) }
+        }
+        settingsRow(card, "공통", value = "가족 · 기기 · 계정") {
+            goTab { showCommonSettings() }
+        }
+        layout.addView(card)
+        setContentView(screenWithBottom(layout, null))
+    }
+
+    /**
+     * #206 위치 탭: 위치 수집·표시는 아직 구현 전이다. 없는 기능을
+     * 있는 것처럼 보이지 않게, 현재 연결 상태(하트비트)만 보여주고
+     * 다음 단계(자녀 기기 권한·전송 주기 결정)를 적어 둔다.
+     */
+    private fun showParentLocation(childId: String?) {
+        navTab = "location"
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val child = childId?.let { familyAdmin().child(it) }
+        val layout = screenLayout()
+        layout.addView(subHeader("위치"))
+        val card = card()
+        card.addView(
+            text(
+                if (child != null) {
+                    "${child.name} 위치는 아직 수집하지 않아요."
+                } else {
+                    "자녀 위치는 아직 수집하지 않아요."
+                },
+                17f, COLOR_INK, bold = true,
+            ).withBottomMargin(6),
+        )
+        card.addView(
+            text(
+                "지금은 자녀 기기가 켜져 있는지만 홈의 연결 배지로 " +
+                    "확인할 수 있어요. 위치를 켜려면 자녀 기기에서 " +
+                    "위치 권한을 허용하고, 얼마나 자주·얼마나 정확히 " +
+                    "보낼지 정한 뒤 다음 업데이트에서 연결할게요.",
+                15f, COLOR_MUTED,
+            ),
+        )
+        layout.addView(card)
+        setContentView(screenWithBottom(layout, null))
+    }
+
     private fun showCommonSettings() {
         navTab = "settings"
         screen = Screen.PARENT_SUB
@@ -7540,7 +7670,7 @@ class MainActivity : Activity() {
     }
 
     private fun showChildPolicy(childId: String) {
-        navTab = "reward"
+        navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
@@ -7788,7 +7918,7 @@ class MainActivity : Activity() {
     }
 
     private fun showParent(childId: String = activeChildId) {
-        navTab = "reward"
+        navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking()
         onHome = false
@@ -8895,8 +9025,9 @@ class MainActivity : Activity() {
         }
 
     /**
-     * Fixed bottom tab bar (mockup 구성). Parent: 홈/이력/보상/설정
-     * for the selected child; child: 홈/문제풀기/이력/설정 (user
+     * Fixed bottom tab bar (mockup 구성). Parent: 홈/기록/위치/설정
+     * (#206; 보상·문항은 설정 5분류로 이동) for the selected child;
+     * child: 홈/문제풀기/이력/설정 (user
      * 2026-12-24; the old 모양 tab is the theme row in 설정).
      * Hidden in quiz/result/onboarding and during parent preview.
      */
@@ -8930,22 +9061,18 @@ class MainActivity : Activity() {
                     Tab("home", "홈", R.drawable.ic_dapulgo_home_tint) {
                         backStack.clear(); showParentHome()
                     },
-                    Tab("history", "이력", R.drawable.ic_dapulgo_history_tint) {
+                    Tab("history", "기록", R.drawable.ic_dapulgo_history_tint) {
                         if (childId != null) {
                             goTab { showChildHistory(childId) }
                         } else {
                             needChild()
                         }
                     },
-                    Tab("reward", "보상", R.drawable.ic_dapulgo_reward_tint) {
-                        if (childId != null) {
-                            goTab { showChildPolicy(childId) }
-                        } else {
-                            needChild()
-                        }
+                    Tab("location", "위치", R.drawable.ic_dapulgo_location_tint) {
+                        goTab { showParentLocation(childId) }
                     },
                     Tab("settings", "설정", R.drawable.ic_dapulgo_settings_tint) {
-                        goTab { showCommonSettings() }
+                        goTab { showParentSettingsHub(childId) }
                     },
                 )
             }
