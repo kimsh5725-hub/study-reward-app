@@ -14,6 +14,7 @@ import com.kimsh5725.studyreward.domain.GuardPolicy as Policy
 import com.kimsh5725.studyreward.domain.GuardAction
 import com.kimsh5725.studyreward.domain.GuardPolicy
 import com.kimsh5725.studyreward.domain.LockEventType
+import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.widget.WidgetUpdater
@@ -56,6 +57,8 @@ class LockGuardService : AccessibilityService() {
     private val lockOverlay by lazy { LockOverlay(this) }
     /** Device-finder ring commands (#191); app-closed delivery path. */
     private var ringListener: ListenerRegistration? = null
+    /** v0.10.48 realtime parent bonus/penalty ledger listener. */
+    private var ledgerListener: ListenerRegistration? = null
 
     /** Lock released while an overlay is up (bonus/reward): drop it now, not next tick. */
     private val lockStateReceiver = object : BroadcastReceiver() {
@@ -185,6 +188,48 @@ class LockGuardService : AccessibilityService() {
         if (ringListener == null) {
             ringListener = DeviceCommands.listenForRing(this)
         }
+        // v0.10.48: parent bonus/penalty must land in real time
+        // even with the app closed (user 2026-12-25). Fresh entries
+        // are already merged by the listener; here we re-derive the
+        // lock, refresh the shade, and notify the amount once.
+        if (ledgerListener == null) {
+            ledgerListener = FirebaseSync.listenLedger(this) { fresh ->
+                handler.post {
+                    LockReconciler.reconcile(this)
+                    RemainingTimeNotification.refresh(this)
+                    WidgetUpdater.refreshAll(this)
+                    val profile = ActiveProfileResolver.resolve(this)
+                    val today = RewardDayKey.of(System.currentTimeMillis())
+                    for (entry in fresh) {
+                        if (profile != null &&
+                            entry.childId != profile.childId
+                        ) {
+                            continue
+                        }
+                        // Only today's parent bonus/penalty alerts;
+                        // older backlog converges silently.
+                        if (entry.dayKey != today) continue
+                        when {
+                            entry.kind == RewardEntryKind.PENALTY ->
+                                RemainingTimeNotification.notifyBonusPenalty(
+                                    this, entry.sessionId, isBonus = false,
+                                    minutes = if (entry.hasPenaltyBreakdown) {
+                                        (entry.penaltyTotalSec + 59) / 60
+                                    } else {
+                                        entry.creditedMinutes
+                                    },
+                                )
+                            entry.kind == RewardEntryKind.CREDIT &&
+                                entry.sessionId.startsWith("bonus-") ->
+                                RemainingTimeNotification.notifyBonusPenalty(
+                                    this, entry.sessionId, isBonus = true,
+                                    minutes = entry.creditedMinutes,
+                                )
+                        }
+                    }
+                }
+            }
+        }
         handler.removeCallbacks(poll)
         handler.post(poll)
     }
@@ -209,6 +254,8 @@ class LockGuardService : AccessibilityService() {
     override fun onDestroy() {
         ringListener?.remove()
         ringListener = null
+        ledgerListener?.remove()
+        ledgerListener = null
         handler.removeCallbacks(poll)
         lockOverlay.hide()
         try {

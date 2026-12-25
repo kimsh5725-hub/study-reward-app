@@ -253,6 +253,21 @@ class TimeWalletTest {
     }
 
     @Test
+    fun remotePenaltyShortfallCarriesToNextPool() {
+        // v0.10.48: the child already spent the base pool the
+        // penalty was recorded against; the shortfall must carry
+        // into the static bonus pool instead of evaporating.
+        val wallet = seeded(family(baseMin = 0, childWideSec = 600))
+        val applied = wallet.withPenaltyBreakdown(
+            "child-1",
+            TimeWalletState.PenaltyBreakdown(baseSec = 600),
+        )
+        val child = applied.child("child-1")!!
+        assertEquals(0, child.baseRemainingSec)
+        assertEquals(0, child.childWideBonusSec)
+    }
+
+    @Test
     fun remotePenaltyAppliesOnceByEntryId() {
         // Parent phone deducted locally; child wallet receives the
         // PENALTY entry via ledger sync and must deduct exactly once.

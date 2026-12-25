@@ -8,7 +8,6 @@ import android.content.Intent
 import android.os.Build
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
-import com.kimsh5725.studyreward.domain.TimePools
 import com.kimsh5725.studyreward.sync.FamilyAuth
 
 /** Ongoing remaining-time notification for child mode (v0.10.4).
@@ -17,6 +16,8 @@ import com.kimsh5725.studyreward.sync.FamilyAuth
 object RemainingTimeNotification {
     private const val CHANNEL_ID = "remaining_time"
     private const val NOTIFICATION_ID = 4104
+    private const val BONUS_CHANNEL_ID = "bonus_penalty"
+    private const val BONUS_NOTIFICATION_BASE = 4200
 
     fun update(context: Context, childName: String, totalSec: Int, locked: Boolean = false) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -38,10 +39,9 @@ object RemainingTimeNotification {
         }
         val notification = builder
             .setSmallIcon(R.drawable.ic_dapulgo_stat_time)
-            .setContentTitle(
-                if (locked) "$childName · 오늘 시간 끝"
-                else "$childName 남은 시간 ${TimePools.format(totalSec)}",
-            )
+            // v0.10.48 (user 2026-12-25): title is just the time
+            // left, e.g. "1시 59분 20초 남음"; body text unchanged.
+            .setContentTitle(remainingTitle(totalSec))
             .setContentText(
                 if (locked) "잠금 중 · 문제를 풀면 시간이 늘어나요."
                 else "다풀고에서 문제를 풀면 시간이 늘어나요.",
@@ -77,6 +77,78 @@ object RemainingTimeNotification {
             GuardState.meterRemainderSec(context),
         )
         update(context, child.name, totalSec, GuardState.isLocked(context))
+    }
+
+    fun remainingTitle(totalSec: Int): String {
+        val sec = totalSec.coerceAtLeast(0)
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val s = sec % 60
+        return when {
+            h > 0 -> "${h}시 ${m}분 ${s}초 남음"
+            m > 0 -> "${m}분 ${s}초 남음"
+            else -> "${s}초 남음"
+        }
+    }
+
+    /**
+     * v0.10.48: one-shot heads-up when a parent bonus/penalty lands
+     * on this child device (user 2026-12-25). Separate channel with
+     * default importance so it actually alerts, unlike the silent
+     * ongoing remaining-time notification. [entryId] dedupes the
+     * notification id per ledger entry.
+     */
+    fun notifyBonusPenalty(
+        context: Context,
+        entryId: String,
+        isBonus: Boolean,
+        minutes: Int,
+    ) {
+        if (minutes <= 0) return
+        val manager =
+            context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    BONUS_CHANNEL_ID, "보너스·벌점",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+        }
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = PendingIntent.getActivity(
+            context, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            android.app.Notification.Builder(context, BONUS_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION") android.app.Notification.Builder(context)
+        }
+        val notification = builder
+            .setSmallIcon(R.drawable.ic_dapulgo_stat_time)
+            .setContentTitle(
+                if (isBonus) "보너스 +${minutes}분" else "벌점 -${minutes}분",
+            )
+            .setContentText(
+                if (isBonus) {
+                    "부모님이 보너스를 줬어요. 남은 시간이 늘어났어요."
+                } else {
+                    "부모님이 벌점을 줬어요. 남은 시간이 줄었어요."
+                },
+            )
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        try {
+            manager.notify(
+                BONUS_NOTIFICATION_BASE + (entryId.hashCode() and 0x3FF),
+                notification,
+            )
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted yet.
+        }
     }
 
     fun cancel(context: Context) {

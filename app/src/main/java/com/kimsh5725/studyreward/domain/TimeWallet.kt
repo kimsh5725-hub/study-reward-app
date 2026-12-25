@@ -579,19 +579,28 @@ data class TimeWalletState(
     ): TimeWalletState = copy(
         children = children.map {
             if (it.childId == childId) {
+                // v0.10.48: deduct the TOTAL across pools in order,
+                // carrying any shortfall to the next pool. Usage
+                // synced in the meantime may have already spent the
+                // pool the penalty was recorded against; clamping
+                // each pool separately silently evaporated part of
+                // the penalty and the devices diverged.
+                var owed = breakdown.baseSec + breakdown.deviceBonusSec +
+                    breakdown.staticBonusSec + breakdown.carriedSec
+                fun take(available: Int): Int {
+                    val used = minOf(available.coerceAtLeast(0), owed)
+                    owed -= used
+                    return available.coerceAtLeast(0) - used
+                }
+                val base = take(it.baseRemainingSec)
+                val device = take(it.childDeviceBonusSec)
+                val static = take(it.childWideBonusSec)
+                val carried = take(it.carriedRemainingSec)
                 it.copy(
-                    baseRemainingSec =
-                        (it.baseRemainingSec - breakdown.baseSec)
-                            .coerceAtLeast(0),
-                    childDeviceBonusSec =
-                        (it.childDeviceBonusSec - breakdown.deviceBonusSec)
-                            .coerceAtLeast(0),
-                    childWideBonusSec =
-                        (it.childWideBonusSec - breakdown.staticBonusSec)
-                            .coerceAtLeast(0) + breakdown.changeSec,
-                    carriedRemainingSec =
-                        (it.carriedRemainingSec - breakdown.carriedSec)
-                            .coerceAtLeast(0),
+                    baseRemainingSec = base,
+                    childDeviceBonusSec = device,
+                    childWideBonusSec = static + breakdown.changeSec,
+                    carriedRemainingSec = carried,
                     carryoverPenaltySec = 0,
                 )
             } else {

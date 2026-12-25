@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.RewardEntry
@@ -392,23 +393,70 @@ object FirebaseSync {
             onDone(emptyList())
             return
         }
-        FirebaseFirestore.getInstance()
+        // v0.10.48: page past the old hard 500 cap with a cursor;
+        // a long-lived family ledger silently lost its oldest
+        // entries on fresh installs.
+        val found = mutableListOf<RewardEntry>()
+        fun page(after: com.google.firebase.firestore.DocumentSnapshot?) {
+            var query = FirebaseFirestore.getInstance()
+                .collection("families").document(fid)
+                .collection("ledger")
+                .orderBy("createdAtMs", Query.Direction.DESCENDING)
+                .limit(500)
+            if (after != null) query = query.startAfter(after)
+            query.get()
+                .addOnSuccessListener { snap ->
+                    found += snap.documents.mapNotNull { doc ->
+                        parseLedgerEntry(doc.id, doc.data ?: emptyMap())
+                    }
+                    if (snap.documents.size >= 500) {
+                        page(snap.documents.last())
+                    } else {
+                        onDone(found)
+                    }
+                }
+                .addOnFailureListener { e ->
+                    recordError(context, "원장 조회", e)
+                    // null = fetch FAILED (distinct from an empty
+                    // ledger): the caller must not apply usage
+                    // deltas this round (#5 review MEDIUM).
+                    onDone(null)
+                }
+        }
+        page(null)
+    }
+
+    /**
+     * v0.10.48: realtime ledger listener for the child device.
+     * fetchLedgerEntries is a one-shot .get(), so a parent
+     * bonus/penalty only landed when the child app happened to
+     * sync (user 2026-12-25: penalty stuck at parent 17분 vs child
+     * 1시간 15분). This listener merges every new entry into the
+     * local ledger as it arrives — including the backlog missed
+     * while the app was closed, so the remaining time converges —
+     * and reports the genuinely fresh entries via [onFresh] for
+     * the bonus/penalty notification. Registered by
+     * LockGuardService so it works with the app closed.
+     */
+    fun listenLedger(
+        context: Context,
+        onFresh: (List<RewardEntry>) -> Unit,
+    ): ListenerRegistration? {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) return null
+        val appContext = context.applicationContext
+        return FirebaseFirestore.getInstance()
             .collection("families").document(fid)
             .collection("ledger")
             .orderBy("createdAtMs", Query.Direction.DESCENDING)
-            .limit(500).get()
-            .addOnSuccessListener { snap ->
-                onDone(snap.documents.mapNotNull { doc ->
+            .limit(500)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val remote = snap.documents.mapNotNull { doc ->
                     parseLedgerEntry(doc.id, doc.data ?: emptyMap())
-                })
-            }
-            .addOnFailureListener { e ->
-                recordError(context, "원장 조회", e)
-                // null = fetch FAILED (distinct from an empty ledger): the
-                // caller must not apply usage deltas this round (#5 review
-                // MEDIUM: without the SPEND entries the ledger part of a
-                // delta would be deducted from the static pools twice).
-                onDone(null)
+                }
+                val fresh = UsageMeter.mergeRemoteLedger(appContext, remote)
+                if (fresh.isNotEmpty()) onFresh(fresh)
             }
     }
 
@@ -440,23 +488,38 @@ object FirebaseSync {
                 return
             }
             val dayKey = dayKeys[index]
-            db.collection("families").document(fid)
-                .collection("usageLedger").document(dayKey)
-                .collection("deltas")
-                .orderBy("windowEndMs", Query.Direction.DESCENDING)
-                .limit(500).get()
-                .addOnSuccessListener { snap ->
-                    for (doc in snap.documents) {
-                        parseUsageDelta(doc.id, dayKey, doc.data ?: emptyMap())
-                            ?.let { found += it }
+            // v0.10.48: cursor-page each day; deltas are 1/minute,
+            // so a long day passed the old 500 cap and the oldest
+            // same-day usage silently vanished from the parent.
+            fun page(
+                after: com.google.firebase.firestore.DocumentSnapshot?,
+            ) {
+                var query = db.collection("families").document(fid)
+                    .collection("usageLedger").document(dayKey)
+                    .collection("deltas")
+                    .orderBy("windowEndMs", Query.Direction.DESCENDING)
+                    .limit(500)
+                if (after != null) query = query.startAfter(after)
+                query.get()
+                    .addOnSuccessListener { snap ->
+                        for (doc in snap.documents) {
+                            parseUsageDelta(
+                                doc.id, dayKey, doc.data ?: emptyMap(),
+                            )?.let { found += it }
+                        }
+                        if (snap.documents.size >= 500) {
+                            page(snap.documents.last())
+                        } else {
+                            next(index + 1)
+                        }
                     }
-                    next(index + 1)
-                }
-                .addOnFailureListener { e ->
-                    recordError(context, "사용량 조회", e)
-                    failed = true
-                    next(index + 1)
-                }
+                    .addOnFailureListener { e ->
+                        recordError(context, "사용량 조회", e)
+                        failed = true
+                        next(index + 1)
+                    }
+            }
+            page(null)
         }
         next(0)
     }

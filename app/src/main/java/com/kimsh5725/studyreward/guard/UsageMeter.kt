@@ -4,6 +4,7 @@ import android.content.Context
 import com.kimsh5725.studyreward.domain.DailySettlement
 import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.RewardDayKey
+import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardLedger
 import com.kimsh5725.studyreward.domain.TimeWalletState
 import com.kimsh5725.studyreward.domain.UsageConfig
@@ -101,6 +102,8 @@ object UsageMeter {
         minutes: Int,
         nowMs: Long = System.currentTimeMillis(),
         actorName: String = "",
+        ledgerEntryId: String? = null,
+        actorUid: String = "",
     ): Boolean {
         val snap = snapshot(context, nowMs)
         // #18 P2-18: an old binding / another device's childId must not
@@ -111,6 +114,39 @@ object UsageMeter {
                 "bonus_unknown_child", role = "child", code = "UNKNOWN_CHILD",
             )
             return false
+        }
+        // v0.10.48: a request bonus is a ledger CREDIT with a
+        // deterministic id (bonus-request-<requestId>), not a
+        // wallet-only grant. Parent and child both record the same
+        // entry; merge/upload dedupe by sessionId, so it pays once
+        // and syncs like a penalty does. Without an id (legacy
+        // callers) the old wallet grant stays.
+        if (ledgerEntryId != null) {
+            val outcome = snap.ledger.credit(
+                sessionId = ledgerEntryId,
+                childId = childId,
+                computedMinutes = minutes,
+                score = 0, totalQuestions = 0,
+                firstCorrect = 0, retryCorrect = 0,
+                practice = false,
+                createdAtMs = nowMs,
+                dayKey = snap.dayKey,
+                actorUid = actorUid,
+                actorName = actorName,
+            )
+            val ledger = outcome.ledger
+            val family = snap.family.recordHistory(
+                childId = childId,
+                summary = "보너스 ${minutes}분 지급",
+                updatedBy = actorName.ifBlank { snap.family.parentName },
+                nowMs = nowMs,
+            )
+            prefs(context).edit()
+                .putString(KEY_REWARD_LEDGER, ledger.serialize())
+                .putString(KEY_FAMILY_ADMIN, family.serialize())
+                .apply()
+            LockReconciler.reconcile(context, nowMs)
+            return true
         }
         val wallet = snap.wallet.grantBonus(childId, minutes)
         val family = snap.family.recordHistory(
@@ -255,6 +291,37 @@ object UsageMeter {
         val (wallet, applied) = snap.wallet.withRemoteUsage(remote, snap.ledger)
         if (applied > 0) save(context, wallet, snap.ledger)
         return applied
+    }
+
+    /**
+     * v0.10.48: merge ledger entries pushed by the realtime listener
+     * (parent bonus/penalty) outside MainActivity. Returns the
+     * entries that were not in the local ledger yet, so the caller
+     * can notify exactly once per new entry; re-delivery of a known
+     * sessionId is a no-op. The snapshot load applies fresh
+     * penalties to the wallet pools (withRemotePenalties), so the
+     * remaining time converges to the parent's numbers here.
+     */
+    @Synchronized
+    fun mergeRemoteLedger(
+        context: Context,
+        remote: List<RewardEntry>,
+    ): List<RewardEntry> {
+        if (remote.isEmpty()) return emptyList()
+        val snap = snapshot(context)
+        val known = snap.ledger.entries.map { it.sessionId }.toSet()
+        val fresh = remote.filter { it.sessionId !in known }
+            .distinctBy { it.sessionId }
+        val (merged, changed) = snap.ledger.mergedWith(remote)
+        if (changed > 0) {
+            prefs(context).edit()
+                .putString(KEY_REWARD_LEDGER, merged.serialize())
+                .apply()
+            // Re-load so fresh penalties deduct from the pools now,
+            // not on some later reader.
+            snapshot(context)
+        }
+        return fresh
     }
 
     data class PenaltyOutcome(

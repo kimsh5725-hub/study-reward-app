@@ -216,6 +216,8 @@ object TimeRequests {
                                         appContext, request.childId,
                                         request.bonusMinutes,
                                         actorName = request.actorName,
+                                        ledgerEntryId =
+                                            "bonus-request-" + request.id,
                                     )
                                 }
                             }
@@ -247,7 +249,6 @@ object TimeRequests {
         actorName: String = "",
         onDone: (Result) -> Unit,
     ) = answer(context, request, STATUS_REPLIED, replyText, 0, actorName, onDone)
-
     /** Parent: grant bonus minutes (and an optional reply) for a request. */
     fun grant(
         context: Context,

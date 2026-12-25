@@ -1635,11 +1635,30 @@ class MainActivity : Activity() {
         stopChildHomeTick()
         childHomeRemainingView = view
         var ticks = 0
+        var lastElapsedMs = android.os.SystemClock.elapsedRealtime()
         val tick = object : Runnable {
             override fun run() {
                 val view = childHomeRemainingView ?: return
                 if (screen != Screen.CHILD_HOME) return
                 ticks += 1
+                // v0.10.48 (user 2026-12-25): time on the child home
+                // itself counts too. LockGuardService never meters
+                // our own package (quiz/settings stay free), so the
+                // home tick charges the shared meter remainder per
+                // second and flushes 60s deltas like the guard does.
+                // The tick only runs while this screen is foreground
+                // (onPause/setContentView stop it).
+                val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
+                val elapsedSec =
+                    ((nowElapsedMs - lastElapsedMs) / 1000L).toInt()
+                        .coerceIn(0, 5)
+                lastElapsedMs = nowElapsedMs
+                if (elapsedSec > 0 && previewChildId == null &&
+                    FamilyAuth.pairedDeviceId(this@MainActivity) != null &&
+                    !GuardState.isLocked(this@MainActivity)
+                ) {
+                    chargeChildHomeSeconds(elapsedSec)
+                }
                 if (ticks % 30 == 0 && previewChildId == null) {
                     autoSyncNow("child-home-periodic")
                 }
@@ -1662,6 +1681,55 @@ class MainActivity : Activity() {
         }
         childHomeTick = tick
         mainHandler.postDelayed(tick, 1_000L)
+    }
+
+    /**
+     * v0.10.48: charge seconds spent on the child home through the
+     * same remainder/delta path LockGuardService uses for other
+     * apps, so hero, shade notification, 오늘 사용 and the parent
+     * screen all move together. Flushes each full 60s (and the
+     * exact remainder at zero so the lock engages on time).
+     */
+    private fun chargeChildHomeSeconds(elapsedSec: Int) {
+        var remainder = GuardState.meterRemainderSec(this) + elapsedSec
+        val today = todayKey()
+        while (remainder > 0) {
+            val snap = UsageMeter.snapshot(this)
+            val profile = ActiveProfileResolver.resolve(this) ?: break
+            val usable = snap.wallet.usableRemainingSec(
+                childId = profile.childId,
+                deviceId = profile.deviceId,
+                rewardBalanceMinutes =
+                    snap.ledger.balanceMinutes(profile.childId),
+                deviceCommonUsable = UsageMeter.deviceCommonUsable(
+                    snap, profile.childId, profile.deviceId,
+                ),
+            )
+            val flush = remainder >= UsageMeter.config.deltaSec ||
+                usable in 1..remainder
+            if (!flush) break
+            val chargeSec = minOf(remainder, UsageMeter.config.deltaSec)
+            val nowMs = System.currentTimeMillis()
+            val remaining = UsageMeter.drawDelta(
+                context = this,
+                pkg = packageName,
+                windowStartMs = nowMs - chargeSec * 1000L,
+                windowEndMs = nowMs,
+                seconds = chargeSec,
+            ) ?: break
+            FirebaseSync.uploadPendingNow(this)
+            remainder -= chargeSec
+            GuardState.setMeterRemainderSec(this, remainder, today)
+            WidgetUpdater.refreshAll(this)
+            if (LockReconciler.reconcile(this)) {
+                GuardState.setMeterRemainderSec(this, 0, today)
+                remainder = 0
+                break
+            }
+            if (remaining <= 0) break
+        }
+        GuardState.setMeterRemainderSec(this, remainder, today)
+        RemainingTimeNotification.refresh(this)
     }
 
     private fun childHomeSignatureOf(
@@ -3968,7 +4036,11 @@ class MainActivity : Activity() {
             } else {
                 UsageMeter.grantBonus(
                     this, childId, minutes, actorName = actorName,
+                    ledgerEntryId = "bonus-request-" + request.id,
+                    actorUid = actorUid,
                 )
+                lastAutoSyncMs = 0L
+                autoSyncNow("bonus-request")
             }
             WidgetUpdater.refreshAll(this)
             dialog.dismiss()
@@ -4497,7 +4569,6 @@ class MainActivity : Activity() {
             goDeeper({ showCommonSettings() }) { showDeveloperSettings() }
         }
         layout.addView(etcCard)
-
         // ---- 계정 ----
         // Logout sits in its own section at the very bottom so it
         // cannot be mis-tapped next to device management

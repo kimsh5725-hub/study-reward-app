@@ -18,7 +18,6 @@ import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.domain.LockEventType
 import com.kimsh5725.studyreward.domain.LockLogChain
-import com.kimsh5725.studyreward.domain.LockRule
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,8 +61,8 @@ class GuardSettingsActivity : Activity() {
                 "공통 설정 → 기기 관리 → 기기별 설정에서 정해요."),
         )
         permissionSection(layout)
-        lockTestSection(layout)
         timelineSection(layout)
+        homeButtonSection(layout)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
 
@@ -83,33 +82,29 @@ class GuardSettingsActivity : Activity() {
         layout.addView(card)
     }
 
-    private fun lockTestSection(layout: LinearLayout) {
-        layout.addView(section("잠금 테스트"))
-        val card = card()
-        val locked = GuardState.isLocked(this)
-        val reason = GuardState.lockReason(this)
-        card.addView(body(
-            "현재 잠금 상태: " + when {
-                locked && reason == LockRule.REASON_NO_PROFILE ->
-                    "잠김 (기기 연결을 확인해 주세요)"
-                locked -> "잠김 (남은 시간 0)"
-                else -> "풀림"
-            },
-        ))
-        // Preview only (#1 P0-1, #19 P2): the real lock is derived from
-        // remaining time, so a test button must never flip it on and
-        // leave the parent's own device locked.
-        card.addView(button("잠금 화면 미리보기 (실제 잠금 아님)") {
-            startActivity(
-                Intent(this, LockActivity::class.java)
-                    .putExtra(LockActivity.EXTRA_PREVIEW, true),
-            )
+    /**
+     * v0.10.48 (user 2026-12-25): after turning the permissions on
+     * there was no way forward except force-closing the app. The
+     * home button activates only when both accessibility and
+     * notification access are on (future permissions join this
+     * condition), and finishing returns to MainActivity, whose
+     * onResume re-renders the child home / lifts the gate.
+     */
+    private fun homeButtonSection(layout: LinearLayout) {
+        val accessibilityOn = isAccessibilityEnabled()
+        val listenerOn = isNotificationListenerEnabled()
+        val missing = mutableListOf<String>()
+        if (!accessibilityOn) missing += "접근성"
+        if (!listenerOn) missing += "알림 접근"
+        val label = if (missing.isEmpty()) {
+            "홈으로 가기"
+        } else {
+            "홈으로 가기 (${missing.joinToString("·")} 켜면 활성화돼요)"
+        }
+        layout.addView(button(label) { finish() }.apply {
+            isEnabled = missing.isEmpty()
+            alpha = if (missing.isEmpty()) 1f else 0.45f
         })
-        card.addView(button("잠금 상태 다시 계산") {
-            LockReconciler.reconcile(this)
-            show()
-        })
-        layout.addView(card)
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -175,7 +170,6 @@ class GuardSettingsActivity : Activity() {
             }
             layout.addView(body(detail))
         }
-        layout.addView(button("새로고침") { show() })
     }
 
     private fun appLabel(pkg: String): String = try {
