@@ -18,6 +18,7 @@ import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.DeviceCommands
+import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.google.firebase.firestore.ListenerRegistration
 
 /**
@@ -343,6 +344,8 @@ class LockGuardService : AccessibilityService() {
                     seconds = pending,
                     chargeDayKey = meterDayKey,
                 )
+                // #195: upload the flushed delta immediately.
+                FirebaseSync.uploadPendingNow(this)
             }
             GuardState.setMeterRemainderSec(this, 0, todayKey)
             // 06:00 settlement/refill may have created time while the
@@ -417,6 +420,13 @@ class LockGuardService : AccessibilityService() {
                 DiagLog.log("meter_no_profile", role = "child")
                 break
             }
+            // #195: the deduction must reach the parent screen in
+            // near-real time. Before this the delta/SPEND stayed on
+            // this device until the child app was next opened or
+            // resumed, so the parent home showed stale remaining
+            // time while the child kept using apps. Coalesced inside
+            // uploadPendingNow for catch-up flushes.
+            FirebaseSync.uploadPendingNow(this)
             remainder -= chargeSec
             GuardState.setMeterRemainderSec(this, remainder, effectiveDayKey)
             // Charged change: keep home widgets honest (#16 P2-16).

@@ -20,7 +20,9 @@ import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.PairingCode
 import com.kimsh5725.studyreward.domain.PairingRequestDoc
 import com.kimsh5725.studyreward.domain.ParentJoinCode
+import com.kimsh5725.studyreward.domain.ParentPinRecord
 import com.kimsh5725.studyreward.domain.ParentRestore
+import com.kimsh5725.studyreward.guard.ParentPinGate
 import java.util.UUID
 
 /**
@@ -1520,6 +1522,442 @@ object FamilyAuth {
             }
             .addOnFailureListener { e ->
                 onDone(Result(false, "가입 요청을 읽지 못했어요: ${friendlyError(e)}"))
+            }
+    }
+
+    /** Signed-in parent's uid, or null (anonymous child / signed out). */
+    fun parentUid(context: Context): String? =
+        if (isParentSignedIn(context)) {
+            FirebaseAuth.getInstance().currentUser?.uid
+        } else {
+            null
+        }
+
+    /**
+     * #198: publish this parent's own PIN record (PBKDF2 hash only,
+     * never the PIN) to families/{familyId}/parentPins/{uid}. Rules
+     * allow writing only your own record, so one parent cannot
+     * replace the other's PIN. Overwriting is also how a PIN change
+     * invalidates the old PIN on every device that syncs next.
+     */
+    fun publishParentPin(
+        context: Context,
+        record: ParentPinRecord,
+        onDone: (Result) -> Unit = {},
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        val uid = parentUid(context)
+        if (fid == null || uid == null) {
+            onDone(Result(false, "부모 로그인과 가족 연결 후 PIN이 동기화돼요."))
+            return
+        }
+        if (record.actorUid != uid) {
+            onDone(Result(false, "내 PIN만 동기화할 수 있어요."))
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("parentPins").document(uid)
+            .set(
+                mapOf(
+                    "actorUid" to record.actorUid,
+                    "actorName" to record.actorName,
+                    "saltHex" to record.saltHex,
+                    "hashHex" to record.hashHex,
+                    "iterations" to record.iterations.toLong(),
+                    "updatedAtMs" to record.updatedAtMs,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .addOnSuccessListener {
+                onDone(Result(true, "내 PIN을 동기화했어요. 자녀 기기에서 바로 쓸 수 있어요."))
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "PIN 동기화에 실패했어요: ${friendlyError(e)}"))
+            }
+    }
+
+    /**
+     * #198: download every parent's PIN record and replace the local
+     * cache wholesale (ParentPinGate.applyServerRecords). This is
+     * what makes a PIN change or a family departure invalidate the
+     * old PIN on this device. Members only in rules; a child device
+     * reads with its anonymous identity. onDone(-1) on failure —
+     * the cache is left untouched so offline unlock keeps working.
+     */
+    fun fetchParentPins(context: Context, onDone: (Int) -> Unit = {}) {
+        val fid = FirebaseSync.familyId(context)
+        if (!FirebaseSync.isConfigured(context) || fid == null) {
+            onDone(-1)
+            return
+        }
+        FirebaseSync.ensureAnonymousAuth(context) { uid ->
+            if (uid == null) {
+                onDone(-1)
+                return@ensureAnonymousAuth
+            }
+            FirebaseFirestore.getInstance()
+                .collection("families").document(fid)
+                .collection("parentPins").get()
+                .addOnSuccessListener { snap ->
+                    val records = snap.documents.mapNotNull { doc ->
+                        try {
+                            val actorUid = doc.getString("actorUid")
+                                ?.takeIf { it == doc.id } ?: return@mapNotNull null
+                            ParentPinRecord(
+                                actorUid = actorUid,
+                                actorName = doc.getString("actorName")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: return@mapNotNull null,
+                                saltHex = doc.getString("saltHex")
+                                    ?: return@mapNotNull null,
+                                hashHex = doc.getString("hashHex")
+                                    ?: return@mapNotNull null,
+                                iterations = (doc.getLong("iterations") ?: 0L)
+                                    .toInt(),
+                                updatedAtMs = doc.getLong("updatedAtMs") ?: 0L,
+                            )
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    ParentPinGate.applyServerRecords(
+                        context, records, parentUid(context) ?: "",
+                    )
+                    onDone(records.size)
+                }
+                .addOnFailureListener { onDone(-1) }
+        }
+    }
+
+    /**
+     * #197: permanently delete an ARCHIVED child and every record
+     * that points at it — ledger, study history, time requests,
+     * usage deltas, archived devices linked only to it, and finally
+     * the child document itself (last, because rules check the
+     * archived flag on it while records are deleted). Active
+     * children can never be hard-deleted here; archive first.
+     * The UI gates this behind PIN + typing the child's name.
+     */
+    fun deleteArchivedChild(
+        context: Context,
+        childId: String,
+        onDone: (Result) -> Unit,
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!isParentSignedIn(context) || fid == null) {
+            onDone(Result(false, "먼저 부모 Google 로그인과 가족 연결이 필요해요."))
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val familyRef = db.collection("families").document(fid)
+        val childRef = familyRef.collection("children").document(childId)
+        childRef.get()
+            .addOnSuccessListener { childDoc ->
+                if (!childDoc.exists() ||
+                    childDoc.getBoolean("archived") != true
+                ) {
+                    onDone(
+                        Result(
+                            false,
+                            "보관된 자녀만 완전히 삭제할 수 있어요. " +
+                                "먼저 보관해 주세요.",
+                        ),
+                    )
+                    return@addOnSuccessListener
+                }
+                collectChildRecordRefs(familyRef, childId) { refs, error ->
+                    if (refs == null) {
+                        onDone(
+                            Result(
+                                false,
+                                "기록 목록을 읽지 못했어요: ${error ?: "네트워크 확인"}",
+                            ),
+                        )
+                        return@collectChildRecordRefs
+                    }
+                    deleteRefsInBatches(db, refs) { deleted, failError ->
+                        if (failError != null) {
+                            onDone(
+                                Result(
+                                    false,
+                                    "삭제 중 실패했어요 (${deleted}건 삭제됨): " +
+                                        "$failError 다시 시도하면 남은 기록만 지워요.",
+                                ),
+                            )
+                            return@deleteRefsInBatches
+                        }
+                        childRef.delete()
+                            .addOnSuccessListener {
+                                onDone(
+                                    Result(
+                                        true,
+                                        "자녀와 기록 ${deleted}건을 완전히 " +
+                                            "삭제했어요. 되돌릴 수 없어요.",
+                                    ),
+                                )
+                            }
+                            .addOnFailureListener { e ->
+                                onDone(
+                                    Result(
+                                        false,
+                                        "기록은 지웠지만 자녀 문서를 지우지 " +
+                                            "못했어요: ${friendlyError(e)}",
+                                    ),
+                                )
+                            }
+                    }
+                }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "자녀 정보를 읽지 못했어요: ${friendlyError(e)}"))
+            }
+    }
+
+    /** Every document reference that belongs to [childId] (#197). */
+    private fun collectChildRecordRefs(
+        familyRef: com.google.firebase.firestore.DocumentReference,
+        childId: String,
+        onDone: (List<com.google.firebase.firestore.DocumentReference>?, String?) -> Unit,
+    ) {
+        val refs = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+        val dayKeys = sortedSetOf<String>()
+        var failure: String? = null
+        // ledger / studyHistory / timeRequests share the childId field.
+        val collections = listOf("ledger", "studyHistory", "timeRequests")
+        fun nextCollection(index: Int) {
+            if (failure != null) {
+                onDone(null, failure)
+                return
+            }
+            if (index >= collections.size) {
+                collectUsageDeltaRefs(familyRef, childId, dayKeys) { deltaRefs ->
+                    refs += deltaRefs
+                    // Archived devices linked to this child go too; a
+                    // still-active linked device blocks the delete so
+                    // a live pairing is never silently broken.
+                    familyRef.collection("devices").get()
+                        .addOnSuccessListener { snap ->
+                            for (doc in snap.documents) {
+                                @Suppress("UNCHECKED_CAST")
+                                val childIds = (doc.get("childIds") as? List<*>)
+                                    ?.filterIsInstance<String>() ?: continue
+                                if (childId !in childIds) continue
+                                if (doc.getBoolean("archived") == true) {
+                                    refs += doc.reference
+                                } else {
+                                    onDone(
+                                        null,
+                                        "아직 연결된 기기가 있어요. 기기를 " +
+                                            "먼저 해제·보관해 주세요.",
+                                    )
+                                    return@addOnSuccessListener
+                                }
+                            }
+                            onDone(refs, null)
+                        }
+                        .addOnFailureListener { e ->
+                            onDone(null, friendlyError(e))
+                        }
+                }
+                return
+            }
+            familyRef.collection(collections[index])
+                .whereEqualTo("childId", childId).get()
+                .addOnSuccessListener { snap ->
+                    for (doc in snap.documents) {
+                        refs += doc.reference
+                        doc.getString("dayKey")?.let { dayKeys += it }
+                    }
+                    nextCollection(index + 1)
+                }
+                .addOnFailureListener { e ->
+                    failure = friendlyError(e)
+                    nextCollection(index + 1)
+                }
+        }
+        nextCollection(0)
+    }
+
+    /**
+     * Usage deltas live under usageLedger/{dayKey}/deltas. A
+     * collection-group query finds them all at once (needs the
+     * deltas.childId collection-group index in
+     * firestore.indexes.json, deployed separately); until that
+     * index/rules path is live the query fails and we fall back
+     * to scanning day keys: every day the child's other records
+     * span plus the last 400 days, in parallel chunks.
+     */
+    private fun collectUsageDeltaRefs(
+        familyRef: com.google.firebase.firestore.DocumentReference,
+        childId: String,
+        knownDayKeys: Set<String>,
+        onDone: (List<com.google.firebase.firestore.DocumentReference>) -> Unit,
+    ) {
+        val db = FirebaseFirestore.getInstance()
+        db.collectionGroup("deltas").whereEqualTo("childId", childId).get()
+            .addOnSuccessListener { snap ->
+                onDone(
+                    snap.documents
+                        .filter { it.reference.path.startsWith(familyRef.path) }
+                        .map { it.reference },
+                )
+            }
+            .addOnFailureListener {
+                val days = dayKeyRange(knownDayKeys)
+                val found =
+                    mutableListOf<com.google.firebase.firestore.DocumentReference>()
+                fun nextChunk(index: Int) {
+                    if (index >= days.size) {
+                        onDone(found)
+                        return
+                    }
+                    val chunk = days.subList(
+                        index, minOf(index + 40, days.size),
+                    )
+                    val tasks = chunk.map { day ->
+                        familyRef.collection("usageLedger").document(day)
+                            .collection("deltas")
+                            .whereEqualTo("childId", childId).get()
+                    }
+                    com.google.android.gms.tasks.Tasks.whenAllComplete(tasks)
+                        .addOnCompleteListener {
+                            for (task in tasks) {
+                                if (task.isSuccessful) {
+                                    found += task.result.documents
+                                        .map { it.reference }
+                                }
+                            }
+                            nextChunk(index + chunk.size)
+                        }
+                }
+                nextChunk(0)
+            }
+    }
+
+    /**
+     * Day keys to scan for usage deltas: the span of the child's
+     * known records plus the last 400 days (usage-only days may
+     * have no other record), capped to keep the scan bounded.
+     */
+    private fun dayKeyRange(knownDayKeys: Set<String>): List<String> {
+        val format = java.text.SimpleDateFormat(
+            "yyyy-MM-dd", java.util.Locale.KOREAN,
+        )
+        val days = sortedSetOf<String>()
+        days += knownDayKeys
+        val cal = java.util.Calendar.getInstance()
+        repeat(400) {
+            days += format.format(cal.time)
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        val first = knownDayKeys.minOrNull()?.let {
+            try { format.parse(it) } catch (e: Exception) { null }
+        }
+        val last = knownDayKeys.maxOrNull()?.let {
+            try { format.parse(it) } catch (e: Exception) { null }
+        }
+        if (first != null && last != null) {
+            cal.time = first
+            var guard = 0
+            while (cal.timeInMillis <= last.time && guard < 800) {
+                days += format.format(cal.time)
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                guard++
+            }
+        }
+        return days.toList()
+    }
+
+    private fun deleteRefsInBatches(
+        db: FirebaseFirestore,
+        refs: List<com.google.firebase.firestore.DocumentReference>,
+        onDone: (Int, String?) -> Unit,
+    ) {
+        var deleted = 0
+        fun next(from: Int) {
+            if (from >= refs.size) {
+                onDone(deleted, null)
+                return
+            }
+            val chunk = refs.subList(from, minOf(from + 400, refs.size))
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it) }
+            batch.commit()
+                .addOnSuccessListener {
+                    deleted += chunk.size
+                    next(from + chunk.size)
+                }
+                .addOnFailureListener { e -> onDone(deleted, friendlyError(e)) }
+        }
+        next(0)
+    }
+
+    /**
+     * #198: leave the family. The parent's PIN record is deleted
+     * first (so the old PIN stops working on child devices at their
+     * next sync), then the uid leaves parentUids and the pointer is
+     * dropped. The last remaining parent cannot leave — the family
+     * would be orphaned with children still paired to it.
+     */
+    fun leaveFamily(context: Context, onDone: (Result) -> Unit) {
+        val fid = FirebaseSync.familyId(context)
+        val uid = parentUid(context)
+        if (fid == null || uid == null) {
+            onDone(Result(false, "먼저 부모 Google 로그인과 가족 연결이 필요해요."))
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val familyRef = db.collection("families").document(fid)
+        familyRef.get()
+            .addOnSuccessListener { doc ->
+                @Suppress("UNCHECKED_CAST")
+                val parentUids = (doc.get("parentUids") as? List<*>)
+                    ?.filterIsInstance<String>() ?: emptyList()
+                if (uid !in parentUids) {
+                    onDone(Result(false, "이 가족의 구성원이 아니에요."))
+                    return@addOnSuccessListener
+                }
+                if (parentUids.size < 2) {
+                    onDone(
+                        Result(
+                            false,
+                            "마지막 부모는 가족을 나갈 수 없어요. " +
+                                "다른 부모가 먼저 합류해야 해요.",
+                        ),
+                    )
+                    return@addOnSuccessListener
+                }
+                familyRef.collection("parentPins").document(uid).delete()
+                    .addOnCompleteListener {
+                        // PIN doc may not exist; leaving proceeds either
+                        // way, the membership removal is what matters.
+                        familyRef.update(
+                            "parentUids", FieldValue.arrayRemove(uid),
+                        ).addOnSuccessListener {
+                            db.collection("parentFamilies").document(uid)
+                                .delete()
+                            ParentPinGate.removeRecord(context, uid)
+                            FirebaseSync.setFamilyId(context, null)
+                            onDone(
+                                Result(
+                                    true,
+                                    "가족에서 나왔어요. 내 PIN은 자녀 기기에서 " +
+                                        "더 이상 쓸 수 없어요.",
+                                ),
+                            )
+                        }.addOnFailureListener { e ->
+                            onDone(
+                                Result(
+                                    false,
+                                    "가족에서 나가지 못했어요: ${friendlyError(e)}",
+                                ),
+                            )
+                        }
+                    }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "가족 정보를 읽지 못했어요: ${friendlyError(e)}"))
             }
     }
 

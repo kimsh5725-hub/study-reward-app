@@ -66,6 +66,11 @@ object SyncPlan {
                         entry.penaltyStaticBonusSec.toLong(),
                     "penaltyLedgerSec" to entry.penaltyLedgerSec.toLong(),
                     "penaltyCarriedSec" to entry.penaltyCarriedSec.toLong(),
+                    // #198 actor: which parent granted/deducted.
+                    // Rules verify actorUid (auth uid or a family
+                    // parent) and actorName against parentPins.
+                    "actorUid" to entry.actorUid,
+                    "actorName" to entry.actorName,
                 ),
             )
         }

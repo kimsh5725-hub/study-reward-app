@@ -108,6 +108,10 @@ class LockActivity : Activity() {
         super.onCreate(savedInstanceState)
         applySystemBarInsets()
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
+        // #198: refresh parent PIN records so a changed/departed
+        // parent's old PIN stops working here too. Offline keeps
+        // the cached records (unlock must work without network).
+        FamilyAuth.fetchParentPins(this)
         // LockActivity never engages the lock itself (#1 P0-1): the
         // service/derived rule decides. This screen only displays it.
         registerLockReceiver()
@@ -410,8 +414,9 @@ class LockActivity : Activity() {
      * keyboard).
      */
     private fun parentUnlock() {
-        val prefs = getSharedPreferences(PARENT_PREFS, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_PIN_HASH, null)
+        // #198: any parent's PIN record (or the legacy shared PIN
+        // until records sync) counts as set.
+        val saved = if (ParentPinGate.isPinSet(this)) "set" else null
         var pin = ""
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -495,7 +500,7 @@ class LockActivity : Activity() {
         if (saved == null) {
             root.addView(text("먼저 부모 모드에서 PIN을 설정해 주세요.", 14f, muted = true))
         } else {
-            root.addView(text("부모님이 PIN 6자리를 눌러 주세요", 13f, muted = true))
+            root.addView(text("엄마·아빠 중 한 분이 본인 PIN 6자리를 눌러 주세요", 13f, muted = true))
             val dots = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -535,6 +540,12 @@ class LockActivity : Activity() {
                     when (outcome.result) {
                         com.kimsh5725.studyreward.domain.ParentUnlockPolicy.Result.UNLOCKED -> {
                             dialog.dismiss()
+                            if (outcome.actorName.isNotBlank()) {
+                                Toast.makeText(
+                                    this, "${outcome.actorName} 확인됐어요.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
                             if (!preview) {
                                 // Parent unlock is an explicit override: keep
                                 // the lock off for a short grace window while

@@ -133,6 +133,15 @@ data class TimeWalletState(
     fun child(id: String): ChildWallet? = children.firstOrNull { it.childId == id }
     fun device(id: String): DeviceWallet? = devices.firstOrNull { it.deviceId == id }
 
+    /** Drop one child's wallet + usage deltas (#197 real delete). */
+    fun withoutChild(childId: String): TimeWalletState = copy(
+        children = children.filterNot { it.childId == childId },
+        deltas = deltas.filterNot { it.childId == childId },
+        appliedPenaltyIds = appliedPenaltyIds.filterNot {
+            it.startsWith("penalty-$childId-")
+        }.toSet(),
+    )
+
     /**
      * Seed wallets for new children/devices and run the 06:00 refill
      * when [dayKey] moved on. The full policy grant lands; a legacy

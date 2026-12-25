@@ -1,5 +1,7 @@
 package com.kimsh5725.studyreward.domain
 
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -96,6 +98,17 @@ data class RewardEntry(
     val penaltyStaticBonusSec: Int = 0,
     val penaltyLedgerSec: Int = 0,
     val penaltyCarriedSec: Int = 0,
+    /**
+     * Who granted/deducted this (#198): the parent's uid + display
+     * name (아빠/엄마) for bonus CREDIT and PENALTY entries. On a
+     * parent device the uid is the signed-in account; on a child
+     * device it is the parent whose PIN unlocked the session.
+     * firestore.rules verify it (auth uid, or a family parent whose
+     * parentPins name matches), so it is not a free-form string.
+     * Blank for study/spend entries and pre-#198 records.
+     */
+    val actorUid: String = "",
+    val actorName: String = "",
 ) {
     /** Signed effect on the balance; [creditedMinutes] stays a magnitude. */
     val deltaMinutes: Int
@@ -133,6 +146,8 @@ data class RewardEntry(
         require(kind == RewardEntryKind.PENALTY || penaltyTotalSec == 0) {
             "penalty breakdown is penalty-only"
         }
+        require('\n' !in actorUid && '\n' !in actorName) { "bad actor" }
+        require(actorUid.length <= 128 && actorName.length <= 40) { "actor too long" }
     }
 }
 
@@ -198,10 +213,30 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         val known = entries.map { it.sessionId }.toSet()
         val fresh = remote.filter { it.sessionId !in known }
             .distinctBy { it.sessionId }
-        if (fresh.isEmpty()) return this to 0
-        return copy(entries = (entries + fresh)
-            .sortedBy { it.createdAtMs }) to fresh.size
+        // #198: a local entry recorded before actor fields existed
+        // (or before they synced) adopts the remote actor, so history
+        // can name the parent on every device.
+        val remoteById = remote.associateBy { it.sessionId }
+        var filled = 0
+        val upgraded = entries.map { entry ->
+            val other = remoteById[entry.sessionId]
+            if (entry.actorName.isBlank() && other != null &&
+                other.actorName.isNotBlank()
+            ) {
+                filled += 1
+                entry.copy(actorUid = other.actorUid, actorName = other.actorName)
+            } else {
+                entry
+            }
+        }
+        if (fresh.isEmpty() && filled == 0) return this to 0
+        return copy(entries = (upgraded + fresh)
+            .sortedBy { it.createdAtMs }) to (fresh.size + filled)
     }
+
+    /** Drop every entry for one child (#197 real delete, local side). */
+    fun withoutChild(childId: String): RewardLedger =
+        copy(entries = entries.filterNot { it.childId == childId })
 
     fun recent(limit: Int = RewardLedgerConfig().recentLimit): List<RewardEntry> =
         entries.sortedByDescending { it.createdAtMs }.take(limit.coerceAtLeast(0))
@@ -223,6 +258,8 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         createdAtMs: Long,
         dayKey: String,
         config: RewardLedgerConfig = RewardLedgerConfig(),
+        actorUid: String = "",
+        actorName: String = "",
     ): CreditResult {
         entries.firstOrNull { it.sessionId == sessionId }?.let {
             return CreditResult.Duplicate(this, it)
@@ -254,6 +291,8 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             practice = practice,
             createdAtMs = createdAtMs,
             dayKey = dayKey,
+            actorUid = actorUid,
+            actorName = actorName,
         )
         return CreditResult.Credited(copy(entries = entries + entry), entry)
     }
@@ -303,6 +342,8 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         carriedSec: Int,
         createdAtMs: Long,
         dayKey: String,
+        actorUid: String = "",
+        actorName: String = "",
     ): CreditResult {
         entries.firstOrNull { it.sessionId == penaltyId }?.let {
             return CreditResult.Duplicate(this, it)
@@ -329,6 +370,8 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             penaltyStaticBonusSec = staticBonusSec,
             penaltyLedgerSec = ledgerSec,
             penaltyCarriedSec = carriedSec,
+            actorUid = actorUid,
+            actorName = actorName,
         )
         return CreditResult.Credited(copy(entries = entries + entry), entry)
     }
@@ -374,8 +417,10 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             if (e.practice) 1 else 0, e.createdAtMs, e.dayKey, e.kind.name,
         )
         // Breakdown fields ride along only when present, so lines an
-        // older build wrote keep their exact shape.
-        val fields = if (e.hasPenaltyBreakdown) {
+        // older build wrote keep their exact shape. Actor fields
+        // (#198) append after that, URL-encoded: 14 fields = actor
+        // only, 19 = breakdown + actor; 11/12/17 stay legacy shapes.
+        var fields: List<Any> = if (e.hasPenaltyBreakdown) {
             base + listOf(
                 e.penaltyBaseSec, e.penaltyDeviceBonusSec,
                 e.penaltyStaticBonusSec, e.penaltyLedgerSec,
@@ -383,6 +428,12 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             )
         } else {
             base
+        }
+        if (e.actorUid.isNotBlank() || e.actorName.isNotBlank()) {
+            fields = fields + listOf(
+                URLEncoder.encode(e.actorUid, "UTF-8"),
+                URLEncoder.encode(e.actorName, "UTF-8"),
+            )
         }
         fields.joinToString("|")
     }
@@ -394,9 +445,16 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             val parsed = raw.lineSequence().mapNotNull { line ->
                 val p = line.split("|")
                 // v1 lines have 11 fields (implicit CREDIT); v2 adds
-                // kind; v3 (#181) appends the 5 penalty-breakdown secs.
-                if (p.size != 11 && p.size != 12 && p.size != 17) {
+                // kind; v3 (#181) appends the 5 penalty-breakdown secs;
+                // v4 (#198) appends actor uid/name (14 or 19 fields).
+                if (p.size !in listOf(11, 12, 14, 17, 19)) {
                     return@mapNotNull null
+                }
+                val hasBreakdown = p.size == 17 || p.size == 19
+                val actorIndex = when (p.size) {
+                    14 -> 12
+                    19 -> 17
+                    else -> -1
                 }
                 try {
                     RewardEntry(
@@ -420,13 +478,23 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
                         } else {
                             RewardEntryKind.CREDIT
                         },
-                        penaltyBaseSec = if (p.size == 17) p[12].toInt() else 0,
+                        penaltyBaseSec = if (hasBreakdown) p[12].toInt() else 0,
                         penaltyDeviceBonusSec =
-                            if (p.size == 17) p[13].toInt() else 0,
+                            if (hasBreakdown) p[13].toInt() else 0,
                         penaltyStaticBonusSec =
-                            if (p.size == 17) p[14].toInt() else 0,
-                        penaltyLedgerSec = if (p.size == 17) p[15].toInt() else 0,
-                        penaltyCarriedSec = if (p.size == 17) p[16].toInt() else 0,
+                            if (hasBreakdown) p[14].toInt() else 0,
+                        penaltyLedgerSec = if (hasBreakdown) p[15].toInt() else 0,
+                        penaltyCarriedSec = if (hasBreakdown) p[16].toInt() else 0,
+                        actorUid = if (actorIndex >= 0) {
+                            URLDecoder.decode(p[actorIndex], "UTF-8")
+                        } else {
+                            ""
+                        },
+                        actorName = if (actorIndex >= 0) {
+                            URLDecoder.decode(p[actorIndex + 1], "UTF-8")
+                        } else {
+                            ""
+                        },
                     )
                 } catch (e: Exception) {
                     null

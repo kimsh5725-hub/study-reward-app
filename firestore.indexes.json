@@ -1,4 +1,1 @@
-{
-  "indexes": [],
-  "fieldOverrides": []
-}
+{"fieldOverrides":[{"collectionGroup":"deltas","fieldPath":"childId","indexes":[{"order":"ASCENDING","queryScope":"COLLECTION_GROUP"}]}],"indexes":[]}

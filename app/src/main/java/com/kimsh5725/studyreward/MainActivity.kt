@@ -230,6 +230,8 @@ class MainActivity : Activity() {
     /** Child-home hero remaining-time view, ticked per second. */
     private var childHomeRemainingView: TextView? = null
     private var childHomeTick: Runnable? = null
+    /** #195 parent-home 30s sync tick (child usage -> parent screen). */
+    private var parentHomeTick: Runnable? = null
     /** Pool signature of the rendered child home (#181 rerender). */
     private var childHomeSignature: String? = null
     /**
@@ -458,7 +460,10 @@ class MainActivity : Activity() {
             ROLE_PARENT -> { parentSessionOnChildDevice = false; showParentHome() }
             ROLE_CHILD -> {
                 parentSessionOnChildDevice = false
-                if (thisDeviceShared() && familyAdmin().children.size > 1) {
+                // #196: gate before profile select too.
+                if (childPermissionBlocked()) {
+                    showChildPermissionGate()
+                } else if (thisDeviceShared() && familyAdmin().children.size > 1) {
                     showProfileSelect()
                 }
                 else showChildHome()
@@ -806,6 +811,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         stopChildHomeTick()
+        stopParentHomeTick()
         deletionProtectionAtPause = deletionProtectionOn()
         // Backgrounding mid-quiz keeps a draft to resume from.
         if (screen == Screen.QUIZ) saveQuizDraft()
@@ -827,6 +833,7 @@ class MainActivity : Activity() {
      */
     override fun setContentView(view: View) {
         stopChildHomeTick()
+        stopParentHomeTick()
         stopPairingWatch()
         // Every screen change leaves the waiting screen as well: drop its
         // resume code and visibility flag so onResume cannot re-arm the
@@ -1128,16 +1135,17 @@ class MainActivity : Activity() {
         }
         renderKind()
         layout.addView(kindRow.withBottomMargin(14))
-        val pinSet = prefs().getString(KEY_PIN_HASH, null) != null
+        val pinSet = ParentPinGate.isPinSet(this)
         layout.addView(
             text(
-                if (pinSet) "부모 PIN이 설정돼 있어요. 자녀 기기에서 부모 설정을 열 때 써요."
-                else "부모 PIN 6자리를 정해 주세요. 자녀 기기에서 부모 설정을 열 때 써요.",
+                if (pinSet) "내 PIN이 설정돼 있어요. 엄마·아빠 각자 자기 PIN을 정하고, 자녀 기기에서는 어느 부모 PIN으로든 열려요."
+                else "내 PIN 6자리를 정해 주세요. 엄마·아빠 각자 자기 PIN을 정하고, 자녀 기기에서는 어느 부모 PIN으로든 열려요.",
                 14f, COLOR_MUTED,
             ).withBottomMargin(8),
         )
-        layout.addView(secondaryButton(if (pinSet) "부모 PIN 다시 설정" else "부모 PIN 설정하기") {
-            parentGate { showParentFamilyRegister() }
+        layout.addView(secondaryButton(if (pinSet) "내 PIN 다시 설정" else "내 PIN 설정하기") {
+            if (pinSet) changePinDialog()
+            else parentGate { showParentFamilyRegister() }
         }.withBottomMargin(14))
         layout.addView(primaryButton("가족 등록하고 다음으로") {
             val kind = parentKind
@@ -1145,8 +1153,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "아빠에요/엄마에요 중 하나를 골라 주세요.", Toast.LENGTH_LONG).show()
                 return@primaryButton
             }
-            if (prefs().getString(KEY_PIN_HASH, null) == null) {
-                Toast.makeText(this, "부모 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
+            if (!ParentPinGate.isPinSet(this)) {
+                Toast.makeText(this, "내 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
                 return@primaryButton
             }
             val updated = onboardingBaseState().copy(
@@ -1182,9 +1190,9 @@ class MainActivity : Activity() {
             )
             joinCard.addView(primaryButton("승인 확인") {
                 val kind = parentKind
-                if (kind == null || prefs().getString(KEY_PIN_HASH, null) == null) {
+                if (kind == null || !ParentPinGate.isPinSet(this)) {
                     Toast.makeText(
-                        this, "아빠에요/엄마에요와 부모 PIN을 먼저 정해 주세요.",
+                        this, "아빠에요/엄마에요와 내 PIN을 먼저 정해 주세요.",
                         Toast.LENGTH_LONG,
                     ).show()
                     return@primaryButton
@@ -1213,8 +1221,8 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "아빠에요/엄마에요 중 하나를 골라 주세요.", Toast.LENGTH_LONG).show()
                     return@secondaryButton
                 }
-                if (prefs().getString(KEY_PIN_HASH, null) == null) {
-                    Toast.makeText(this, "부모 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
+                if (!ParentPinGate.isPinSet(this)) {
+                    Toast.makeText(this, "내 PIN을 먼저 설정해 주세요.", Toast.LENGTH_LONG).show()
                     return@secondaryButton
                 }
                 if (!FamilyAuth.isParentSignedIn(this)) {
@@ -1321,6 +1329,17 @@ class MainActivity : Activity() {
             layout.addView(deletionProtectionCard(childDevice = true))
         }
         layout.addView(primaryButton("다음") {
+            // #196: a paired child device finishes onboarding only
+            // with the watchdog permission on.
+            if (child && childPermissionBlocked()) {
+                Toast.makeText(
+                    this,
+                    "잠금·사용 시간 권한을 먼저 켜 주세요. 켜기 전에는 " +
+                        "자녀 화면으로 들어갈 수 없어요.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                return@primaryButton
+            }
             finishOnboarding()
             if (child) {
                 if (thisDeviceShared() && familyAdmin().children.size > 1) {
@@ -1454,29 +1473,54 @@ class MainActivity : Activity() {
         return dialog
     }
 
+    /**
+     * #198 PIN gate: any parent's PIN unlocks, and the outcome names
+     * which parent it was (actor for bonus/penalty history). With no
+     * PIN at all the pad sets one: signed-in parents get their own
+     * synced record; on a child device (or before sign-in) a
+     * local-only record is kept until parents set theirs.
+     */
     private fun parentGate(onSuccess: () -> Unit) {
-        val prefs = prefs(); val saved = prefs.getString(KEY_PIN_HASH, null)
         val delay = ParentPinGate.delayRemainingMs(this)
         if (delay > 0L) {
             Toast.makeText(this, "잠시 뒤 다시 시도해 주세요.", Toast.LENGTH_LONG).show(); return
         }
-        showPinPad(if (saved == null) "부모 PIN 설정" else "부모님 확인이 필요해요") { pin ->
-            if (saved == null) {
-                val salt = System.currentTimeMillis().toString()
-                prefs.edit().putString(KEY_PIN_SALT, salt)
-                    .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
-                ParentPinGate.resetFailures(this)
+        val pinSet = ParentPinGate.isPinSet(this)
+        showPinPad(if (!pinSet) "내 PIN 설정" else "부모님 확인이 필요해요") { pin ->
+            if (!pinSet) {
+                setOwnPin(pin)
                 onSuccess(); true
             } else {
-                // Same policy + storage as LockActivity's PIN pad (#10 P1-6).
                 val outcome = ParentPinGate.verify(this, pin)
-                if (outcome.result == com.kimsh5725.studyreward.domain.ParentUnlockPolicy.Result.UNLOCKED) {
+                if (outcome.result == ParentUnlockPolicy.Result.UNLOCKED) {
+                    if (outcome.actorName.isNotBlank()) {
+                        Toast.makeText(
+                            this, "${outcome.actorName} 확인됐어요.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                     onSuccess(); true
                 } else {
                     Toast.makeText(this, outcome.message, Toast.LENGTH_LONG).show()
                     false
                 }
             }
+        }
+    }
+
+    /** Set/replace my own PIN record and publish it when possible. */
+    private fun setOwnPin(pin: String) {
+        val uid = FamilyAuth.parentUid(this)
+        val record = ParentPinCrypto.newRecord(
+            pin = pin,
+            actorUid = uid ?: ParentPinRecord.LOCAL_ACTOR_UID,
+            actorName = if (uid != null) currentActor().second else "부모님",
+            nowMs = System.currentTimeMillis(),
+        )
+        ParentPinGate.saveRecord(this, record)
+        if (uid != null) {
+            prefs().edit().remove(KEY_PIN_PUBLISHED_MS).apply()
+            syncOwnParentPin()
         }
     }
     private fun showProfileSelect() {
@@ -1501,6 +1545,82 @@ class MainActivity : Activity() {
         childHomeTick?.let { mainHandler.removeCallbacks(it) }
         childHomeTick = null
         childHomeRemainingView = null
+    }
+
+    private fun stopParentHomeTick() {
+        parentHomeTick?.let { mainHandler.removeCallbacks(it) }
+        parentHomeTick = null
+    }
+
+    /**
+     * #195: while the parent home is visible, sync every 30s so a
+     * child device's 1-minute usage deltas (uploaded immediately by
+     * LockGuardService after each drawDelta) show up as deducted
+     * remaining time without leaving and re-entering the screen.
+     * autoSyncNow rerenders the parent home only when data changed.
+     */
+    private fun startParentHomeTick() {
+        stopParentHomeTick()
+        val tick = object : Runnable {
+            override fun run() {
+                if (screen != Screen.PARENT_HOME) return
+                autoSyncNow("parent-home-periodic")
+                mainHandler.postDelayed(this, 30_000L)
+            }
+        }
+        parentHomeTick = tick
+        mainHandler.postDelayed(tick, 30_000L)
+    }
+
+    /**
+     * #198 actor for bonus/penalty history: on a parent device the
+     * signed-in parent; on a child device the parent whose PIN
+     * unlocked this session. Blank uid = local/legacy PIN, name only.
+     */
+    private fun currentActor(): Pair<String, String> {
+        val uid = FamilyAuth.parentUid(this)
+        if (uid != null) {
+            val kind = prefs().getString(KEY_PARENT_KIND, null)
+            val name = kind ?: familyAdmin().parentName
+            return uid to name
+        }
+        val (lastUid, lastName) = ParentPinGate.lastActor(this)
+        return lastUid to lastName.ifBlank { familyAdmin().parentName }
+    }
+
+    /**
+     * #198: publish my PIN record if it changed since the last
+     * publish, relabelling a local-only record (set before Google
+     * sign-in) with my real uid first. Runs inside autoSyncNow;
+     * failures retry on the next sync because the marker only moves
+     * on success.
+     */
+    private fun syncOwnParentPin() {
+        val uid = FamilyAuth.parentUid(this) ?: return
+        if (FirebaseSync.familyId(this) == null) return
+        var record = ParentPinGate.ownRecord(this, uid)
+        if (record == null) {
+            val local = ParentPinGate.records(this)
+                .firstOrNull { it.isLocalOnly } ?: return
+            record = local.copy(
+                actorUid = uid,
+                actorName = currentActor().second,
+            )
+            ParentPinGate.saveRecord(this, record)
+            ParentPinGate.removeRecord(
+                this, ParentPinRecord.LOCAL_ACTOR_UID,
+            )
+        }
+        if (prefs().getLong(KEY_PIN_PUBLISHED_MS, 0L) == record.updatedAtMs) {
+            return
+        }
+        FamilyAuth.publishParentPin(this, record) { result ->
+            if (result.ok) {
+                prefs().edit()
+                    .putLong(KEY_PIN_PUBLISHED_MS, record.updatedAtMs)
+                    .apply()
+            }
+        }
     }
 
     /**
@@ -1557,7 +1677,76 @@ class MainActivity : Activity() {
         ).joinToString("|")
     }
 
+    /** #196: paired child device without the accessibility watchdog. */
+    private fun childPermissionBlocked(): Boolean =
+        ChildPermissionGate.decide(
+            isChildDevice = isChildDevice(),
+            paired = FamilyAuth.pairedDeviceId(this) != null,
+            accessibilityOn = guardAccessibilityOn(),
+            preview = previewChildId != null,
+        ) == ChildPermissionGate.Decision.BLOCK_ACCESSIBILITY_OFF
+
+    /**
+     * #196 gate screen: the child home (and quiz entry) stays closed
+     * until the accessibility watchdog is on, because without it
+     * usage is never metered and the lock never engages. The only
+     * ways forward are the PIN-gated parent paths: turn the
+     * permission on, or open parent settings. Returning from system
+     * settings rerenders via onResume (screen stays CHILD_HOME), so
+     * the gate lifts by itself once the permission is on.
+     */
+    private fun showChildPermissionGate() {
+        backStack.clear()
+        navTab = "home"
+        screen = Screen.CHILD_HOME
+        stopSpeaking(); onHome = true
+        if (previewChildId == null) autoSyncNow("child-permission-gate")
+        val layout = screenLayout()
+        layout.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 120))
+        layout.addView(
+            text(
+                "부모님 확인이 필요해요", 26f, COLOR_INK,
+                bold = true, center = true,
+            ).withBottomMargin(10),
+        )
+        val gateCard = card()
+        gateCard.addView(
+            text(
+                "⚠️ 시간 차감·잠금 권한(접근성)이 꺼져 있어요",
+                17f, COLOR_DANGER, bold = true,
+            ).withBottomMargin(8),
+        )
+        gateCard.addView(
+            text(
+                "이 권한이 꺼져 있으면 다른 앱을 써도 시간이 줄지 않고 " +
+                    "잠금도 걸리지 않아요. 그래서 권한을 켜기 전에는 " +
+                    "자녀 화면으로 들어갈 수 없어요.\n\n" +
+                    "부모님이 PIN을 눌러 권한을 켜 주세요.",
+                15f, COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
+        gateCard.addView(primaryButton("부모님 확인 후 권한 켜기") {
+            parentGate {
+                startActivity(Intent(this, GuardSettingsActivity::class.java))
+            }
+        }.withBottomMargin(8))
+        gateCard.addView(secondaryButton("부모님 설정 열기") {
+            parentGate {
+                parentSessionOnChildDevice = true
+                showParentHome()
+            }
+        }.withBottomMargin(8))
+        gateCard.addView(secondaryButton("다시 확인") { showChildHome() })
+        layout.addView(gateCard)
+        setContentView(screenWithBottom(layout, null))
+    }
+
     private fun showChildHome() {
+        // #196: no home entry until the watchdog permission is on.
+        if (childPermissionBlocked()) {
+            showChildPermissionGate()
+            return
+        }
         backStack.clear()
         navTab = "home"
         screen = Screen.CHILD_HOME
@@ -2878,7 +3067,9 @@ class MainActivity : Activity() {
                         .show()
                     return@compactButton
                 }
-                TimeRequests.reply(this, request, reply) { result ->
+                TimeRequests.reply(
+                    this, request, reply, currentActor().second,
+                ) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     if (result.ok) showParentHome()
                 }
@@ -2901,7 +3092,9 @@ class MainActivity : Activity() {
         })
         buttonRow.addView(
             compactButton("닫기", heightDp = 40) {
-                TimeRequests.dismiss(this, request) { result ->
+                TimeRequests.dismiss(
+                    this, request, currentActor().second,
+                ) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     if (result.ok) showParentHome()
                 }
@@ -3026,6 +3219,7 @@ class MainActivity : Activity() {
             empty.addView(primaryButton("+ 아이 추가") { addChildAfterRestore() })
             layout.addView(empty)
             setContentView(screenWithBottom(layout, null))
+            startParentHomeTick()
             return
         }
         prefs().edit().putString(KEY_LAST_SELECTED_CHILD, selectedId).apply()
@@ -3210,6 +3404,14 @@ class MainActivity : Activity() {
             text(
                 TimePools.format(breakdown.totalSec),
                 44f, COLOR_PRIMARY_DARK, bold = true, center = true,
+            ).withBottomMargin(2),
+        )
+        // #195: child usage uploads per minute and this screen
+        // refreshes every 30s while open.
+        info.addView(
+            text(
+                "자녀 기기 사용량이 1분 단위로 반영돼요",
+                12f, COLOR_MUTED, center = true,
             ).withBottomMargin(6),
         )
         val parentPoolSec =
@@ -3394,6 +3596,8 @@ class MainActivity : Activity() {
             })
         }
         setContentView(screenWithBottom(layout, null))
+        // #195: keep remaining time live while this screen is open.
+        startParentHomeTick()
     }
 
     /** This-device heartbeat line; never dressed up as a remote child. */
@@ -3471,6 +3675,8 @@ class MainActivity : Activity() {
         val fid = FirebaseSync.familyId(this) ?: return
         autoSyncInFlight = true
         lastAutoSyncMs = now
+        // #198: publish my PIN record if it changed (parent device).
+        syncOwnParentPin()
         ensureLocalPairedDevice()
         val pairedId = FamilyAuth.pairedDeviceId(this)
         if (pairedId != null) {
@@ -3495,7 +3701,7 @@ class MainActivity : Activity() {
         // parallel (v0.10.34): chaining the downloads inside the
         // upload callback meant one slow/failed upload also blocked
         // receiving a parent bonus on the child device.
-        var branchesLeft = 5
+        var branchesLeft = 6
         fun branchDone() {
             branchesLeft -= 1
             if (branchesLeft > 0) return
@@ -3586,6 +3792,9 @@ class MainActivity : Activity() {
             }
             branchDone()
         }
+        // #198: parent PIN records — a changed/departed parent's old
+        // PIN stops working here once this lands.
+        FamilyAuth.fetchParentPins(this) { branchDone() }
         // #7 P1-3: 문항별 상세·풀이노트·소요시간을 내려받아 부모 이력과 연결.
         FirebaseSync.fetchStudyHistory(this) { remote ->
             if (remote.isNotEmpty()) {
@@ -3733,6 +3942,7 @@ class MainActivity : Activity() {
         root.addView(stepperRow)
         lateinit var dialog: AlertDialog
         root.addView(primaryButton("보너스 지급하기") {
+            val (actorUid, actorName) = currentActor()
             if (request == null) {
                 // Direct grant (v0.10.31): record as a ledger CREDIT
                 // so it uploads and the child device merges it into
@@ -3747,6 +3957,8 @@ class MainActivity : Activity() {
                     practice = false,
                     createdAtMs = System.currentTimeMillis(),
                     dayKey = todayKey(),
+                    actorUid = actorUid,
+                    actorName = actorName,
                 )
                 if (outcome is RewardLedger.CreditResult.Credited) {
                     saveRewardLedger(outcome.ledger)
@@ -3754,14 +3966,19 @@ class MainActivity : Activity() {
                 lastAutoSyncMs = 0L
                 autoSyncNow("bonus")
             } else {
-                UsageMeter.grantBonus(this, childId, minutes)
+                UsageMeter.grantBonus(
+                    this, childId, minutes, actorName = actorName,
+                )
             }
             WidgetUpdater.refreshAll(this)
             dialog.dismiss()
             if (request != null) {
                 // Answer the child's in-app request too: the child
                 // device applies the same bonus once on receipt.
-                TimeRequests.grant(this, request, minutes, replyText) { result ->                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                TimeRequests.grant(
+                    this, request, minutes, replyText, actorName,
+                ) { result ->
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     showParentHome()
                 }
             } else {
@@ -3884,9 +4101,19 @@ class MainActivity : Activity() {
                     },
                 )
                 row.addView(rowTop)
+                // #198: bonus/penalty rows name the acting parent.
+                val actorText = if (entry.actorName.isNotBlank()) {
+                    " · ${entry.actorName}"
+                } else {
+                    ""
+                }
                 row.addView(
                     text(
-                        if (entry.totalQuestions > 0) "$whenText · $detail" else detail,
+                        (if (entry.totalQuestions > 0) {
+                            "$whenText · $detail"
+                        } else {
+                            detail
+                        }) + actorText,
                         14f, COLOR_MUTED,
                     ).withBottomMargin(6),
                 )
@@ -4215,7 +4442,21 @@ class MainActivity : Activity() {
             etcCard, "업데이트 확인",
             value = "v${AppUpdater.currentVersionName(this)}",
         ) { checkForUpdate(manual = true) }
-        settingsRow(etcCard, "부모 PIN 변경") { changePinDialog() }
+        // #198: each parent manages only their own PIN here.
+        val myUid = FamilyAuth.parentUid(this)
+        val myPinSet = when {
+            myUid != null -> ParentPinGate.ownRecord(this, myUid) != null
+            else -> ParentPinGate.isPinSet(this)
+        }
+        settingsRow(
+            etcCard,
+            if (myPinSet) "내 PIN 변경" else "내 PIN 설정",
+            value = if (myPinSet) {
+                "${currentActor().second} · 설정됨"
+            } else {
+                "자녀 기기에서 구분돼요"
+            },
+        ) { changePinDialog() }
         val role = deviceRole()
         settingsRow(
             etcCard, "기기 역할 전환",
@@ -4266,6 +4507,13 @@ class MainActivity : Activity() {
             val accountCard = card()
             settingsRow(accountCard, "구글 로그아웃", danger = true) {
                 confirmParentLogout { showCommonSettings() }
+            }
+            // #198: leaving deletes my PIN record first, so the old
+            // PIN stops working on child devices after sync.
+            if (FirebaseSync.familyId(this) != null) {
+                settingsRow(accountCard, "가족 나가기", danger = true) {
+                    confirmLeaveFamily()
+                }
             }
             layout.addView(accountCard)
         }
@@ -4545,13 +4793,38 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
+    /**
+     * #198: change MY PIN. On a child device a synced parent's PIN
+     * cannot be changed here (rules only let each parent write their
+     * own record, and the next sync would restore the old one), so
+     * point to that parent's own device instead of pretending.
+     */
     private fun changePinDialog() {
-        showPinPad("새 부모 PIN") { pin ->
-            val salt = System.currentTimeMillis().toString()
-            prefs().edit().putString(KEY_PIN_SALT, salt)
-                .putString(KEY_PIN_HASH, ParentPin.hash(pin, salt)).apply()
-            ParentPinGate.resetFailures(this)
-            Toast.makeText(this, "PIN을 바꿨어요.", Toast.LENGTH_SHORT).show()
+        val uid = FamilyAuth.parentUid(this)
+        if (uid == null && isChildDevice()) {
+            val (lastUid, lastName) = ParentPinGate.lastActor(this)
+            if (lastUid.isNotBlank()) {
+                Toast.makeText(
+                    this,
+                    "${lastName.ifBlank { "부모님" }} PIN 변경은 본인 부모 " +
+                        "기기에서 해 주세요. 바꾸면 자녀 기기에도 동기화돼요.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                return
+            }
+        }
+        showPinPad("새 내 PIN") { pin ->
+            setOwnPin(pin)
+            Toast.makeText(
+                this,
+                if (uid != null) {
+                    "내 PIN을 바꿨어요. 옛 PIN은 동기화 후 자녀 기기에서 " +
+                        "쓸 수 없어요."
+                } else {
+                    "PIN을 바꿨어요."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
             true
         }
     }
@@ -5331,6 +5604,11 @@ class MainActivity : Activity() {
      * draft skips it because that run already started.
      */
     private fun showRewardGuide() {
+        // #196: widget/deep-link quiz entry passes the same gate.
+        if (childPermissionBlocked()) {
+            showChildPermissionGate()
+            return
+        }
         if (questions.isEmpty()) {
             showChildHome()
             return
@@ -6254,7 +6532,11 @@ class MainActivity : Activity() {
         lateinit var dialog: AlertDialog
         fun applyAndReport(requestedSec: Int, label: String) {
             dialog.dismiss()
-            val outcome = UsageMeter.applyPenalty(this, childId, requestedSec)
+            val (actorUid, actorName) = currentActor()
+            val outcome = UsageMeter.applyPenalty(
+                this, childId, requestedSec,
+                actorUid = actorUid, actorName = actorName,
+            )
             WidgetUpdater.refreshAll(this)
             // Push the PENALTY entry now so the child device deducts
             // without waiting for its next scheduled sync.
@@ -6664,13 +6946,76 @@ class MainActivity : Activity() {
                             }
                         }
                     }
-                })
+                }.withBottomMargin(8))
+                // #197: real delete, PIN + name confirmation.
+                cardView.addView(secondaryButton("완전 삭제 (기록까지 전부)") {
+                    confirmDeleteArchivedChild(child.id, child.name)
+                }.apply { setTextColor(COLOR_DANGER) })
                 body.addView(cardView.withBottomMargin(10))
             }
         }
     }
 
 
+
+    /**
+     * #197: permanently delete an archived child with all records.
+     * Two gates before anything is touched: the parent PIN (any
+     * parent's, #198) and typing the child's name exactly. Only
+     * archived children reach here; the server re-checks the
+     * archived flag in FamilyAuth and in firestore.rules.
+     */
+    private fun confirmDeleteArchivedChild(childId: String, childName: String) {
+        parentGate {
+            val form = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), 0)
+            }
+            form.addView(
+                text(
+                    "'$childName' 자녀와 보상 원장·문제풀이 기록·사용 " +
+                        "기록·시간 요청까지 전부 삭제해요. 복원할 수 없어요.\n\n" +
+                        "계속하려면 자녀 이름을 그대로 입력해 주세요.",
+                    15f, COLOR_MUTED,
+                ).withBottomMargin(10),
+            )
+            val nameInput = labeledInput(
+                form, "자녀 이름", "", numeric = false, last = true,
+            )
+            AlertDialog.Builder(this, R.style.DapulgoDialog)
+                .setTitle("완전 삭제")
+                .setView(form)
+                .setPositiveButton("전부 삭제") { _, _ ->
+                    if (nameInput.text.toString().trim() != childName) {
+                        Toast.makeText(
+                            this,
+                            "이름이 맞지 않아 삭제하지 않았어요.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        return@setPositiveButton
+                    }
+                    Toast.makeText(
+                        this, "삭제 중이에요…", Toast.LENGTH_SHORT,
+                    ).show()
+                    FamilyAuth.deleteArchivedChild(this, childId) { result ->
+                        Toast.makeText(
+                            this, result.message, Toast.LENGTH_LONG,
+                        ).show()
+                        if (result.ok) {
+                            // Local copies go too, or the next sync
+                            // would re-upload the deleted records.
+                            UsageMeter.purgeChild(this, childId)
+                            saveStudyHistory(
+                                loadStudyHistory().withoutChild(childId),
+                            )
+                            showChildCleanup()
+                        }
+                    }
+                }
+                .setNegativeButton("취소", null)
+                .show()
+        }
+    }
 
     /**
      * 기기·페어링 (P03), reworked for #190 (2026-12-25): one entry,
@@ -8303,6 +8648,31 @@ class MainActivity : Activity() {
      * must be re-approved, and the next Google sign-in shows the
      * account picker (prompt=select_account in FamilyAuth).
      */
+    /** #198: leave the family (PIN gate + explicit confirm). */
+    private fun confirmLeaveFamily() {
+        parentGate {
+            AlertDialog.Builder(this, R.style.DapulgoDialog)
+                .setTitle("가족 나가기")
+                .setMessage(
+                    "이 가족에서 나갈까요?\n" +
+                        "내 PIN 기록이 먼저 삭제돼서, 자녀 기기가 " +
+                        "동기화한 뒤에는 내 옛 PIN으로 열 수 없어요. " +
+                        "자녀·기록은 남은 부모에게 그대로 남아요. " +
+                        "마지막 부모는 나갈 수 없어요.",
+                )
+                .setPositiveButton("나가기") { _, _ ->
+                    FamilyAuth.leaveFamily(this) { result ->
+                        Toast.makeText(
+                            this, result.message, Toast.LENGTH_LONG,
+                        ).show()
+                        if (result.ok) showDeviceHome()
+                    }
+                }
+                .setNegativeButton("취소", null)
+                .show()
+        }
+    }
+
     private fun confirmParentLogout(onDone: () -> Unit) {
         AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("구글 로그아웃")
@@ -9474,8 +9844,7 @@ class MainActivity : Activity() {
         private const val STEP_PARENT_GUIDE = "parent_guide"
         private const val ROLE_PARENT = "parent"
         private const val ROLE_CHILD = "child"
-        private const val KEY_PIN_HASH = "parent_pin_hash"
-        private const val KEY_PIN_SALT = "parent_pin_salt"
+        private const val KEY_PIN_PUBLISHED_MS = "parent_pin_published_ms"
         private const val PREFS = "parent_settings"
         private const val KEY_MODE = "reward_mode"
         private const val KEY_MINUTES_PER_POINT = "minutes_per_point"

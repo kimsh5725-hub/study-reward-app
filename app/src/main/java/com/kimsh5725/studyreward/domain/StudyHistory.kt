@@ -79,6 +79,10 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
         return copy(records = (records + fresh).sortedBy { it.createdAtMs }) to fresh.size
     }
 
+    /** Drop every record for one child (#197 real delete, local side). */
+    fun withoutChild(childId: String): StudyHistory =
+        copy(records = records.filterNot { it.childId == childId })
+
     fun today(childId: String, dayKey: String): List<StudyRecord> =
         records.filter { it.childId == childId && it.dayKey == dayKey }
             .sortedBy { it.createdAtMs }

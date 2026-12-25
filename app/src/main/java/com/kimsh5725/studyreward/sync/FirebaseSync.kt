@@ -13,7 +13,11 @@ import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.domain.StudyRecord
 import com.kimsh5725.studyreward.domain.UsageDelta
 import com.kimsh5725.studyreward.diag.DiagLog
+import com.kimsh5725.studyreward.domain.StudyHistory
 import com.kimsh5725.studyreward.domain.SyncDocument
+import com.kimsh5725.studyreward.domain.SyncPlan
+import com.kimsh5725.studyreward.guard.GuardState
+import com.kimsh5725.studyreward.guard.UsageMeter
 
 /**
  * Executes a [com.kimsh5725.studyreward.domain.SyncPlan] against
@@ -606,9 +610,66 @@ object FirebaseSync {
                 num("penaltyStaticBonusSec").toInt().coerceAtLeast(0),
             penaltyLedgerSec = num("penaltyLedgerSec").toInt().coerceAtLeast(0),
             penaltyCarriedSec = num("penaltyCarriedSec").toInt().coerceAtLeast(0),
+            // #198 actor; absent on older documents.
+            actorUid = (data["actorUid"] as? String)?.take(128) ?: "",
+            actorName = (data["actorName"] as? String)?.take(40) ?: "",
         )
         } catch (e: Exception) {
             null
+        }
+    }
+
+    @Volatile
+    private var immediateUploadInFlight = false
+
+    @Volatile
+    private var immediateUploadQueued = false
+
+    /**
+     * #195: upload pending records right now, outside MainActivity.
+     * LockGuardService calls this immediately after each 60s
+     * drawDelta, so the usage delta + SPEND entry reach Firestore
+     * within seconds instead of waiting for the child app to be
+     * opened/resumed (the parent home then shows the deduction on
+     * its next 30s refresh). Coalesced: a call during an upload
+     * queues exactly one rerun, so catch-up metering that flushes
+     * several deltas back to back cannot storm Firestore. Failures
+     * keep records pending for the next trigger, as everywhere.
+     */
+    fun uploadPendingNow(context: Context) {
+        val appContext = context.applicationContext
+        if (!isConfigured(appContext)) return
+        val fid = familyId(appContext) ?: return
+        synchronized(this) {
+            if (immediateUploadInFlight) {
+                immediateUploadQueued = true
+                return
+            }
+            immediateUploadInFlight = true
+        }
+        val snap = UsageMeter.snapshot(appContext)
+        val history = StudyHistory.deserialize(
+            appContext.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString("study_history_v1", null),
+        )
+        val docs = SyncPlan.pendingDocuments(
+            familyId = fid,
+            ledger = snap.ledger,
+            wallet = snap.wallet,
+            lockEvents = GuardState.events(appContext),
+            deviceId = FamilyAuth.pairedDeviceId(appContext)
+                ?: GuardState.activeDeviceId(appContext) ?: "",
+            syncedIds = syncedIds(appContext),
+            history = history,
+        )
+        uploadPending(appContext, docs) {
+            val rerun = synchronized(this) {
+                immediateUploadInFlight = false
+                val queued = immediateUploadQueued
+                immediateUploadQueued = false
+                queued
+            }
+            if (rerun) uploadPendingNow(appContext)
         }
     }
 

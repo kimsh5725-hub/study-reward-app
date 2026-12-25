@@ -100,6 +100,7 @@ object UsageMeter {
         childId: String,
         minutes: Int,
         nowMs: Long = System.currentTimeMillis(),
+        actorName: String = "",
     ): Boolean {
         val snap = snapshot(context, nowMs)
         // #18 P2-18: an old binding / another device's childId must not
@@ -115,7 +116,8 @@ object UsageMeter {
         val family = snap.family.recordHistory(
             childId = childId,
             summary = "보너스 ${minutes}분 지급",
-            updatedBy = snap.family.parentName,
+            // #198: name the granting parent when known.
+            updatedBy = actorName.ifBlank { snap.family.parentName },
             nowMs = nowMs,
         )
         prefs(context).edit()
@@ -276,6 +278,8 @@ object UsageMeter {
         childId: String,
         requestedSec: Int,
         nowMs: Long = System.currentTimeMillis(),
+        actorUid: String = "",
+        actorName: String = "",
     ): PenaltyOutcome {
         val snap = snapshot(context, nowMs)
         if (snap.family.child(childId) == null ||
@@ -300,6 +304,8 @@ object UsageMeter {
             carriedSec = b.carriedSec,
             createdAtMs = nowMs,
             dayKey = snap.dayKey,
+            actorUid = actorUid,
+            actorName = actorName,
         ).ledger
         // Mark locally so the synced-back entry never deducts twice
         // here; other devices apply it once via withRemotePenalties.
@@ -307,5 +313,26 @@ object UsageMeter {
         // A penalty can take the child to 0: re-derive the lock now.
         LockReconciler.reconcile(context, nowMs)
         return PenaltyOutcome(b.totalSec, penalty.remainingTotalSec)
+    }
+
+    /**
+     * #197 real delete, local side: drop the child's wallet, usage
+     * deltas, ledger entries and family profile/history in one
+     * edit, after the server records are gone. Study history lives
+     * under its own key and is purged by the caller.
+     */
+    @Synchronized
+    fun purgeChild(context: Context, childId: String) {
+        val snap = snapshot(context)
+        prefs(context).edit()
+            .putString(KEY_TIME_WALLET, snap.wallet.withoutChild(childId).serialize())
+            .putString(KEY_REWARD_LEDGER, snap.ledger.withoutChild(childId).serialize())
+            .putString(
+                KEY_FAMILY_ADMIN,
+                snap.family.removeChild(childId).copy(
+                    history = snap.family.history.filterNot { it.childId == childId },
+                ).serialize(),
+            )
+            .apply()
     }
 }

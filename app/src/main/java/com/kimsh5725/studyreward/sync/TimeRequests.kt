@@ -58,6 +58,9 @@ object TimeRequests {
         val replyText: String,
         val bonusMinutes: Int,
         val createdAtMs: Long,
+        /** #198: which parent answered/granted (아빠/엄마). */
+        val actorUid: String = "",
+        val actorName: String = "",
     ) {
         val isPending: Boolean get() = status == STATUS_PENDING
     }
@@ -210,18 +213,21 @@ object TimeRequests {
                             runCatching {
                                 if (claimOnce(appContext, KEY_APPLIED_BONUS_IDS, request.id)) {
                                     UsageMeter.grantBonus(
-                                        appContext, request.childId, request.bonusMinutes,
+                                        appContext, request.childId,
+                                        request.bonusMinutes,
+                                        actorName = request.actorName,
                                     )
                                 }
                             }
                         }
                     }
                     if (claimOnce(appContext, KEY_NOTIFIED_CHILD_IDS, request.id)) {
+                        val who = request.actorName.ifBlank { "부모님" }
                         val title = when (request.status) {
                             STATUS_GRANTED ->
-                                "부모님이 보너스 ${request.bonusMinutes}분을 주셨어요"
-                            STATUS_DISMISSED -> "부모님이 요청을 확인하셨어요"
-                            else -> "부모님이 답장하셨어요"
+                                "${who}이(가) 보너스 ${request.bonusMinutes}분을 주셨어요"
+                            STATUS_DISMISSED -> "${who}이(가) 요청을 확인하셨어요"
+                            else -> "${who}이(가) 답장하셨어요"
                         }
                         notify(
                             appContext, NOTIFICATION_ID_CHILD,
@@ -238,8 +244,9 @@ object TimeRequests {
         context: Context,
         request: TimeRequest,
         replyText: String,
+        actorName: String = "",
         onDone: (Result) -> Unit,
-    ) = answer(context, request, STATUS_REPLIED, replyText, 0, onDone)
+    ) = answer(context, request, STATUS_REPLIED, replyText, 0, actorName, onDone)
 
     /** Parent: grant bonus minutes (and an optional reply) for a request. */
     fun grant(
@@ -247,18 +254,20 @@ object TimeRequests {
         request: TimeRequest,
         minutes: Int,
         replyText: String,
+        actorName: String = "",
         onDone: (Result) -> Unit,
     ) = answer(
         context, request, STATUS_GRANTED, replyText,
-        minutes.coerceIn(1, 180), onDone,
+        minutes.coerceIn(1, 180), actorName, onDone,
     )
 
     /** Parent: close a request without a reply or bonus. */
     fun dismiss(
         context: Context,
         request: TimeRequest,
+        actorName: String = "",
         onDone: (Result) -> Unit,
-    ) = answer(context, request, STATUS_DISMISSED, "", 0, onDone)
+    ) = answer(context, request, STATUS_DISMISSED, "", 0, actorName, onDone)
 
     private fun answer(
         context: Context,
@@ -266,6 +275,7 @@ object TimeRequests {
         status: String,
         replyText: String,
         bonusMinutes: Int,
+        actorName: String,
         onDone: (Result) -> Unit,
     ) {
         val col = collection(context)
@@ -284,6 +294,10 @@ object TimeRequests {
                 "replyText" to replyText.trim().take(300),
                 "bonusMinutes" to bonusMinutes.toLong(),
                 "repliedByUid" to uid,
+                // #198 actor: rules bind actorUid to the auth uid;
+                // actorName is the display name (아빠/엄마).
+                "actorUid" to uid,
+                "actorName" to actorName.take(40),
                 "repliedAt" to FieldValue.serverTimestamp(),
             ),
         ).addOnSuccessListener {
@@ -317,6 +331,9 @@ object TimeRequests {
             replyText = data["replyText"] as? String ?: "",
             bonusMinutes = (data["bonusMinutes"] as? Number)?.toInt() ?: 0,
             createdAtMs = (data["createdAtMs"] as? Number)?.toLong() ?: 0L,
+            actorUid = (data["actorUid"] as? String)
+                ?: (data["repliedByUid"] as? String) ?: "",
+            actorName = (data["actorName"] as? String)?.take(40) ?: "",
         )
     }
 

@@ -70,6 +70,36 @@ service cloud.firestore {
         && request.resource.data.uploadedAt == request.time;
     }
 
+    // #197: records of an ARCHIVED child may be hard-deleted by a
+    // parent (the child document itself is deleted last, so this
+    // check still resolves while records are being removed).
+    function childArchived(familyId, childId) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/children/$(childId))
+        && get(/databases/$(database)/documents/families/$(familyId)/children/$(childId)).data.archived == true;
+    }
+
+    // #198 actor validation for bonus/penalty ledger entries: the
+    // actor is either the uploading parent themselves, or — when a
+    // parent acted on a child device after PIN unlock, so authUid
+    // is the child's anonymous uid — a family parent whose
+    // parentPins record carries exactly this actorName. Blank
+    // actor stays allowed for study/spend entries and records
+    // queued before actor fields existed.
+    function validLedgerActor(familyId) {
+      return !('actorUid' in request.resource.data)
+        || request.resource.data.actorUid == ''
+        || (request.resource.data.actorUid is string
+          && request.resource.data.actorUid.size() <= 128
+          && request.resource.data.actorName is string
+          && request.resource.data.actorName.size() >= 1
+          && request.resource.data.actorName.size() <= 40
+          && (request.resource.data.actorUid == request.auth.uid
+            || (request.resource.data.actorUid in familyDoc(familyId).parentUids
+              && exists(/databases/$(database)/documents/families/$(familyId)/parentPins/$(request.resource.data.actorUid))
+              && get(/databases/$(database)/documents/families/$(familyId)/parentPins/$(request.resource.data.actorUid)).data.actorName
+                   == request.resource.data.actorName)));
+    }
+
     match /families/{familyId} {
       allow read: if isMember(familyId);
       // A parent creates exactly their own family; they cannot seed
@@ -86,8 +116,12 @@ service cloud.firestore {
       // and at most one parent / one child uid is added per update
       // (child pairing adds one childUid; co-parent approval adds
       // exactly one parentUid, 2026-12-24).
+      // #198 exception: a parent may remove ONLY themselves (family
+      // departure), and never as the last remaining parent. Their
+      // parentPins record is deleted first by the app, so the old
+      // PIN stops working on child devices at the next sync.
       allow update: if isParent(familyId)
-        && request.resource.data.diff(resource.data)
+        && ((request.resource.data.diff(resource.data)
              .affectedKeys().hasOnly(['parentUids', 'childUids'])
         && request.resource.data.parentUids is list
         && request.auth.uid in request.resource.data.parentUids
@@ -101,8 +135,46 @@ service cloud.firestore {
         && request.resource.data.childUids.size()
              >= resource.data.childUids.size()
         && request.resource.data.childUids.size()
-             <= resource.data.childUids.size() + 1;
+             <= resource.data.childUids.size() + 1)
+        || (request.resource.data.diff(resource.data)
+             .affectedKeys().hasOnly(['parentUids'])
+        && request.resource.data.parentUids is list
+        && !(request.auth.uid in request.resource.data.parentUids)
+        && resource.data.parentUids.hasAll(request.resource.data.parentUids)
+        && request.resource.data.parentUids.size()
+             == resource.data.parentUids.size() - 1
+        && request.resource.data.parentUids.size() >= 1));
       allow delete: if false;
+
+      // #198 per-parent PIN records: PBKDF2 hash + random salt only,
+      // never the PIN. Members read (a child device caches them for
+      // offline unlock and actor identification); each parent
+      // writes/deletes only their own record, so nobody can replace
+      // or erase the other parent's PIN. Iterations are floored so
+      // a record can never be downgraded to a fast hash.
+      match /parentPins/{pinUid} {
+        allow read: if isMember(familyId);
+        allow create, update: if isParent(familyId)
+          && request.auth.uid == pinUid
+          && request.resource.data.keys().hasOnly(
+               ['actorUid', 'actorName', 'saltHex', 'hashHex',
+                'iterations', 'updatedAtMs', 'updatedAt'])
+          && request.resource.data.actorUid == pinUid
+          && request.resource.data.actorName is string
+          && request.resource.data.actorName.size() >= 1
+          && request.resource.data.actorName.size() <= 40
+          && request.resource.data.saltHex is string
+          && request.resource.data.saltHex.matches('[0-9a-f]{32,128}')
+          && request.resource.data.hashHex is string
+          && request.resource.data.hashHex.matches('[0-9a-f]{64,128}')
+          && request.resource.data.iterations is int
+          && request.resource.data.iterations >= 50000
+          && request.resource.data.iterations <= 1000000
+          && request.resource.data.updatedAtMs is int
+          && request.resource.data.updatedAtMs > 0
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if signedIn() && request.auth.uid == pinUid;
+      }
 
       match /problemPacks/{packId} {
         allow read: if isMember(familyId);
@@ -127,16 +199,18 @@ service cloud.firestore {
       // P01/P03/P04 managed state: members read, parents write.
       // childUids/device authUid bindings live here, so a child can
       // never approve its own pairing.
-      // Child delete is a soft archive (#193): delete stays denied
-      // (ledger entries keep pointing at the child id and an
-      // un-archive reconnects them), parents set archived=true and
-      // the roster restore skips archived children.
+      // Child delete is a soft archive first (#193): parents set
+      // archived=true and the roster restore skips archived
+      // children. #197: an ARCHIVED child may then be hard-deleted
+      // with all its records (PIN + name confirmation in the app);
+      // an active child can never be deleted directly.
       match /children/{childId} {
         allow read: if isMember(familyId);
         allow create, update: if isParent(familyId)
           && (!('archived' in request.resource.data)
             || request.resource.data.archived is bool);
-        allow delete: if false;
+        allow delete: if isParent(familyId)
+          && resource.data.archived == true;
       }
 
       match /devices/{deviceId} {
@@ -174,7 +248,10 @@ service cloud.firestore {
             || (request.resource.data.heartbeatIntervalMinutes is int
               && request.resource.data.heartbeatIntervalMinutes >= 5
               && request.resource.data.heartbeatIntervalMinutes <= 1440));
-        allow delete: if false;
+        // #197: archived devices (left childless by archiving) may
+        // be hard-deleted with their archived child.
+        allow delete: if isParent(familyId)
+          && resource.data.archived == true;
       }
 
       // Append-only reward ledger (CREDIT/SPEND/PENALTY). Parents
@@ -214,8 +291,11 @@ service cloud.firestore {
             && request.resource.data.creditedMinutes is int
             && request.resource.data.creditedMinutes >= 0
             && request.resource.data.creditedMinutes <= 1440)
-        );
-        allow update, delete: if false;
+        ) && validLedgerActor(familyId);
+        allow update: if false;
+        // #197: archived child's records may be hard-deleted.
+        allow delete: if isParent(familyId)
+          && childArchived(familyId, resource.data.childId);
       }
 
       // 문항별 상세 + 풀이노트 (v0.10.26): append-only, one doc per
@@ -237,7 +317,9 @@ service cloud.firestore {
           && request.resource.data.firstAnswers is string
           && request.resource.data.noteStrokes is string
           && request.resource.data.noteStrokes.size() <= 200000;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isParent(familyId)
+          && childArchived(familyId, resource.data.childId);
       }
 
       // 1-minute usage deltas (SCREEN_PLAN 6.2b), idempotent by
@@ -281,7 +363,9 @@ service cloud.firestore {
             + request.resource.data.deviceCommonSec
             + request.resource.data.childWideSec
             + request.resource.data.carriedSec) <= request.resource.data.requestedSec;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isParent(familyId)
+          && childArchived(familyId, resource.data.childId);
       }
 
       // Hash-chained lock events, append-only.
@@ -346,8 +430,14 @@ service cloud.firestore {
           && (request.resource.data.status != 'granted'
             || request.resource.data.bonusMinutes >= 1)
           && request.resource.data.repliedByUid == request.auth.uid
+          && (!('actorUid' in request.resource.data)
+            || request.resource.data.actorUid == request.auth.uid)
+          && (!('actorName' in request.resource.data)
+            || (request.resource.data.actorName is string
+              && request.resource.data.actorName.size() <= 40))
           && request.resource.data.repliedAt == request.time;
-        allow delete: if false;
+        allow delete: if isParent(familyId)
+          && childArchived(familyId, resource.data.childId);
       }
 
       // Device finder ring (#191): one command document per device,
@@ -443,7 +533,8 @@ service cloud.firestore {
         && request.resource.data.familyId is string
         && request.resource.data.familyId.size() > 0
         && request.resource.data.familyId.size() <= 128;
-      allow delete: if false;
+      // #198: leaving the family drops your own pointer.
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // Child-device pairing: the anonymous device mints a 6-digit code
