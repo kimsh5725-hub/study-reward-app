@@ -134,6 +134,97 @@ data class FamilyAdminState(
     fun device(id: String): ManagedDevice? = devices.firstOrNull { it.id == id }
 
     /**
+     * Drop the built-in sample family (민서/서연 + their devices,
+     * v0.10.46 P0). Pairing approval used to append the real child
+     * next to the samples when more than one local child existed, so
+     * a paired child device showed 3 children. [keepChildIds] never
+     * loses a child even if its id collides with a sample id.
+     * Devices left with no surviving child are dropped; a real
+     * device linked to both a sample and a real child keeps only
+     * the real link.
+     */
+    fun withoutSampleFamily(keepChildIds: Set<String> = emptySet()): FamilyAdminState {
+        val removed = children
+            .filter { it.id in SAMPLE_CHILD_IDS && it.id !in keepChildIds }
+            .map { it.id }.toSet()
+        if (removed.isEmpty() && devices.none { it.id in SAMPLE_DEVICE_IDS }) {
+            return this
+        }
+        val keptChildren = children.filterNot { it.id in removed }
+        val keptIds = keptChildren.map { it.id }.toSet()
+        return copy(
+            children = keptChildren,
+            devices = devices
+                .filterNot { it.id in SAMPLE_DEVICE_IDS }
+                .mapNotNull { device ->
+                    val linked = device.childIds.filter { it in keptIds }
+                    if (linked.isEmpty()) null else device.copy(childIds = linked)
+                },
+            history = history.filterNot { it.childId in removed },
+        )
+    }
+
+    /**
+     * Child-device registry after pairing (v0.10.46 P0): only the
+     * children the parent bound to this device and only this
+     * device's own record survive. This heals installs that paired
+     * before sample removal existed (sample 2 + real 1 -> real 1,
+     * devices 3 -> 1) on the next app start, with no re-pairing.
+     * Guard: when none of the paired children exists locally yet
+     * (profiles never landed), nothing is pruned — wiping the only
+     * local profiles would leave the device with no child at all.
+     */
+    fun pairedOnly(
+        pairedChildIds: List<String>,
+        pairedDeviceId: String?,
+    ): FamilyAdminState {
+        val paired = pairedChildIds.filter { child(it) != null }
+        if (paired.isEmpty()) return this
+        val pairedSet = paired.toSet()
+        return copy(
+            children = children.filter { it.id in pairedSet },
+            devices = devices.mapNotNull { device ->
+                if (pairedDeviceId != null && device.id != pairedDeviceId) {
+                    null
+                } else {
+                    val linked = device.childIds.filter { it in pairedSet }
+                    if (linked.isEmpty()) null else device.copy(childIds = linked)
+                }
+            },
+            history = history.filter { it.childId in pairedSet },
+        )
+    }
+
+    /**
+     * Which child is active on this device (v0.10.46 P0).
+     *
+     * With a pairing binding, an unpaired child (sample or sibling)
+     * can never become active: a still-valid current pick wins (so
+     * switching profiles on a shared device works), then the stored
+     * profile from before the restart, then the first paired child
+     * that exists locally. Before this, [currentId] reset to the
+     * sample child-1 on every process start. Without a binding
+     * (parent device / test mode) the previous fallback order
+     * applies. Null only when a binding exists but none of its
+     * children exists locally — callers must not fall back to a
+     * sample child in that case.
+     */
+    fun resolveActiveChildId(
+        currentId: String?,
+        storedId: String?,
+        pairedChildIds: List<String>,
+    ): String? {
+        if (pairedChildIds.isNotEmpty()) {
+            return currentId?.takeIf { it in pairedChildIds && child(it) != null }
+                ?: storedId?.takeIf { it in pairedChildIds && child(it) != null }
+                ?: pairedChildIds.firstOrNull { child(it) != null }
+        }
+        return currentId?.takeIf { child(it) != null }
+            ?: storedId?.takeIf { child(it) != null }
+            ?: children.firstOrNull()?.id
+    }
+
+    /**
      * Device shown for [childId]: only a non-revoked device actually
      * linked to that child. Never falls back to another child's device
      * or to the sample tablet (pickle review 2026-12-23): when nothing
@@ -403,6 +494,10 @@ data class FamilyAdminState(
             childIds = emptyList(),
             bonusRemainingSec = 0,
         )
+
+        /** Built-in sample ids; real children/devices carry a UUID suffix. */
+        val SAMPLE_CHILD_IDS = setOf("child-1", "child-2")
+        val SAMPLE_DEVICE_IDS = setOf("device-phone", "device-tablet")
 
         /** Sample family used until the parent edits P01 (test mode / first run). */
         fun sample(): FamilyAdminState = FamilyAdminState(

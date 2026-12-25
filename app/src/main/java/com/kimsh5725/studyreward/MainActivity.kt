@@ -477,10 +477,64 @@ class MainActivity : Activity() {
 
     private fun weekdayIndex(): Int = RewardDayKey.weekdayIndex(System.currentTimeMillis())
 
+    /** Pairing binding, but only on a child device: a parent device
+     *  with a stale binding must still see every child. */
+    private fun pairedChildIdsOnChildDevice(): List<String> =
+        if (isChildDevice()) FamilyAuth.pairedChildIds(this) else emptyList()
+
+    /**
+     * Heal a paired child device on start/resume (v0.10.46 P0):
+     * installs that paired before sample removal kept the sample
+     * children/devices next to the real one (3 children, 3 devices)
+     * and the in-memory active child reset to the sample child-1 on
+     * every process start. Prune to the paired children + this
+     * device only, restore the active child from the stored paired
+     * profile, and fix the parent-view selection the same way.
+     * Idempotent; a no-op without a pairing binding.
+     */
+    private fun cleanupPairedInstall() {
+        if (!isChildDevice()) return
+        val pairedDevice = FamilyAuth.pairedDeviceId(this) ?: return
+        val pairedIds = FamilyAuth.pairedChildIds(this)
+        if (pairedIds.isEmpty()) return
+        val state = familyAdmin()
+        val cleaned = state
+            .withoutSampleFamily(pairedIds.toSet())
+            .pairedOnly(pairedIds, pairedDevice)
+        if (cleaned != state) saveFamilyAdmin(cleaned)
+        val resolved = cleaned.resolveActiveChildId(
+            activeChildId, GuardState.activeChildId(this), pairedIds,
+        ) ?: return
+        activeChildId = resolved
+        activeDeviceId = pairedDevice
+        if (GuardState.activeChildId(this) != resolved ||
+            GuardState.activeDeviceId(this) != pairedDevice
+        ) {
+            GuardState.setActiveProfile(this, resolved, pairedDevice)
+        }
+        if (prefs().getString(KEY_LAST_SELECTED_CHILD, null) !in pairedIds) {
+            prefs().edit().putString(KEY_LAST_SELECTED_CHILD, resolved).apply()
+        }
+    }
+
     private fun activeChild(): ChildProfile {
         val state = familyAdmin()
-        val child = state.child(activeChildId) ?: state.children.firstOrNull()
-            ?: return SampleFamily.children[0]
+        val pairedIds = pairedChildIdsOnChildDevice()
+        val resolved = state.resolveActiveChildId(
+            activeChildId, GuardState.activeChildId(this), pairedIds,
+        )
+        val child = resolved?.let { state.child(it) }
+        if (child == null) {
+            // Paired but the profile never landed locally: never
+            // fall back to a sample child (v0.10.46 P0).
+            if (pairedIds.isNotEmpty()) {
+                activeChildId = pairedIds.first()
+                return ChildProfile(
+                    pairedIds.first(), "자녀", "", 1, "coral", 0, 0, 0,
+                )
+            }
+            return SampleFamily.children[0]
+        }
         activeChildId = child.id
         return child.toChildProfile(weekdayIndex())
     }
@@ -508,6 +562,7 @@ class MainActivity : Activity() {
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tuneTts(Locale.KOREA)
         }
+        cleanupPairedInstall()
         if (!handleWidgetIntent(intent)) showDeviceHome()
         // Child-device identity for Firebase sync. No-op in builds
         // without google-services.json; failures stay silent here and
@@ -520,6 +575,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning to the app must not resurrect a sample/unpaired
+        // active child (v0.10.46 P0).
+        cleanupPairedInstall()
         DiagLog.log(
             "app_resume",
             role = if (deviceRole() == ROLE_CHILD) "child" else "parent",
@@ -608,7 +666,10 @@ class MainActivity : Activity() {
         return when (intent?.action) {
             WidgetUpdater.ACTION_OPEN_QUIZ -> {
                 previewChildId = null
-                if (childId != null && familyAdmin().child(childId) != null) {
+                val pairedIds = pairedChildIdsOnChildDevice()
+                if (childId != null && familyAdmin().child(childId) != null &&
+                    (pairedIds.isEmpty() || childId in pairedIds)
+                ) {
                     activeChildId = childId
                 }
                 if (questions.isEmpty()) showChildHome() else showRewardGuide()
@@ -621,7 +682,10 @@ class MainActivity : Activity() {
             }
             WidgetUpdater.ACTION_OPEN_PARENT_CHILD -> {
                 fun open() {
-                    if (childId != null && familyAdmin().child(childId) != null) {
+                    val pairedIds = pairedChildIdsOnChildDevice()
+                    if (childId != null && familyAdmin().child(childId) != null &&
+                        (pairedIds.isEmpty() || childId in pairedIds)
+                    ) {
                         prefs().edit()
                             .putString(KEY_LAST_SELECTED_CHILD, childId).apply()
                     }
@@ -850,7 +914,7 @@ class MainActivity : Activity() {
         val orphanChildSide = childProfileRegistered() ||
             prefs().getString(KEY_ONBOARDING_CHILD_ID, null) != null
         val sampleOnly = state.children.isNotEmpty() &&
-            state.children.all { it.id == "child-1" || it.id == "child-2" }
+            state.children.all { it.id in FamilyAdminState.SAMPLE_CHILD_IDS }
         return if (orphanChildSide || sampleOnly) {
             state.copy(children = emptyList(), devices = emptyList())
         } else {
@@ -1420,7 +1484,11 @@ class MainActivity : Activity() {
         onHome = false
         val layout = screenLayout()
         layout.addView(text("누구인가요?", 28f, COLOR_INK, bold = true).withBottomMargin(16))
-        for (child in familyAdmin().children) {
+        val pairedIds = pairedChildIdsOnChildDevice()
+        val selectable = familyAdmin().children.filter {
+            pairedIds.isEmpty() || it.id in pairedIds
+        }
+        for (child in selectable) {
             layout.addView(primaryButton("● ${child.name} · ${child.gradeLabel}") {
                 activeChildId = child.id; showChildHome()
                 // W01 must reflect the picked profile immediately.
@@ -4495,17 +4563,26 @@ class MainActivity : Activity() {
      * creates a standalone profile first); a single local profile
      * from an older version is renamed to the approved id so its
      * balances stay attached, then name/grade/level are synced.
+     * Sample children/devices are removed first (v0.10.46 P0).
      */
     private fun adoptPairedProfiles(status: FamilyAuth.PairingStatus) {
         val profiles = status.profiles
         val adopted = profiles.firstOrNull()?.id
             ?: status.childIds.firstOrNull() ?: return
-        var state = familyAdmin()
+        val linkedIds = status.childIds.ifEmpty { profiles.map { it.id } }
+        // v0.10.46 P0: the sample family never survives pairing.
+        // Before this, the real profile was appended next to the
+        // sample children (only a single local child was replaced),
+        // so a paired device showed sample 2 + real 1.
+        var state = familyAdmin().withoutSampleFamily(
+            (linkedIds + profiles.map { it.id }).toSet(),
+        )
         if (profiles.isEmpty()) {
             if (state.child(adopted) == null) {
-                val local = state.child(activeChildId) ?: state.children.firstOrNull()
-                if (local != null) {
-                    state = state.copy(
+                val local = state.child(activeChildId)
+                    ?: state.children.firstOrNull()
+                state = if (local != null) {
+                    state.copy(
                         children = state.children.map {
                             if (it.id == local.id) it.copy(id = adopted) else it
                         },
@@ -4516,6 +4593,18 @@ class MainActivity : Activity() {
                                 },
                             )
                         },
+                    )
+                } else {
+                    // No profile payload and no real local profile:
+                    // a placeholder under the paired id, never a
+                    // sample child. A later re-pairing refreshes it.
+                    state.copy(
+                        children = state.children + ManagedChild(
+                            id = adopted, name = "자녀", grade = 1, level = 1,
+                            colorName = "coral",
+                            baseMinutesByWeekday =
+                                FamilyAdminState.DEFAULT_BASE_MINUTES,
+                        ),
                     )
                 }
             }
@@ -4575,9 +4664,6 @@ class MainActivity : Activity() {
         // record during the sync below.
         val deviceId = status.deviceId
         if (deviceId != null) {
-            val linkedIds = status.childIds.ifEmpty {
-                profiles.map { it.id }
-            }
             state = state.withPairedDevice(
                 ManagedDevice(
                     id = deviceId,
@@ -4593,8 +4679,15 @@ class MainActivity : Activity() {
                 ),
             )
         }
+        // Only the paired children and this device stay on a child
+        // device (v0.10.46 P0): a sibling bound to another device,
+        // or a leftover sample, must not show here.
+        state = state.pairedOnly(linkedIds, deviceId)
         saveFamilyAdmin(state)
-        prefs().edit().putBoolean(KEY_CHILD_PROFILE_REGISTERED, true).apply()
+        prefs().edit()
+            .putBoolean(KEY_CHILD_PROFILE_REGISTERED, true)
+            .putString(KEY_LAST_SELECTED_CHILD, adopted)
+            .apply()
         activeChildId = adopted
         if (deviceId != null) {
             activeDeviceId = deviceId
