@@ -509,8 +509,22 @@ class LockGuardService : AccessibilityService() {
             lockOverlay.hide()
             return
         }
-        if (pkg == null || pkg == packageName) {
-            lockOverlay.hide()
+        if (pkg == null) {
+            // Unknown foreground: keep the current overlay state instead
+            // of toggling it (flicker).
+            return
+        }
+        if (pkg == packageName) {
+            // Own package alone does not mean our screen is up: the
+            // accessibility overlay itself reports as ownPkg on some
+            // devices, and hiding on that event made the lock flicker
+            // (hide -> restricted app visible -> show -> ...). Only
+            // release when LockActivity/MainActivity is really resumed.
+            if (LockActivity.isResumed ||
+                com.kimsh5725.studyreward.MainActivity.isResumed
+            ) {
+                lockOverlay.hide()
+            }
             return
         }
         if (pkg in GuardState.effectiveAllowedPackages(this)) {
@@ -525,6 +539,9 @@ class LockGuardService : AccessibilityService() {
     }
 
     private fun showLock() {
+        // Already on the lock screen: re-launching every 500ms only
+        // churns window events (flicker loop fuel).
+        if (LockActivity.isResumed) return
         runCatching {
             startActivity(
                 Intent(this, LockActivity::class.java)

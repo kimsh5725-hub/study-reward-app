@@ -225,10 +225,12 @@ object TimeRequests {
                     }
                     if (claimOnce(appContext, KEY_NOTIFIED_CHILD_IDS, request.id)) {
                         val who = request.actorName.ifBlank { "부모님" }
-                        val title = when (request.status) {
-                            STATUS_GRANTED ->
+                        val title = when {
+                            request.status == STATUS_GRANTED &&
+                                request.bonusMinutes > 0 ->
                                 "${who}이(가) 보너스 ${request.bonusMinutes}분을 주셨어요"
-                            STATUS_DISMISSED -> "${who}이(가) 요청을 확인하셨어요"
+                            request.status == STATUS_DISMISSED ->
+                                "${who}이(가) 요청을 확인하셨어요"
                             else -> "${who}이(가) 답장하셨어요"
                         }
                         notify(

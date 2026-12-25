@@ -123,7 +123,9 @@ class LockActivity : Activity() {
         if (pairedDeviceId != null) {
             requestListener = TimeRequests.listenForChild(this, pairedDeviceId) { request ->
                 val body = buildString {
-                    if (request.status == TimeRequests.STATUS_GRANTED) {
+                    if (request.status == TimeRequests.STATUS_GRANTED &&
+                        request.bonusMinutes > 0
+                    ) {
                         append("보너스 ${request.bonusMinutes}분이 추가됐어요!")
                     }
                     if (request.replyText.isNotBlank()) {
@@ -189,9 +191,14 @@ class LockActivity : Activity() {
         }
 
         layout.addView(primaryButton("문제 풀어 시간 얻기") {
+            // Quiz direct: same OPEN_QUIZ entry as the widget, not home.
             startActivity(
                 Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    .setAction(com.kimsh5725.studyreward.widget.WidgetUpdater.ACTION_OPEN_QUIZ)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                    ),
             )
         })
 
@@ -373,6 +380,7 @@ class LockActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isResumed = true
         // Opened while no lock is engaged (e.g. restored by the system
         // or left over after time was granted): close at once.
         if (!preview && !GuardState.isLocked(this)) {
@@ -392,6 +400,11 @@ class LockActivity : Activity() {
         } catch (_: Exception) {
             // Receiver is a convenience; onResume still closes a stale screen.
         }
+    }
+
+    override fun onPause() {
+        isResumed = false
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -451,7 +464,10 @@ class LockActivity : Activity() {
             }
         }
         root.addView(messageInput)
+        var sendingMessage = false
         root.addView(primaryButton(" 부모님께 메시지 보내기") {
+            if (sendingMessage) return@primaryButton
+            sendingMessage = true
             val childId = GuardState.activeChildId(this)
             val deviceId = FamilyAuth.pairedDeviceId(this)
                 ?: GuardState.activeDeviceId(this)
@@ -461,6 +477,7 @@ class LockActivity : Activity() {
                     "아직 부모님과 연결되지 않았어요. 먼저 부모와 연결하기(페어링)를 끝내 주세요.",
                     Toast.LENGTH_LONG,
                 ).show()
+                sendingMessage = false
                 return@primaryButton
             }
             // Rules check the parent-registered child id bound to
@@ -478,6 +495,7 @@ class LockActivity : Activity() {
                 this, sendChildId, childName, deviceId,
                 messageInput.text.toString(),
             ) { result ->
+                sendingMessage = false
                 Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                 if (result.ok) dialog.dismiss()
             }
@@ -667,6 +685,9 @@ class LockActivity : Activity() {
     }
 
     companion object {
+        /** True only while LockActivity is actually resumed (flicker fix). */
+        @Volatile var isResumed: Boolean = false
+            private set
         const val EXTRA_PREVIEW = "preview"
         private const val COLUMNS = 4
         private const val BG = "#FFF6EB"

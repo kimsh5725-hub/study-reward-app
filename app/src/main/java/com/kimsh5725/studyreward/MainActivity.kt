@@ -580,6 +580,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isResumed = true
         // Returning to the app must not resurrect a sample/unpaired
         // active child (v0.10.46 P0).
         cleanupPairedInstall()
@@ -810,6 +811,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        isResumed = false
         stopChildHomeTick()
         stopParentHomeTick()
         deletionProtectionAtPause = deletionProtectionOn()
@@ -3049,7 +3051,9 @@ class MainActivity : Activity() {
         val deviceId = FamilyAuth.pairedDeviceId(this) ?: return
         childRequestListener = TimeRequests.listenForChild(this, deviceId) { request ->
             val body = buildString {
-                if (request.status == TimeRequests.STATUS_GRANTED) {
+                if (request.status == TimeRequests.STATUS_GRANTED &&
+                    request.bonusMinutes > 0
+                ) {
                     append("보너스 ${request.bonusMinutes}분이 추가됐어요!")
                 }
                 if (request.replyText.isNotBlank()) {
@@ -6153,7 +6157,33 @@ class MainActivity : Activity() {
                 showQuestion()
             }
         }
-        setContentView(screenWithBottom(layout, quizBottomBar(next), sticky))
+        val prev = if (queueIndex > 0) {
+            compactButton("◀ 이전", heightDp = 58) {
+                // Keep the current typed/selected answer before moving
+                // back, so returning forward restores it as-is.
+                val currentAnswer = currentAnswerProvider?.invoke()?.trim().orEmpty()
+                val current = session
+                if (current != null && currentAnswer.isNotEmpty() &&
+                    !QuizSession.isAllBlankUnitInput(currentAnswer)
+                ) {
+                    if (retryPhase) {
+                        current.answerRetry(question.id, currentAnswer)
+                    } else {
+                        current.answerFirst(question.id, currentAnswer)
+                    }
+                }
+                queueIndex--
+                pendingDraftInput = null
+                currentAnswerProvider = null
+                saveQuizDraft()
+                showQuestion()
+            }.apply {
+                contentDescription = "이전 문제로 돌아가기"
+            }
+        } else {
+            null
+        }
+        setContentView(screenWithBottom(layout, quizBottomBar(next, prev), sticky))
     }
 
     /**
@@ -8995,7 +9025,7 @@ class MainActivity : Activity() {
      * report). This button is outside the scroll area, so it is
      * always tappable and scrolls straight to the answer area.
      */
-    private fun quizBottomBar(next: View): LinearLayout {
+    private fun quizBottomBar(next: View, prev: View? = null): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -9006,6 +9036,11 @@ class MainActivity : Activity() {
         jump.setOnClickListener { view -> scrollContentToBottom(view) }
         next.layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
         row.addView(jump)
+        if (prev != null) {
+            prev.layoutParams = LinearLayout.LayoutParams(dp(92), dp(58))
+                .apply { rightMargin = dp(10) }
+            row.addView(prev)
+        }
         row.addView(next)
         return row
     }
@@ -9899,6 +9934,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** True only while MainActivity is actually resumed (lock flicker fix). */
+        @Volatile var isResumed: Boolean = false
+            private set
         private const val QUESTIONS_PER_RUN = 10
         private const val KEY_QUESTIONS_PER_RUN = "questions_per_run"
         private const val KEY_DEVICE_ROLE = "device_role"

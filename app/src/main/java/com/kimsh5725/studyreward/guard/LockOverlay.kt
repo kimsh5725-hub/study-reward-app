@@ -107,6 +107,9 @@ class LockOverlay(private val service: AccessibilityService) {
                 runCatching {
                     service.startActivity(
                         Intent(service, MainActivity::class.java)
+                            .setAction(
+                                com.kimsh5725.studyreward.widget.WidgetUpdater.ACTION_OPEN_QUIZ,
+                            )
                             .addFlags(
                                 Intent.FLAG_ACTIVITY_NEW_TASK or
                                     Intent.FLAG_ACTIVITY_CLEAR_TOP,
