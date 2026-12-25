@@ -497,8 +497,7 @@ class MainActivity : Activity() {
      * profile, and fix the parent-view selection the same way.
      * Idempotent; a no-op without a pairing binding.
      */
-    private fun cleanupPairedInstall() {
-        if (!isChildDevice()) return
+    private fun cleanupPairedInstall() {        if (!isChildDevice()) return
         val pairedDevice = FamilyAuth.pairedDeviceId(this) ?: return
         val pairedIds = FamilyAuth.pairedChildIds(this)
         if (pairedIds.isEmpty()) return
@@ -997,8 +996,7 @@ class MainActivity : Activity() {
                         14f, COLOR_MINT, bold = true, center = true,
                     ).also { pairCard.addView(it.withBottomMargin(6)) }
                     pairCard.addView(textButton("지금 확인") {
-                        FamilyAuth.checkPairing(this) { status ->
-                            if (status.approved) {
+                        FamilyAuth.checkPairing(this) { status ->                            if (status.approved) {
                                 finishChildPairing(status)
                             } else {
                                 Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
@@ -1497,8 +1495,7 @@ class MainActivity : Activity() {
                 if (outcome.result == ParentUnlockPolicy.Result.UNLOCKED) {
                     if (outcome.actorName.isNotBlank()) {
                         Toast.makeText(
-                            this, "${outcome.actorName} 확인됐어요.",
-                            Toast.LENGTH_SHORT,
+                            this, "${outcome.actorName} 확인됐어요.",                            Toast.LENGTH_SHORT,
                         ).show()
                     }
                     onSuccess(); true
@@ -1997,8 +1994,7 @@ class MainActivity : Activity() {
                     } else {
                         " 오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
                             "${carryConfig.ratioPercent}%가 지난번 남은 시간으로 넘어가요."
-                    },
-                    14f, COLOR_MUTED,
+                    },                    14f, COLOR_MUTED,
                 ).apply { setLineSpacing(0f, 1.3f) },
             )
         }
@@ -2497,8 +2493,7 @@ class MainActivity : Activity() {
                             ?.takeIf { it.isNotBlank() }
                             ?.let { mapOf(question.id to it) }
                             ?: emptyMap(),
-                        durationSeconds = if (challengeStartedAtMs > 0L) {
-                            ((System.currentTimeMillis() -
+                        durationSeconds = if (challengeStartedAtMs > 0L) {                            ((System.currentTimeMillis() -
                                 challengeStartedAtMs) / 1000L)
                                 .coerceAtLeast(0L)
                         } else {
@@ -2997,8 +2992,7 @@ class MainActivity : Activity() {
                 shown++
                 val item = card()
                 item.addView(text(question.prompt, 18f, COLOR_INK, bold = true).withBottomMargin(8))
-                val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]
-                if (mine != null) {
+                val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]                if (mine != null) {
                     item.addView(text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED).withBottomMargin(4))
                 }
                 item.addView(text("정답: ${formatAnswer(question, question.answer)}", 17f, COLOR_SUCCESS, bold = true).withBottomMargin(8))
@@ -3497,8 +3491,7 @@ class MainActivity : Activity() {
             )
         }
         info.addView(
-            statRow(
-                listOf(
+            statRow(                listOf(
                     Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
                     Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_PINK_BG),
                     Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_MINT_BG),
@@ -3997,8 +3990,7 @@ class MainActivity : Activity() {
         }
         root.addView(chipRow)
         val stepperRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            orientation = LinearLayout.HORIZONTAL            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(10)
             }
         }
@@ -4497,8 +4489,7 @@ class MainActivity : Activity() {
         settingsRow(
             themeCard, "테마",
             value = themeFor(parentRole = true).label,
-        ) { themePickerDialog(parentRole = true) { showCommonSettings() } }
-        layout.addView(themeCard)
+        ) { themePickerDialog(parentRole = true) { showCommonSettings() } }        layout.addView(themeCard)
 
         // ---- 앱·기타 ----
         // Rarely touched items (PIN change, device role) sit in this
@@ -4997,8 +4988,7 @@ class MainActivity : Activity() {
                     else -> state.copy(
                         children = state.children + ManagedChild(
                             id = profile.id, name = profile.name,
-                            grade = profile.grade, level = profile.level,
-                            colorName = profile.colorName,
+                            grade = profile.grade, level = profile.level,                            colorName = profile.colorName,
                             baseMinutesByWeekday = profile.baseMinutesByWeekday,
                         ),
                     )
@@ -5497,8 +5487,7 @@ class MainActivity : Activity() {
                             if (it.id == updated.id) updated else it
                         },
                     )
-                    updated
-                } else {
+                    updated                } else {
                     val created = ManagedDevice(
                         id = "device-" + UUID.randomUUID().toString().take(8),
                         name = newDeviceName.text.toString().trim()
@@ -5997,8 +5986,7 @@ class MainActivity : Activity() {
             QuestionKind.CHOICE -> {
                 layout.addView(sectionLabel("답을 골라요"))
                 val choiceViews = mutableListOf<TextView>()
-                fun makeChoice(choice: String): TextView {
-                    val choiceView = choiceCard(choice) {
+                fun makeChoice(choice: String): TextView {                    val choiceView = choiceCard(choice) {
                         selectedChoice = choice
                         for (other in choiceViews) {
                             val label = other.tag as String
@@ -6497,8 +6485,7 @@ class MainActivity : Activity() {
         // Review list: questions to look at again first (full 풀이),
         // first-try correct ones as compact one-line rows.
         val indexed = current.questions.withIndex().toList()
-        val reviewFirst = indexed.filter { (_, question) ->
-            !QuizSession.isCorrect(question, current.firstAnswer(question.id))
+        val reviewFirst = indexed.filter { (_, question) ->            !QuizSession.isCorrect(question, current.firstAnswer(question.id))
         }
         val correctFirst = indexed.filter { (_, question) ->
             QuizSession.isCorrect(question, current.firstAnswer(question.id))
@@ -6997,8 +6984,7 @@ class MainActivity : Activity() {
                         .setMessage(
                             "목록과 기기 연결에서 사라져요. 보상 원장 " +
                                 "기록은 지워지지 않고 남으며, 보관 목록에서 " +
-                                "복원하면 같은 기록으로 다시 연결돼요.",
-                        )
+                                "복원하면 같은 기록으로 다시 연결돼요.",                        )
                         .setPositiveButton("보관") { _, _ ->
                             FamilyAuth.setChildArchived(
                                 this, child.id, archived = true,
@@ -7497,8 +7483,7 @@ class MainActivity : Activity() {
                     renderResults(s?.toString().orEmpty())
                 }
                 override fun afterTextChanged(s: Editable?) {}
-            })
-        }
+            })        }
 
         DeviceAppPolicySync.load(this, device.id) { result ->
             val policy = result.policy
@@ -7975,7 +7960,9 @@ class MainActivity : Activity() {
         timeBox.addView(
             sectionLabelWithHelp(
                 "보상 값", "보상 값",
-                "고른 보상 방식에 쓰는 숫자예요. 1회 최대 분을 비우면 제한이 없어요.\n\n" +
+                "고른 보상 방식에 쓰는 숫자예요. 1회 최대 분과 하루 최대 분은 " +
+                    "비우면 제한이 없어요. 하루 최대 분은 오늘 이미 받은 " +
+                    "보상과 합쳐 그 이상 문제풀이 보상이 늘지 않게 해요.\n\n" +
                     "예시: 구간 표 90:60,70:30 은 90점 이상 60분, 70점 이상 30분이에요.",
             ),
         )
@@ -7997,8 +7984,7 @@ class MainActivity : Activity() {
             perPointBox,
             "1점당 분 (예: 1)",
             initial(KEY_MINUTES_PER_POINT),
-        )
-        val thresholdScore = presetRowInput(
+        )        val thresholdScore = presetRowInput(
             thresholdBox, "기준 점수", initial(KEY_THRESHOLD_SCORE),
             presets = listOf(60, 70, 80, 90), step = 5, max = 100,
         )
@@ -8041,7 +8027,13 @@ class MainActivity : Activity() {
             valuesCard, "1회 최대 분 (비우면 제한 없음)",
             initial(KEY_CAP_MINUTES),
             presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
-            allowOff = true, last = true,
+            allowOff = true,
+        )
+        val dailyCapMinutes = presetRowInput(
+            valuesCard, "하루 최대 분 (비우면 제한 없음)",
+            initial(KEY_CAP_MINUTES_PER_DAY),
+            presets = listOf(30, 60, 90, 120), step = 5, min = 5,
+            suffix = "분", allowOff = true, last = true,
         )
         timeBox.addView(valuesCard)
 
@@ -8201,6 +8193,8 @@ class MainActivity : Activity() {
                 KEY_THRESHOLD_MINUTES to thresholdMinutes.text.toString().trim(),
                 KEY_SCORE_BANDS to scoreBands.text.toString().trim(),
                 KEY_CAP_MINUTES to capMinutes.text.toString().trim(),
+                KEY_CAP_MINUTES_PER_DAY to
+                    dailyCapMinutes.text.toString().trim(),
                 KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
                 KEY_PERFECT_ENABLED to perfectSwitch.isChecked.toString(),
                 KEY_PERFECT_MINUTES to perfectMinutes.text.toString().trim(),
@@ -8244,6 +8238,8 @@ class MainActivity : Activity() {
                         thresholdMinutes
                     RewardSettingsValidation.Field.SCORE_BANDS -> scoreBands
                     RewardSettingsValidation.Field.CAP_MINUTES -> capMinutes
+                    RewardSettingsValidation.Field.CAP_MINUTES_PER_DAY ->
+                        dailyCapMinutes
                     RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT ->
                         allowanceWonPerPoint
                     RewardSettingsValidation.Field.ALLOWANCE_CAP ->
@@ -8303,6 +8299,7 @@ class MainActivity : Activity() {
         listOf(
             KEY_MODE, KEY_MINUTES_PER_POINT, KEY_THRESHOLD_SCORE,
             KEY_THRESHOLD_MINUTES, KEY_SCORE_BANDS, KEY_CAP_MINUTES,
+            KEY_CAP_MINUTES_PER_DAY,
             KEY_QUESTIONS_PER_RUN, KEY_PERFECT_ENABLED,
             KEY_PERFECT_MINUTES, KEY_PERFECT_WON, KEY_PERFECT_CAP_EXEMPT,
             KEY_ALLOWANCE_ENABLED, KEY_ALLOWANCE_WON_PER_POINT,
@@ -8328,6 +8325,7 @@ class MainActivity : Activity() {
             thresholdMinutes = values[KEY_THRESHOLD_MINUTES] ?: "",
             scoreBands = values[KEY_SCORE_BANDS] ?: "",
             capMinutesPerAttempt = values[KEY_CAP_MINUTES] ?: "",
+            capMinutesPerDay = values[KEY_CAP_MINUTES_PER_DAY] ?: "",
             allowanceEnabled =
                 values[KEY_ALLOWANCE_ENABLED]?.toBoolean() ?: false,
             allowanceWonPerPoint = values[KEY_ALLOWANCE_WON_PER_POINT] ?: "",
@@ -8371,6 +8369,10 @@ class MainActivity : Activity() {
             .putString(
                 childKey(KEY_CAP_MINUTES, childId),
                 values[KEY_CAP_MINUTES] ?: "",
+            )
+            .putString(
+                childKey(KEY_CAP_MINUTES_PER_DAY, childId),
+                values[KEY_CAP_MINUTES_PER_DAY] ?: "",
             )
             .putInt(
                 childKey(KEY_QUESTIONS_PER_RUN, childId),
@@ -8441,6 +8443,8 @@ class MainActivity : Activity() {
             "threshold_minutes" to (values[KEY_THRESHOLD_MINUTES] ?: ""),
             "score_bands" to (values[KEY_SCORE_BANDS] ?: ""),
             "cap_minutes_per_attempt" to (values[KEY_CAP_MINUTES] ?: ""),
+            "cap_minutes_per_day" to
+                (values[KEY_CAP_MINUTES_PER_DAY] ?: ""),
             "questions_per_run" to
                 longOf(KEY_QUESTIONS_PER_RUN, QUESTIONS_PER_RUN.toLong()),
             "perfect_bonus_enabled" to
@@ -8497,8 +8501,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        return ParentRewardSettings(
-            mode = mode,
+        return ParentRewardSettings(            mode = mode,
             minutesPerPoint = childPrefString(KEY_MINUTES_PER_POINT, childId, "")
                 ?.toDoubleOrNull()?.takeIf { it >= 0 },
             thresholdScore = childPrefString(KEY_THRESHOLD_SCORE, childId, "")
@@ -8508,6 +8511,9 @@ class MainActivity : Activity() {
             scoreBands = bands,
             capMinutesPerAttempt = childPrefString(KEY_CAP_MINUTES, childId, "")
                 ?.toIntOrNull()?.takeIf { it >= 0 },
+            capMinutesPerDay = childPrefString(
+                KEY_CAP_MINUTES_PER_DAY, childId, "",
+            )?.toIntOrNull()?.takeIf { it > 0 },
             perfectBonusEnabled = childPrefBoolean(KEY_PERFECT_ENABLED, childId, true),
             perfectBonusMinutes = childPrefInt(KEY_PERFECT_MINUTES, childId, 10).coerceAtLeast(0),
             perfectBonusWon = childPrefInt(KEY_PERFECT_WON, childId, 0).coerceAtLeast(0),
@@ -8997,8 +9003,7 @@ class MainActivity : Activity() {
                 addView(sticky)
             })
         }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
+        val scroll = ScrollView(this).apply {            isFillViewport = true
             addView(content)
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         }
@@ -9497,8 +9502,7 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(-1, dp(1))
             })
         }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val row = LinearLayout(this).apply {            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
@@ -9961,6 +9965,7 @@ class MainActivity : Activity() {
         private const val KEY_THRESHOLD_MINUTES = "threshold_minutes"
         private const val KEY_SCORE_BANDS = "score_bands"
         private const val KEY_CAP_MINUTES = "cap_minutes_per_attempt"
+        private const val KEY_CAP_MINUTES_PER_DAY = "cap_minutes_per_day"
         private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
         private const val KEY_FAMILY_ADMIN = "family_admin_v1"
         private const val KEY_LAST_SELECTED_CHILD = "last_selected_child_id"
@@ -9997,8 +10002,7 @@ class MainActivity : Activity() {
         private val COLOR_ON_PRIMARY get() = currentTokens.onPrimary
         private val COLOR_MINT get() = currentTokens.mint
         private val COLOR_MINT_BG get() = currentTokens.mintBg
-        private val COLOR_PINK_BG get() = currentTokens.pinkBg
-        private val COLOR_SELECTED_BG get() = currentTokens.selectedBg
+        private val COLOR_PINK_BG get() = currentTokens.pinkBg        private val COLOR_SELECTED_BG get() = currentTokens.selectedBg
         private val COLOR_TRACK get() = currentTokens.track
         private val COLOR_RIPPLE
             get() = (currentTokens.primary and 0x00FFFFFF) or 0x33000000

@@ -17,6 +17,7 @@ data class RewardSettingsInput(
     val thresholdMinutes: String = "",
     val scoreBands: String = "",
     val capMinutesPerAttempt: String = "",
+    val capMinutesPerDay: String = "",
     val allowanceEnabled: Boolean = false,
     val allowanceWonPerPoint: String = "",
     val allowanceCapPerAttempt: String = "",
@@ -39,6 +40,7 @@ object RewardSettingsValidation {
         const val THRESHOLD_MINUTES = "thresholdMinutes"
         const val SCORE_BANDS = "scoreBands"
         const val CAP_MINUTES = "capMinutes"
+        const val CAP_MINUTES_PER_DAY = "capMinutesPerDay"
         const val ALLOWANCE_WON_PER_POINT = "allowanceWonPerPoint"
         const val ALLOWANCE_CAP = "allowanceCap"
         const val CHALLENGE_BONUS = "challengeBonus"
@@ -86,6 +88,14 @@ object RewardSettingsValidation {
             errors += RewardSettingError(
                 Field.CAP_MINUTES,
                 "1회 최대 분은 비우거나 0보다 크게 입력해 주세요.",
+            )
+        }
+        // Optional daily cap: blank = unlimited (same rule).
+        val dailyCap = input.capMinutesPerDay.trim()
+        if (dailyCap.isNotEmpty() && (dailyCap.toIntOrNull() ?: 0) <= 0) {
+            errors += RewardSettingError(
+                Field.CAP_MINUTES_PER_DAY,
+                "하루 최대 분은 비우거나 0보다 크게 입력해 주세요.",
             )
         }
         if (input.allowanceEnabled) {

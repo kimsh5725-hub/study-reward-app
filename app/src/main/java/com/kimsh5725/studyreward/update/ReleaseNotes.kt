@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.50",
+            date = "2026-12-25",
+            items = listOf(
+                "[보상 설정] 보상 방식·값 설정에 '하루 최대 분'이 생겼어요. 비우면 제한이 없고, 정하면 오늘 이미 받은 보상과 합쳐 그 이상은 문제풀이 보상이 늘지 않아요. 자녀 기기에도 동기화돼요.",
+            ),
+        ),
+        Entry(
             version = "0.10.49",
             date = "2026-12-25",
             items = listOf(

@@ -103,6 +103,11 @@ class RewardSettingsValidationTest {
             fields(valid().copy(capMinutesPerAttempt = "0")),
         )
         assertEquals(
+            listOf(RewardSettingsValidation.Field.CAP_MINUTES_PER_DAY),
+            fields(valid().copy(capMinutesPerDay = "0")),
+        )
+        assertTrue(fields(valid().copy(capMinutesPerDay = "120")).isEmpty())
+        assertEquals(
             listOf(RewardSettingsValidation.Field.ALLOWANCE_CAP),
             fields(valid().copy(allowanceCapPerAttempt = "-5")),
         )
