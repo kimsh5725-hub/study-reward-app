@@ -2067,60 +2067,70 @@ class MainActivity : Activity() {
                     .withBottomMargin(12),
             )
         }
-        // 0초/0분 생략: only pools that actually hold time, one row.
+        // 아이 홈 글씨 축소 (2026-12-25 사용자 지적: 홈에 글씨가
+        // 너무 많고 전부 글로 바뀐 느낌): 첫 화면은 남은 시간
+        // 숫자만 두고, 내역·벌점·이월 설명은 버튼 뒤 상세로.
+        // 풀이 하나뿐이면 남은 시간과 같은 숫자를 또 보여주지 않는다.
         val poolColumns = listOf(
             "기본시간" to breakdown.baseSec,
             "보너스" to breakdown.bonusSec,
             "지난번 남은" to breakdown.carriedSec,
         ).filter { it.second > 0 }
             .map { it.first to TimePools.format(it.second) }
-        if (poolColumns.isNotEmpty()) {
+        if (poolColumns.size > 1) {
             gauge.addView(infoColumns(poolColumns))
         }
+        val todayPenaltySec = snap.ledger.penaltySecOn(child.id, todayKey())
+        val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
         gauge.addView(
-            text(
-                "보너스 내역 · " +
-                    bonusBreakdownText(child.id, snap.ledger, walletChild),
-                13f, COLOR_MUTED,
-            ).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+            secondaryButton("시간 내역 보기") {
+                val lines = mutableListOf<String>()
+                if (breakdown.baseSec > 0) {
+                    lines += "기본시간 ${TimePools.format(breakdown.baseSec)}"
+                }
+                if (breakdown.bonusSec > 0) {
+                    lines += "보너스 ${TimePools.format(breakdown.bonusSec)}"
+                }
+                if (breakdown.carriedSec > 0) {
+                    lines += "지난번 남은 시간 " +
+                        TimePools.format(breakdown.carriedSec)
+                }
+                lines += "보너스 내역 · " +
+                    bonusBreakdownText(child.id, snap.ledger, walletChild)
+                if (todayPenaltySec > 0) {
+                    lines += "오늘 벌점 -${TimePools.format(todayPenaltySec)}"
+                }
+                if (carryConfig != null && carryConfig.enabled) {
+                    val todayPoolMin =
+                        (breakdown.baseSec + breakdown.bonusSec) / 60
+                    val sessionsToday = DailySettlement.completedSessions(
+                        snap.ledger, child.id, todayKey(),
+                    )
+                    val planned = Carryover.plannedCarryMinutes(
+                        carryConfig,
+                        CarryoverBuckets(
+                            carriedMinutes = breakdown.carriedSec / 60,
+                            todayRemainingMinutes = todayPoolMin,
+                        ),
+                    )
+                    lines += if (
+                        Carryover.conditionMet(carryConfig, sessionsToday)
+                    ) {
+                        "내일 06:00에 지난번 남은 시간으로 " +
+                            "+${planned}분 이월 예정이에요."
+                    } else {
+                        "오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
+                            "${carryConfig.ratioPercent}%가 지난번 남은 " +
+                            "시간으로 넘어가요."
+                    }
+                }
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
+                    .setTitle("시간 내역")
+                    .setMessage(lines.joinToString("\n"))
+                    .setPositiveButton("닫기", null)
+                    .show()
             }.withBottomMargin(4),
         )
-        val todayPenaltySec = snap.ledger.penaltySecOn(child.id, todayKey())
-        if (todayPenaltySec > 0) {
-            gauge.addView(
-                text(
-                    "오늘 벌점 -${TimePools.format(todayPenaltySec)}",
-                    14f, COLOR_DANGER, bold = true,
-                ).withBottomMargin(4),
-            )
-        }
-        val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
-        if (carryConfig != null && carryConfig.enabled) {
-            val todayPoolMin = (breakdown.baseSec + breakdown.bonusSec) / 60
-            val sessionsToday = DailySettlement.completedSessions(
-                snap.ledger, child.id, todayKey(),
-            )
-            val planned = Carryover.plannedCarryMinutes(
-                carryConfig,
-                CarryoverBuckets(
-                    carriedMinutes = breakdown.carriedSec / 60,
-                    todayRemainingMinutes = todayPoolMin,
-                ),
-            )
-            gauge.addView(
-                text(
-                    if (Carryover.conditionMet(carryConfig, sessionsToday)) {
-                        " 내일 06:00에 지난번 남은 시간으로 +${planned}분 이월 예정이에요."
-                    } else {
-                        " 오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
-                            "${carryConfig.ratioPercent}%가 지난번 남은 시간으로 넘어가요."
-                    },
-                    14f, COLOR_MUTED,
-                ).apply { setLineSpacing(0f, 1.3f) },
-            )
-        }
         layout.addView(gauge)
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
@@ -2135,9 +2145,6 @@ class MainActivity : Activity() {
             layout.addView(openBanner)
         }
         layout.addView(todayStudyCard(child.id, snap.ledger))
-        if (previewChildId != null) {
-            layout.addView(text("미리보기에서는 보기만 할 수 있어요. 아이 기록·잔액에는 반영되지 않아요.", 15f, COLOR_MUTED).withBottomMargin(12))
-        }
         // Deletion protection lives on the child device, so surface it
         // here (parent PIN required to enable), not only in P08.
         // v0.10.39 P0: without the accessibility watchdog nothing
@@ -3047,7 +3054,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         head.addView(
-            text(" 오늘의 공부", 19f, COLOR_INK, bold = true).apply {
+            text("오늘의 공부", 19f, COLOR_INK, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
@@ -3080,8 +3087,11 @@ class MainActivity : Activity() {
             )
             rewardTile.addView(
                 text(
-                    "문제를 다 풀면 받을 수 있는 시간" +
-                        if (minMin != maxMin) " · 100점이면 최대 +${maxMin}분" else "",
+                    if (minMin != maxMin) {
+                        "다 풀면 최대 +${maxMin}분"
+                    } else {
+                        "다 풀면 +${maxMin}분"
+                    },
                     14f, COLOR_MUTED,
                 ),
             )
@@ -3093,7 +3103,7 @@ class MainActivity : Activity() {
         if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
             rewardTile.addView(
                 text(
-                    " 처음에 전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
+                    "전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
                     15f, COLOR_ACCENT_INK, bold = true,
                 ).apply {
                     layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
@@ -3103,15 +3113,6 @@ class MainActivity : Activity() {
             )
         }
         card.addView(rewardTile)
-        // Reward policy summary on the home (v0.10.32): the same
-        // live parent numbers the pre-quiz guide shows in full.
-        card.addView(
-            text(
-                settings.policySummary(earnedToday),
-                14f, COLOR_MUTED,
-            ).withBottomMargin(10),
-        )
-
         val allowance = loadAllowanceSettings(childId)
         if (allowance.enabled) {
             val (minWon, maxWon) = allowance.expectedRangeWon(
@@ -3121,8 +3122,8 @@ class MainActivity : Activity() {
             )
             if (maxWon > 0) {
                 card.addView(text(
-                    " 용돈도 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원 쌓여요" +
-                        " (잔액 ${"%,d".format(history.allowanceBalanceWon(childId))}원)",
+                    "용돈 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원" +
+                        " · 잔액 ${"%,d".format(history.allowanceBalanceWon(childId))}원",
                     15f, COLOR_MUTED,
                 ).withBottomMargin(10))
             }
@@ -3131,7 +3132,7 @@ class MainActivity : Activity() {
         if (today.isEmpty()) {
             card.addView(
                 text(
-                    "아래 버튼을 눌러 첫 문제를 풀어봐요!",
+                    "아래 버튼을 눌러 시작해요!",
                     15f, COLOR_MUTED,
                 ),
             )
@@ -3139,56 +3140,16 @@ class MainActivity : Activity() {
             val recent = today.last()
             val wrongCount = history.todayWrongCount(childId, todayKey())
             card.addView(
-                infoColumns(
-                    listOf(
-                        "오늘 횟수" to "${today.size}회",
-                        "최근 점수" to "${recent.score}점",
-                        "틀린 문제" to
-                            if (wrongCount == 0) "없음" else "${wrongCount}개",
-                    ),
-                ),
+                text(
+                    "오늘 ${today.size}회 · 최근 ${recent.score}점" +
+                        if (wrongCount > 0) {
+                            " · 틀린 문제 ${wrongCount}개"
+                        } else {
+                            ""
+                        },
+                    15f, COLOR_MUTED,
+                ).withBottomMargin(8),
             )
-            val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
-            // History as one-line cards (v0.10.32): time + score on
-            // the left, earned minutes emphasised on the right.
-            for (record in today) {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(8), 0, dp(8))
-                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                        bottomMargin = dp(6)
-                    }
-                }
-                val left = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                }
-                left.addView(
-                    text(
-                        "${timeFormat.format(Date(record.createdAtMs))} · ${record.score}점",
-                        16f, COLOR_INK, bold = true,
-                    ),
-                )
-                left.addView(
-                    text(
-                        "${record.firstCorrect}/${record.totalQuestions}개 처음에 정답" +
-                            if (record.perfectBonusMinutes > 0) {
-                                " · 스페셜 +${record.perfectBonusMinutes}분 포함"
-                            } else {                                ""
-                            },
-                        13f, COLOR_MUTED,
-                    ),
-                )
-                row.addView(left)
-                row.addView(
-                    text(
-                        "+${record.creditedMinutes}분",
-                        22f, COLOR_MINT, bold = true,
-                    ),
-                )
-                card.addView(row)
-            }
             if (wrongCount > 0 && previewChildId == null) {
                 card.addView(compactButton("틀린 문제 다시 보기 (${wrongCount}개)", heightDp = 48) {
                     showTodayWrong(childId)
@@ -4301,8 +4262,15 @@ class MainActivity : Activity() {
         val layout = screenLayout()
         layout.addView(subHeader("${child.name} 기록"))
         val day = selectedDay ?: todayKey()
+        val activeFilter = if (filter == RecordFilter.BONUS_PENALTY ||
+            filter == RecordFilter.USAGE
+        ) {
+            filter
+        } else {
+            RecordFilter.QUIZ
+        }
         layout.addView(historyDateBar(day, showAll) { picked, all ->
-            showChildHistory(childId, picked, all, filter)
+            showChildHistory(childId, picked, all, activeFilter)
         })
         // 기록 필터 밑줄 탭 (2026-12-25): 전체 탭은 빼고 간소하게
         // 풀이·보너스·감점·앱·사용만. 기본은 풀이.
@@ -4314,29 +4282,30 @@ class MainActivity : Activity() {
         layout.addView(
             underlineTabs(
                 listOf("풀이", "보너스·감점", "앱·사용"),
-                filterTabs.indexOf(filter).coerceAtLeast(0),
+                filterTabs.indexOf(activeFilter),
             ) { index ->
                 showChildHistory(childId, day, showAll, filterTabs[index])
             },
         )
-        val entries = loadRewardLedger().entries
+        val allEntries = loadRewardLedger().entries
             .filter {
                 it.childId == childId && (showAll || it.dayKey == day) &&
-                    RecordFilters.matches(it, filter)
+                    RecordFilters.matches(it, activeFilter)
             }
             .sortedByDescending { it.createdAtMs }
-            .take(30)
-        // Summary tiles (v0.10.23 redesign): totals over the rows below.
-        val earnedMin = entries
+        val entries = allEntries.take(30)
+        // Summary totals cover the whole selection (전체기간 포함),
+        // not only the 30 rows shown below.
+        val earnedMin = allEntries
             .filter { it.kind == RewardEntryKind.CREDIT && !it.practice }
             .sumOf { it.creditedMinutes }
-        val usedMin = entries
+        val usedMin = allEntries
             .filter {
                 it.kind == RewardEntryKind.SPEND ||
                     it.kind == RewardEntryKind.PENALTY
             }
             .sumOf { it.creditedMinutes }
-        val quizCount = entries.count { it.totalQuestions > 0 }
+        val quizCount = allEntries.count { it.totalQuestions > 0 }
         // 요약 줄: 박스 없이 글자 3열 + 얇은 세로 구분선.
         layout.addView(
             infoColumns(
@@ -4352,7 +4321,7 @@ class MainActivity : Activity() {
         // (2026-12-24 사용자: 보상 탭 변경 이력 삭제). 별도 섹션으로
         // 아래에 묻지 않고, 같은 날짜 기준(전체/날짜별)으로 최근
         // 기록 타임라인에 시간순으로 섞어 보여준다.
-        val policyEntries = if (RecordFilters.policyRowVisible(filter)) {
+        val policyEntries = if (RecordFilters.policyRowVisible(activeFilter)) {
             family.historyFor(childId)
                 .filter { showAll || RewardDayKey.of(it.updatedAtMs) == day }
         } else {
