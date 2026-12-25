@@ -339,7 +339,7 @@ object LocationSync {
                         put("uploadedAt", FieldValue.serverTimestamp())
                     }
                     pointRef.document(
-                        "${deviceId}_${childId}_$recordedAtMs_" +
+                        "${deviceId}_${childId}_${recordedAtMs}_" +
                             UUID.randomUUID().toString().take(8),
                     ).set(pointData)
                 }
