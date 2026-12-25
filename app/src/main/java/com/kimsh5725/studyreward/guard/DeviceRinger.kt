@@ -64,7 +64,9 @@ object DeviceRinger {
         onFinished: (String) -> Unit,
     ): Boolean {
         if (activeRequestMs == requestMs && isRinging) return false
-        onFinished = null
+        // Drop the previous ring's callback without firing it;
+        // `this.` matters — the parameter shadows the property.
+        this.onFinished = null
         stopInternal(context)
         val appContext = context.applicationContext
         activeRequestMs = requestMs

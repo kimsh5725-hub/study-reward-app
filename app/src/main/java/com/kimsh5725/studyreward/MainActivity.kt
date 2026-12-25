@@ -164,7 +164,10 @@ class MainActivity : Activity() {
     }
 
     private fun goTab(next: () -> Unit) {
-        if (navDebounced()) return
+        // No debounce here: goTab is only called from bottomNav(),
+        // whose click listener already passed navDebounced() for
+        // this same tap. Checking again saw a 0ms gap and swallowed
+        // every 이력·보상·설정 tap (v0.10.42 regression).
         captureRewardDraft()
         backStack.clear()
         backStack.add { showParentHome() }
