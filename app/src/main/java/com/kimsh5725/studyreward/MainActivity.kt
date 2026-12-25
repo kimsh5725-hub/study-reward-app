@@ -4291,7 +4291,7 @@ class MainActivity : Activity() {
         childId: String,
         selectedDay: String? = null,
         showAll: Boolean = false,
-        filter: RecordFilter = RecordFilter.ALL,
+        filter: RecordFilter = RecordFilter.QUIZ,
     ) {
         navTab = "history"
         screen = Screen.PARENT_SUB
@@ -4304,16 +4304,19 @@ class MainActivity : Activity() {
         layout.addView(historyDateBar(day, showAll) { picked, all ->
             showChildHistory(childId, picked, all, filter)
         })
-        // 기록 필터 밑줄 탭 (2026-12-25): 박스 없이 선택만 진하게+밑줄.
-        // 날짜 줄의 전체기간과 겹치지 않게 필터 전체는 그대로 둔다.
+        // 기록 필터 밑줄 탭 (2026-12-25): 전체 탭은 빼고 간소하게
+        // 풀이·보너스·감점·앱·사용만. 기본은 풀이.
+        val filterTabs = listOf(
+            RecordFilter.QUIZ,
+            RecordFilter.BONUS_PENALTY,
+            RecordFilter.USAGE,
+        )
         layout.addView(
             underlineTabs(
-                listOf("전체", "풀이", "보너스·감점", "앱·사용"),
-                RecordFilter.entries.indexOf(filter),
+                listOf("풀이", "보너스·감점", "앱·사용"),
+                filterTabs.indexOf(filter).coerceAtLeast(0),
             ) { index ->
-                showChildHistory(
-                    childId, day, showAll, RecordFilter.entries[index],
-                )
+                showChildHistory(childId, day, showAll, filterTabs[index])
             },
         )
         val entries = loadRewardLedger().entries

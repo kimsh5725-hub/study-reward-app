@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.60",
+            date = "2026-12-25",
+            items = listOf(
+                "[기록] 기록 필터에서 전체 탭을 뺐어요. 풀이·보너스·감점·앱·사용 세 가지만 있고, 기록을 열면 풀이부터 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.59",
             date = "2026-12-25",
             items = listOf(
