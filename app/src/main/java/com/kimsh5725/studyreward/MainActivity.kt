@@ -246,6 +246,7 @@ class MainActivity : Activity() {
     private var policyDraftCarryEnabled: Boolean? = null
     private var policyDraftRatio: String? = null
     private var policyDraftMinScore: String? = null
+    private var policyDraftCapture: (() -> Unit)? = null
     /**
      * Unsaved 보상 방식·값 draft (#183): raw input values keyed by
      * prefs key, captured whenever the screen is left (back, tab,
@@ -948,9 +949,18 @@ class MainActivity : Activity() {
     private fun previewBanner(layout: LinearLayout) {
         val id = previewChildId ?: return
         val child = familyAdmin().child(id) ?: return
-        val bar = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
-        bar.addView(text("미리보기 중 (${child.name}) · 보기 전용 · 기록·잔액 반영 없음", 15f, COLOR_ACCENT_INK, bold = true))
-        bar.addView(secondaryButton("← 부모 화면으로 돌아가기") { previewChildId = null; showParentHome() })
+        val bar = slimBanner(COLOR_ACCENT_BG)
+        bar.addView(
+            text(
+                "미리보기 중 (${child.name}) · 보기 전용 · 기록·잔액 반영 없음",
+                14f, COLOR_ACCENT_INK, bold = true,
+            ).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
+        )
+        bar.addView(
+            textButton("부모 화면으로 ›") {
+                previewChildId = null; showParentHome()
+            },
+        )
         layout.addView(bar)
     }
     /** First-run only: fix this device as a parent or a child device. */
@@ -1958,11 +1968,10 @@ class MainActivity : Activity() {
         }
         val layout = screenLayout()
         previewBanner(layout)
-        // Hero: greeting + mascot on a tinted card; the version line
-        // moved out (it lives in 설정) so the first screen is the child.
-        val greeting = card(fill = COLOR_SELECTED_BG).apply {
-            setPadding(dp(18), dp(16), dp(18), dp(16))
-        }
+        // 자녀 홈 4원칙 (2026-12-25): 좌측 정렬 통일, 0초/0분 생략·
+        // 1줄 높이 고정, 중복 제거+칩 1줄, 슬림 배너. Read-only info
+        // carries no box; only tappable things get a border/fill.
+        val greeting = plainSection()
         val greetingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1972,40 +1981,68 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         greetingText.addView(
-            text("안녕, ${child.name}! ", 26f, COLOR_INK, bold = true),
+            text("안녕, ${child.name}! ", 26f, COLOR_INK, bold = true)
+                .apply { maxLines = 1 },
         )
         greetingText.addView(
-            text(
-                "오늘도 문제 풀고 시간 벌어볼까?\n${device.name} · " +
-                    if (device.deviceType == "tablet") "태블릿 · 공용" else "폰 · 개인",
-                15f, COLOR_MUTED,
-            ).apply { setLineSpacing(0f, 1.3f) },
+            text("오늘도 문제 풀고 시간 벌어볼까?", 15f, COLOR_MUTED)
+                .apply { maxLines = 1 },
         )
-        greetingText.addView(
+        greetingRow.addView(greetingText)
+        greetingRow.addView(
+            mascot(R.drawable.mascot_default, COLOR_CARD, sizeDp = 72).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
+            },
+        )
+        greeting.addView(greetingRow)
+        // 칩 1줄: 기기 · 오늘 사용(0이면 생략) · 버전(눌러서 확인).
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, dp(32))
+        }
+        chipRow.addView(
+            chip(
+                "${device.name} · " +
+                    if (device.deviceType == "tablet") "태블릿 · 공용"
+                    else "폰 · 개인",
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(-2, -2)
+                    .apply { rightMargin = dp(6) }
+                maxLines = 1
+            },
+        )
+        val usedTodaySec = walletChild?.usedTodaySec ?: 0
+        if (usedTodaySec > 0) {
+            chipRow.addView(
+                chip("오늘 사용 ${TimePools.format(usedTodaySec)}").apply {
+                    layoutParams = LinearLayout.LayoutParams(-2, -2)
+                        .apply { rightMargin = dp(6) }
+                    maxLines = 1
+                },
+            )
+        }
+        chipRow.addView(
             text(
-                "다풀고 v${AppUpdater.currentVersionName(this)}",
+                "v${AppUpdater.currentVersionName(this)}",
                 12f, COLOR_MUTED,
             ).apply {
+                maxLines = 1
                 isClickable = true
                 isFocusable = true
                 contentDescription = "버전 확인"
+                setPadding(dp(4), dp(6), dp(4), dp(6))
                 setOnClickListener {
                     checkForUpdate(manual = true, openNotesOnNoUpdate = true)
                 }
             },
         )
-        greetingRow.addView(greetingText)
-        greetingRow.addView(
-            mascot(R.drawable.mascot_default, COLOR_CARD, sizeDp = 92).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
-            },
-        )
-        greeting.addView(greetingRow)
+        greeting.addView(chipRow)
         layout.addView(greeting)
 
         // Remaining time is the hero number; the pool breakdown is
         // three stat tiles instead of a stack of info rows.
-        val gauge = card().apply { setPadding(dp(18), dp(16), dp(18), dp(16)) }
+        val gauge = plainSection()
         val breakdown = snap.wallet.childTimeBreakdown(child.id, rewardBalanceMin)
         val gaugeHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2016,17 +2053,11 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
-        gaugeHead.addView(
-            statusPill(
-                "오늘 사용 ${TimePools.format(walletChild?.usedTodaySec ?: 0)}",
-                COLOR_MINT_BG, COLOR_MINT,
-            ),
-        )
         gauge.addView(gaugeHead)
         val heroRemaining = text(
             TimePools.format(totalSec), 46f, COLOR_PRIMARY_DARK,
-            bold = true, center = true,
-        ).withBottomMargin(8)
+            bold = true,
+        ).apply { maxLines = 1 }.withBottomMargin(8)
         gauge.addView(heroRemaining)
         childHomeRemainingView = heroRemaining
         val totalPoolSec = breakdown.baseSec + breakdown.bonusSec + breakdown.carriedSec
@@ -2036,27 +2067,32 @@ class MainActivity : Activity() {
                     .withBottomMargin(12),
             )
         }
-        gauge.addView(
-            statRow(
-                listOf(                    Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
-                    Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_MINT_BG),
-                    Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_PINK_BG),
-                ),
-            ),
-        )
+        // 0초/0분 생략: only pools that actually hold time, one row.
+        val poolColumns = listOf(
+            "기본시간" to breakdown.baseSec,
+            "보너스" to breakdown.bonusSec,
+            "지난번 남은" to breakdown.carriedSec,
+        ).filter { it.second > 0 }
+            .map { it.first to TimePools.format(it.second) }
+        if (poolColumns.isNotEmpty()) {
+            gauge.addView(infoColumns(poolColumns))
+        }
         gauge.addView(
             text(
                 "보너스 내역 · " +
                     bonusBreakdownText(child.id, snap.ledger, walletChild),
-                13f, COLOR_MUTED, center = true,
-            ).withBottomMargin(4),
+                13f, COLOR_MUTED,
+            ).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }.withBottomMargin(4),
         )
         val todayPenaltySec = snap.ledger.penaltySecOn(child.id, todayKey())
         if (todayPenaltySec > 0) {
             gauge.addView(
                 text(
                     "오늘 벌점 -${TimePools.format(todayPenaltySec)}",
-                    14f, COLOR_DANGER, bold = true, center = true,
+                    14f, COLOR_DANGER, bold = true,
                 ).withBottomMargin(4),
             )
         }
@@ -2088,10 +2124,15 @@ class MainActivity : Activity() {
         layout.addView(gauge)
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
-            val openCard = card()
-            openCard.addView(text("이 기기 임시 열림 ${TimePools.format(deviceOpenSec)} 남음", 18f, COLOR_INK, bold = true, center = true))
-            openCard.addView(text("이 기기만 잠깐 열려 있는 시간이라 내 시간은 줄지 않아요.", 14f, COLOR_MUTED, center = true))
-            layout.addView(openCard)
+            val openBanner = slimBanner(COLOR_MINT_BG)
+            openBanner.addView(
+                text(
+                    "이 기기 임시 열림 ${TimePools.format(deviceOpenSec)} 남음" +
+                        " · 내 시간은 줄지 않아요",
+                    14f, COLOR_INK, bold = true,
+                ).apply { maxLines = 1 },
+            )
+            layout.addView(openBanner)
         }
         layout.addView(todayStudyCard(child.id, snap.ledger))
         if (previewChildId != null) {
@@ -2105,19 +2146,20 @@ class MainActivity : Activity() {
         if (previewChildId == null &&
             FamilyAuth.pairedDeviceId(this) != null && !guardAccessibilityOn()
         ) {
-            val guardNotice = card()
+            val guardNotice = slimBanner(COLOR_PINK_BG)
+            guardNotice.orientation = LinearLayout.VERTICAL
+            guardNotice.gravity = Gravity.START
             guardNotice.addView(
                 text(
                     "⚠️ 시간 차감·잠금 권한이 꺼져 있어요",
-                    16f, COLOR_DANGER, bold = true,
-                ),
+                    15f, COLOR_DANGER, bold = true,
+                ).apply { maxLines = 1 },
             )
             guardNotice.addView(
                 text(
-                    "이 권한이 꺼져 있으면 다른 앱을 써도 시간이 줄지 않고 " +
-                        "잠금도 걸리지 않아요. 부모님 확인 후 켜 주세요.",
-                    14f, COLOR_MUTED,
-                ).withBottomMargin(8),
+                    "꺼져 있으면 다른 앱을 써도 시간이 줄지 않고 잠금도 안 걸려요.",
+                    13f, COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(6),
             )
             guardNotice.addView(
                 compactButton("부모님 확인 후 켜기") {
@@ -2133,15 +2175,18 @@ class MainActivity : Activity() {
         if (previewChildId == null &&
         FamilyAuth.pairedDeviceId(this) != null && !deletionProtectionOn()
         ) {
-            val adminNotice = card()
+            val adminNotice = slimBanner(COLOR_SELECTED_BG)
+            adminNotice.orientation = LinearLayout.VERTICAL
+            adminNotice.gravity = Gravity.START
             adminNotice.addView(
-                text("앱 삭제 방지가 꺼져 있어요", 16f, COLOR_INK, bold = true),
+                text("앱 삭제 방지가 꺼져 있어요", 15f, COLOR_INK, bold = true)
+                    .apply { maxLines = 1 },
             )
             adminNotice.addView(
                 text(
                     "부모님이 켜 주시면 이 기기에서 다풀고를 지울 수 없어요.",
-                    14f, COLOR_MUTED,
-                ).withBottomMargin(8),
+                    13f, COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(6),
             )
             adminNotice.addView(
                 compactButton("부모님 확인 후 켜기") {
@@ -2335,7 +2380,11 @@ class MainActivity : Activity() {
     }
 
 
-    /** 이력 날짜 이동 바: ◀ 전날 · 날짜(누르면 달력) · 다음날 ▶ · 오늘로 · 전체/날짜별. */
+    /**
+     * 기록 날짜 줄 (2026-12-25 개편): 배경 없이 가운데
+     * ‹ 2026-12-25 ›, 우측 작은 전체기간 텍스트 버튼.
+     * 오늘로는 오늘이 아닐 때만 보인다. 날짜를 누르면 달력.
+     */
     private fun historyDateBar(
         day: String,
         showAll: Boolean,
@@ -2355,25 +2404,38 @@ class MainActivity : Activity() {
                 SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time),
             )
         }
+        fun arrow(label: String, enabled: Boolean, action: () -> Unit) =
+            text(label, 22f, COLOR_INK, bold = true, center = true).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                gravity = Gravity.CENTER
+                isClickable = enabled
+                isFocusable = enabled
+                alpha = if (enabled) 1f else 0.3f
+                contentDescription =
+                    if (label == "‹") "전날 기록 보기" else "다음날 기록 보기"
+                if (enabled) setOnClickListener { action() }
+            }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        fun btn(label: String, weight: Float, action: () -> Unit) =
-            compactButton(label, heightDp = 44) { action() }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), weight)
-                    .apply { rightMargin = dp(6) }
-            }
-        bar.addView(btn("◀ 전날", 1f) { onPick(shift(-1), false) })
-        // 가운데 날짜를 누르면 달력이 뜬다 (달력 버튼 제거, 2026-12-24).
+        // Left spacer balances the 전체기간 button so the date
+        // group sits in the middle.
+        bar.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(72), 1)
+        })
+        bar.addView(arrow("‹", !showAll) { onPick(shift(-1), false) })
         bar.addView(
             text(
-                if (showAll) "전체 날짜 " else "$day ", 16f, COLOR_INK,
+                if (showAll) "전체기간" else day, 17f, COLOR_INK,
                 bold = true, center = true,
             ).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1.4f)
-                    .apply { rightMargin = dp(6) }
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                 gravity = Gravity.CENTER
+                maxLines = 1
                 isClickable = true
                 isFocusable = true
                 contentDescription = "날짜를 눌러 달력에서 고르기"
@@ -2407,34 +2469,38 @@ class MainActivity : Activity() {
                         cal.get(java.util.Calendar.MONTH),
                         cal.get(java.util.Calendar.DAY_OF_MONTH),
                     ).apply {
-                        // 달력에서도 오늘 이후 날짜는 고를 수 없다.
                         datePicker.maxDate = maxCal.timeInMillis
                     }.show()
                 }
             },
         )
         bar.addView(
-            btn("다음날 ▶", 1f) { onPick(shift(1), false) }.apply {
-                // 오늘이면 다음날(미래)로 못 가게 비활성화.
-                isEnabled = !showAll && day < today
-                alpha = if (isEnabled) 1f else 0.35f
-            },
-        )
-        // 날짜를 바꿨으면 오늘로 한 번에 돌아온다.
-        bar.addView(
-            btn("오늘로", 0.9f) { onPick(today, false) }.apply {
-                isEnabled = showAll || day != today
-                alpha = if (isEnabled) 1f else 0.35f
-            },
+            arrow("›", !showAll && day < today) { onPick(shift(1), false) },
         )
         bar.addView(
-            compactButton(if (showAll) "날짜별" else "전체", heightDp = 44) {
+            textButton(if (showAll) "날짜별" else "전체기간") {
                 onPick(day, !showAll)
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 0.9f)
+                layoutParams = LinearLayout.LayoutParams(dp(72), dp(44))
+                gravity = Gravity.CENTER
+                textSize = 14f
             },
         )
-        return bar.withBottomMargin(12)
+        wrap.addView(bar)
+        if (!showAll && day != today) {
+            val todayRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+            }
+            todayRow.addView(
+                textButton("오늘로") { onPick(today, false) }.apply {
+                    textSize = 14f
+                    setPadding(dp(8), dp(2), dp(4), dp(6))
+                },
+            )
+            wrap.addView(todayRow)
+        }
+        return wrap.withBottomMargin(4)
     }
 
     // ---------- 도전 문제 (하루 1회, 2026-12-24) ----------
@@ -2973,7 +3039,7 @@ class MainActivity : Activity() {
      * 남는다. 부모 미리보기에서는 버튼 없이 보기만 한다.
      */
     private fun todayStudyCard(childId: String, ledger: RewardLedger): LinearLayout {
-        val card = card().apply { setPadding(dp(18), dp(16), dp(18), dp(16)) }
+        val card = plainSection()
         val history = loadStudyHistory()
         val today = history.today(childId, todayKey())
         val head = LinearLayout(this).apply {
@@ -3000,9 +3066,7 @@ class MainActivity : Activity() {
         val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
         val rewardTile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = rounded(COLOR_MINT_BG, null, 16)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            gravity = Gravity.START
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(10)
             }
@@ -3011,26 +3075,26 @@ class MainActivity : Activity() {
             rewardTile.addView(
                 text(
                     if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분",
-                    28f, COLOR_MINT, bold = true, center = true,
+                    28f, COLOR_MINT, bold = true,
                 ),
             )
             rewardTile.addView(
                 text(
                     "문제를 다 풀면 받을 수 있는 시간" +
                         if (minMin != maxMin) " · 100점이면 최대 +${maxMin}분" else "",
-                    14f, COLOR_MUTED, center = true,
+                    14f, COLOR_MUTED,
                 ),
             )
         } else {
             rewardTile.addView(
-                text("보상 규칙이 아직 설정되지 않았어요", 15f, COLOR_MUTED, center = true),
+                text("보상 규칙이 아직 설정되지 않았어요", 15f, COLOR_MUTED),
             )
         }
         if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
             rewardTile.addView(
                 text(
                     " 처음에 전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
-                    15f, COLOR_ACCENT_INK, bold = true, center = true,
+                    15f, COLOR_ACCENT_INK, bold = true,
                 ).apply {
                     layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
                         topMargin = dp(6)
@@ -3043,8 +3107,8 @@ class MainActivity : Activity() {
         // live parent numbers the pre-quiz guide shows in full.
         card.addView(
             text(
-                " " + settings.policySummary(earnedToday),
-                14f, COLOR_MUTED, center = true,
+                settings.policySummary(earnedToday),
+                14f, COLOR_MUTED,
             ).withBottomMargin(10),
         )
 
@@ -3068,22 +3132,19 @@ class MainActivity : Activity() {
             card.addView(
                 text(
                     "아래 버튼을 눌러 첫 문제를 풀어봐요!",
-                    15f, COLOR_MUTED, center = true,
+                    15f, COLOR_MUTED,
                 ),
             )
         } else {
             val recent = today.last()
             val wrongCount = history.todayWrongCount(childId, todayKey())
             card.addView(
-                statRow(
+                infoColumns(
                     listOf(
-                        Triple("오늘 횟수", "${today.size}회", COLOR_SELECTED_BG),
-                        Triple("최근 점수", "${recent.score}점", COLOR_MINT_BG),
-                        Triple(
-                            "틀린 문제",
-                            if (wrongCount == 0) "없음 " else "${wrongCount}개",
-                            COLOR_PINK_BG,
-                        ),
+                        "오늘 횟수" to "${today.size}회",
+                        "최근 점수" to "${recent.score}점",
+                        "틀린 문제" to
+                            if (wrongCount == 0) "없음" else "${wrongCount}개",
                     ),
                 ),
             )
@@ -3094,8 +3155,7 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = rounded(COLOR_SELECTED_BG, null, 14)
-                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    setPadding(0, dp(8), 0, dp(8))
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                         bottomMargin = dp(6)
                     }
@@ -3390,7 +3450,7 @@ class MainActivity : Activity() {
         val dateText = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(Date())
         // Hero header (v0.10.23 redesign): greeting on a tinted card
         // so the parent home reads as a dashboard, not a text list.
-        val header = card(fill = COLOR_SELECTED_BG)
+        val header = plainSection()
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3419,6 +3479,7 @@ class MainActivity : Activity() {
         // (parent-home review 2026-12-24).
         header.addView(headerRow)
         layout.addView(header)
+        layout.addView(dividerView())
         // In-app time requests from children: reply / bonus right here.
         for (request in pendingTimeRequests) {
             layout.addView(timeRequestCard(request))
@@ -3429,7 +3490,7 @@ class MainActivity : Activity() {
             prefs().getString(KEY_LAST_SELECTED_CHILD, null),
         )
         if (selectedId == null) {
-            val empty = card()
+            val empty = plainSection()
             empty.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 96))
             empty.addView(
                 text("아직 등록된 자녀가 없어요", 18f, COLOR_INK, bold = true, center = true)
@@ -3546,7 +3607,7 @@ class MainActivity : Activity() {
         val balanceMin = ledger.balanceMinutes(managed.id)
         val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
         val walletChild = snap.wallet.child(managed.id)
-        val info = card()
+        val info = plainSection()
         val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
         // v0.10.38: registration alone is not pairing. Only code
         // approval (or a heartbeat from the device) counts as paired,
@@ -3625,13 +3686,13 @@ class MainActivity : Activity() {
             )
         }
         info.addView(
-            text("⏰ 오늘 남은 시간", 15f, COLOR_INK, bold = true, center = true)
+            text("⏰ 오늘 남은 시간", 15f, COLOR_INK, bold = true)
                 .withBottomMargin(2),
         )
         info.addView(
             text(
                 TimePools.format(breakdown.totalSec),
-                44f, COLOR_PRIMARY_DARK, bold = true, center = true,
+                44f, COLOR_PRIMARY_DARK, bold = true,
             ).withBottomMargin(2),
         )
         // #195: child usage uploads per minute and this screen
@@ -3639,7 +3700,7 @@ class MainActivity : Activity() {
         info.addView(
             text(
                 "자녀 기기 사용량이 1분 단위로 반영돼요",
-                12f, COLOR_MUTED, center = true,
+                12f, COLOR_MUTED,
             ).withBottomMargin(6),
         )
         val parentPoolSec =
@@ -3653,11 +3714,11 @@ class MainActivity : Activity() {
             )
         }
         info.addView(
-            statRow(
+            infoColumns(
                 listOf(
-                    Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
-                    Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_PINK_BG),
-                    Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_MINT_BG),
+                    "기본시간" to TimePools.format(breakdown.baseSec),
+                    "보너스" to TimePools.format(breakdown.bonusSec),
+                    "지난번 남은" to TimePools.format(breakdown.carriedSec),
                 ),
             ),
         )
@@ -3665,8 +3726,11 @@ class MainActivity : Activity() {
             text(
                 "보너스 내역 · " +
                     bonusBreakdownText(managed.id, ledger, walletChild),
-                13f, COLOR_MUTED, center = true,
-            ).withBottomMargin(4),
+                13f, COLOR_MUTED,
+            ).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }.withBottomMargin(4),
         )
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
@@ -3682,7 +3746,7 @@ class MainActivity : Activity() {
             info.addView(
                 text(
                     "오늘 벌점 -${TimePools.format(todayPenaltySec)}",
-                    14f, COLOR_DANGER, bold = true, center = true,
+                    14f, COLOR_DANGER, bold = true,
                 ).withBottomMargin(4),
             )
         }
@@ -3716,10 +3780,11 @@ class MainActivity : Activity() {
         )
         info.addView(infoButtons)
         cardBox.addView(info)
+        cardBox.addView(dividerView())
 
         // Box 2: today's quiz history for this child only.
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
-        val historyBox = card()
+        val historyBox = plainSection()
         historyBox.addView(
             text(" 오늘 문제풀이", 18f, COLOR_INK, bold = true).withBottomMargin(8),
         )
@@ -3729,58 +3794,47 @@ class MainActivity : Activity() {
             )
         } else {
             historyBox.addView(
-                statRow(
+                infoColumns(
                     listOf(
-                        Triple("풀이 횟수", "${stats.sessions}회", COLOR_SELECTED_BG),
-                        Triple("푼 문제", "${stats.questions}문제", COLOR_PINK_BG),
-                        Triple("정답", "${stats.correct}개", COLOR_MINT_BG),
-                        Triple("받은 시간", "+${stats.creditedMinutes}분", COLOR_ACCENT_BG),
+                        "풀이 횟수" to "${stats.sessions}회",
+                        "푼 문제" to "${stats.questions}문제",
+                        "정답" to "${stats.correct}개",
+                        "받은 시간" to "+${stats.creditedMinutes}분",
                     ),
                 ),
             )
         }
         historyBox.addView(
-            statRow(
+            infoColumns(
                 listOf(
-                    Triple(
-                        "오늘 사용",
+                    "오늘 사용" to
                         TimePools.format(walletChild?.usedTodaySec ?: 0),
-                        COLOR_SELECTED_BG,
-                    ),
-                    Triple(
-                        "오늘 기본 시간",
+                    "오늘 기본 시간" to
                         "${managed.baseMinutesOn(weekdayIndex())}분",
-                        COLOR_MINT_BG,
-                    ),
                 ),
             ),
         )
-        historyBox.addView(secondaryButton("이력 보기 ›") {
+        historyBox.addView(moveRow("이력 보기") {
             goDeeper({ showParentHome() }) { showChildHistory(managed.id) }
         })
         cardBox.addView(historyBox)
+        cardBox.addView(dividerView())
 
         // Box 3: reward/carryover settings status for this child.
-        val settingsBox = card()
+        val settingsBox = plainSection()
         settingsBox.addView(
             text(" 보상 설정 현황", 18f, COLOR_INK, bold = true).withBottomMargin(8),
         )
         settingsBox.addView(
-            statRow(
+            infoColumns(
                 listOf(
-                    Triple("난이도", "${managed.level}단계", COLOR_SELECTED_BG),
-                    Triple(
-                        "보상 방식 ›",
+                    "난이도" to "${managed.level}단계",
+                    "보상 방식 ›" to
                         ParentHomeModel.rewardSummary(loadRewardSettings(managed.id))
                             .removePrefix("보상 방식 "),
-                        COLOR_PINK_BG,
-                    ),
-                    Triple(
-                        "이월",
+                    "이월" to
                         ParentHomeModel.carryoverSummary(managed.carryoverConfig)
                             .removePrefix("이월 "),
-                        COLOR_MINT_BG,
-                    ),
                 ),
                 // 홈 보상 방식 타일 -> 보상 방식·값 설정 바로 이동
                 // (2026-12-25 사용자).
@@ -3795,7 +3849,7 @@ class MainActivity : Activity() {
             text("매일 06:00에 정산해요", 13f, COLOR_MUTED).withBottomMargin(8),
         )
         settingsBox.addView(
-            secondaryButton("설정 변경 ›") {
+            moveRow("설정 변경") {
                 goDeeper({ showParentHome() }) { showParentSettingsHub(managed.id) }
             },
         )
@@ -4250,27 +4304,18 @@ class MainActivity : Activity() {
         layout.addView(historyDateBar(day, showAll) { picked, all ->
             showChildHistory(childId, picked, all, filter)
         })
-        // #206: 기록 탭 상단 필터 전체/풀이/보너스·감점/앱·시간 사용.
-        val filterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        for (option in RecordFilter.entries) {
-            val selected = option == filter
-            filterRow.addView(
-                compactButton(
-                    if (selected) "● ${option.label}" else option.label,
-                    heightDp = 40,
-                ) {
-                    showChildHistory(childId, day, showAll, option)
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                        .apply { rightMargin = dp(6) }
-                    alpha = if (selected) 1f else 0.65f
-                },
-            )
-        }
-        layout.addView(filterRow.withBottomMargin(8))
+        // 기록 필터 밑줄 탭 (2026-12-25): 박스 없이 선택만 진하게+밑줄.
+        // 날짜 줄의 전체기간과 겹치지 않게 필터 전체는 그대로 둔다.
+        layout.addView(
+            underlineTabs(
+                listOf("전체", "풀이", "보너스·감점", "앱·사용"),
+                RecordFilter.entries.indexOf(filter),
+            ) { index ->
+                showChildHistory(
+                    childId, day, showAll, RecordFilter.entries[index],
+                )
+            },
+        )
         val entries = loadRewardLedger().entries
             .filter {
                 it.childId == childId && (showAll || it.dayKey == day) &&
@@ -4289,15 +4334,17 @@ class MainActivity : Activity() {
             }
             .sumOf { it.creditedMinutes }
         val quizCount = entries.count { it.totalQuestions > 0 }
+        // 요약 줄: 박스 없이 글자 3열 + 얇은 세로 구분선.
         layout.addView(
-            statRow(
+            infoColumns(
                 listOf(
-                    Triple("받은 시간", "+${earnedMin}분", COLOR_MINT_BG),
-                    Triple("사용·벌점", "-${usedMin}분", COLOR_PINK_BG),
-                    Triple("문제풀이", "${quizCount}회", COLOR_SELECTED_BG),
+                    "받은 시간" to "+${earnedMin}분",
+                    "사용·벌점" to "-${usedMin}분",
+                    "문제풀이" to "${quizCount}회",
                 ),
             ),
         )
+        layout.addView(dividerView())
         // 정책 변경·보너스 지급 기록도 이력 탭에서 다 본다
         // (2026-12-24 사용자: 보상 탭 변경 이력 삭제). 별도 섹션으로
         // 아래에 묻지 않고, 같은 날짜 기준(전체/날짜별)으로 최근
@@ -4310,11 +4357,10 @@ class MainActivity : Activity() {
         }
         layout.addView(sectionLabel("최근 기록"))
         if (entries.isEmpty() && policyEntries.isEmpty()) {
-            val empty = card()
-            empty.addView(
-                text("아직 기록이 없어요.", 15f, COLOR_MUTED, center = true),
+            layout.addView(
+                text("아직 기록이 없어요.", 15f, COLOR_MUTED)
+                    .withBottomMargin(8),
             )
-            layout.addView(empty)
         } else {
             val rows = mutableListOf<Pair<Long, View>>()
             for (entry in entries) {
@@ -4360,7 +4406,7 @@ class MainActivity : Activity() {
                 } else {
                     whenText
                 }
-                val row = card()
+                val row = plainSection()
                 val rowTop = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -4420,7 +4466,7 @@ class MainActivity : Activity() {
             for (entry in policyEntries) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.updatedAtMs))
-                val row = card()
+                val row = plainSection()
                 row.addView(statusPill("지급·정책", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK).withBottomMargin(6))
                 row.addView(
                     text(entry.summary, 15f, COLOR_INK, bold = true)
@@ -4433,6 +4479,7 @@ class MainActivity : Activity() {
             }
             for ((_, row) in rows.sortedByDescending { it.first }) {
                 layout.addView(row)
+                layout.addView(dividerView())
             }
         }
         layout.addView(
@@ -4519,48 +4566,14 @@ class MainActivity : Activity() {
      * 없어 준비 중 화면을 정직하게 보여준다. 공통은 기존 공통 설정.
      */
     private fun showParentSettingsHub(childId: String?) {
-        navTab = "settings"
-        screen = Screen.PARENT_SUB
-        stopSpeaking(); onHome = false
-        val child = childId?.let { familyAdmin().child(it) }
-        val layout = screenLayout()
-        layout.addView(subHeader("설정"))
-        if (child != null) {
-            layout.addView(
-                text(
-                    "${child.name} 기준으로 바꿔요. 자녀를 바꾸려면 홈에서 골라 주세요.",
-                    14f, COLOR_MUTED,
-                ).withBottomMargin(8),
-            )
+        // 상단 탭 방식 (2026-12-25): no list hub; 설정 opens on the
+        // 기본 tab and the tab bar on each category screen switches
+        // straight between 기본·보상·문항·위치·공통.
+        if (childId != null) {
+            showChildPolicy(childId)
+        } else {
+            showCommonSettings(null)
         }
-        fun needChild() {
-            Toast.makeText(
-                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
-            ).show()
-            showParentHome()
-            addChildAfterRestore()
-        }
-        val card = card()
-        settingsRow(card, "기본", value = "요일별 시간 · 이월") {
-            if (child != null) goTab { showChildPolicy(child.id) }
-            else needChild()
-        }
-        settingsRow(card, "보상", value = "보상 방식 · 값") {
-            if (child != null) goTab { showParent(child.id) }
-            else needChild()
-        }
-        settingsRow(card, "문항", value = "문제 수 · 도전 문제") {
-            if (child != null) goTab { showParentQuestions(child.id) }
-            else needChild()
-        }
-        settingsRow(card, "위치", value = "지도 · 경로 · 실시간") {
-            goTab { showParentLocation(child?.id) }
-        }
-        settingsRow(card, "공통", value = "가족 · 기기 · 계정") {
-            goTab { showCommonSettings() }
-        }
-        layout.addView(card)
-        setContentView(screenWithBottom(layout, null))
     }
 
     /**
@@ -4595,13 +4608,22 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun showCommonSettings() {
+    private fun showCommonSettings(childId: String? = null) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val layout = screenLayout()
-        layout.addView(subHeader("공통 설정"))
+        layout.addView(subHeader("설정"))
+        layout.addView(
+            settingsTabs(
+                childId ?: ParentHomeModel.correctedSelection(
+                    state.children.map { it.id },
+                    prefs().getString(KEY_LAST_SELECTED_CHILD, null),
+                ),
+                "공통",
+            ),
+        )
 
         // ---- 가족·기기 ----
         layout.addView(
@@ -7833,7 +7855,12 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
-        layout.addView(subHeader("${child.name} 기본 설정"))
+        layout.addView(subHeader("설정"))
+        layout.addView(settingsTabs(childId, "기본"))
+        layout.addView(
+            text("${child.name} 기준으로 바꿔요.", 13f, COLOR_MUTED)
+                .withBottomMargin(8),
+        )
         layout.addView(
             sectionLabelWithHelp(
                 "요일별 기본 시간 (분)", "요일별 기본 시간",
@@ -7927,6 +7954,14 @@ class MainActivity : Activity() {
             presets = listOf(60, 70, 80, 90), step = 5, max = 100, allowOff = true, last = true,
         )
         layout.addView(carryCard)
+        // 탭을 오가도 저장 안 한 기본 설정이 남게 캡처해 둔다.
+        policyDraftCapture = {
+            policyDraftChildId = childId
+            policyDraftWeekday = weekdayValues.toMutableList()
+            policyDraftCarryEnabled = carrySwitch.isChecked
+            policyDraftRatio = ratioInput.text.toString()
+            policyDraftMinScore = minScoreInput.text.toString()
+        }
         layout.addView(primaryButton("기본 설정 저장") {
             // #184: carryover required values while it is on.
             val carryErrors = RewardSettingsValidation.validateCarryover(
@@ -7968,6 +8003,7 @@ class MainActivity : Activity() {
                 policyDraftRatio = null
                 policyDraftMinScore = null
             }
+            policyDraftCapture = null
             Toast.makeText(
                 this,
                 "저장했어요. 이력 탭에서 확인할 수 있어요.",
@@ -7990,12 +8026,14 @@ class MainActivity : Activity() {
         val layout = screenLayout()
 
         val childName = familyAdmin().child(childId)?.name
-        layout.addView(
-            subHeader(
-                if (childName != null) "$childName 보상 방식·값 설정"
-                else "보상 방식·값 설정",
-            ),
-        )
+        layout.addView(subHeader("설정"))
+        layout.addView(settingsTabs(childId, "보상"))
+        if (childName != null) {
+            layout.addView(
+                text("$childName 기준으로 바꿔요.", 13f, COLOR_MUTED)
+                    .withBottomMargin(8),
+            )
+        }
         // #183: restore an unsaved draft captured when this screen
         // was left; #184: surface already-saved missing required
         // values instead of letting them pay 0 silently.
@@ -8467,12 +8505,14 @@ class MainActivity : Activity() {
         onHome = false
         val layout = screenLayout()
         val childName = familyAdmin().child(childId)?.name
-        layout.addView(
-            subHeader(
-                if (childName != null) "$childName 문항 설정"
-                else "문항 설정",
-            ),
-        )
+        layout.addView(subHeader("설정"))
+        layout.addView(settingsTabs(childId, "문항"))
+        if (childName != null) {
+            layout.addView(
+                text("$childName 기준으로 바꿔요.", 13f, COLOR_MUTED)
+                    .withBottomMargin(8),
+            )
+        }
         val draft = if (rewardDraftChildId == childId) {
             rewardDraftValues
         } else {
@@ -9581,17 +9621,197 @@ class MainActivity : Activity() {
             }
         }
 
-    /** Coloured status pill (result / review lists). */
+    /**
+     * Read-only status label: coloured bold text only, no filled
+     * box (visual grammar 2026-12-25: boxes are for tappable things).
+     * [fill] is kept for call-site compatibility and ignored.
+     */
     private fun statusPill(label: String, fill: Int, ink: Int): TextView =
         TextView(this).apply {
             text = label
             textSize = 13f
             setTextColor(ink)
             setTypeface(typeface, Typeface.BOLD)
-            background = rounded(fill, null, 999)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(0, dp(2), dp(6), dp(2))
             layoutParams = LinearLayout.LayoutParams(-2, -2)
         }
+
+    // ---------- visual grammar (2026-12-25 UI 개편) ----------
+    // Read-only info: no box/background, divider or spacing only.
+    // Tappable: filled primary button, or thin-border row with ›.
+
+    /** Plain left-aligned section: no card background or elevation. */
+    private fun plainSection(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(14)
+            }
+        }
+
+    private fun dividerView(): View = View(this).apply {
+        setBackgroundColor(COLOR_BORDER)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(14)
+        }
+    }
+
+    /**
+     * Read-only figures as plain columns separated by thin vertical
+     * dividers (replaces filled stat tiles). Left-aligned, one row.
+     * [clicks] makes that column a 이동 행 (label should carry ›).
+     */
+    private fun infoColumns(
+        stats: List<Pair<String, String>>,
+        clicks: Map<Int, () -> Unit> = emptyMap(),
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
+        }
+        stats.forEachIndexed { index, (label, value) ->
+            if (index > 0) {
+                addView(View(this@MainActivity).apply {
+                    setBackgroundColor(COLOR_BORDER)
+                    layoutParams = LinearLayout.LayoutParams(dp(1), dp(34))
+                        .apply {
+                            leftMargin = dp(12)
+                            rightMargin = dp(12)
+                        }
+                })
+            }
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                addView(text(value, 17f, COLOR_INK, bold = true).apply {
+                    maxLines = 1
+                })
+                addView(text(label, 12f, COLOR_MUTED, bold = true).apply {
+                    maxLines = 1
+                })
+                clicks[index]?.let { onClick ->
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "$label 설정으로 이동"
+                    setPadding(0, dp(4), 0, dp(4))
+                    setOnClickListener { onClick() }
+                }
+            })
+        }
+    }
+
+    /** Underline tabs: selected = bold + primary underline, no boxes. */
+    private fun underlineTabs(
+        labels: List<String>,
+        selectedIndex: Int,
+        onPick: (Int) -> Unit,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(12)
+        }
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                isClickable = true
+                isFocusable = true
+                contentDescription = label
+                setOnClickListener { if (!selected) onPick(index) }
+                addView(
+                    text(
+                        label, 15f,
+                        if (selected) COLOR_PRIMARY_DARK else COLOR_MUTED,
+                        bold = selected, center = true,
+                    ).apply {
+                        maxLines = 1
+                        setPadding(dp(2), dp(8), dp(2), dp(6))
+                    },
+                )
+                addView(View(this@MainActivity).apply {
+                    setBackgroundColor(
+                        if (selected) COLOR_PRIMARY else COLOR_BORDER,
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        -1, if (selected) dp(3) else dp(1),
+                    )
+                })
+            })
+        }
+    }
+
+    /** Tappable 이동 행: thin border + label/value + ›. */
+    private fun moveRow(
+        label: String,
+        value: String = "",
+        onClick: () -> Unit,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = ripple(COLOR_CARD, COLOR_BORDER, 14)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
+        }
+        isClickable = true
+        isFocusable = true
+        contentDescription = label
+        setOnClickListener { onClick() }
+        addView(text(label, 15f, COLOR_INK, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            maxLines = 1
+        })
+        if (value.isNotEmpty()) {
+            addView(text(value, 13f, COLOR_MUTED).apply { maxLines = 1 })
+        }
+        addView(text(" ›", 17f, COLOR_MUTED, bold = true))
+    }
+
+    /** Slim one-line banner (자녀 홈 4원칙): small padding, no card. */
+    private fun slimBanner(fill: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(fill, null, 12)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
+    /**
+     * 설정 상단 탭 기본·보상·문항·위치·공통 (2026-12-25 user pick):
+     * the tab bar lives on every category screen and switching goes
+     * straight to that category, so no list hub in between.
+     */
+    private fun settingsTabs(childId: String?, selected: String): View {
+        val labels = listOf("기본", "보상", "문항", "위치", "공통")
+        return underlineTabs(labels, labels.indexOf(selected)) { index ->
+            captureRewardDraft()
+            policyDraftCapture?.invoke()
+            fun needChild() {
+                Toast.makeText(
+                    this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
+                ).show()
+                showParentHome()
+                addChildAfterRestore()
+            }
+            when (labels[index]) {
+                "기본" -> if (childId != null) showChildPolicy(childId)
+                    else needChild()
+                "보상" -> if (childId != null) showParent(childId)
+                    else needChild()
+                "문항" -> if (childId != null) showParentQuestions(childId)
+                    else needChild()
+                "위치" -> showParentLocation(childId)
+                else -> showCommonSettings(childId)
+            }
+        }
+    }
 
     private fun primaryButton(label: String, onClick: () -> Unit): Button =
     Button(this).apply {
@@ -9616,7 +9836,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(COLOR_PRIMARY)
             setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_SELECTED_BG, null, 14)
+            background = ripple(COLOR_CARD, COLOR_BORDER, 14)
             minHeight = dp(40)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(-1, dp(40))
@@ -9634,7 +9854,7 @@ class MainActivity : Activity() {
         isAllCaps = false
         setTextColor(COLOR_PRIMARY_DARK)
         setTypeface(typeface, Typeface.BOLD)
-        background = ripple(COLOR_SELECTED_BG, null, 14)
+        background = ripple(COLOR_CARD, COLOR_BORDER, 14)
         minWidth = 0; minimumWidth = 0
         setPadding(dp(8), 0, dp(8), 0)
         maxLines = 1
@@ -10119,9 +10339,13 @@ class MainActivity : Activity() {
         val otherSec = (walletChild?.childWideBonusSec ?: 0)
             .coerceAtLeast(0) +
             (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
-        return "문제풀이 ${quizMin}분 · 도전문제 ${challengeMin}분 · " +
-            "부모 지급 ${parentBonusMin}분 · " +
-            "랜덤 ${TimePools.format(otherSec)}"
+        // 0분 생략 (자녀 홈 4원칙): only sources that paid anything.
+        val parts = mutableListOf<String>()
+        if (quizMin > 0) parts += "문제풀이 ${quizMin}분"
+        if (challengeMin > 0) parts += "도전문제 ${challengeMin}분"
+        if (parentBonusMin > 0) parts += "부모 지급 ${parentBonusMin}분"
+        if (otherSec > 0) parts += "랜덤 ${TimePools.format(otherSec)}"
+        return if (parts.isEmpty()) "아직 없어요" else parts.joinToString(" · ")
     }
 
     /**
