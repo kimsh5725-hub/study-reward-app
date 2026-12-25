@@ -497,7 +497,8 @@ class MainActivity : Activity() {
      * profile, and fix the parent-view selection the same way.
      * Idempotent; a no-op without a pairing binding.
      */
-    private fun cleanupPairedInstall() {        if (!isChildDevice()) return
+    private fun cleanupPairedInstall() {
+        if (!isChildDevice()) return
         val pairedDevice = FamilyAuth.pairedDeviceId(this) ?: return
         val pairedIds = FamilyAuth.pairedChildIds(this)
         if (pairedIds.isEmpty()) return
@@ -996,7 +997,8 @@ class MainActivity : Activity() {
                         14f, COLOR_MINT, bold = true, center = true,
                     ).also { pairCard.addView(it.withBottomMargin(6)) }
                     pairCard.addView(textButton("지금 확인") {
-                        FamilyAuth.checkPairing(this) { status ->                            if (status.approved) {
+                        FamilyAuth.checkPairing(this) { status ->
+                            if (status.approved) {
                                 finishChildPairing(status)
                             } else {
                                 Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
@@ -1495,7 +1497,8 @@ class MainActivity : Activity() {
                 if (outcome.result == ParentUnlockPolicy.Result.UNLOCKED) {
                     if (outcome.actorName.isNotBlank()) {
                         Toast.makeText(
-                            this, "${outcome.actorName} 확인됐어요.",                            Toast.LENGTH_SHORT,
+                            this, "${outcome.actorName} 확인됐어요.",
+                            Toast.LENGTH_SHORT,
                         ).show()
                     }
                     onSuccess(); true
@@ -1994,7 +1997,8 @@ class MainActivity : Activity() {
                     } else {
                         " 오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
                             "${carryConfig.ratioPercent}%가 지난번 남은 시간으로 넘어가요."
-                    },                    14f, COLOR_MUTED,
+                    },
+                    14f, COLOR_MUTED,
                 ).apply { setLineSpacing(0f, 1.3f) },
             )
         }
@@ -2493,7 +2497,8 @@ class MainActivity : Activity() {
                             ?.takeIf { it.isNotBlank() }
                             ?.let { mapOf(question.id to it) }
                             ?: emptyMap(),
-                        durationSeconds = if (challengeStartedAtMs > 0L) {                            ((System.currentTimeMillis() -
+                        durationSeconds = if (challengeStartedAtMs > 0L) {
+                            ((System.currentTimeMillis() -
                                 challengeStartedAtMs) / 1000L)
                                 .coerceAtLeast(0L)
                         } else {
@@ -2992,7 +2997,8 @@ class MainActivity : Activity() {
                 shown++
                 val item = card()
                 item.addView(text(question.prompt, 18f, COLOR_INK, bold = true).withBottomMargin(8))
-                val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]                if (mine != null) {
+                val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]
+                if (mine != null) {
                     item.addView(text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED).withBottomMargin(4))
                 }
                 item.addView(text("정답: ${formatAnswer(question, question.answer)}", 17f, COLOR_SUCCESS, bold = true).withBottomMargin(8))
@@ -3491,7 +3497,8 @@ class MainActivity : Activity() {
             )
         }
         info.addView(
-            statRow(                listOf(
+            statRow(
+                listOf(
                     Triple("기본시간", TimePools.format(breakdown.baseSec), COLOR_SELECTED_BG),
                     Triple("보너스", TimePools.format(breakdown.bonusSec), COLOR_PINK_BG),
                     Triple("지난번 남은", TimePools.format(breakdown.carriedSec), COLOR_MINT_BG),
@@ -3990,7 +3997,8 @@ class MainActivity : Activity() {
         }
         root.addView(chipRow)
         val stepperRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(10)
             }
         }
@@ -4489,7 +4497,8 @@ class MainActivity : Activity() {
         settingsRow(
             themeCard, "테마",
             value = themeFor(parentRole = true).label,
-        ) { themePickerDialog(parentRole = true) { showCommonSettings() } }        layout.addView(themeCard)
+        ) { themePickerDialog(parentRole = true) { showCommonSettings() } }
+        layout.addView(themeCard)
 
         // ---- 앱·기타 ----
         // Rarely touched items (PIN change, device role) sit in this
@@ -4988,7 +4997,8 @@ class MainActivity : Activity() {
                     else -> state.copy(
                         children = state.children + ManagedChild(
                             id = profile.id, name = profile.name,
-                            grade = profile.grade, level = profile.level,                            colorName = profile.colorName,
+                            grade = profile.grade, level = profile.level,
+                            colorName = profile.colorName,
                             baseMinutesByWeekday = profile.baseMinutesByWeekday,
                         ),
                     )
@@ -5487,7 +5497,8 @@ class MainActivity : Activity() {
                             if (it.id == updated.id) updated else it
                         },
                     )
-                    updated                } else {
+                    updated
+                } else {
                     val created = ManagedDevice(
                         id = "device-" + UUID.randomUUID().toString().take(8),
                         name = newDeviceName.text.toString().trim()
@@ -5986,7 +5997,8 @@ class MainActivity : Activity() {
             QuestionKind.CHOICE -> {
                 layout.addView(sectionLabel("답을 골라요"))
                 val choiceViews = mutableListOf<TextView>()
-                fun makeChoice(choice: String): TextView {                    val choiceView = choiceCard(choice) {
+                fun makeChoice(choice: String): TextView {
+                    val choiceView = choiceCard(choice) {
                         selectedChoice = choice
                         for (other in choiceViews) {
                             val label = other.tag as String
@@ -6485,7 +6497,8 @@ class MainActivity : Activity() {
         // Review list: questions to look at again first (full 풀이),
         // first-try correct ones as compact one-line rows.
         val indexed = current.questions.withIndex().toList()
-        val reviewFirst = indexed.filter { (_, question) ->            !QuizSession.isCorrect(question, current.firstAnswer(question.id))
+        val reviewFirst = indexed.filter { (_, question) ->
+            !QuizSession.isCorrect(question, current.firstAnswer(question.id))
         }
         val correctFirst = indexed.filter { (_, question) ->
             QuizSession.isCorrect(question, current.firstAnswer(question.id))
@@ -6984,7 +6997,8 @@ class MainActivity : Activity() {
                         .setMessage(
                             "목록과 기기 연결에서 사라져요. 보상 원장 " +
                                 "기록은 지워지지 않고 남으며, 보관 목록에서 " +
-                                "복원하면 같은 기록으로 다시 연결돼요.",                        )
+                                "복원하면 같은 기록으로 다시 연결돼요.",
+                        )
                         .setPositiveButton("보관") { _, _ ->
                             FamilyAuth.setChildArchived(
                                 this, child.id, archived = true,
@@ -7483,7 +7497,8 @@ class MainActivity : Activity() {
                     renderResults(s?.toString().orEmpty())
                 }
                 override fun afterTextChanged(s: Editable?) {}
-            })        }
+            })
+        }
 
         DeviceAppPolicySync.load(this, device.id) { result ->
             val policy = result.policy
@@ -7984,7 +7999,8 @@ class MainActivity : Activity() {
             perPointBox,
             "1점당 분 (예: 1)",
             initial(KEY_MINUTES_PER_POINT),
-        )        val thresholdScore = presetRowInput(
+        )
+        val thresholdScore = presetRowInput(
             thresholdBox, "기준 점수", initial(KEY_THRESHOLD_SCORE),
             presets = listOf(60, 70, 80, 90), step = 5, max = 100,
         )
@@ -8501,7 +8517,8 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        return ParentRewardSettings(            mode = mode,
+        return ParentRewardSettings(
+            mode = mode,
             minutesPerPoint = childPrefString(KEY_MINUTES_PER_POINT, childId, "")
                 ?.toDoubleOrNull()?.takeIf { it >= 0 },
             thresholdScore = childPrefString(KEY_THRESHOLD_SCORE, childId, "")
@@ -9003,7 +9020,8 @@ class MainActivity : Activity() {
                 addView(sticky)
             })
         }
-        val scroll = ScrollView(this).apply {            isFillViewport = true
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
             addView(content)
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         }
@@ -9502,7 +9520,8 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(-1, dp(1))
             })
         }
-        val row = LinearLayout(this).apply {            orientation = LinearLayout.HORIZONTAL
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
@@ -10002,7 +10021,8 @@ class MainActivity : Activity() {
         private val COLOR_ON_PRIMARY get() = currentTokens.onPrimary
         private val COLOR_MINT get() = currentTokens.mint
         private val COLOR_MINT_BG get() = currentTokens.mintBg
-        private val COLOR_PINK_BG get() = currentTokens.pinkBg        private val COLOR_SELECTED_BG get() = currentTokens.selectedBg
+        private val COLOR_PINK_BG get() = currentTokens.pinkBg
+        private val COLOR_SELECTED_BG get() = currentTokens.selectedBg
         private val COLOR_TRACK get() = currentTokens.track
         private val COLOR_RIPPLE
             get() = (currentTokens.primary and 0x00FFFFFF) or 0x33000000

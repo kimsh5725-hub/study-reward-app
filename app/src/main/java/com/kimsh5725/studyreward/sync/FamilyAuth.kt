@@ -497,7 +497,8 @@ object FamilyAuth {
                 enabled = data["carryoverEnabled"] as? Boolean
                     ?: local.carryoverConfig.enabled,
                 ratioPercent = (data["carryoverRatioPercent"] as? Number)
-                    ?.toInt()?.coerceIn(0, 100)                    ?: local.carryoverConfig.ratioPercent,
+                    ?.toInt()?.coerceIn(0, 100)
+                    ?: local.carryoverConfig.ratioPercent,
                 minScorePercent = (data["carryoverMinScorePercent"] as? Number)
                     ?.toInt()?.takeIf { it in 1..100 },
             )
@@ -997,7 +998,8 @@ object FamilyAuth {
                             code,
                             error = true,
                         ),
-                    )                    return@addSnapshotListener
+                    )
+                    return@addSnapshotListener
                 }
                 if (doc == null) return@addSnapshotListener
                 resolvePairingDocument(appContext, doc, code, onStatus)
@@ -1496,7 +1498,8 @@ object FamilyAuth {
                                     mapOf(
                                         "status" to "approved",
                                         "familyId" to familyId,
-                                        "decidedByUid" to myUid,                                        "decidedAt" to FieldValue.serverTimestamp(),
+                                        "decidedByUid" to myUid,
+                                        "decidedAt" to FieldValue.serverTimestamp(),
                                     ),
                                 )
                                 batch.commit()
