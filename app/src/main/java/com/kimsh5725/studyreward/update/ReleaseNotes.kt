@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.55",
+            date = "2026-12-25",
+            items = listOf(
+                "[설정] 설정의 '문항'이 보상 화면으로 가던 것을 고쳤어요. 문제 수·도전 문제·문항 출처 태그만 모은 문항 전용 화면이 열리고, 보상 화면에는 보상 방식·값만 남아요. 어느 화면에서 저장해도 다른 쪽 설정은 그대로 유지돼요.",
+            ),
+        ),
+        Entry(
             version = "0.10.54",
             date = "2026-12-25",
             items = listOf(

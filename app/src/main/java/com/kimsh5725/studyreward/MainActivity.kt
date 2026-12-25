@@ -4352,8 +4352,8 @@ class MainActivity : Activity() {
     /**
      * #206 설정 허브: 5분류 기본·보상·문항·위치·공통. 기본은 요일별
      * 시간·이월(showChildPolicy), 보상은 보상 방식·값(showParent),
-     * 문항은 아직 보상 화면 안 문항 섹션과 함께 있어 같은 화면으로
-     * 열고 분리는 다음 슬라이스로 남긴다. 위치는 수집 기능이 아직
+     * 문항은 문제 수·도전 문제·출처 태그 전용 화면
+     * (showParentQuestions, v0.10.55 분리). 위치는 수집 기능이 아직
      * 없어 준비 중 화면을 정직하게 보여준다. 공통은 기존 공통 설정.
      */
     private fun showParentSettingsHub(childId: String?) {
@@ -4388,7 +4388,7 @@ class MainActivity : Activity() {
             else needChild()
         }
         settingsRow(card, "문항", value = "문제 수 · 도전 문제") {
-            if (child != null) goTab { showParent(child.id) }
+            if (child != null) goTab { showParentQuestions(child.id) }
             else needChild()
         }
         settingsRow(card, "위치", value = "준비 중") {
@@ -7951,9 +7951,14 @@ class MainActivity : Activity() {
                 ).withBottomMargin(10),
             )
         } else {
+            // 문항 필드 오류는 문항 화면에서 고치므로 여기서는 빼고
+            // 보여준다 (v0.10.55 문항 화면 분리).
             val savedErrors = RewardSettingsValidation.validate(
                 validationInput(savedRewardValues(childId)),
-            )
+            ).filter {
+                it.field != RewardSettingsValidation.Field.QUESTIONS_PER_RUN &&
+                    it.field != RewardSettingsValidation.Field.CHALLENGE_BONUS
+            }
             if (savedErrors.isNotEmpty()) {
                 layout.addView(
                     text(
@@ -8256,15 +8261,198 @@ class MainActivity : Activity() {
         )
         allowanceBox.addView(bonusWonCard)
 
-        // Common to both tabs (v0.10.38): shown ONCE above the tab
-        // row, not below it — below the tabs it looked duplicated
-        // into both 시간/용돈 tabs (user report 2026-12-25). The
-        // views are built here (inputs referenced by save) and
-        // inserted above the tabs further down.
-        val commonLabel = sectionLabel("공통 · 시간·용돈 모두 적용")
-        val commonCard = card()
+        // 문제 수·도전 문제·출처 태그는 문항 전용 화면
+        // (showParentQuestions)으로 분리했다 (v0.10.55). 보상 화면
+        // 저장·초안에서는 그 값들을 initial()로 그대로 보존한다.
+
+        // #183: snapshot every input in prefs-key shape; armed as
+        // the leave-screen capture and reused by the save button.
+        fun currentValues(): Map<String, String> {
+            val checkedId = modeGroup.checkedRadioButtonId
+            val checked = if (checkedId >= 0) {
+                modeGroup.findViewById<RadioButton>(checkedId)?.tag as? String
+            } else {
+                null
+            }
+            return mapOf(
+                KEY_MODE to (checked
+                    ?: RewardCalculator.RewardMode.PER_POINT.name),
+                KEY_MINUTES_PER_POINT to minutesPerPoint.text.toString().trim(),
+                KEY_THRESHOLD_SCORE to thresholdScore.text.toString().trim(),
+                KEY_THRESHOLD_MINUTES to thresholdMinutes.text.toString().trim(),
+                KEY_SCORE_BANDS to scoreBands.text.toString().trim(),
+                KEY_CAP_MINUTES to capMinutes.text.toString().trim(),
+                KEY_CAP_MINUTES_PER_DAY to
+                    dailyCapMinutes.text.toString().trim(),
+                KEY_QUESTIONS_PER_RUN to initial(KEY_QUESTIONS_PER_RUN),
+                KEY_PERFECT_ENABLED to perfectSwitch.isChecked.toString(),
+                KEY_PERFECT_MINUTES to perfectMinutes.text.toString().trim(),
+                KEY_PERFECT_WON to perfectWon.text.toString().trim(),
+                KEY_PERFECT_CAP_EXEMPT to
+                    perfectCapExemptSwitch.isChecked.toString(),
+                KEY_ALLOWANCE_ENABLED to allowanceSwitch.isChecked.toString(),
+                KEY_ALLOWANCE_WON_PER_POINT to
+                    allowanceWonPerPoint.text.toString().trim(),
+                KEY_ALLOWANCE_CAP to allowanceCap.text.toString().trim(),
+                KEY_CHALLENGE_ENABLED to initial(KEY_CHALLENGE_ENABLED),
+                KEY_CHALLENGE_BONUS_MINUTES to
+                    initial(KEY_CHALLENGE_BONUS_MINUTES),
+            )
+        }
+        rewardDraftCapture = {
+            rewardDraftChildId = childId
+            rewardDraftValues = currentValues()
+        }
+        val save = primaryButton("보상 설정 저장") {
+            val values = currentValues()
+            // #184: required values per option; nothing is saved,
+            // recorded or published while any is missing.
+            val errors = RewardSettingsValidation.validate(
+                validationInput(values),
+            )
+            if (errors.isNotEmpty()) {
+                val first = errors.first()
+                renderTabs(
+                    first.field in setOf(
+                        RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT,
+                        RewardSettingsValidation.Field.ALLOWANCE_CAP,
+                    ),
+                )
+                val focus = when (first.field) {
+                    RewardSettingsValidation.Field.MINUTES_PER_POINT ->
+                        minutesPerPoint
+                    RewardSettingsValidation.Field.THRESHOLD_SCORE ->
+                        thresholdScore
+                    RewardSettingsValidation.Field.THRESHOLD_MINUTES ->
+                        thresholdMinutes
+                    RewardSettingsValidation.Field.SCORE_BANDS -> scoreBands
+                    RewardSettingsValidation.Field.CAP_MINUTES -> capMinutes
+                    RewardSettingsValidation.Field.CAP_MINUTES_PER_DAY ->
+                        dailyCapMinutes
+                    RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT ->
+                        allowanceWonPerPoint
+                    RewardSettingsValidation.Field.ALLOWANCE_CAP ->
+                        allowanceCap
+                    // 문항 필드는 이 화면에 없다. 아래 안내로
+                    // 설정 > 문항에서 고치게 한다.
+                    RewardSettingsValidation.Field.CHALLENGE_BONUS,
+                    RewardSettingsValidation.Field.QUESTIONS_PER_RUN ->
+                        perfectMinutes
+                    else -> perfectMinutes
+                }
+                focus.error = first.message
+                focus.requestFocus()
+                val questionHint = if (errors.any {
+                        it.field ==
+                            RewardSettingsValidation.Field.QUESTIONS_PER_RUN ||
+                            it.field ==
+                            RewardSettingsValidation.Field.CHALLENGE_BONUS
+                    }
+                ) {
+                    "\n문항 관련 값은 설정 > 문항에서 고쳐 주세요."
+                } else {
+                    ""
+                }
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
+                    .setTitle("필수값을 입력해 주세요")
+                    .setMessage(
+                        errors.joinToString("\n") { "· ${it.message}" } +
+                            questionHint,
+                    )
+                    .setPositiveButton("확인", null)
+                    .show()
+                return@primaryButton
+            }
+            applyRewardValues(childId, values)
+            // Saved: the draft is now the saved state. Keep the
+            // capture armed so later edits still survive leaving.
+            rewardDraftChildId = null
+            rewardDraftValues = null
+            rewardDraftCapture = {
+                rewardDraftChildId = childId
+                rewardDraftValues = currentValues()
+            }
+            // 보상 방식·값 변경도 이력 탭에서 확인할 수 있게 남긴다.
+            saveFamilyAdmin(
+                familyAdmin().recordHistory(
+                    childId = childId,
+                    summary = "보상 방식·값 설정 저장",
+                    updatedBy = familyAdmin().parentName,
+                    nowMs = System.currentTimeMillis(),
+                ),
+            )
+            publishChildPolicy(childId)
+            Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
+        }
+        setContentView(screenWithBottom(layout, save))
+    }
+
+    /**
+     * 문항 전용 설정 (v0.10.55, 사용자 선택 "지금 바로 분리"):
+     * 문제 수·도전 문제·문항 출처 태그만 모은 화면. 보상 화면
+     * (showParent)과 같은 초안(rewardDraftValues)·저장 경로
+     * (applyRewardValues + publishChildPolicy)를 쓰되, 이 화면에서
+     * 고치지 않는 보상 값은 초안/저장값 그대로 보존한다. 반대도
+     * 마찬가지라 어느 화면에서 저장해도 다른 쪽 값이 덮이지 않는다.
+     */
+    private fun showParentQuestions(childId: String) {
+        navTab = "settings"
+        screen = Screen.PARENT_SUB
+        stopSpeaking()
+        onHome = false
+        val layout = screenLayout()
+        val childName = familyAdmin().child(childId)?.name
+        layout.addView(
+            subHeader(
+                if (childName != null) "$childName 문항 설정"
+                else "문항 설정",
+            ),
+        )
+        val draft = if (rewardDraftChildId == childId) {
+            rewardDraftValues
+        } else {
+            null
+        }
+        fun initial(key: String): String =
+            draft?.get(key) ?: savedRewardValue(key, childId)
+        if (rewardDraftDirty(childId)) {
+            layout.addView(
+                text(
+                    "저장하지 않은 변경이 있어요. 아래 '문항 설정 저장'을 " +
+                        "눌러야 적용돼요.",
+                    14f, COLOR_DANGER, bold = true,
+                ).withBottomMargin(10),
+            )
+        } else {
+            // 보상 필드 오류는 보상 화면에서 고치므로 여기서는
+            // 문항 필드 오류만 보여준다.
+            val savedErrors = RewardSettingsValidation.validate(
+                validationInput(savedRewardValues(childId)),
+            ).filter {
+                it.field == RewardSettingsValidation.Field.QUESTIONS_PER_RUN ||
+                    it.field == RewardSettingsValidation.Field.CHALLENGE_BONUS
+            }
+            if (savedErrors.isNotEmpty()) {
+                layout.addView(
+                    text(
+                        "필수값이 비어 있어요: " +
+                            savedErrors.joinToString(" ") { it.message },
+                        14f, COLOR_DANGER, bold = true,
+                    ).withBottomMargin(10),
+                )
+            }
+        }
+
+        layout.addView(
+            sectionLabelWithHelp(
+                "문항", "문항",
+                "한 번에 풀 문제 수와 하루 1회 도전 문제(난이도 +2단계)를 " +
+                    "정해요. 도전에 성공하면 보너스 시간이 붙어요.",
+            ),
+        )
+        val questionCard = card()
         val questionsPerRun = presetRowInput(
-            commonCard, "한 번에 풀 문제 수",
+            questionCard, "한 번에 풀 문제 수",
             initial(KEY_QUESTIONS_PER_RUN),
             presets = listOf(3, 5, 10, 15), step = 1, min = 1, max = 30,
             suffix = "개",
@@ -8273,16 +8461,14 @@ class MainActivity : Activity() {
             text = "도전 문제 사용 (하루 1회, 난이도 +2단계)"; textSize = 16f
             isChecked = initial(KEY_CHALLENGE_ENABLED).toBoolean()
         }
-        commonCard.addView(challengeSwitch)
+        questionCard.addView(challengeSwitch)
         val challengeBonus = presetRowInput(
-            commonCard, "도전 성공 보너스 시간",
+            questionCard, "도전 성공 보너스 시간",
             initial(KEY_CHALLENGE_BONUS_MINUTES),
             presets = listOf(10, 20, 30, 60), step = 5, max = 600,
             suffix = "분", last = true,
         )
-        // Insert above the tab row (index 1 = right after the header).
-        layout.addView(commonLabel, 1)
-        layout.addView(commonCard, 2)
+        layout.addView(questionCard)
 
         // Source tags are parent-only and long (one row per question), so
         // they start collapsed instead of pushing the settings off screen.
@@ -8325,35 +8511,17 @@ class MainActivity : Activity() {
         sourceCard.addView(toggle.withBottomMargin(12))
         sourceCard.addView(sourceList)
         layout.addView(sourceCard)
-        // #183: snapshot every input in prefs-key shape; armed as
-        // the leave-screen capture and reused by the save button.
+
+        // Full-map values: 문항 inputs from this screen, every other
+        // key preserved from the draft/saved state (see class note).
         fun currentValues(): Map<String, String> {
-            val checkedId = modeGroup.checkedRadioButtonId
-            val checked = if (checkedId >= 0) {
-                modeGroup.findViewById<RadioButton>(checkedId)?.tag as? String
+            val base = if (rewardDraftChildId == childId) {
+                rewardDraftValues ?: savedRewardValues(childId)
             } else {
-                null
+                savedRewardValues(childId)
             }
-            return mapOf(
-                KEY_MODE to (checked
-                    ?: RewardCalculator.RewardMode.PER_POINT.name),
-                KEY_MINUTES_PER_POINT to minutesPerPoint.text.toString().trim(),
-                KEY_THRESHOLD_SCORE to thresholdScore.text.toString().trim(),
-                KEY_THRESHOLD_MINUTES to thresholdMinutes.text.toString().trim(),
-                KEY_SCORE_BANDS to scoreBands.text.toString().trim(),
-                KEY_CAP_MINUTES to capMinutes.text.toString().trim(),
-                KEY_CAP_MINUTES_PER_DAY to
-                    dailyCapMinutes.text.toString().trim(),
+            return base + mapOf(
                 KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
-                KEY_PERFECT_ENABLED to perfectSwitch.isChecked.toString(),
-                KEY_PERFECT_MINUTES to perfectMinutes.text.toString().trim(),
-                KEY_PERFECT_WON to perfectWon.text.toString().trim(),
-                KEY_PERFECT_CAP_EXEMPT to
-                    perfectCapExemptSwitch.isChecked.toString(),
-                KEY_ALLOWANCE_ENABLED to allowanceSwitch.isChecked.toString(),
-                KEY_ALLOWANCE_WON_PER_POINT to
-                    allowanceWonPerPoint.text.toString().trim(),
-                KEY_ALLOWANCE_CAP to allowanceCap.text.toString().trim(),
                 KEY_CHALLENGE_ENABLED to challengeSwitch.isChecked.toString(),
                 KEY_CHALLENGE_BONUS_MINUTES to
                     challengeBonus.text.toString().trim(),
@@ -8363,71 +8531,65 @@ class MainActivity : Activity() {
             rewardDraftChildId = childId
             rewardDraftValues = currentValues()
         }
-        val save = primaryButton("보상 설정 저장") {
+        val save = primaryButton("문항 설정 저장") {
             val values = currentValues()
-            // #184: required values per option; nothing is saved,
-            // recorded or published while any is missing.
             val errors = RewardSettingsValidation.validate(
                 validationInput(values),
             )
             if (errors.isNotEmpty()) {
                 val first = errors.first()
-                renderTabs(
-                    first.field in setOf(
-                        RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT,
-                        RewardSettingsValidation.Field.ALLOWANCE_CAP,
-                    ),
-                )
                 val focus = when (first.field) {
-                    RewardSettingsValidation.Field.MINUTES_PER_POINT ->
-                        minutesPerPoint
-                    RewardSettingsValidation.Field.THRESHOLD_SCORE ->
-                        thresholdScore
-                    RewardSettingsValidation.Field.THRESHOLD_MINUTES ->
-                        thresholdMinutes
-                    RewardSettingsValidation.Field.SCORE_BANDS -> scoreBands
-                    RewardSettingsValidation.Field.CAP_MINUTES -> capMinutes
-                    RewardSettingsValidation.Field.CAP_MINUTES_PER_DAY ->
-                        dailyCapMinutes
-                    RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT ->
-                        allowanceWonPerPoint
-                    RewardSettingsValidation.Field.ALLOWANCE_CAP ->
-                        allowanceCap
-                    RewardSettingsValidation.Field.CHALLENGE_BONUS ->
-                        challengeBonus
                     RewardSettingsValidation.Field.QUESTIONS_PER_RUN ->
                         questionsPerRun
-                    else -> perfectMinutes
+                    RewardSettingsValidation.Field.CHALLENGE_BONUS ->
+                        challengeBonus
+                    else -> null
                 }
-                focus.error = first.message
-                focus.requestFocus()
+                if (focus != null) {
+                    focus.error = first.message
+                    focus.requestFocus()
+                }
+                val rewardHint = if (errors.any {
+                        it.field !=
+                            RewardSettingsValidation.Field.QUESTIONS_PER_RUN &&
+                            it.field !=
+                            RewardSettingsValidation.Field.CHALLENGE_BONUS
+                    }
+                ) {
+                    "\n보상 관련 값은 설정 > 보상에서 고쳐 주세요."
+                } else {
+                    ""
+                }
                 AlertDialog.Builder(this, R.style.DapulgoDialog)
                     .setTitle("필수값을 입력해 주세요")
-                    .setMessage(errors.joinToString("\n") { "· ${it.message}" })
+                    .setMessage(
+                        errors.joinToString("\n") { "· ${it.message}" } +
+                            rewardHint,
+                    )
                     .setPositiveButton("확인", null)
                     .show()
                 return@primaryButton
             }
             applyRewardValues(childId, values)
-            // Saved: the draft is now the saved state. Keep the
-            // capture armed so later edits still survive leaving.
             rewardDraftChildId = null
             rewardDraftValues = null
             rewardDraftCapture = {
                 rewardDraftChildId = childId
                 rewardDraftValues = currentValues()
             }
-            // 보상 방식·값 변경도 이력 탭에서 확인할 수 있게 남긴다.
             saveFamilyAdmin(
                 familyAdmin().recordHistory(
                     childId = childId,
-                    summary = "보상 방식·값 설정 저장",
+                    summary = "문항 설정 저장",
                     updatedBy = familyAdmin().parentName,
                     nowMs = System.currentTimeMillis(),
                 ),
             )
             publishChildPolicy(childId)
-            Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this, "저장했어요. 다음 문제풀기부터 적용돼요.",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
         setContentView(screenWithBottom(layout, save))
     }
