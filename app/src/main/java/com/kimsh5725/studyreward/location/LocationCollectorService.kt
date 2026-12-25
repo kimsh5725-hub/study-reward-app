@@ -407,11 +407,10 @@ class LocationCollectorService : Service(), LocationListener {
                         signals[index],
                         mainExecutor,
                     ) { location ->
-                        if (answered) return@getCurrentLocation
-                        if (location != null) {
+                        if (!answered && location != null) {
                             mainHandler.removeCallbacks(timeout)
                             finish(location)
-                        } else if (--pending <= 0) {
+                        } else if (!answered && --pending <= 0) {
                             mainHandler.removeCallbacks(timeout)
                             finish(null)
                         }
