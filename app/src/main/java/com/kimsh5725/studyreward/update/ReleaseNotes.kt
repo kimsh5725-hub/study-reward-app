@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.45",
+            date = "2026-12-25",
+            items = listOf(
+                "[페어링] 자녀 기기 시계가 서버보다 조금 빨라도 페어링 코드가 발급돼요. 코드 유효시간은 9분으로 안내하고, 서버 규칙 상한도 여유 있게 넓혔어요. 배우자 합류 코드도 같아요.",
+                "[안내] 권한 오류 문구를 자녀 모드에서도 맞는 안내(기기 날짜/시간 자동 설정·로그인 상태 확인)로 바꿨어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.44",
             date = "2026-12-25",
             items = listOf(

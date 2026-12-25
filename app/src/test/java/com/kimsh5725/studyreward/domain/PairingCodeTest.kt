@@ -17,6 +17,15 @@ class PairingCodeTest {
     }
 
     @Test
+    fun issuedExpiryKeepsClockSkewMargin() {
+        // Rules cap expiresAtMs at server-now + 15min; issuing at
+        // 9min leaves room for a fast child clock (2026-12-25).
+        assertEquals(9 * 60 * 1000L, PairingCode.ISSUE_TTL_MS)
+        assertTrue(PairingCode.ISSUE_TTL_MS < PairingCode.TTL_MS)
+        assertEquals(PairingCode.ISSUE_TTL_MS, ParentJoinCode.ISSUE_TTL_MS)
+    }
+
+    @Test
     fun rejectsMalformedCodes() {
         assertFalse(PairingCode.isValid(""))
         assertFalse(PairingCode.isValid("12345"))

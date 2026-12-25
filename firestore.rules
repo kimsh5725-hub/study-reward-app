@@ -468,7 +468,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.expiresAtMs is int
         && request.resource.data.expiresAtMs > request.time.toMillis()
-        && request.resource.data.expiresAtMs <= request.time.toMillis() + 600000
+        && request.resource.data.expiresAtMs <= request.time.toMillis() + 900000
         && request.resource.data.deviceLabel is string
         && request.resource.data.deviceLabel.size() <= 40;
       allow update: if resource.data.status == 'pending'
@@ -517,7 +517,7 @@ service cloud.firestore {
         && request.resource.data.expiresAtMs is int
         && request.resource.data.expiresAtMs > request.time.toMillis()
         && request.resource.data.expiresAtMs
-             <= request.time.toMillis() + 600000;
+             <= request.time.toMillis() + 900000;
       allow update: if resource.data.status == 'pending'
         && request.resource.data.requesterUid == resource.data.requesterUid
         && request.resource.data.requesterName == resource.data.requesterName

@@ -117,7 +117,7 @@ object FamilyAuth {
             FirebaseFirestoreException.Code.UNAVAILABLE ->
                 "서버에 연결하지 못했어요. 네트워크를 확인하고 잠시 뒤 다시 시도해 주세요"
             FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                "권한이 없어요. 부모 계정으로 로그인했는지 확인해 주세요"
+                "권한이 없어요. 기기 날짜/시간 자동 설정과 로그인 상태를 확인해 주세요"
             FirebaseFirestoreException.Code.NOT_FOUND ->
                 "찾는 정보가 없어요. 잠시 뒤 다시 시도해 주세요"
             FirebaseFirestoreException.Code.UNAUTHENTICATED ->
@@ -859,14 +859,14 @@ object FamilyAuth {
                 "deviceLabel" to deviceLabel.take(40),
                 "status" to "pending",
                 "createdAt" to FieldValue.serverTimestamp(),
-                "expiresAtMs" to nowMs + PairingCode.TTL_MS,
+                "expiresAtMs" to nowMs + PairingCode.ISSUE_TTL_MS,
             ),
         ).addOnSuccessListener {
             prefs(context).edit().putString(KEY_PAIRING_CODE, code).apply()
             onDone(
                 PairingStatus(
                     false,
-                    "부모님 기기에서 이 코드를 입력해 승인해 주세요. 10분 동안 유효해요.",
+                    "부모님 기기에서 이 코드를 입력해 승인해 주세요. 9분 동안 유효해요.",
                     code = code,
                 ),
             )
@@ -1277,14 +1277,14 @@ object FamilyAuth {
                 "requesterName" to displayName.take(40),
                 "status" to "pending",
                 "createdAt" to FieldValue.serverTimestamp(),
-                "expiresAtMs" to System.currentTimeMillis() + ParentJoinCode.TTL_MS,
+                "expiresAtMs" to System.currentTimeMillis() + ParentJoinCode.ISSUE_TTL_MS,
             ),
         ).addOnSuccessListener {
             prefs(context).edit().putString(KEY_PARENT_JOIN_CODE, code).apply()
             onDone(
                 ParentJoinStatus(
                     false,
-                    "기존 가족 구성원에게 이 코드를 알려 주세요. 10분 동안 유효해요.",
+                    "기존 가족 구성원에게 이 코드를 알려 주세요. 9분 동안 유효해요.",
                     code = code,
                 ),
             )

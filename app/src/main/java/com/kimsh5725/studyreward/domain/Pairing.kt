@@ -15,6 +15,12 @@ object PairingCode {
     const val LENGTH = 6
     const val TTL_MS = 10 * 60 * 1000L
 
+    // Issued expiry stays 1 minute inside TTL_MS: the rules cap
+    // expiresAtMs at server-now + 15 minutes, and a child clock
+    // running fast must not push now + TTL over that cap and get
+    // every mint denied (2026-12-25 pairing failure).
+    const val ISSUE_TTL_MS = 9 * 60 * 1000L
+
     private val random = SecureRandom()
 
     fun generate(): String =
@@ -197,6 +203,9 @@ object ParentJoinCode {
     const val PREFIX = "P-"
     const val DIGITS = 8
     const val TTL_MS = 10 * 60 * 1000L
+
+    // Same clock-skew margin as PairingCode.ISSUE_TTL_MS.
+    const val ISSUE_TTL_MS = 9 * 60 * 1000L
 
     private val random = SecureRandom()
 
