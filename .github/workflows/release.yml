@@ -90,6 +90,7 @@ jobs:
           STUDY_KEYSTORE_PASSWORD: ${{ secrets.STUDY_KEYSTORE_PASSWORD }}
           STUDY_KEY_ALIAS: ${{ secrets.STUDY_KEY_ALIAS }}
           STUDY_KEY_PASSWORD: ${{ secrets.STUDY_KEY_PASSWORD }}
+          NAVER_MAP_KEY_ID: ${{ secrets.NAVER_MAP_KEY_ID }}
         run: |
           set -euo pipefail
           if [ -z "${STUDY_KEYSTORE_PASSWORD:-}" ] || [ -z "${STUDY_KEY_ALIAS:-}" ] || [ -z "${STUDY_KEY_PASSWORD:-}" ]; then

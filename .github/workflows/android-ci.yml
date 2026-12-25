@@ -38,8 +38,12 @@ jobs:
           chmod 600 app/google-services.json
           echo "google-services.json injected ($(wc -c < app/google-services.json) bytes)."
       - name: Unit tests
+        env:
+          NAVER_MAP_KEY_ID: ${{ secrets.NAVER_MAP_KEY_ID }}
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Assemble debug
+        env:
+          NAVER_MAP_KEY_ID: ${{ secrets.NAVER_MAP_KEY_ID }}
         run: gradle :app:assembleDebug --stacktrace
       - name: Delete google-services.json
         if: always()
