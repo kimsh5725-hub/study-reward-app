@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.56",
+            date = "2026-12-25",
+            items = listOf(
+                "[설정] 기본 설정에서 보상 방식 부분을 뺐어요. 요일별 기본 시간·이월만 기본 설정에서 바꾸고, 보상 방식·값은 보상 설정에서만 바꿔요. 기본 설정 저장이 보상 설정의 저장 안 한 변경을 함께 저장하거나 막지도 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.55",
             date = "2026-12-25",
             items = listOf(

@@ -3634,7 +3634,7 @@ class MainActivity : Activity() {
         )
         settingsBox.addView(
             secondaryButton("설정 변경 ›") {
-                goDeeper({ showParentHome() }) { showChildPolicy(managed.id) }
+                goDeeper({ showParentHome() }) { showParentSettingsHub(managed.id) }
             },
         )
         cardBox.addView(settingsBox)
@@ -7676,7 +7676,7 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
-        layout.addView(subHeader("${child.name} 보상 설정"))
+        layout.addView(subHeader("${child.name} 기본 설정"))
         layout.addView(
             sectionLabelWithHelp(
                 "요일별 기본 시간 (분)", "요일별 기본 시간",
@@ -7770,70 +7770,7 @@ class MainActivity : Activity() {
             presets = listOf(60, 70, 80, 90), step = 5, max = 100, allowOff = true, last = true,
         )
         layout.addView(carryCard)
-        layout.addView(
-            sectionLabelWithHelp(
-                "보상 방식", "보상 방식",
-                "문제를 풀었을 때 시간을 어떻게 줄지 정해요. 자녀별로 " +
-                    "따로 정할 수 있어요.",
-            ),
-        )
-        val rewardCard = card()
-        rewardCard.addView(
-            text(
-                ParentHomeModel.rewardSummary(loadRewardSettings(childId)) +
-                    " · ${child.name} 난이도 ${child.level}",
-                15f, COLOR_MUTED,
-            ).withBottomMargin(8),
-        )
-        // #183/#184: never let an unsaved draft or a missing
-        // required value hide behind the summary line.
-        val draftErrors = if (rewardDraftDirty(childId)) {
-            RewardSettingsValidation.validate(
-                validationInput(rewardDraftValues ?: emptyMap()),
-            )
-        } else {
-            emptyList()
-        }
-        val savedErrors = RewardSettingsValidation.validate(
-            validationInput(savedRewardValues(childId)),
-        )
-        when {
-            rewardDraftDirty(childId) && draftErrors.isNotEmpty() ->
-                rewardCard.addView(
-                    text(
-                        "저장하지 않은 보상 변경에 필수값이 비어 있어요. " +
-                            "고치기 전에는 정책 저장이 막혀요.",
-                        14f, COLOR_DANGER, bold = true,
-                    ).withBottomMargin(8),
-                )
-            rewardDraftDirty(childId) ->
-                rewardCard.addView(
-                    text(
-                        "저장하지 않은 보상 방식·값 변경이 있어요. " +
-                            "정책 저장 시 함께 저장돼요.",
-                        14f, COLOR_DANGER, bold = true,
-                    ).withBottomMargin(8),
-                )
-            savedErrors.isNotEmpty() ->
-                rewardCard.addView(
-                    text(
-                        "보상 설정 필수값이 비어 있어요: " +
-                            savedErrors.first().message,
-                        14f, COLOR_DANGER, bold = true,
-                    ).withBottomMargin(8),
-                )
-        }
-        rewardCard.addView(compactButton("보상 방식·값 설정") {
-            // Keep unsaved edits across the round-trip (v0.10.39).
-            policyDraftChildId = childId
-            policyDraftWeekday = weekdayValues.toMutableList()
-            policyDraftCarryEnabled = carrySwitch.isChecked
-            policyDraftRatio = ratioInput.text.toString()
-            policyDraftMinScore = minScoreInput.text.toString()
-            goDeeper({ showChildPolicy(childId) }) { showParent(childId) }
-        })
-        layout.addView(rewardCard)
-        layout.addView(primaryButton("정책 저장") {
+        layout.addView(primaryButton("기본 설정 저장") {
             // #184: carryover required values while it is on.
             val carryErrors = RewardSettingsValidation.validateCarryover(
                 enabled = carrySwitch.isChecked,
@@ -7849,32 +7786,6 @@ class MainActivity : Activity() {
                     .setPositiveButton("확인", null)
                     .show()
                 return@primaryButton
-            }
-            // #183: an unsaved reward draft is saved together with
-            // the policy (never overwritten by the old prefs), or
-            // blocks the save while its required values are missing.
-            var draftSavedTogether = false
-            if (rewardDraftDirty(childId)) {
-                val draftValues = rewardDraftValues ?: emptyMap()
-                val draftSaveErrors = RewardSettingsValidation.validate(
-                    validationInput(draftValues),
-                )
-                if (draftSaveErrors.isNotEmpty()) {
-                    AlertDialog.Builder(this, R.style.DapulgoDialog)
-                        .setTitle("보상 설정 필수값이 비어 있어요")
-                        .setMessage(
-                            draftSaveErrors.joinToString("\n") {
-                                "· ${it.message}"
-                            } + "\n보상 방식·값 설정에서 고친 뒤 다시 저장해 주세요.",
-                        )
-                        .setPositiveButton("확인", null)
-                        .show()
-                    return@primaryButton
-                }
-                applyRewardValues(childId, draftValues)
-                rewardDraftChildId = null
-                rewardDraftValues = null
-                draftSavedTogether = true
             }
             val values = weekdayValues.map { it.coerceIn(0, 1439) }
             val carryover = CarryoverConfig(
@@ -7902,11 +7813,7 @@ class MainActivity : Activity() {
             }
             Toast.makeText(
                 this,
-                if (draftSavedTogether) {
-                    "정책과 보상 방식·값을 함께 저장했어요."
-                } else {
-                    "저장했어요. 이력 탭에서 확인할 수 있어요."
-                },
+                "저장했어요. 이력 탭에서 확인할 수 있어요.",
                 Toast.LENGTH_SHORT,
             ).show()
             WidgetUpdater.refreshAll(this)
