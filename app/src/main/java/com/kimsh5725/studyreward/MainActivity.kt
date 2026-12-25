@@ -71,6 +71,8 @@ import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.sync.FirebaseSync
+import com.kimsh5725.studyreward.location.LocationConsent
+import com.kimsh5725.studyreward.location.ParentLocationActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -642,6 +644,8 @@ class MainActivity : Activity() {
         // for the 120-minute interval, pending records upload, and
         // the remote ledger merges in.
         autoSyncNow("resume")
+        // Location MVP: restart collection when both switches are on.
+        if (deviceRole() == ROLE_CHILD) LocationConsent.startIfAllowed(this)
         // Foreground-only pairing watch: re-arm it only when the activity
         // returns to the still-visible child waiting screen (v0.10.36).
         // A screen change drops pairingWaitingVisible, so a stale code
@@ -694,6 +698,36 @@ class MainActivity : Activity() {
             )
         ) {            RemainingTimeNotification.refresh(this)
             if (screen == Screen.CHILD_HOME) showChildHome()
+        }
+        if (requestCode == LOCATION_PERMISSION_REQUEST) {
+            if (LocationConsent.hasForegroundPermission(this)) {
+                if (!LocationConsent.hasBackgroundPermission(this) &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ) {
+                    Toast.makeText(
+                        this,
+                        "앱을 닫아도 경로가 쌓이려면 위치 권한을 '항상 허용'으로 바꿔 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    requestPermissions(
+                        arrayOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+                        LOCATION_BACKGROUND_PERMISSION_REQUEST,
+                    )
+                } else {
+                    LocationConsent.startIfAllowed(this)
+                }
+            } else {
+                LocationConsent.setLocalEnabled(this, false)
+                Toast.makeText(
+                    this, "위치 권한이 꺼져 있어 위치 공유를 시작하지 않았어요.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            if (screen == Screen.CHILD_SETTINGS) showChildSettings()
+        }
+        if (requestCode == LOCATION_BACKGROUND_PERMISSION_REQUEST) {
+            LocationConsent.startIfAllowed(this)
+            if (screen == Screen.CHILD_SETTINGS) showChildSettings()
         }
     }
 
@@ -2174,6 +2208,54 @@ class MainActivity : Activity() {
         startChildHomeTick(child.id, device.id)
     }
 
+    /** Parent-PIN-gated on-device location consent (위치 MVP). */
+    private fun toggleLocationConsent() {
+        if (LocationConsent.localEnabled(this)) {
+            LocationConsent.setLocalEnabled(this, false)
+            LocationConsent.stop(this)
+            Toast.makeText(this, "이 기기 위치 공유를 껐어요.", Toast.LENGTH_LONG).show()
+            showChildSettings()
+            return
+        }
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle("위치 공유를 허용할까요?")
+            .setMessage(
+                "부모가 위치 탭에서 이 기기 수집을 켠 경우에만 위치가 " +
+                    "기록돼요. 달토끼 동선 기준(정지 15분·도보 2분·차량 1분)으로 날짜별 " +
+                    "경로가 쌓이고, 부모의 실시간 요청에도 응답해요.\n\n" +
+                    "다음 화면에서 위치 권한을 허용하고, 앱을 닫아도 " +
+                    "기록되려면 '항상 허용'을 골라 주세요.",
+            )
+            .setPositiveButton("허용하기") { _, _ ->
+                LocationConsent.setLocalEnabled(this, true)
+                if (LocationConsent.hasForegroundPermission(this)) {
+                    if (!LocationConsent.hasBackgroundPermission(this) &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ) {
+                        requestPermissions(
+                            arrayOf(
+                                android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                            ),
+                            LOCATION_BACKGROUND_PERMISSION_REQUEST,
+                        )
+                    } else {
+                        LocationConsent.startIfAllowed(this)
+                        showChildSettings()
+                    }
+                } else {
+                    requestPermissions(
+                        arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                        LOCATION_PERMISSION_REQUEST,
+                    )
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
     /**
      * C06 child settings tab (user 2026-12-24): everything that used
      * to sit under the child home cards — theme, parent settings
@@ -2219,6 +2301,30 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(parentCard)
+        // Location MVP stage 1: on-device consent lives here behind
+        // the parent PIN; the parent tab switch is the other half.
+        val locationCard = card()
+        val locationOn = LocationConsent.localEnabled(this)
+        val locationValue = when {
+            !paired -> "연결 필요"
+            locationOn && LocationConsent.hasForegroundPermission(this) &&
+                LocationConsent.hasBackgroundPermission(this) -> "허용됨"
+            locationOn && LocationConsent.hasForegroundPermission(this) ->
+                "항상 허용 필요"
+            locationOn -> "권한 필요"
+            else -> "꺼짐"
+        }
+        settingsRow(locationCard, "위치 공유 허용", value = locationValue) {
+            parentGate { toggleLocationConsent() }
+        }
+        locationCard.addView(
+            text(
+                "부모가 위치 탭에서 이 기기 수집을 켜고, 여기서도 허용해야 " +
+                    "경로가 쌓여요. 둘 중 하나라도 끄면 수집이 멈춰요.",
+                13f, COLOR_MUTED,
+            ).withBottomMargin(4),
+        )
+        layout.addView(locationCard)
         layout.addView(
             text(
                 "다풀고 v${AppUpdater.currentVersionName(this)}",
@@ -4447,7 +4553,7 @@ class MainActivity : Activity() {
             if (child != null) goTab { showParentQuestions(child.id) }
             else needChild()
         }
-        settingsRow(card, "위치", value = "준비 중") {
+        settingsRow(card, "위치", value = "지도 · 경로 · 실시간") {
             goTab { showParentLocation(child?.id) }
         }
         settingsRow(card, "공통", value = "가족 · 기기 · 계정") {
@@ -4458,39 +4564,35 @@ class MainActivity : Activity() {
     }
 
     /**
-     * #206 위치 탭: 위치 수집·표시는 아직 구현 전이다. 없는 기능을
-     * 있는 것처럼 보이지 않게, 현재 연결 상태(하트비트)만 보여주고
-     * 다음 단계(자녀 기기 권한·전송 주기 결정)를 적어 둔다.
+     * 위치 MVP 1단계: 네이버 지도·날짜별 경로·기기별 수집 스위치·
+     * 실시간 요청은 전용 화면에서 연다. 지점·반경·입출입 알림은
+     * 2단계다.
      */
     private fun showParentLocation(childId: String?) {
         navTab = "location"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
-        val child = childId?.let { familyAdmin().child(it) }
-        val layout = screenLayout()
-        layout.addView(subHeader("위치"))
-        val card = card()
-        card.addView(
-            text(
-                if (child != null) {
-                    "${child.name} 위치는 아직 수집하지 않아요."
-                } else {
-                    "자녀 위치는 아직 수집하지 않아요."
-                },
-                17f, COLOR_INK, bold = true,
-            ).withBottomMargin(6),
+        val family = familyAdmin()
+        val child = childId?.let { family.child(it) }
+            ?: family.children.firstOrNull()
+        val linked = if (child == null) {
+            emptyList()
+        } else {
+            family.devices.filter { !it.revoked && child.id in it.childIds }
+        }
+        startActivity(
+            Intent(this, ParentLocationActivity::class.java)
+                .putExtra(ParentLocationActivity.EXTRA_CHILD_ID, child?.id ?: "")
+                .putExtra(ParentLocationActivity.EXTRA_CHILD_NAME, child?.name ?: "자녀")
+                .putExtra(
+                    ParentLocationActivity.EXTRA_DEVICE_IDS,
+                    linked.map { it.id }.toTypedArray(),
+                )
+                .putExtra(
+                    ParentLocationActivity.EXTRA_DEVICE_NAMES,
+                    linked.map { it.name }.toTypedArray(),
+                ),
         )
-        card.addView(
-            text(
-                "지금은 자녀 기기가 켜져 있는지만 홈의 연결 배지로 " +
-                    "확인할 수 있어요. 위치를 켜려면 자녀 기기에서 " +
-                    "위치 권한을 허용하고, 얼마나 자주·얼마나 정확히 " +
-                    "보낼지 정한 뒤 다음 업데이트에서 연결할게요.",
-                15f, COLOR_MUTED,
-            ),
-        )
-        layout.addView(card)
-        setContentView(screenWithBottom(layout, null))
     }
 
     private fun showCommonSettings() {
@@ -5997,7 +6099,6 @@ class MainActivity : Activity() {
         }
         return draft
     }
-
     private fun clearQuizDraft(childId: String = activeChildId) {
         prefs().edit().remove(draftKey(childId)).apply()
     }
@@ -10228,6 +10329,8 @@ class MainActivity : Activity() {
         @Volatile var isResumed: Boolean = false
             private set
         private const val QUESTIONS_PER_RUN = 10
+        private const val LOCATION_PERMISSION_REQUEST = 7101
+        private const val LOCATION_BACKGROUND_PERMISSION_REQUEST = 7102
         private const val KEY_QUESTIONS_PER_RUN = "questions_per_run"
         private const val KEY_DEVICE_ROLE = "device_role"
         private const val KEY_CHILD_PROFILE_REGISTERED = "child_profile_registered"

@@ -20,11 +20,18 @@ android {
         applicationId = "com.kimsh5725.studyreward"
         minSdk = 26
         targetSdk = 35
+        // Naver Map key ID is injected by CI from the
+        // NAVER_MAP_KEY_ID secret; never commit the value. Builds
+        // without it compile and the location tab explains the
+        // missing map instead of crashing.
+        val naverMapKeyId = System.getenv("NAVER_MAP_KEY_ID").orEmpty()
+        buildConfigField("String", "NAVER_MAP_KEY_ID", "\"$naverMapKeyId\"")
+        manifestPlaceholders["naverMapKeyId"] = naverMapKeyId
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 67
-        versionName = "0.10.57"
+        versionCode = 68
+        versionName = "0.10.58"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI
@@ -48,6 +55,9 @@ android {
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -63,5 +73,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("androidx.core:core:1.13.1")
+    // Naver Map Android SDK (위치 MVP 1단계); repository in settings.
+    implementation("com.naver.maps:map-sdk:3.24.1")
     testImplementation("junit:junit:4.13.2")
 }

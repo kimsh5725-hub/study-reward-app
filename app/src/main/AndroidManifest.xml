@@ -8,6 +8,15 @@
     <!-- Device finder ring (#191): vibrate + keep CPU awake while ringing. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Location MVP: collection is off by default and needs both
+         the parent switch and on-device permission. Background
+         location keeps the dated route while the app is closed. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Android 11+ package visibility (#8 P1-4): the child device must see
          launcher apps to publish its installed-app list for the parent's
@@ -32,6 +41,9 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme">
+        <meta-data
+            android:name="com.naver.maps.map.CLIENT_ID"
+            android:value="${naverMapKeyId}" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -41,6 +53,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Parent location tab: Naver map + dated route. -->
+        <activity
+            android:name=".location.ParentLocationActivity"
+            android:exported="false" />
+
+        <!-- Child location collector; visible notification while on. -->
+        <service
+            android:name=".location.LocationCollectorService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <receiver
+            android:name=".location.LocationBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- C05 lock screen. Internal only; the watchdog launches it. -->
         <activity

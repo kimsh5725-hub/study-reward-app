@@ -490,6 +490,114 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Location MVP stage 1 (2026-12-25): route reads are
+      // parent-only. A bound child device reads only its own
+      // config/request and writes only its own latest/points.
+      // Collection also needs on-device consent + permission,
+      // which rules cannot see; the app enforces that half.
+      match /locationConfig/{deviceId} {
+        allow get: if isParent(familyId) || isBoundDevice(familyId, deviceId);
+        allow list: if isParent(familyId);
+        allow create, update: if isParent(familyId)
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'enabled', 'updatedByUid', 'updatedAtMs', 'updatedAt'])
+          && request.resource.data.deviceId == deviceId
+          && request.resource.data.enabled is bool
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedAtMs is int
+          && request.resource.data.updatedAtMs > 0
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /locationRequests/{deviceId} {
+        allow get: if isParent(familyId) || isBoundDevice(familyId, deviceId);
+        allow list: if isParent(familyId);
+        allow create, update: if isParent(familyId)
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'status', 'requestedAtMs', 'requestedByUid',
+                'requestedByName', 'respondedAtMs', 'message', 'updatedAt'])
+          && request.resource.data.deviceId == deviceId
+          && request.resource.data.status == 'requested'
+          && request.resource.data.requestedAtMs is int
+          && request.resource.data.requestedAtMs > 0
+          && request.resource.data.requestedByUid == request.auth.uid
+          && request.resource.data.requestedByName is string
+          && request.resource.data.requestedByName.size() <= 40
+          && request.resource.data.respondedAtMs == 0
+          && request.resource.data.message == ''
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isBoundDevice(familyId, deviceId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'respondedAtMs', 'message', 'updatedAt'])
+          && request.resource.data.status in ['done', 'failed']
+          && request.resource.data.respondedAtMs is int
+          && request.resource.data.respondedAtMs > 0
+          && request.resource.data.message is string
+          && request.resource.data.message.size() <= 120
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /locationLatest/{deviceId} {
+        allow get, list: if isParent(familyId);
+        allow create, update: if isBoundDevice(familyId, deviceId)
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'childIds', 'lat', 'lng', 'accuracyM',
+                'recordedAtMs', 'source', 'mode', 'authUid', 'updatedAt'])
+          && request.resource.data.deviceId == deviceId
+          && request.resource.data.childIds is list
+          && request.resource.data.childIds.size() >= 1
+          && request.resource.data.childIds.size() <= 10
+          && request.resource.data.lat is number
+          && request.resource.data.lat >= -90
+          && request.resource.data.lat <= 90
+          && request.resource.data.lng is number
+          && request.resource.data.lng >= -180
+          && request.resource.data.lng <= 180
+          && (!('accuracyM' in request.resource.data)
+            || (request.resource.data.accuracyM is number
+              && request.resource.data.accuracyM >= 0))
+          && request.resource.data.recordedAtMs is int
+          && request.resource.data.recordedAtMs > 0
+          && request.resource.data.source in ['periodic', 'realtime']
+          && request.resource.data.mode in ['stop', 'walk', 'car']
+          && request.resource.data.authUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /locationPoints/{pointId} {
+        allow get, list: if isParent(familyId);
+        allow create: if hasUploadStamp()
+          && isBoundChild(
+               familyId,
+               request.resource.data.deviceId,
+               request.resource.data.childId)
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'childId', 'dayKey', 'lat', 'lng',
+                'accuracyM', 'recordedAtMs', 'source', 'mode',
+                'authUid', 'uploadedAt'])
+          && request.resource.data.dayKey is string
+          && request.resource.data.dayKey.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && request.resource.data.lat is number
+          && request.resource.data.lat >= -90
+          && request.resource.data.lat <= 90
+          && request.resource.data.lng is number
+          && request.resource.data.lng >= -180
+          && request.resource.data.lng <= 180
+          && (!('accuracyM' in request.resource.data)
+            || (request.resource.data.accuracyM is number
+              && request.resource.data.accuracyM >= 0))
+          && request.resource.data.recordedAtMs is int
+          && request.resource.data.recordedAtMs > 0
+          && request.resource.data.source in ['periodic', 'realtime']
+          && request.resource.data.mode in ['stop', 'walk', 'car'];
+        allow update: if false;
+        // Parent retention cleanup (30 days) and archived-child purge.
+        allow delete: if isParent(familyId);
+      }
+
       // Diagnostics summary (v0.10.32): one latest document per
       // family, overwritten on sync failure/recovery. The summary
       // is whitelisted structured-log lines only (no answers, no
