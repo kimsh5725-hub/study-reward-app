@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.net.Uri
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -128,8 +129,15 @@ class ParentPlaceAlertService : Service() {
     }
 
     override fun onTimeout(startId: Int) {
-        // Android 15 dataSync FGS budget exhausted: stop cleanly;
-        // the location tab toggle can start it again.
+        // shortService budget exhausted: stop cleanly; the location
+        // tab toggle can start it again.
+        stopSelf()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 calls this two-arg overload for dataSync FGS
+        // budget exhaustion; without it the system stops the
+        // service abruptly instead of letting us clean up.
         stopSelf()
     }
 
@@ -152,10 +160,15 @@ class ParentPlaceAlertService : Service() {
         } else {
             "$time에 ${event.placeName}에서 출발했어요."
         }
+        // Tag/data keyed by the event id itself: hashCode() as the
+        // notification id / request code could collide and let one
+        // place alert overwrite another.
         val openIntent = PendingIntent.getActivity(
             this,
-            event.id.hashCode(),
-            Intent(this, MainActivity::class.java),
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                data = Uri.parse("dapulgo://place-event/${event.id}")
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
@@ -167,7 +180,7 @@ class ParentPlaceAlertService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         try {
-            manager.notify(event.id.hashCode(), notification)
+            manager.notify(event.id, 0, notification)
         } catch (_: SecurityException) {
             // Notification permission off; the event stays in the
             // location tab list either way.

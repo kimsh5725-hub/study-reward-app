@@ -30,8 +30,8 @@ android {
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 74
-        versionName = "0.10.64"
+        versionCode = 75
+        versionName = "0.10.65"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI
@@ -77,4 +77,7 @@ dependencies {
     // Naver Map Android SDK (위치 MVP 1단계); repository in settings.
     implementation("com.naver.maps:map-sdk:3.24.1")
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for unit tests: the android.jar stub throws,
+    // so ProblemPackLoader parsing cannot be tested without it.
+    testImplementation("org.json:json:20240303")
 }

@@ -10,6 +10,7 @@ import com.kimsh5725.studyreward.domain.RightsStatus
 import com.kimsh5725.studyreward.domain.Subject
 import com.kimsh5725.studyreward.domain.UnitField
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -68,6 +69,16 @@ object ProblemPackLoader {
     }
 
     fun parse(json: String): List<Question> {
+        // One malformed pack must not sink the others (or the sample
+        // fallback): a syntax error just yields no questions.
+        return try {
+            parsePack(json)
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    private fun parsePack(json: String): List<Question> {
         val trimmed = json.trim()
         var packPolicy = GradingPolicy()
         val array: JSONArray = if (trimmed.startsWith("[")) {
@@ -167,7 +178,10 @@ object ProblemPackLoader {
                 packId = obj.optString("packId").trim(),
                 level = obj.optInt("level", 1).coerceIn(1, 5),
                 kind = kind,
-                unitFields = parseUnitFields(obj.optJSONArray("unitFields")),
+                unitFields = parseUnitFields(
+                    obj.optJSONArray("unitFields"),
+                    obj.optJSONArray("unitAnswers"),
+                ),
                 sourceNote = obj.optString("source_note").trim().ifEmpty { null },
                 gradingPolicy = parseGradingPolicy(
                     obj.optJSONObject("gradingPolicy"),
@@ -194,17 +208,26 @@ object ProblemPackLoader {
      * Accepts both [{"label":"시간","answer":"15"}, ...] and plain label
      * lists ["시간","분"] paired with a parallel "unitAnswers" array.
      */
-    private fun parseUnitFields(array: JSONArray?): List<UnitField> {
+    private fun parseUnitFields(
+        array: JSONArray?,
+        unitAnswers: JSONArray?,
+    ): List<UnitField> {
         if (array == null) return emptyList()
         val fields = mutableListOf<UnitField>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i)
+            val label: String
+            val answer: String
             if (item != null) {
-                val label = item.optString("label", item.optString("unit")).trim()
-                val answer = item.optString("answer", item.optString("value")).trim()
-                if (label.isNotEmpty() && answer.isNotEmpty()) {
-                    fields.add(UnitField(label, answer))
-                }
+                label = item.optString("label", item.optString("unit")).trim()
+                answer = item.optString("answer", item.optString("value")).trim()
+            } else {
+                // Plain label list: pair with the parallel unitAnswers.
+                label = array.optString(i).trim()
+                answer = unitAnswers?.optString(i)?.trim().orEmpty()
+            }
+            if (label.isNotEmpty() && answer.isNotEmpty()) {
+                fields.add(UnitField(label, answer))
             }
         }
         return fields

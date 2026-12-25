@@ -19,6 +19,15 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.65",
+            date = "2026-12-26",
+            items = listOf(
+                "[문제] 단위 칸 문제(시간·분처럼 나눠 적는 문제)가 문제팩 표기 방식과 상관없이 제대로 들어와요.",
+                "[문제] 문제팩 파일 하나가 깨져 있어도 나머지 문제팩은 정상으로 불러와요.",
+                "[위치] 장소 도착·출발 알림이 서로 겹쳐 사라지지 않고, 알림 받기가 오래 켜져 있어도 안드로이드 제한에 걸리면 깔끔하게 멈춰요.",
+            ),
+        ),
+        Entry(
             version = "0.10.64",
             date = "2026-12-26",
             items = listOf(
@@ -497,8 +506,7 @@ object ReleaseNotes {
             ),
         ),
         Entry(
-            version = "0.10.12",
-            date = "2026-12-23",
+            version = "0.10.12",            date = "2026-12-23",
             items = listOf(
                 "자녀-부모 앱 안 메시지에 답장과 보너스를 넣었어요.",
                 "키패드가 잘리던 문제를 고쳤어요.",
