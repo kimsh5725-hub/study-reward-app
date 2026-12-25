@@ -45,6 +45,12 @@ class RecordFilterTest {
         for (e in listOf(quiz, bonus, penalty, spend, settle)) {
             assertEquals(true, RecordFilters.matches(e, RecordFilter.ALL))
         }
+        // Manual grant/adjustment: no quiz, no bonus- prefix.
+        val manual = entry("manual-1")
+        assertEquals(true, RecordFilters.matches(manual, RecordFilter.BONUS_PENALTY))
+        assertEquals(false, RecordFilters.matches(manual, RecordFilter.QUIZ))
+        assertEquals(false, RecordFilters.matches(manual, RecordFilter.USAGE))
+        assertEquals(false, RecordFilters.matches(settle, RecordFilter.BONUS_PENALTY))
         assertEquals(true, RecordFilters.policyRowVisible(RecordFilter.ALL))
         assertEquals(true, RecordFilters.policyRowVisible(RecordFilter.BONUS_PENALTY))
         assertEquals(false, RecordFilters.policyRowVisible(RecordFilter.QUIZ))
@@ -54,7 +60,7 @@ class RecordFilterTest {
     @Test
     fun capTrimNoteOnlyWhenTrimmed() {
         assertEquals(
-            "하루 최대 보상에 걸려 30분 중 10분만 지급",
+            "상한에 걸려 30분 중 10분만 지급",
             RecordFilters.capTrimNote(
                 entry("quiz-1", credited = 10, computed = 30, questions = 10),
             ),

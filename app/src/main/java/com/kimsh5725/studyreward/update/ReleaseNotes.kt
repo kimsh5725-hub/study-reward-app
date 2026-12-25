@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.54",
+            date = "2026-12-25",
+            items = listOf(
+                "[기록] 부모가 직접 준 시간·조정 기록도 보너스·감점 필터에서 보여요. 상한에 걸려 적게 지급된 풀이 안내 문구를 정확하게 다듬었어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.53",
             date = "2026-12-25",
             items = listOf(

@@ -21,7 +21,12 @@ object RecordFilters {
             RecordFilter.QUIZ -> entry.totalQuestions > 0
             RecordFilter.BONUS_PENALTY ->
                 entry.sessionId.startsWith("bonus-") ||
-                    entry.kind == RewardEntryKind.PENALTY
+                    entry.kind == RewardEntryKind.PENALTY ||
+                    // Manual grants/adjustments carry no quiz and no
+                    // bonus- prefix; keep them out of 전체-only limbo.
+                    (entry.totalQuestions == 0 &&
+                        entry.kind != RewardEntryKind.SPEND &&
+                        !entry.sessionId.startsWith("settle-"))
             RecordFilter.USAGE ->
                 entry.kind == RewardEntryKind.SPEND ||
                     entry.sessionId.startsWith("settle-")
@@ -32,16 +37,17 @@ object RecordFilters {
         filter == RecordFilter.ALL || filter == RecordFilter.BONUS_PENALTY
 
     /**
-     * Daily-cap note (#206): a quiz credit trimmed by the 하루 최대
-     * 보상 cap says so instead of looking like a short payment.
-     * Null when nothing was trimmed.
+     * Cap note (#206): a quiz credit trimmed by a cap (하루 최대
+     * 보상 or 1회 최대) says so instead of looking like a short
+     * payment. The entry does not record which cap trimmed it, so
+     * the wording stays generic. Null when nothing was trimmed.
      */
     fun capTrimNote(entry: RewardEntry): String? =
         if (entry.kind == RewardEntryKind.CREDIT &&
             entry.totalQuestions > 0 &&
             entry.computedMinutes > entry.creditedMinutes
         ) {
-            "하루 최대 보상에 걸려 ${entry.computedMinutes}분 중 " +
+            "상한에 걸려 ${entry.computedMinutes}분 중 " +
                 "${entry.creditedMinutes}분만 지급"
         } else {
             null
