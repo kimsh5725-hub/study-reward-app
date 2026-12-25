@@ -426,9 +426,28 @@ class LocationCollectorService : Service(), LocationListener {
                 location.longitude, accuracyM, recordedAtMs,
             )
         }
-        val mode = LocationPolicy.modeForSpeedKmh(speedKmh)
+        // #213 RouteRules: network fixes often carry no GPS speed;
+        // derive the mode from displacement since the last fix
+        // instead of defaulting every such fix to stop/15min.
+        val lastFix = LocationConsent.lastFix(this)
+        val mode = LocationPolicy.resolveMode(
+            gpsSpeedKmh = speedKmh,
+            displacementM = if (lastFix != null) {
+                LocationPolicy.distanceM(
+                    lastFix.second, lastFix.third,
+                    location.latitude, location.longitude,
+                )
+            } else {
+                0.0
+            },
+            elapsedMs = if (lastFix != null) {
+                recordedAtMs - lastFix.first
+            } else {
+                0L
+            },
+        )
         if (!force) {
-            val last = LocationConsent.lastFix(this)
+            val last = lastFix
             val should = LocationPolicy.shouldUploadPeriodic(
                 lastRecordedAtMs = last?.first,
                 lastLat = last?.second,

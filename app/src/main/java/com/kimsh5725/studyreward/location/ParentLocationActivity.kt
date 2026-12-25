@@ -33,7 +33,7 @@ import com.naver.maps.map.NaverMap
 import com.naver.maps.map.NaverMapSdk
 import com.naver.maps.map.overlay.CircleOverlay
 import com.naver.maps.map.overlay.Marker
-import com.naver.maps.map.overlay.PathOverlay
+import com.naver.maps.map.overlay.PolylineOverlay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -56,7 +56,13 @@ class ParentLocationActivity : Activity() {
 
     private var mapView: MapView? = null
     private var naverMap: NaverMap? = null
-    private var routePath: PathOverlay? = null
+    private val routeLines = mutableListOf<PolylineOverlay>()
+    // RouteCamera (#213): the camera moves only on an explicit
+    // request (first load, day change, stay selection), never on a
+    // periodic redraw, so a hand-panned map stays where it was put.
+    private var cameraMoveRequested = true
+    private var routeLoaded = false
+    private var selectedStayStartMs: Long = -1L
     private val markers = mutableListOf<Marker>()
     private val circles = mutableListOf<CircleOverlay>()
     private var places: List<LocationSync.Place> = emptyList()
@@ -254,7 +260,7 @@ class ParentLocationActivity : Activity() {
         }
         root.addView(eventsBox.withBottom(14))
 
-        if (!settingsMode) root.addView(text("날짜별 경로", 18f, bold = true).withBottom(6))
+        if (!settingsMode) root.addView(text("오늘의 동선", 18f, bold = true).withBottom(6))
         routeList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (settingsMode) View.GONE else View.VISIBLE
@@ -640,10 +646,12 @@ class ParentLocationActivity : Activity() {
     }
 
     private fun refreshRoute() {
+        cameraMoveRequested = true
         dayView.text = dayKey
         if (childId.isBlank()) return
         statusView.text = "$dayKey 경로를 불러오는 중…"
         LocationSync.fetchRoute(this, childId, dayKey) { points, error ->
+            routeLoaded = true
             if (points == null) {
                 statusView.text = "경로를 불러오지 못했어요. ${error ?: ""}"
                 routePoints = emptyList()
@@ -660,6 +668,24 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    private fun currentStays(): List<LocationPolicy.StaySegment> =
+        LocationPolicy.staySegments(
+            routePoints.map { Triple(it.lat, it.lng, it.recordedAtMs) },
+        ).filter { it.isPlace }
+
+    private fun routePointList(): List<LocationPolicy.RoutePoint> =
+        routePoints.map {
+            LocationPolicy.RoutePoint(it.lat, it.lng, it.recordedAtMs, it.mode)
+        }
+
+    /** Registered place (집·학교·학원) covering a stay, if any. */
+    private fun placeNameFor(lat: Double, lng: Double): String? =
+        places.filter {
+            LocationPolicy.distanceM(it.lat, it.lng, lat, lng) <= it.radiusM
+        }.minByOrNull {
+            LocationPolicy.distanceM(it.lat, it.lng, lat, lng)
+        }?.name
+
     private fun renderRouteList() {
         routeList.removeAllViews()
         if (routePoints.isEmpty()) {
@@ -673,19 +699,76 @@ class ParentLocationActivity : Activity() {
             )
             return
         }
-        // 달토끼 체류 기준: 80m 안 연속 기록은 한 체류로 묶는다.
-        val stays = LocationPolicy.staySegments(
-            routePoints.map { Triple(it.lat, it.lng, it.recordedAtMs) },
-        ).filter { it.isPlace }
-        stays.asReversed().take(20).forEach { stay ->
-            val minutes = ((stay.endMs - stay.startMs) / 60_000L).coerceAtLeast(0L)
-            routeList.addView(
-                cardText(
-                    "체류 ${formatTime(stay.startMs)}~${formatTime(stay.endMs)}" +
-                        " · ${minutes}분 · 기록 ${stay.sampleCount}건",
-                ),
-            )
+        // 달토끼 체류 기준: 80m 안 연속 기록은 한 체류로 묶고,
+        // 목록은 최근 거점이 위로 온다(RouteListOrder). 거점 아래
+        // 줄은 그 거점으로 들어온 이동이다.
+        val stays = currentStays()
+        val distanceKm = LocationPolicy.totalDistanceM(routePointList()) / 1000.0
+        routeList.addView(
+            cardText(
+                "이동 약 ${"%.1f".format(distanceKm)}km · 체류 ${stays.size}곳" +
+                    " · 기록 ${routePoints.size}건",
+            ),
+        )
+        var pinNumber = 0
+        val pinNumbers = stays.map { stay ->
+            if (stay.endMs - stay.startMs >= LocationPolicy.PIN_MIN_STAY_MS) {
+                ++pinNumber
+            } else {
+                0
+            }
         }
+        stays.indices.reversed().take(20).forEach { index ->
+            val stay = stays[index]
+            val minutes = ((stay.endMs - stay.startMs) / 60_000L).coerceAtLeast(0L)
+            val placeName = placeNameFor(stay.lat, stay.lng)
+            val pin = if (pinNumbers[index] > 0) "${pinNumbers[index]}. " else ""
+            val selected = stay.startMs == selectedStayStartMs
+            val card = cardText(
+                "$pin${placeName ?: "체류"} " +
+                    "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}" +
+                    " · ${minutes}분 · 기록 ${stay.sampleCount}건" +
+                    if (selected) " · 선택됨" else "",
+            )
+            card.isClickable = true
+            card.setOnClickListener {
+                // 다시 누르면 선택 해제(RouteScreen): 카메라는
+                // 하루 전체로 돌아간다.
+                selectedStayStartMs =
+                    if (selected) -1L else stay.startMs
+                cameraMoveRequested = true
+                renderRouteList()
+                drawRoute()
+            }
+            routeList.addView(card)
+            if (index > 0) {
+                val prev = stays[index - 1]
+                val moveM = LocationPolicy.distanceM(
+                    prev.lat, prev.lng, stay.lat, stay.lng,
+                )
+                val moveMin = ((stay.startMs - prev.endMs) / 60_000L)
+                    .coerceAtLeast(0L)
+                val modes = routePoints.filter {
+                    it.recordedAtMs in prev.endMs..stay.startMs
+                }.map { it.mode }
+                val modeLabel = when {
+                    "car" in modes -> "차량"
+                    "walk" in modes -> "도보"
+                    else -> "이동"
+                }
+                routeList.addView(
+                    text(
+                        "↑ $modeLabel 약 ${"%.1f".format(moveM / 1000.0)}km" +
+                            " · ${moveMin}분",
+                        13f,
+                        color = Color.rgb(107, 114, 128),
+                    ).withBottom(8),
+                )
+            }
+        }
+        routeList.addView(
+            text("기록", 16f, bold = true).withBottom(6),
+        )
         routePoints.asReversed().take(100).forEach { point ->
             val source = if (point.source == "realtime") "실시간" else "자동"
             val modeLabel = when (point.mode) {
@@ -708,8 +791,8 @@ class ParentLocationActivity : Activity() {
 
     private fun drawRoute() {
         val map = naverMap ?: return
-        routePath?.map = null
-        routePath = null
+        routeLines.forEach { it.map = null }
+        routeLines.clear()
         markers.forEach { it.map = null }
         markers.clear()
         circles.forEach { it.map = null }
@@ -738,21 +821,33 @@ class ParentLocationActivity : Activity() {
             }
         }
 
-        val coords = routePoints.map { LatLng(it.lat, it.lng) }
-        if (coords.size >= 2) {
-            routePath = PathOverlay().apply {
-                this.coords = coords
-                width = dp(5)
-                color = Color.rgb(255, 107, 107)
-                outlineWidth = dp(1)
-                outlineColor = Color.WHITE
+        // RoutePath: session colours, walk dashed, spikes removed,
+        // stay interiors collapsed to the numbered pin (15분+).
+        val segments = LocationPolicy.drawSegments(routePointList())
+        segments.forEach { segment ->
+            routeLines += PolylineOverlay().apply {
+                coords = segment.points.map { LatLng(it.lat, it.lng) }
+                width = dp(if (segment.mode == "walk") 4 else 5)
+                color = LocationPolicy.sessionColor(segment.session)
+                if (segment.mode == "walk") {
+                    pattern = intArrayOf(dp(10), dp(7))
+                }
+                zIndex = 3
                 this.map = map
             }
         }
-        coords.firstOrNull()?.let { first ->
+        val stays = currentStays()
+        var pinNumber = 0
+        stays.forEach { stay ->
+            if (stay.endMs - stay.startMs < LocationPolicy.PIN_MIN_STAY_MS) {
+                return@forEach
+            }
+            pinNumber += 1
+            val number = pinNumber
             markers += Marker().apply {
-                position = first
-                captionText = "시작"
+                position = LatLng(stay.lat, stay.lng)
+                captionText = "$number ${placeNameFor(stay.lat, stay.lng) ?: "체류"}" +
+                    " ${formatTime(stay.startMs)}"
                 this.map = map
             }
         }
@@ -773,16 +868,34 @@ class ParentLocationActivity : Activity() {
                 this.map = map
             }
         }
+        // RouteCamera: periodic redraws keep the user's camera.
+        if (!cameraMoveRequested || !routeLoaded) return
+        val selectedStay = stays.firstOrNull {
+            it.startMs == selectedStayStartMs
+        }
+        val coords = segments.flatMap { segment ->
+            segment.points.map { LatLng(it.lat, it.lng) }
+        }
         when {
+            selectedStay != null -> {
+                map.moveCamera(
+                    CameraUpdate.scrollAndZoomTo(
+                        LatLng(selectedStay.lat, selectedStay.lng), 16.0,
+                    ),
+                )
+                cameraMoveRequested = false
+            }
             coords.size >= 2 -> {
                 val bounds = LatLngBounds.Builder().apply {
                     coords.forEach { include(it) }
                     focus?.let { include(it) }
                 }.build()
                 map.moveCamera(CameraUpdate.fitBounds(bounds, dp(48)))
+                cameraMoveRequested = false
             }
             focus != null -> {
                 map.moveCamera(CameraUpdate.scrollAndZoomTo(focus, 15.0))
+                cameraMoveRequested = false
             }
         }
     }

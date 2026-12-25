@@ -133,8 +133,83 @@ class LocationPolicyTest {
     }
 
     @Test
-    fun retentionIsThirtyDays() {
+    fun retentionIsNinetyDaysLikeDalto() {
         val now = 10_000_000_000L
-        assertEquals(now - 30L * 24 * 60 * 60 * 1000, LocationPolicy.retentionCutoffMs(now))
+        assertEquals(now - 90L * 24 * 60 * 60 * 1000, LocationPolicy.retentionCutoffMs(now))
+    }
+
+    private fun rp(lat: Double, lng: Double, ms: Long, mode: String) =
+        LocationPolicy.RoutePoint(lat, lng, ms, mode)
+
+    @Test
+    fun despikeRemovesLoneJumpButKeepsRoadPoints() {
+        // B jumps ~500m off the A-C line and comes back: spike.
+        val spiked = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            rp(37.5025, 127.0050, 60_000L, "car"),
+            rp(37.5005, 127.0000, 120_000L, "car"),
+        )
+        assertEquals(2, LocationPolicy.despike(spiked).size)
+        // Points along the road stay.
+        val road = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            rp(37.5010, 127.0000, 60_000L, "car"),
+            rp(37.5020, 127.0000, 120_000L, "car"),
+        )
+        assertEquals(3, LocationPolicy.despike(road).size)
+    }
+
+    @Test
+    fun drawSegmentsSplitSessionAfterLongStayAndGap() {
+        val min = 60_000L
+        val points = listOf(
+            // 40-minute stay at home (session 0 ends here).
+            rp(37.5000, 127.0000, 0L, "stop"),
+            rp(37.5000, 127.0000, 20 * min, "stop"),
+            rp(37.5000, 127.0000, 40 * min, "stop"),
+            // Walk out.
+            rp(37.5010, 127.0000, 42 * min, "walk"),
+            rp(37.5020, 127.0000, 44 * min, "walk"),
+            rp(37.5030, 127.0000, 46 * min, "walk"),
+            // Recording gap over 45 minutes: never bridged.
+            rp(37.5100, 127.0000, 120 * min, "car"),
+            rp(37.5200, 127.0000, 122 * min, "car"),
+        )
+        val segments = LocationPolicy.drawSegments(points)
+        assertEquals(2, segments.size)
+        assertEquals("walk", segments[0].mode)
+        assertEquals(1, segments[0].session)
+        assertEquals("car", segments[1].mode)
+        assertTrue(
+            LocationPolicy.sessionColor(0) !=
+                LocationPolicy.sessionColor(1),
+        )
+        assertEquals(
+            LocationPolicy.sessionColor(0),
+            LocationPolicy.sessionColor(5),
+        )
+    }
+
+    @Test
+    fun resolveModeDerivesSpeedAndFarCar() {
+        // No GPS speed: 500m in 2 minutes is a car.
+        assertEquals(
+            LocationPolicy.Mode.CAR,
+            LocationPolicy.resolveMode(null, 500.0, 120_000L),
+        )
+        // 100m in 2 minutes is a walk.
+        assertEquals(
+            LocationPolicy.Mode.WALK,
+            LocationPolicy.resolveMode(null, 100.0, 120_000L),
+        )
+        // RoutePath far-car: 1.5km+ at 6km/h+ is a car below 10km/h.
+        assertEquals(
+            LocationPolicy.Mode.CAR,
+            LocationPolicy.resolveMode(7.0, 1600.0, 800_000L),
+        )
+        assertEquals(
+            LocationPolicy.Mode.STOP,
+            LocationPolicy.resolveMode(null, 0.0, 0L),
+        )
     }
 }
