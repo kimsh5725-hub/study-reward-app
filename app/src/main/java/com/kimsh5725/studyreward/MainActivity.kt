@@ -35,6 +35,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -68,6 +69,7 @@ import com.kimsh5725.studyreward.sync.DeviceAppPolicySync
 import com.kimsh5725.studyreward.sync.DeviceCommands
 import com.kimsh5725.studyreward.guard.DeviceRinger
 import com.kimsh5725.studyreward.sync.FamilyAuth
+import com.kimsh5725.studyreward.sync.LocationSync
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.sync.FirebaseSync
@@ -186,6 +188,11 @@ class MainActivity : Activity() {
     private var pendingTimeRequests: List<TimeRequests.TimeRequest> = emptyList()
     private var parentRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
+    /** Parent-home 현재 위치 card: latest fix per linked device. */
+    private var parentLocationLatest: Map<String, LocationSync.Latest?> =
+        emptyMap()
+    private val parentLocationListeners =
+        mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     /** Device-finder ring commands for this paired device (#191). */
@@ -412,6 +419,11 @@ class MainActivity : Activity() {
             Screen.ROLE_SELECT -> deviceRole() != ROLE_CHILD
         }
         applyTheme(parentRole)
+        window.statusBarColor = when (screen) {
+            Screen.PARENT_HOME -> 0xFFF4F7FB.toInt()
+            Screen.CHILD_HOME -> 0xFFFFF7F1.toInt()
+            else -> COLOR_BG
+        }
     }
 
     /** Theme picker; saves only this role's key, then re-renders. */
@@ -932,6 +944,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         parentRequestListener?.remove(); parentRequestListener = null
+        parentLocationListeners.values.forEach { it?.remove() }
+        parentLocationListeners.clear()
         childRequestListener?.remove(); childRequestListener = null
         ringListener?.remove(); ringListener = null
         ringDialog?.dismiss(); ringDialog = null
@@ -952,7 +966,7 @@ class MainActivity : Activity() {
         val bar = slimBanner(COLOR_ACCENT_BG)
         bar.addView(
             text(
-                "미리보기 중 (${child.name}) · 보기 전용 · 기록·잔액 반영 없음",
+                "미리보기 중 (${child.name})",
                 14f, COLOR_ACCENT_INK, bold = true,
             ).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
         )
@@ -1765,7 +1779,7 @@ class MainActivity : Activity() {
                     showChildHome()
                     return
                 }
-                view.text = TimePools.format(
+                view.text = childRemainingLabel(
                     UsageMeter.displayRemainingSec(
                         snap, childId, deviceId,
                         GuardState.meterRemainderSec(this@MainActivity),
@@ -1968,10 +1982,9 @@ class MainActivity : Activity() {
         }
         val layout = screenLayout()
         previewBanner(layout)
-        // 자녀 홈 4원칙 (2026-12-25): 좌측 정렬 통일, 0초/0분 생략·
-        // 1줄 높이 고정, 중복 제거+칩 1줄, 슬림 배너. Read-only info
-        // carries no box; only tappable things get a border/fill.
-        val greeting = plainSection()
+        // 확정 시안 (2026-12-25): 큰 섹션 = 흰 카드 1장, 카드 안
+        // 단순 숫자는 배경 박스 없는 평면 열, 눌리는 것만 버튼/› 행.
+        val greeting = homeCard()
         val greetingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1984,9 +1997,17 @@ class MainActivity : Activity() {
             text("안녕, ${child.name}! ", 26f, COLOR_INK, bold = true)
                 .apply { maxLines = 1 },
         )
+        val usedTodaySec = walletChild?.usedTodaySec ?: 0
         greetingText.addView(
-            text("오늘도 문제 풀고 시간 벌어볼까?", 15f, COLOR_MUTED)
-                .apply { maxLines = 1 },
+            text(
+                device.name +
+                    if (usedTodaySec > 0) {
+                        " · 오늘 사용 ${minuteLabel(usedTodaySec)}"
+                    } else {
+                        ""
+                    },
+                15f, COLOR_MUTED,
+            ).apply { maxLines = 1 },
         )
         greetingRow.addView(greetingText)
         greetingRow.addView(
@@ -1995,67 +2016,24 @@ class MainActivity : Activity() {
             },
         )
         greeting.addView(greetingRow)
-        // 칩 1줄: 기기 · 오늘 사용(0이면 생략) · 버전(눌러서 확인).
-        val chipRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, dp(32))
-        }
-        chipRow.addView(
-            chip(
-                "${device.name} · " +
-                    if (device.deviceType == "tablet") "태블릿 · 공용"
-                    else "폰 · 개인",
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(-2, -2)
-                    .apply { rightMargin = dp(6) }
-                maxLines = 1
-            },
-        )
-        val usedTodaySec = walletChild?.usedTodaySec ?: 0
-        if (usedTodaySec > 0) {
-            chipRow.addView(
-                chip("오늘 사용 ${TimePools.format(usedTodaySec)}").apply {
-                    layoutParams = LinearLayout.LayoutParams(-2, -2)
-                        .apply { rightMargin = dp(6) }
-                    maxLines = 1
-                },
-            )
-        }
-        chipRow.addView(
-            text(
-                "v${AppUpdater.currentVersionName(this)}",
-                12f, COLOR_MUTED,
-            ).apply {
-                maxLines = 1
-                isClickable = true
-                isFocusable = true
-                contentDescription = "버전 확인"
-                setPadding(dp(4), dp(6), dp(4), dp(6))
-                setOnClickListener {
-                    checkForUpdate(manual = true, openNotesOnNoUpdate = true)
-                }
-            },
-        )
-        greeting.addView(chipRow)
         layout.addView(greeting)
 
         // Remaining time is the hero number; the pool breakdown is
         // three stat tiles instead of a stack of info rows.
-        val gauge = plainSection()
+        val gauge = homeCard()
         val breakdown = snap.wallet.childTimeBreakdown(child.id, rewardBalanceMin)
         val gaugeHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         gaugeHead.addView(
-            text("⏰ 남은 시간", 16f, COLOR_INK, bold = true).apply {
+            text("남은 시간", 16f, COLOR_INK, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
         gauge.addView(gaugeHead)
         val heroRemaining = text(
-            TimePools.format(totalSec), 46f, COLOR_PRIMARY_DARK,
+            childRemainingLabel(totalSec), 44f, COLOR_PRIMARY_DARK,
             bold = true,
         ).apply { maxLines = 1 }.withBottomMargin(8)
         gauge.addView(heroRemaining)
@@ -2067,70 +2045,62 @@ class MainActivity : Activity() {
                     .withBottomMargin(12),
             )
         }
-        // 아이 홈 글씨 축소 (2026-12-25 사용자 지적: 홈에 글씨가
-        // 너무 많고 전부 글로 바뀐 느낌): 첫 화면은 남은 시간
-        // 숫자만 두고, 내역·벌점·이월 설명은 버튼 뒤 상세로.
-        // 풀이 하나뿐이면 남은 시간과 같은 숫자를 또 보여주지 않는다.
-        val poolColumns = listOf(
-            "기본시간" to breakdown.baseSec,
-            "보너스" to breakdown.bonusSec,
-            "지난번 남은" to breakdown.carriedSec,
-        ).filter { it.second > 0 }
-            .map { it.first to TimePools.format(it.second) }
-        if (poolColumns.size > 1) {
-            gauge.addView(infoColumns(poolColumns))
-        }
+        // 0분 제외 칩 1줄 (확정 시안): 풀이/부모/도전/기타 출처와
+        // 내일 이월 예정, 오늘 벌점이 있으면 함께 보여준다.
         val todayPenaltySec = snap.ledger.penaltySecOn(child.id, todayKey())
         val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
-        gauge.addView(
-            secondaryButton("시간 내역 보기") {
-                val lines = mutableListOf<String>()
-                if (breakdown.baseSec > 0) {
-                    lines += "기본시간 ${TimePools.format(breakdown.baseSec)}"
-                }
-                if (breakdown.bonusSec > 0) {
-                    lines += "보너스 ${TimePools.format(breakdown.bonusSec)}"
-                }
-                if (breakdown.carriedSec > 0) {
-                    lines += "지난번 남은 시간 " +
-                        TimePools.format(breakdown.carriedSec)
-                }
-                lines += "보너스 내역 · " +
-                    bonusBreakdownText(child.id, snap.ledger, walletChild)
-                if (todayPenaltySec > 0) {
-                    lines += "오늘 벌점 -${TimePools.format(todayPenaltySec)}"
-                }
-                if (carryConfig != null && carryConfig.enabled) {
-                    val todayPoolMin =
-                        (breakdown.baseSec + breakdown.bonusSec) / 60
-                    val sessionsToday = DailySettlement.completedSessions(
-                        snap.ledger, child.id, todayKey(),
-                    )
-                    val planned = Carryover.plannedCarryMinutes(
-                        carryConfig,
-                        CarryoverBuckets(
-                            carriedMinutes = breakdown.carriedSec / 60,
-                            todayRemainingMinutes = todayPoolMin,
-                        ),
-                    )
-                    lines += if (
-                        Carryover.conditionMet(carryConfig, sessionsToday)
-                    ) {
-                        "내일 06:00에 지난번 남은 시간으로 " +
-                            "+${planned}분 이월 예정이에요."
-                    } else {
-                        "오늘 문제를 끝까지 풀면 내일 06:00에 남은 시간의 " +
-                            "${carryConfig.ratioPercent}%가 지난번 남은 " +
-                            "시간으로 넘어가요."
-                    }
-                }
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("시간 내역")
-                    .setMessage(lines.joinToString("\n"))
-                    .setPositiveButton("닫기", null)
-                    .show()
-            }.withBottomMargin(4),
-        )
+        val plannedCarryMin = if (carryConfig != null && carryConfig.enabled &&
+            Carryover.conditionMet(
+                carryConfig,
+                DailySettlement.completedSessions(
+                    snap.ledger, child.id, todayKey(),
+                ),
+            )
+        ) {
+            Carryover.plannedCarryMinutes(
+                carryConfig,
+                CarryoverBuckets(
+                    carriedMinutes = breakdown.carriedSec / 60,
+                    todayRemainingMinutes =
+                        (breakdown.baseSec + breakdown.bonusSec) / 60,
+                ),
+            )
+        } else {
+            0
+        }
+        val chips = mutableListOf<String>()
+        if (breakdown.baseSec > 0) {
+            chips += "기본 +${minuteLabel(breakdown.baseSec)}"
+        }
+        chips += bonusChipLabels(child.id, snap.ledger, walletChild)
+        if (plannedCarryMin > 0) chips += "내일 이월 +${plannedCarryMin}분"
+        if (todayPenaltySec > 0) {
+            chips += "오늘 벌점 -${minuteLabel(todayPenaltySec)}"
+        }
+        if (chips.isNotEmpty()) {
+            val chipRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            chips.forEach { label ->
+                chipRow.addView(
+                    chip(label).apply {
+                        layoutParams = LinearLayout.LayoutParams(-2, -2)
+                            .apply { rightMargin = dp(6) }
+                        maxLines = 1
+                        if (label.startsWith("오늘 벌점")) {
+                            setTextColor(COLOR_DANGER)
+                            background = rounded(COLOR_PINK_BG, null, 999)
+                        }
+                    },
+                )
+            }
+            gauge.addView(
+                HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(chipRow)
+                },
+            )
+        }
         layout.addView(gauge)
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
@@ -2145,6 +2115,31 @@ class MainActivity : Activity() {
             layout.addView(openBanner)
         }
         layout.addView(todayStudyCard(child.id, snap.ledger))
+        val wrongCount = loadStudyHistory().todayWrongCount(child.id, todayKey())
+        if (wrongCount > 0) {
+            val wrongCard = homeCard().apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = "틀린 문제 ${wrongCount}개 다시 보기"
+                setOnClickListener { showTodayWrong(child.id) }
+            }
+            val wrongRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            wrongRow.addView(
+                text(
+                    "틀린 문제 ${wrongCount}개 다시 보기", 16f, COLOR_INK,
+                    bold = true,
+                ).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    maxLines = 1
+                },
+            )
+            wrongRow.addView(text("›", 20f, COLOR_MUTED, bold = true))
+            wrongCard.addView(wrongRow)
+            layout.addView(wrongCard)
+        }
         // Deletion protection lives on the child device, so surface it
         // here (parent PIN required to enable), not only in P08.
         // v0.10.39 P0: without the accessibility watchdog nothing
@@ -2245,8 +2240,16 @@ class MainActivity : Activity() {
                 }.withBottomMargin(12),
             )
         }
-        val start = when {
-            previewChildId != null -> null
+        val start: View? = when {
+            previewChildId != null -> slimBanner(COLOR_ACCENT_BG).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+                addView(
+                    text(
+                        "미리보기 · 보기 전용 · 기록·잔액 반영 없음",
+                        14f, COLOR_ACCENT_INK, bold = true,
+                    ).apply { maxLines = 1 },
+                )
+            }
             questions.isEmpty() -> null
             draft != null -> primaryButton(
                 "▶  이어서 풀기 (${draft.progressLabel})",
@@ -3046,114 +3049,86 @@ class MainActivity : Activity() {
      * 남는다. 부모 미리보기에서는 버튼 없이 보기만 한다.
      */
     private fun todayStudyCard(childId: String, ledger: RewardLedger): LinearLayout {
-        val card = plainSection()
+        val card = homeCard()
         val history = loadStudyHistory()
         val today = history.today(childId, todayKey())
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(
-            text("오늘의 공부", 19f, COLOR_INK, bold = true).apply {
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            },
+        card.addView(
+            text("오늘의 공부", 19f, COLOR_INK, bold = true)
+                .withBottomMargin(10),
         )
-        head.addView(
-            statusPill(
-                if (today.isEmpty()) "아직 시작 전" else "오늘 ${today.size}회 완료",
-                if (today.isEmpty()) COLOR_SELECTED_BG else COLOR_MINT_BG,
-                if (today.isEmpty()) COLOR_PRIMARY_DARK else COLOR_MINT,
-            ),
-        )
-        card.addView(head.withBottomMargin(12))
 
-        // Expected reward is the motivator: one big mint tile.
+        // 연초록 요약 배너 1장 (확정 시안): 기대 보상 + 만점 스페셜/
+        // 용돈 잔액을 중복 없이 최대 2줄로.
         val settings = loadRewardSettings(childId)
         val earnedToday = ledger.creditedOn(childId, todayKey())
         val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
-        val rewardTile = LinearLayout(this).apply {
+        val banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.START
+            background = rounded(COLOR_MINT_BG, null, 16)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(12)
             }
         }
-        if (maxMin > 0) {
-            rewardTile.addView(
-                text(
-                    if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분",
-                    28f, COLOR_MINT, bold = true,
-                ),
-            )
-            rewardTile.addView(
-                text(
-                    if (minMin != maxMin) {
-                        "다 풀면 최대 +${maxMin}분"
-                    } else {
-                        "다 풀면 +${maxMin}분"
-                    },
-                    14f, COLOR_MUTED,
-                ),
-            )
-        } else {
-            rewardTile.addView(
-                text("보상 규칙이 아직 설정되지 않았어요", 15f, COLOR_MUTED),
+        banner.addView(
+            text(
+                when {
+                    maxMin <= 0 -> "보상 규칙이 아직 설정되지 않았어요"
+                    minMin == maxMin -> "다 풀면 +${maxMin}분"
+                    else -> "다 풀면 최대 +${maxMin}분"
+                },
+                17f, COLOR_MINT, bold = true,
+            ).apply { maxLines = 1 },
+        )
+        val subParts = mutableListOf<String>()
+        if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
+            subParts += "만점 스페셜 +${settings.perfectBonusMinutes}분"
+        }
+        val allowance = loadAllowanceSettings(childId)
+        if (allowance.enabled) {
+            val balance = history.allowanceBalanceWon(childId)
+            if (balance > 0) subParts += "용돈 잔액 ${"%,d".format(balance)}원"
+        }
+        if (subParts.isNotEmpty()) {
+            banner.addView(
+                text(subParts.joinToString(" · "), 13f, COLOR_MUTED)
+                    .apply { maxLines = 1 },
             )
         }
-        if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
-            rewardTile.addView(
-                text(
-                    "전부 맞히면 스페셜 +${settings.perfectBonusMinutes}분!",
-                    15f, COLOR_ACCENT_INK, bold = true,
-                ).apply {
-                    layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                        topMargin = dp(6)
+        card.addView(banner)
+
+        // 평면 3열: 오늘 | 최근 | 틀린 문제
+        val wrongCount = history.todayWrongCount(childId, todayKey())
+        card.addView(
+            infoColumns(
+                listOf(
+                    "오늘" to "${today.size}회",
+                    "최근" to (today.lastOrNull()?.let { "${it.score}점" } ?: "-"),
+                    "틀린 문제" to "${wrongCount}개",
+                ),
+            ),
+        )
+
+        // 구분선 아래 최근 기록 2줄
+        if (today.isNotEmpty()) {
+            card.addView(
+                View(this).apply {
+                    setBackgroundColor(COLOR_BORDER)
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+                        topMargin = dp(2)
+                        bottomMargin = dp(8)
                     }
                 },
             )
-        }
-        card.addView(rewardTile)
-        val allowance = loadAllowanceSettings(childId)
-        if (allowance.enabled) {
-            val (minWon, maxWon) = allowance.expectedRangeWon(
-                history.allowanceAccruedOn(childId, todayKey()),
-                perfectBonusWon = if (settings.perfectBonusEnabled) settings.perfectBonusWon else 0,
-                perfectBonusCapExempt = settings.perfectBonusCapExempt,
-            )
-            if (maxWon > 0) {
-                card.addView(text(
-                    "용돈 +${"%,d".format(minWon)}~${"%,d".format(maxWon)}원" +
-                        " · 잔액 ${"%,d".format(history.allowanceBalanceWon(childId))}원",
-                    15f, COLOR_MUTED,
-                ).withBottomMargin(10))
-            }
-        }
-
-        if (today.isEmpty()) {
-            card.addView(
-                text(
-                    "아래 버튼을 눌러 시작해요!",
-                    15f, COLOR_MUTED,
-                ),
-            )
-        } else {
-            val recent = today.last()
-            val wrongCount = history.todayWrongCount(childId, todayKey())
-            card.addView(
-                text(
-                    "오늘 ${today.size}회 · 최근 ${recent.score}점" +
-                        if (wrongCount > 0) {
-                            " · 틀린 문제 ${wrongCount}개"
-                        } else {
-                            ""
-                        },
-                    15f, COLOR_MUTED,
-                ).withBottomMargin(8),
-            )
-            if (wrongCount > 0 && previewChildId == null) {
-                card.addView(compactButton("틀린 문제 다시 보기 (${wrongCount}개)", heightDp = 48) {
-                    showTodayWrong(childId)
-                })
+            val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
+            today.takeLast(2).reversed().forEach { record ->
+                card.addView(
+                    text(
+                        "${timeFormat.format(Date(record.createdAtMs))} · " +
+                            "${record.score}점 · +${record.creditedMinutes}분",
+                        14f, COLOR_MUTED,
+                    ).apply { maxLines = 1 }.withBottomMargin(4),
+                )
             }
         }
         return card
@@ -3408,39 +3383,6 @@ class MainActivity : Activity() {
         val snap = UsageMeter.snapshot(this)
         val ledger = snap.ledger
 
-        val dateText = SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(Date())
-        // Hero header (v0.10.23 redesign): greeting on a tinted card
-        // so the parent home reads as a dashboard, not a text list.
-        val header = plainSection()
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val titleBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        titleBox.addView(text("다풀고 · 부모 홈", 13f, COLOR_PRIMARY_DARK, bold = true)
-            .apply { maxLines = 1 })
-        titleBox.addView(text("${family.parentName}님, 안녕하세요 ", 22f, COLOR_INK, bold = true)
-            .apply { maxLines = 1 })
-        titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
-            .apply {
-                maxLines = 1
-                isClickable = true
-                isFocusable = true
-                contentDescription = "버전 확인"
-                setOnClickListener {
-                    checkForUpdate(manual = true, openNotesOnNoUpdate = true)
-                }
-            })
-        headerRow.addView(titleBox)
-        // No 공통 설정 button here: the bottom 설정 tab opens the
-        // same screen, so the header entry was a duplicate
-        // (parent-home review 2026-12-24).
-        header.addView(headerRow)
-        layout.addView(header)
-        layout.addView(dividerView())
         // In-app time requests from children: reply / bonus right here.
         for (request in pendingTimeRequests) {
             layout.addView(timeRequestCard(request))
@@ -3451,7 +3393,7 @@ class MainActivity : Activity() {
             prefs().getString(KEY_LAST_SELECTED_CHILD, null),
         )
         if (selectedId == null) {
-            val empty = plainSection()
+            val empty = homeCard()
             empty.addView(mascot(R.drawable.mascot_default, COLOR_PINK_BG, sizeDp = 96))
             empty.addView(
                 text("아직 등록된 자녀가 없어요", 18f, COLOR_INK, bold = true, center = true)
@@ -3563,30 +3505,17 @@ class MainActivity : Activity() {
             }
         }.apply { orientation = LinearLayout.VERTICAL }
 
-        // Box 1: child info + remaining time + heartbeat.
+        // Box 1: 슬림 헤더 카드 + 오늘 남은 시간 카드 (확정 시안).
         val device = family.deviceProfileFor(managed.id)
         val balanceMin = ledger.balanceMinutes(managed.id)
         val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
         val walletChild = snap.wallet.child(managed.id)
-        val info = plainSection()
         val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
-        // v0.10.38: registration alone is not pairing. Only code
-        // approval (or a heartbeat from the device) counts as paired,
-        // so a half-finished first login never looks connected.
         val pairedLinked = ChildPairingFlow.pairedDevices(
             family.devices, managed.id, remoteHeartbeats.keys,
         )
-        // Connection badge top-right (2026-12-24): 미연결/연결됨/확인필요.
-        // The local heartbeat only counts when THIS device is the
-        // paired child device; a separate parent phone has no child
-        // heartbeat reading yet, so paired-but-unread is 확인필요,
-        // never a fake green.
         val thisDeviceLinked = FamilyAuth.pairedDeviceId(this)
             ?.let { pairedId -> linked.any { it.id == pairedId } } == true
-        // Remote heartbeat from the child's device document wins;
-        // the local reading only covers this same device. Before
-        // v0.10.31 a separate parent phone always showed 확인 필요
-        // because no heartbeat ever left the child device.
         val remoteLast = linked.mapNotNull { remoteHeartbeats[it.id] }
             .maxOrNull()
         val localLast = if (thisDeviceLinked) {
@@ -3604,65 +3533,92 @@ class MainActivity : Activity() {
         } else {
             null
         }
-        val titleRow = LinearLayout(this).apply {
+        ensureParentLocationListeners(linked.map { it.id })
+
+        val headerCard = homeCard()
+        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        titleRow.addView(
-            childTitleText(
-                "${managed.name} · ${managed.gradeLabel} · 난이도 ${managed.level}단계",
-                managed.colorName, 20f,
-            ).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
+        headerRow.addView(
+            text(
+                managed.name.take(1), 20f, COLOR_PRIMARY_DARK,
+                bold = true, center = true,
+            ).apply {
+                gravity = Gravity.CENTER
+                background = rounded(COLOR_SELECTED_BG, null, 999)
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                    .apply { rightMargin = dp(12) }
+            },
         )
-        titleRow.addView(
+        val headerText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        headerText.addView(
+            text(
+                "${managed.name} · ${managed.gradeLabel}",
+                19f, COLOR_INK, bold = true,
+            ).apply { maxLines = 1 },
+        )
+        headerText.addView(
+            text(
+                "난이도 ${managed.level}단계 · " + when {
+                    pairedLinked.isNotEmpty() ->
+                        pairedLinked.joinToString(", ") { it.name }
+                    linked.isNotEmpty() -> "아직 연결 안 됨"
+                    else -> "연결된 기기 없음"
+                },
+                13f, COLOR_MUTED,
+            ).apply { maxLines = 1 },
+        )
+        headerRow.addView(headerText)
+        headerRow.addView(
             connectionBadgeView(
                 ParentHomeModel.connectionBadge(pairedLinked.size, badgeHeartbeat),
                 badgeLast,
             ),
         )
-        info.addView(titleRow)
-        info.addView(
-            text(
-                if (pairedLinked.isEmpty()) {
-                    if (linked.isEmpty()) {
-                        "연결된 기기 없음"
-                    } else {
-                        "아직 연결 안 됨 · 기기 등록만 됐어요"
-                    }
-                } else {
-                    pairedLinked.joinToString(" ") {
-                        (if (it.deviceType == "tablet") " " else " ") + it.name +
-                            if (it.isShared) " · 공용" else ""
-                    }
-                },
-                14f, COLOR_MUTED,
-            ).withBottomMargin(6),
-        )
+        headerCard.addView(headerRow)
         if (pairedLinked.isEmpty()) {
-            info.addView(
+            headerCard.addView(
                 primaryButton("자녀 기기 연결하기") {
                     afterParentDialog = { showParentHome() }
                     approvePairingDialog(preselectChildId = managed.id)
-                }.withBottomMargin(8),
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+                        .apply { topMargin = dp(10) }
+                },
             )
         }
-        info.addView(
-            text("⏰ 오늘 남은 시간", 15f, COLOR_INK, bold = true)
-                .withBottomMargin(2),
+        cardBox.addView(headerCard)
+
+        val info = homeCard()
+        val remainingHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        remainingHead.addView(
+            text("오늘 남은 시간", 16f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                maxLines = 1
+            },
         )
+        val usedTodaySec = walletChild?.usedTodaySec ?: 0
+        if (usedTodaySec > 0) {
+            remainingHead.addView(
+                text(
+                    "오늘 사용 ${minuteLabel(usedTodaySec)}",
+                    13f, COLOR_MUTED,
+                ).apply { maxLines = 1 },
+            )
+        }
+        info.addView(remainingHead)
         info.addView(
             text(
-                TimePools.format(breakdown.totalSec),
-                44f, COLOR_PRIMARY_DARK, bold = true,
-            ).withBottomMargin(2),
-        )
-        // #195: child usage uploads per minute and this screen
-        // refreshes every 30s while open.
-        info.addView(
-            text(
-                "자녀 기기 사용량이 1분 단위로 반영돼요",
-                12f, COLOR_MUTED,
-            ).withBottomMargin(6),
+                "${minuteLabel(breakdown.totalSec, ceil = true)} 남음",
+                42f, COLOR_PRIMARY_DARK, bold = true,
+            ).apply { maxLines = 1 }.withBottomMargin(6),
         )
         val parentPoolSec =
             breakdown.baseSec + breakdown.bonusSec + breakdown.carriedSec
@@ -3671,150 +3627,148 @@ class MainActivity : Activity() {
                 progressBar(
                     breakdown.totalSec.coerceIn(0, parentPoolSec),
                     parentPoolSec,
-                ).withBottomMargin(6),
+                ).withBottomMargin(12),
             )
         }
+        val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
         info.addView(
             infoColumns(
                 listOf(
-                    "기본시간" to TimePools.format(breakdown.baseSec),
-                    "보너스" to TimePools.format(breakdown.bonusSec),
-                    "지난번 남은" to TimePools.format(breakdown.carriedSec),
+                    "기본시간" to minuteLabel(breakdown.baseSec),
+                    "보너스" to minuteLabel(breakdown.bonusSec),
+                    "오늘 벌점" to if (todayPenaltySec > 0) {
+                        "-${minuteLabel(todayPenaltySec)}"
+                    } else {
+                        "0분"
+                    },
                 ),
             ),
         )
+        // 보너스 상세 1줄 고정 4열 (0분 포함, 확정 시안 추가):
+        // 문제 | 부모 | 도전 | 기타
+        val bonusParts = bonusSourceMinutes(managed.id, ledger, walletChild)
         info.addView(
-            text(
-                "보너스 내역 · " +
-                    bonusBreakdownText(managed.id, ledger, walletChild),
-                13f, COLOR_MUTED,
-            ).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }.withBottomMargin(4),
+            infoColumns(
+                listOf(
+                    "문제" to "${bonusParts[0]}분",
+                    "부모" to "${bonusParts[1]}분",
+                    "도전" to "${bonusParts[2]}분",
+                    "기타" to "${bonusParts[3]}분",
+                ),
+            ),
         )
+        if (breakdown.carriedSec > 0) {
+            info.addView(
+                text(
+                    "지난번 남은 ${minuteLabel(breakdown.carriedSec)} 포함",
+                    13f, COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(8),
+            )
+        }
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
             info.addView(
                 text(
-                    "이 기기 임시 열림 ${TimePools.format(deviceOpenSec)} (자녀 시간과 별도)",
-                    14f, COLOR_MUTED,
-                ).withBottomMargin(4),
-            )
-        }
-        val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
-        if (todayPenaltySec > 0) {
-            info.addView(
-                text(
-                    "오늘 벌점 -${TimePools.format(todayPenaltySec)}",
-                    14f, COLOR_DANGER, bold = true,
-                ).withBottomMargin(4),
+                    "이 기기 임시 열림 ${minuteLabel(deviceOpenSec)} (자녀 시간과 별도)",
+                    13f, COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(8),
             )
         }
         val infoButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
         infoButtons.addView(
-            primaryButton(" 보너스 주기") { bonusDialog(managed.id, managed.name) }
-                .apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
+            primaryButton("보너스 주기") { bonusDialog(managed.id, managed.name) }
+                .apply {
+                    textSize = 15f
+                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                },
         )
         infoButtons.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(8), 1)
         })
-        // #181: penalty lives next to bonus on the parent home,
-        // not only buried in the history tab.
         infoButtons.addView(
-            secondaryButton("벌점 주기") {
+            outlineButton("벌점 주기", COLOR_DANGER) {
                 penaltyDialog(managed.id, managed.name)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                setTextColor(COLOR_DANGER)
-            },
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
         infoButtons.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(8), 1)
         })
         infoButtons.addView(
-            secondaryButton("아이 화면 보기") {
-                previewChildId = managed.id; activeChildId = managed.id; showChildHome()
+            outlineButton("아이 화면 ›", 0xFF3182F6.toInt()) {
+                previewChildId = managed.id; activeChildId = managed.id
+                showChildHome()
             }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
         info.addView(infoButtons)
         cardBox.addView(info)
-        cardBox.addView(dividerView())
 
-        // Box 2: today's quiz history for this child only.
+        // Box 2: 오늘 문제풀이 카드 (확정 시안).
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
-        val historyBox = plainSection()
+        val historyBox = homeCard()
         historyBox.addView(
-            text(" 오늘 문제풀이", 18f, COLOR_INK, bold = true).withBottomMargin(8),
+            text("오늘 문제풀이", 17f, COLOR_INK, bold = true)
+                .withBottomMargin(10),
         )
-        if (stats.sessions == 0) {
-            historyBox.addView(
-                text("오늘 푼 문제가 아직 없어요", 15f, COLOR_MUTED).withBottomMargin(8),
-            )
-        } else {
-            historyBox.addView(
-                infoColumns(
-                    listOf(
-                        "풀이 횟수" to "${stats.sessions}회",
-                        "푼 문제" to "${stats.questions}문제",
-                        "정답" to "${stats.correct}개",
-                        "받은 시간" to "+${stats.creditedMinutes}분",
-                    ),
-                ),
-            )
-        }
         historyBox.addView(
             infoColumns(
                 listOf(
-                    "오늘 사용" to
-                        TimePools.format(walletChild?.usedTodaySec ?: 0),
-                    "오늘 기본 시간" to
-                        "${managed.baseMinutesOn(weekdayIndex())}분",
+                    "풀이" to "${stats.sessions}회",
+                    "문항" to "${stats.questions}문제",
+                    "정답" to "${stats.correct}개",
+                    "획득" to "+${stats.creditedMinutes}분",
                 ),
             ),
         )
-        historyBox.addView(moveRow("이력 보기") {
+        historyBox.addView(moveRow("풀이·사용·위치 이력 보기") {
             goDeeper({ showParentHome() }) { showChildHistory(managed.id) }
         })
         cardBox.addView(historyBox)
-        cardBox.addView(dividerView())
 
-        // Box 3: reward/carryover settings status for this child.
-        val settingsBox = plainSection()
-        settingsBox.addView(
-            text(" 보상 설정 현황", 18f, COLOR_INK, bold = true).withBottomMargin(8),
+        // Box 3: 현재 위치 슬림 카드 (확정 시안). 지점 이름(집 등)은
+        // 위치 2단계에서 붙고, 지금은 마지막 확인 시각을 보여준다.
+        val locationCard = homeCard()
+        val locationRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val locationText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        locationText.addView(
+            text("현재 위치", 15f, COLOR_INK, bold = true)
+                .apply { maxLines = 1 },
         )
-        settingsBox.addView(
-            infoColumns(
-                listOf(
-                    "난이도" to "${managed.level}단계",
-                    "보상 방식 ›" to
-                        ParentHomeModel.rewardSummary(loadRewardSettings(managed.id))
-                            .removePrefix("보상 방식 "),
-                    "이월" to
-                        ParentHomeModel.carryoverSummary(managed.carryoverConfig)
-                            .removePrefix("이월 "),
-                ),
-                // 홈 보상 방식 타일 -> 보상 방식·값 설정 바로 이동
-                // (2026-12-25 사용자).
-                clicks = mapOf(
-                    1 to {
-                        goDeeper({ showParentHome() }) { showParent(managed.id) }
-                    },
-                ),
-            ),
+        val latestFix = linked.mapNotNull { parentLocationLatest[it.id] }
+            .maxByOrNull { it.recordedAtMs }
+        locationText.addView(
+            text(
+                if (latestFix == null) {
+                    "아직 확인된 위치가 없어요"
+                } else {
+                    val time = SimpleDateFormat("HH:mm", Locale.KOREAN)
+                        .format(Date(latestFix.recordedAtMs))
+                    "$time 확인" + when (badgeHeartbeat) {
+                        HeartbeatStatus.NORMAL -> " (정상)"
+                        HeartbeatStatus.DELAYED -> " (확인 필요)"
+                        else -> ""
+                    }
+                },
+                13f, COLOR_MUTED,
+            ).apply { maxLines = 1 },
         )
-        settingsBox.addView(
-            text("매일 06:00에 정산해요", 13f, COLOR_MUTED).withBottomMargin(8),
-        )
-        settingsBox.addView(
-            moveRow("설정 변경") {
-                goDeeper({ showParentHome() }) { showParentSettingsHub(managed.id) }
+        locationRow.addView(locationText)
+        locationRow.addView(
+            outlineButton("지도 보기 ›", 0xFF3182F6.toInt()) {
+                showParentLocation(managed.id)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(118), dp(44))
             },
         )
-        cardBox.addView(settingsBox)
+        locationCard.addView(locationRow)
+        cardBox.addView(locationCard)
         layout.addView(cardBox)
         if (cardSlideFrom != 0) {
             val from = cardSlideFrom
@@ -9380,9 +9334,14 @@ class MainActivity : Activity() {
         bottom: View?,
         sticky: View? = null,
     ): LinearLayout {
+        val homeBg = when (screen) {
+            Screen.PARENT_HOME -> 0xFFF4F7FB.toInt()
+            Screen.CHILD_HOME -> 0xFFFFF7F1.toInt()
+            else -> COLOR_BG
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(COLOR_BG)
+            setBackgroundColor(homeBg)
         }
         if (sticky != null) {
             root.addView(LinearLayout(this).apply {
@@ -9401,7 +9360,7 @@ class MainActivity : Activity() {
             val bar = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(20), dp(10), dp(20), dp(12))
-                setBackgroundColor(COLOR_BG)
+                setBackgroundColor(homeBg)
                 addView(bottom)
             }
             root.addView(bar)
@@ -9460,6 +9419,122 @@ class MainActivity : Activity() {
             if (content != null) {
                 scroll.smoothScrollTo(0, content.height)
             }
+        }
+    }
+
+
+    /** 확정 시안 흰 카드: radius 26, 옅은 테두리 (큰 섹션 1장). */
+    private fun homeCard(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFFFFFFFF.toInt(), COLOR_BORDER, 26)
+            elevation = dp(1).toFloat()
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(12)
+            }
+        }
+
+    /** 테두리 버튼 (벌점=빨강, 아이 화면/지도=파랑). */
+    private fun outlineButton(
+        label: String,
+        color: Int,
+        onClick: () -> Unit,
+    ): Button = Button(this).apply {
+        text = label
+        textSize = 15f
+        isAllCaps = false
+        setTextColor(color)
+        setTypeface(typeface, Typeface.BOLD)
+        background = ripple(COLOR_CARD, color, 14)
+        minHeight = dp(44)
+        stateListAnimator = null
+        layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        setOnClickListener { onClick() }
+    }
+
+    /** "51분" / "1시간 5분" — 홈 큰 숫자·요약용 분 단위 표기. */
+    private fun minuteLabel(sec: Int, ceil: Boolean = false): String {
+        val totalMin = if (ceil) (sec + 59) / 60 else sec / 60
+        return when {
+            totalMin >= 60 && totalMin % 60 == 0 -> "${totalMin / 60}시간"
+            totalMin >= 60 -> "${totalMin / 60}시간 ${totalMin % 60}분"
+            else -> "${totalMin}분"
+        }
+    }
+
+    private fun childRemainingLabel(sec: Int): String =
+        if (sec in 1..59) "${sec}초 남았어요"
+        else "${minuteLabel(sec, ceil = true)} 남았어요"
+
+    /**
+     * 보너스 출처별 분: [문제, 부모, 도전, 기타] (확정 시안 4열).
+     * 문제/부모/도전은 원장 잔액 안에서 나누고, 기타는 지갑의
+     * 그 밖 보너스(옛 랜덤)를 분으로 올림한다.
+     */
+    private fun bonusSourceMinutes(
+        childId: String,
+        ledger: RewardLedger,
+        walletChild: ChildWallet?,
+    ): List<Int> {
+        val ledgerBalanceMin = ledger.balanceMinutes(childId)
+            .coerceAtLeast(0)
+        val challengeMin = minOf(
+            ledger.entries.filter {
+                it.childId == childId &&
+                    it.kind == RewardEntryKind.CREDIT &&
+                    it.sessionId.startsWith("challenge-")
+            }.sumOf { it.creditedMinutes },
+            ledgerBalanceMin,
+        )
+        val parentMin = minOf(
+            ledger.entries.filter {
+                it.childId == childId &&
+                    it.kind == RewardEntryKind.CREDIT &&
+                    it.sessionId.startsWith("bonus-")
+            }.sumOf { it.creditedMinutes },
+            (ledgerBalanceMin - challengeMin).coerceAtLeast(0),
+        )
+        val quizMin = ledgerBalanceMin - challengeMin - parentMin
+        val otherSec = (walletChild?.childWideBonusSec ?: 0)
+            .coerceAtLeast(0) +
+            (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
+        return listOf(quizMin, parentMin, challengeMin, (otherSec + 59) / 60)
+    }
+
+    /** 자녀 홈 칩 라벨: 0분 출처는 뺀다. */
+    private fun bonusChipLabels(
+        childId: String,
+        ledger: RewardLedger,
+        walletChild: ChildWallet?,
+    ): List<String> {
+        val parts = bonusSourceMinutes(childId, ledger, walletChild)
+        val labels = listOf("풀이", "부모", "도전", "기타")
+        return labels.zip(parts)
+            .filter { it.second > 0 }
+            .map { "${it.first} +${it.second}분" }
+    }
+
+    /** 부모 홈 현재 위치 카드용 최신 위치 구독 (기기별 1개 유지). */
+    private fun ensureParentLocationListeners(deviceIds: List<String>) {
+        val wanted = deviceIds.toSet()
+        parentLocationListeners.keys.filter { it !in wanted }
+            .forEach { id ->
+                parentLocationListeners.remove(id)?.remove()
+                parentLocationLatest = parentLocationLatest - id
+            }
+        for (id in wanted) {
+            if (id in parentLocationListeners) continue
+            parentLocationListeners[id] =
+                LocationSync.listenLatest(this, id) { latest ->
+                    val prev = parentLocationLatest[id]
+                    parentLocationLatest = parentLocationLatest + (id to latest)
+                    if (prev?.recordedAtMs != latest?.recordedAtMs &&
+                        screen == Screen.PARENT_HOME
+                    ) {
+                        showParentHome()
+                    }
+                }
         }
     }
 
@@ -10316,7 +10391,7 @@ class MainActivity : Activity() {
         if (quizMin > 0) parts += "문제풀이 ${quizMin}분"
         if (challengeMin > 0) parts += "도전문제 ${challengeMin}분"
         if (parentBonusMin > 0) parts += "부모 지급 ${parentBonusMin}분"
-        if (otherSec > 0) parts += "랜덤 ${TimePools.format(otherSec)}"
+        if (otherSec > 0) parts += "기타 ${TimePools.format(otherSec)}"
         return if (parts.isEmpty()) "아직 없어요" else parts.joinToString(" · ")
     }
 
