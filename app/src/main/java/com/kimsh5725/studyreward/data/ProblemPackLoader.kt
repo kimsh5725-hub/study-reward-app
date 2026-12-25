@@ -13,10 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Loads a local JSON problem pack from assets (Firebase comes later, once
- * the schema settles). Pack files are tried in order; the first one that
- * exists and parses wins, so dropping `pack-math-g2-01.json` into assets
- * replaces the bundled sample pack without a code change.
+ * Loads local JSON problem packs from assets (Firebase comes later, once
+ * the schema settles). All bundled packs are merged in order and duplicate
+ * ids are dropped (first pack wins); the sample pack is only a fallback
+ * when no real pack parses.
  *
  * Schema (see docs/PROBLEM_PACK_SCHEMA.md):
  * id, packId, level(1..5), grade, topic, kind(choice|short|unit_split),
@@ -34,19 +34,37 @@ import org.json.JSONObject
  */
 object ProblemPackLoader {
 
-    private val PACK_FILES = listOf("pack-math-g2-01.json", "pack-sample.json")
+    private val PACK_FILES = listOf("pack-math-g2-1000-a.json", "pack-math-g2-1000-b.json", "pack-math-g2-01.json")
+    private const val SAMPLE_PACK_FILE = "pack-sample.json"
 
     fun load(context: Context): List<Question> {
-        for (fileName in PACK_FILES) {
-            val json = try {
+        val jsons = PACK_FILES.mapNotNull { fileName ->
+            try {
                 context.assets.open(fileName).bufferedReader().use { it.readText() }
             } catch (e: Exception) {
                 null
-            } ?: continue
-            val questions = parse(json)
-            if (questions.isNotEmpty()) return questions
+            }
         }
-        return emptyList()
+        val merged = parseAll(jsons)
+        if (merged.isNotEmpty()) return merged
+        val sample = try {
+            context.assets.open(SAMPLE_PACK_FILE).bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } ?: return emptyList()
+        return parse(sample)
+    }
+
+    /** Parses every pack and merges, dropping duplicate ids (first wins). */
+    fun parseAll(jsons: List<String>): List<Question> {
+        val seen = mutableSetOf<String>()
+        val merged = mutableListOf<Question>()
+        for (json in jsons) {
+            for (question in parse(json)) {
+                if (seen.add(question.id)) merged.add(question)
+            }
+        }
+        return merged
     }
 
     fun parse(json: String): List<Question> {
@@ -132,7 +150,7 @@ object ProblemPackLoader {
                     Subject.MATH
                 },
                 grade = obj.optInt("grade", 2).coerceIn(1, 12),
-                unit = obj.optString("topic", obj.optString("unit")).trim(),
+                unit = obj.optString("unit").trim().ifEmpty { obj.optString("topic").trim() },
                 difficulty = obj.optInt("difficulty", obj.optInt("level", 1) * 2)
                     .coerceIn(1, 10),
                 prompt = prompt,
@@ -155,6 +173,16 @@ object ProblemPackLoader {
                     obj.optJSONObject("gradingPolicy"),
                     packPolicy,
                 ),
+                semester = obj.optInt("semester", 0).coerceIn(0, 2),
+                unitCode = obj.optString("unitCode").trim(),
+                difficultyTag = obj.optString("difficultyTag").trim().ifEmpty {
+                    when (obj.optInt("level", 1).coerceIn(1, 5)) {
+                        1, 2 -> "쉬움"
+                        3 -> "보통"
+                        else -> "어려움"
+                    }
+                },
+                tags = obj.optJSONArray("tags").toStringList(),
             )
         } catch (e: IllegalArgumentException) {
             // One malformed question must not sink the whole pack.

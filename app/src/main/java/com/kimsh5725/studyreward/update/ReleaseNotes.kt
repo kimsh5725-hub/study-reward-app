@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.64",
+            date = "2026-12-26",
+            items = listOf(
+                "[문제] 초2 수학 1,000문제 문제팩이 들어갔어요. 기존 100문제와 합쳐 총 1,100문제를 풀 수 있어요.",
+                "[문제] 모든 문제에 학년·학기·단원·난이도(쉬움/보통/어려움) 태그가 붙었어요. 다음 업데이트에서 부모가 배운 단원만 골라 출제하는 문항 설정을 붙일 예정이에요.",
+            ),
+        ),
+        Entry(
             version = "0.10.63",
             date = "2026-12-25",
             items = listOf(

@@ -82,6 +82,17 @@ data class Question(
     val sourceNote: String? = null,
     /** Pack-level unit-split grading policy (top-level `gradingPolicy`). */
     val gradingPolicy: GradingPolicy = GradingPolicy(),
+    /** Semester tag 1|2, or 0 when the pack does not declare one. */
+    val semester: Int = 0,
+    /**
+     * Curriculum unit code, e.g. "2-1-01". Not unique on its own
+     * (곱셈구구/나눗셈 기초 share 2-2-02), so unit selection keys on
+     * [unit] name, never on this code alone.
+     */
+    val unitCode: String = "",
+    /** 쉬움(level 1~2) · 보통(3) · 어려움(4~5). */
+    val difficultyTag: String = "",
+    val tags: List<String> = emptyList(),
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }
