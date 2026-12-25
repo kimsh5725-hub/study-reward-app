@@ -372,7 +372,7 @@ object LocationPolicy {
         elapsedMs: Long,
     ): Mode {
         val derivedKmh = if (elapsedMs > 0L) {
-            displacementM / (elapsedMs / 3_600_000.0)
+            (displacementM / 1000.0) / (elapsedMs / 3_600_000.0)
         } else {
             null
         }
