@@ -127,15 +127,23 @@ service cloud.firestore {
       // P01/P03/P04 managed state: members read, parents write.
       // childUids/device authUid bindings live here, so a child can
       // never approve its own pairing.
+      // Child delete is a soft archive (#193): delete stays denied
+      // (ledger entries keep pointing at the child id and an
+      // un-archive reconnects them), parents set archived=true and
+      // the roster restore skips archived children.
       match /children/{childId} {
         allow read: if isMember(familyId);
-        allow create, update: if isParent(familyId);
+        allow create, update: if isParent(familyId)
+          && (!('archived' in request.resource.data)
+            || request.resource.data.archived is bool);
         allow delete: if false;
       }
 
       match /devices/{deviceId} {
         allow read: if isMember(familyId);
         allow create, update: if isParent(familyId)
+          && (!('archived' in request.resource.data)
+            || request.resource.data.archived is bool)
           && request.resource.data.childIds is list
           && (!('authUid' in request.resource.data)
             || request.resource.data.authUid is string);

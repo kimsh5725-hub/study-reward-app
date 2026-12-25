@@ -2905,7 +2905,7 @@ class MainActivity : Activity() {
                     14f, COLOR_MUTED, center = true,
                 ).withBottomMargin(12),
             )
-            empty.addView(primaryButton("+ 아이 추가") { childEditDialog(null) })
+            empty.addView(primaryButton("+ 아이 추가") { addChildAfterRestore() })
             layout.addView(empty)
             setContentView(screenWithBottom(layout, null))
             return
@@ -3944,7 +3944,7 @@ class MainActivity : Activity() {
                         this, "먼저 아이를 추가해 주세요. 자녀가 있어야 기기를 페어링할 수 있어요.",
                         Toast.LENGTH_LONG,
                     ).show()
-                    childEditDialog(null)
+                    addChildAfterRestore()
                 } else {
                     afterParentDialog = { showCommonSettings() }
                     approvePairingDialog()
@@ -3980,6 +3980,34 @@ class MainActivity : Activity() {
             familyCard, "기기 관리",
             value = "${state.devices.count { !it.revoked }}대",
         ) { goDeeper({ showCommonSettings() }) { showDeviceAdmin() } }
+        if (FamilyAuth.isParentSignedIn(this) && familyId != null) {
+            // #193: manual re-restore (data cleared, spouse joined, or
+            // the automatic restore at login failed) and the
+            // parent-confirmed duplicate/orphan cleanup screen.
+            settingsRow(familyCard, "서버 자녀·기기 목록 복원") {
+                FamilyAuth.restoreFamilyRoster(this) { restored, error ->
+                    Toast.makeText(
+                        this,
+                        if (restored == null) {
+                            "목록을 내려받지 못했어요. ${error ?: "네트워크를 확인해 주세요."}"
+                        } else if (restored.restoredChildIds.isEmpty() &&
+                            restored.restoredDeviceIds.isEmpty() &&
+                            restored.removedArchivedChildIds.isEmpty()
+                        ) {
+                            "서버 목록과 이미 같아요."
+                        } else {
+                            "자녀 ${restored.restoredChildIds.size}명·기기 " +
+                                "${restored.restoredDeviceIds.size}대를 복원했어요."
+                        },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    showCommonSettings()
+                }
+            }
+            settingsRow(familyCard, "중복·보관 자녀 정리") {
+                goDeeper({ showCommonSettings() }) { showChildCleanup() }
+            }
+        }
         layout.addView(familyCard)
 
         // ---- 등록된 자녀 ----
@@ -4006,7 +4034,7 @@ class MainActivity : Activity() {
                 colorName = child.colorName,
             ) { childEditDialog(child) }
         }
-        settingsRow(childrenCard, "+ 아이 추가", accent = true) { childEditDialog(null) }
+        settingsRow(childrenCard, "+ 아이 추가", accent = true) { addChildAfterRestore() }
         layout.addView(childrenCard)
 
         // ---- 가족 정보 ----
@@ -4921,6 +4949,22 @@ class MainActivity : Activity() {
                     if (name.isBlank()) {
                         Toast.makeText(
                             this, "아이 이름을 입력해 주세요.", Toast.LENGTH_LONG,
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    // #193: same-name guard — an existing (possibly
+                    // just-restored) child is almost certainly the
+                    // same kid; pick that profile above instead of
+                    // splitting the ledger with a new id.
+                    if (ParentRestore.sameNameChildren(
+                            current.children, name,
+                        ).isNotEmpty()
+                    ) {
+                        Toast.makeText(
+                            this,
+                            "'$name' 자녀가 이미 있어요. 위에서 기존 자녀를 " +
+                                "골라 주세요. 새로 만들면 보상 기록이 나뉘어요.",
+                            Toast.LENGTH_LONG,
                         ).show()
                         return@setOnClickListener
                     }
@@ -6099,6 +6143,64 @@ class MainActivity : Activity() {
     /** P01 child/family admin now lives inside P08 common settings. */
     private fun showFamilyAdmin() = showCommonSettings()
 
+    /**
+     * #193: before creating a new child profile, download the server
+     * roster and merge it in. A data-cleared or spouse device otherwise
+     * sees an empty list and creates a duplicate child id for a kid who
+     * already exists (splitting the ledger and forcing re-pairing).
+     * When children were just restored the parent is pointed at the
+     * existing list first; adding another is still possible.
+     */
+    private fun addChildAfterRestore() {
+        if (!FamilyAuth.isParentSignedIn(this) ||
+            FirebaseSync.familyId(this) == null
+        ) {
+            childEditDialog(null)
+            return
+        }
+        FamilyAuth.restoreFamilyRoster(this) { restored, error ->
+            when {
+                restored == null -> {
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("서버 목록을 확인하지 못했어요")
+                        .setMessage(
+                            "이미 등록된 자녀가 서버에 있을 수 있어요. " +
+                                "그대로 새로 만들면 같은 아이가 두 명으로 " +
+                                "나뉘어 보상 기록이 갈라져요.\n\n" +
+                                "(${error ?: "네트워크를 확인해 주세요."})",
+                        )
+                        .setPositiveButton("그래도 추가") { _, _ ->
+                            childEditDialog(null)
+                        }
+                        .setNegativeButton("취소", null)
+                        .show()
+                }
+                restored.restoredChildIds.isNotEmpty() -> {
+                    val names = familyAdmin().children
+                        .filter { it.id in restored.restoredChildIds }
+                        .joinToString(", ") { it.name }
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("서버 자녀를 복원했어요")
+                        .setMessage(
+                            "이미 등록돼 있던 자녀 ${restored.restoredChildIds.size}명" +
+                                "($names)을 목록으로 가져왔어요. " +
+                                "이 아이들이라면 새로 만들지 말고 기존 " +
+                                "자녀를 그대로 써 주세요. 기기 연결과 " +
+                                "보상 기록이 이어져요.",
+                        )
+                        .setPositiveButton("기존 목록 보기") { _, _ ->
+                            showCommonSettings()
+                        }
+                        .setNegativeButton("다른 아이 추가") { _, _ ->
+                            childEditDialog(null)
+                        }
+                        .show()
+                }
+                else -> childEditDialog(null)
+            }
+        }
+    }
+
     private fun childEditDialog(existing: ManagedChild?) {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -6119,14 +6221,18 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this, R.style.DapulgoDialog)
                         .setTitle("${existing.name} 삭제")
                         .setMessage(
-                            "자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.",
+                            "자녀 프로필과 기기 연결이 목록에서 사라져요.\n\n" +
+                                "보상 원장·이력 기록은 지워지지 않고 서버에 " +
+                                "남아요. 같은 이름으로 다시 추가하면 새 " +
+                                "자녀가 되어 옛 기록과 이어지지 않으니, " +
+                                "되살리려면 공통 설정의 '중복·보관 자녀 " +
+                                "정리'에서 보관된 자녀를 복원해 주세요.",
                         )
                         .setPositiveButton("삭제") { _, _ ->
-                            saveFamilyAdmin(
-                                familyAdmin().removeChild(existing.id),
-                            )
-                            editDialog.dismiss()
-                            showCommonSettings()
+                            deleteChild(existing) {
+                                editDialog.dismiss()
+                                showCommonSettings()
+                            }
                         }
                         .setNegativeButton("취소", null).show()
                 }.apply {
@@ -6136,57 +6242,277 @@ class MainActivity : Activity() {
                 },
             )
         }
+        fun saveChild() {
+            val childName = name.text.toString().trim()
+            if (childName.isBlank()) {
+                Toast.makeText(this, "이름을 입력해 주세요.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val g = grade()
+            val l = level()
+            val newChildId = if (existing == null) {
+                "child-" + UUID.randomUUID().toString().take(8)
+            } else null
+            val updated = if (existing == null) {
+                familyAdmin().addChild(
+                    newChildId!!, childName, g, l, colorName = color(),
+                )
+            } else {
+                familyAdmin().updateChildBasic(
+                    existing.id, childName, g, l, colorName = color(),
+                )
+            }
+            saveFamilyAdmin(updated)
+            editDialog.dismiss()
+            // Push the profile (incl. colour) to the family docs so
+            // paired child devices converge; local save already
+            // happened, so a sync failure only delays convergence.
+            // ensureFamily restores the server roster first (#193),
+            // so this write can never resurrect an archived child.
+            if (FamilyAuth.isParentSignedIn(this) &&
+                FirebaseSync.familyId(this) != null
+            ) {
+                FamilyAuth.ensureFamily(
+                    this, updated.familyName, updated.children,
+                ) { }
+            }
+            // User 2026-12-25 (v0.10.38): a brand-new child goes
+            // straight to the pairing-code approval dialog with
+            // the child pre-selected. The old route (register a
+            // device name/type, then home) ended unpaired while
+            // looking connected. Cancelling lands on the parent
+            // home, which now shows 아직 연결 안 됨 + the code
+            // button. Editing an existing profile stays in settings.
+            when (ChildPairingFlow.nextAfterSave(isNewChild = newChildId != null)) {
+                ChildSaveNext.PAIRING_CODE_DIALOG -> {
+                    showParentHome()
+                    afterParentDialog = { showParentHome() }
+                    approvePairingDialog(preselectChildId = newChildId)
+                }
+                ChildSaveNext.STAY_IN_SETTINGS -> showFamilyAdmin()
+            }
+        }
         editDialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle(if (existing == null) "자녀 추가" else "자녀 수정")
             .setView(form)
-            .setPositiveButton(if (existing == null) "추가" else "저장") { _, _ ->
-                val childName = name.text.toString().trim()
-                if (childName.isBlank()) {
-                    Toast.makeText(this, "이름을 입력해 주세요.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
+            .setPositiveButton(if (existing == null) "추가" else "저장", null)
+            .setNegativeButton("취소", null)
+            .create()
+        editDialog.setOnShowListener {
+            editDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    // #193: same-name guard. The roster was restored
+                    // before this dialog opened, so a same-name child
+                    // here is very likely the same kid; creating
+                    // another splits the ledger. The parent can still
+                    // proceed for a genuinely different child.
+                    val childName = name.text.toString().trim()
+                    val duplicates = if (existing == null) {
+                        ParentRestore.sameNameChildren(
+                            familyAdmin().children, childName,
+                        )
+                    } else {
+                        emptyList()
+                    }
+                    if (duplicates.isEmpty()) {
+                        saveChild()
+                    } else {
+                        AlertDialog.Builder(this, R.style.DapulgoDialog)
+                            .setTitle("같은 이름의 자녀가 있어요")
+                            .setMessage(
+                                "'$childName' 자녀가 이미 등록돼 있어요. " +
+                                    "같은 아이라면 새로 만들지 말고 기존 " +
+                                    "자녀를 써 주세요. 새로 만들면 보상 " +
+                                    "기록이 두 자녀에게 나뉘고 기기도 " +
+                                    "다시 페어링해야 해요.",
+                            )
+                            .setPositiveButton("기존 자녀 쓰기") { _, _ ->
+                                editDialog.dismiss()
+                                showCommonSettings()
+                            }
+                            .setNegativeButton("다른 아이예요, 추가") { _, _ ->
+                                saveChild()
+                            }
+                            .show()
+                    }
                 }
-                val g = grade()
-                val l = level()
-                val newChildId = if (existing == null) {
-                    "child-" + UUID.randomUUID().toString().take(8)
-                } else null
-                val updated = if (existing == null) {
-                    familyAdmin().addChild(
-                        newChildId!!, childName, g, l, colorName = color(),
-                    )
-                } else {
-                    familyAdmin().updateChildBasic(
-                        existing.id, childName, g, l, colorName = color(),
-                    )
-                }
-                saveFamilyAdmin(updated)
-                // Push the profile (incl. colour) to the family docs so
-                // paired child devices converge; local save already
-                // happened, so a sync failure only delays convergence.
-                if (FamilyAuth.isParentSignedIn(this) &&
-                    FirebaseSync.familyId(this) != null
-                ) {
-                    FamilyAuth.ensureFamily(
-                        this, updated.familyName, updated.children,
-                    ) { }
-                }
-                // User 2026-12-25 (v0.10.38): a brand-new child goes
-                // straight to the pairing-code approval dialog with
-                // the child pre-selected. The old route (register a
-                // device name/type, then home) ended unpaired while
-                // looking connected. Cancelling lands on the parent
-                // home, which now shows 아직 연결 안 됨 + the code
-                // button. Editing an existing profile stays in settings.
-                when (ChildPairingFlow.nextAfterSave(isNewChild = newChildId != null)) {
-                    ChildSaveNext.PAIRING_CODE_DIALOG -> {
-                        showParentHome()
-                        afterParentDialog = { showParentHome() }
-                        approvePairingDialog(preselectChildId = newChildId)
-                    }                    ChildSaveNext.STAY_IN_SETTINGS -> showFamilyAdmin()
-                }
-            }
-            .setNegativeButton("취소", null).show()
+        }
+        editDialog.show()
     }
+
+    /**
+     * #193 child delete = server archive first, then local removal.
+     * Hard delete is denied by firestore.rules, so the server doc is
+     * soft-archived (ledger untouched, restorable from the 정리
+     * screen). If the archive write fails the local copy stays, so the
+     * child does not silently reappear on the next roster restore.
+     * Without a family link there is nothing on the server to archive.
+     */
+    private fun deleteChild(child: ManagedChild, onDone: () -> Unit) {
+        if (!FamilyAuth.isParentSignedIn(this) ||
+            FirebaseSync.familyId(this) == null
+        ) {
+            saveFamilyAdmin(familyAdmin().removeChild(child.id))
+            Toast.makeText(
+                this,
+                "이 기기 목록에서 지웠어요. 서버 가족에 연결돼 있지 않아 " +
+                    "서버 기록은 건드리지 않았어요.",
+                Toast.LENGTH_LONG,
+            ).show()
+            onDone()
+            return
+        }
+        FamilyAuth.setChildArchived(this, child.id, archived = true) { result ->
+            Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+            if (result.ok) {
+                saveFamilyAdmin(familyAdmin().removeChild(child.id))
+                onDone()
+            }
+            // On failure keep the local child and stay in the dialog:
+            // deleting only locally would resurrect on next restore.
+        }
+    }
+
+    /**
+     * #193 중복·보관 자녀 정리: server roster with device-link and
+     * duplicate-name markers. Nothing is auto-deleted; the parent
+     * archives orphans/duplicates one by one (soft delete, ledger
+     * kept) and can un-archive from the 보관 목록 below.
+     */
+    private fun showChildCleanup() {
+        navTab = "settings"
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
+        val layout = screenLayout()
+        layout.addView(subHeader("중복·보관 자녀 정리"))
+        layout.addView(
+            text(
+                "서버에 등록된 자녀 전체예요. 기기 연결이 없거나 같은 " +
+                    "이름이 겹치는 자녀는 정리 후보로 표시해요. 자동으로 " +
+                    "지우지 않으니 확인하고 하나씩 보관해 주세요. 보관해도 " +
+                    "보상 원장 기록은 남고, 아래 보관 목록에서 복원하면 " +
+                    "같은 기록으로 다시 연결돼요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(12),
+        )
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        body.addView(text("서버 목록을 불러오는 중이에요…", 15f, COLOR_MUTED))
+        layout.addView(body)
+        setContentView(screenWithBottom(layout, null))
+        FamilyAuth.fetchFamilyRoster(this) { roster, error ->
+            if (screen != Screen.PARENT_SUB) return@fetchFamilyRoster
+            body.removeAllViews()
+            if (roster == null) {
+                body.addView(
+                    text(
+                        "목록을 내려받지 못했어요. ${error ?: "네트워크를 확인해 주세요."}",
+                        15f, COLOR_DANGER,
+                    ),
+                )
+                body.addView(secondaryButton("다시 시도") { showChildCleanup() })
+                return@fetchFamilyRoster
+            }
+            val candidates = ParentRestore.cleanupCandidates(
+                roster.children, roster.devices,
+            )
+            body.addView(sectionLabel("등록된 자녀 (${candidates.size}명)"))
+            if (candidates.isEmpty()) {
+                body.addView(
+                    text("서버에 등록된 자녀가 없어요.", 15f, COLOR_MUTED)
+                        .withBottomMargin(8),
+                )
+            }
+            for (candidate in candidates) {
+                val child = candidate.child
+                val cardView = card()
+                val badges = mutableListOf<String>()
+                if (candidate.duplicateName) badges += "같은 이름 중복"
+                if (candidate.orphan) badges += "기기 연결 없음"
+                cardView.addView(
+                    text(
+                        "${child.name} · 초${child.grade} · 난이도 ${child.level}" +
+                            if (badges.isEmpty()) "" else "  (${badges.joinToString(", ")})",
+                        16f,
+                        if (candidate.needsReview) COLOR_DANGER else COLOR_INK,
+                        bold = true,
+                    ).withBottomMargin(4),
+                )
+                cardView.addView(
+                    text(
+                        if (candidate.orphan) {
+                            "연결된 기기가 없어요. 예전에 만들다 만 중복 " +
+                                "자녀일 수 있어요."
+                        } else {
+                            "연결 기기: ${candidate.linkedDeviceNames.joinToString(", ")}"
+                        },
+                        14f, COLOR_MUTED,
+                    ).withBottomMargin(8),
+                )
+                cardView.addView(secondaryButton("이 자녀 보관") {
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("${child.name} 보관")
+                        .setMessage(
+                            "목록과 기기 연결에서 사라져요. 보상 원장 " +
+                                "기록은 지워지지 않고 남으며, 보관 목록에서 " +
+                                "복원하면 같은 기록으로 다시 연결돼요.",
+                        )
+                        .setPositiveButton("보관") { _, _ ->
+                            FamilyAuth.setChildArchived(
+                                this, child.id, archived = true,
+                            ) { result ->
+                                Toast.makeText(
+                                    this, result.message, Toast.LENGTH_LONG,
+                                ).show()
+                                if (result.ok) {
+                                    saveFamilyAdmin(
+                                        familyAdmin().removeChild(child.id),
+                                    )
+                                    showChildCleanup()
+                                }
+                            }
+                        }
+                        .setNegativeButton("취소", null)
+                        .show()
+                })
+                body.addView(cardView.withBottomMargin(10))
+            }
+            val archived = roster.children.filter { it.archived }
+            body.addView(sectionLabel("보관된 자녀 (${archived.size}명)"))
+            if (archived.isEmpty()) {
+                body.addView(
+                    text("보관된 자녀가 없어요.", 15f, COLOR_MUTED)
+                        .withBottomMargin(8),
+                )
+            }
+            for (child in archived) {
+                val cardView = card()
+                cardView.addView(
+                    text(
+                        "${child.name} · 초${child.grade} · 난이도 ${child.level}",
+                        16f, COLOR_INK, bold = true,
+                    ).withBottomMargin(8),
+                )
+                cardView.addView(secondaryButton("복원") {
+                    FamilyAuth.setChildArchived(
+                        this, child.id, archived = false,
+                    ) { result ->
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG)
+                            .show()
+                        if (result.ok) {
+                            FamilyAuth.restoreFamilyRoster(this) { _, _ ->
+                                showChildCleanup()
+                            }
+                        }
+                    }
+                })
+                body.addView(cardView.withBottomMargin(10))
+            }
+        }
+    }
+
+
 
     /**
      * 기기·페어링 (P03). [preselectChildId] is set when the parent just
@@ -7898,7 +8224,7 @@ class MainActivity : Activity() {
                         this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
                     ).show()
                     showParentHome()
-                    childEditDialog(null)
+                    addChildAfterRestore()
                 }
                 listOf(
                     Tab("home", "홈", R.drawable.ic_dapulgo_home_tint) {

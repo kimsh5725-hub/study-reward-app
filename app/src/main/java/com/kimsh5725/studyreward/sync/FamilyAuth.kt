@@ -20,6 +20,7 @@ import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.PairingCode
 import com.kimsh5725.studyreward.domain.PairingRequestDoc
 import com.kimsh5725.studyreward.domain.ParentJoinCode
+import com.kimsh5725.studyreward.domain.ParentRestore
 import java.util.UUID
 
 /**
@@ -59,7 +60,16 @@ object FamilyAuth {
     private const val KEY_PAIRED_CHILD_IDS = "paired_child_ids"
     private const val KEY_PARENT_JOIN_CODE = "parent_join_code"
 
-    data class Result(val ok: Boolean, val message: String)
+    data class Result(
+        val ok: Boolean,
+        val message: String,
+        /** #193: children/devices restored from the server in this call. */
+        val restoredChildren: Int = 0,
+        val restoredDevices: Int = 0,
+        /** Family linked but the roster download failed; retry before
+         * adding a child, or a duplicate profile may be created. */
+        val restoreFailed: Boolean = false,
+    )
 
     /** Profile decided by the parent at approval time. The child
      * device creates no standalone profile first (2026-12-23), so
@@ -254,6 +264,15 @@ object FamilyAuth {
      * After parent sign-in: resolve or create this parent's family and
      * store its id locally. Children docs are (re)written so a family
      * created before a child was added still converges.
+     *
+     * #193 order matters: for a known family the server children/devices
+     * roster is downloaded and merged into the local list FIRST, and
+     * only the merged list is written back. Writing first (or not
+     * restoring at all) left a data-cleared / spouse device with an
+     * empty list, so the parent created a duplicate child id and had
+     * to re-pair. A roster download failure still links the family but
+     * reports [Result.restoreFailed] so the UI can warn before the
+     * parent adds a child.
      */
     fun ensureFamily(
         context: Context,
@@ -273,8 +292,38 @@ object FamilyAuth {
                     ?.takeIf { it.isNotBlank() }
                 if (knownId != null) {
                     FirebaseSync.setFamilyId(context, knownId)
-                    writeChildren(db, knownId, children) {
-                        onDone(Result(true, "가족에 연결됐어요."))
+                    restoreFamilyRoster(context) { restored, error ->
+                        if (restored == null) {
+                            // Link stands; push local children as before
+                            // but flag that the roster is unknown.
+                            writeChildren(db, knownId, children) {
+                                onDone(
+                                    Result(
+                                        true,
+                                        "가족에 연결됐지만 서버 자녀·기기 목록을 " +
+                                            "내려받지 못했어요. 자녀를 새로 만들기 전에 " +
+                                            "공통 설정에서 목록 복원을 다시 시도해 주세요. " +
+                                            "(${error ?: "네트워크 확인"})",
+                                        restoreFailed = true,
+                                    ),
+                                )
+                            }
+                        } else {
+                            writeChildren(db, knownId, restored.state.children) {
+                                val note = restoreNote(restored)
+                                onDone(
+                                    Result(
+                                        true,
+                                        "가족에 연결됐어요." +
+                                            if (note.isBlank()) "" else " $note",
+                                        restoredChildren =
+                                            restored.restoredChildIds.size,
+                                        restoredDevices =
+                                            restored.restoredDeviceIds.size,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 } else {
                     createFamily(context, db, uid, familyName, children, onDone)
@@ -524,6 +573,231 @@ object FamilyAuth {
         batch.commit()
             .addOnSuccessListener { onDone() }
             .addOnFailureListener { onDone() }
+    }
+
+    /** Server children/devices roster as downloaded (#193). */
+    data class FamilyRoster(
+        val children: List<ParentRestore.RemoteChild>,
+        val devices: List<ParentRestore.RemoteDevice>,
+    )
+
+    private fun restoreNote(result: ParentRestore.MergeResult): String {
+        val parts = mutableListOf<String>()
+        if (result.restoredChildIds.isNotEmpty()) {
+            parts += "서버 자녀 ${result.restoredChildIds.size}명을 복원했어요"
+        }
+        if (result.restoredDeviceIds.isNotEmpty()) {
+            parts += "기기 ${result.restoredDeviceIds.size}대를 복원했어요"
+        }
+        if (result.removedArchivedChildIds.isNotEmpty()) {
+            parts += "보관된 자녀 ${result.removedArchivedChildIds.size}명은 목록에서 뺐어요"
+        }
+        return if (parts.isEmpty()) "" else parts.joinToString(", ") + "."
+    }
+
+    /**
+     * Parent: download families/{familyId}/children + devices. Reads
+     * only; merging into local state is [restoreFamilyRoster]'s job.
+     * Archived (soft-deleted) docs are included so the 정리 screen can
+     * show and un-archive them.
+     */
+    fun fetchFamilyRoster(
+        context: Context,
+        onDone: (FamilyRoster?, String?) -> Unit,
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!isParentSignedIn(context) || fid == null) {
+            onDone(null, "먼저 부모 Google 로그인과 가족 연결이 필요해요.")
+            return
+        }
+        val familyRef = FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+        familyRef.collection("children").get()
+            .addOnSuccessListener { childSnap ->
+                val children = childSnap.documents.mapNotNull { doc ->
+                    val name = doc.getString("name")
+                        ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    @Suppress("UNCHECKED_CAST")
+                    val base = (doc.get("baseMinutesByWeekday") as? List<*>)
+                        ?.mapNotNull { (it as? Number)?.toInt() }
+                        ?.takeIf { it.size == 7 }
+                        ?: FamilyAdminState.DEFAULT_BASE_MINUTES
+                    ParentRestore.RemoteChild(
+                        id = doc.id,
+                        name = name,
+                        grade = (doc.getLong("grade") ?: 1L).toInt(),
+                        level = (doc.getLong("level") ?: 1L).toInt(),
+                        colorName = doc.getString("colorName") ?: "coral",
+                        baseMinutesByWeekday = base,
+                        carryoverConfig = CarryoverConfig(
+                            enabled = doc.getBoolean("carryoverEnabled") ?: true,
+                            ratioPercent = (doc.getLong("carryoverRatioPercent")
+                                ?: 50L).toInt().coerceIn(0, 100),
+                            minScorePercent =
+                                (doc.getLong("carryoverMinScorePercent") ?: 0L)
+                                    .toInt().takeIf { it in 1..100 },
+                        ),
+                        archived = doc.getBoolean("archived") == true,
+                    )
+                }
+                familyRef.collection("devices").get()
+                    .addOnSuccessListener { deviceSnap ->
+                        val devices = deviceSnap.documents.mapNotNull { doc ->
+                            val name = doc.getString("name")
+                                ?.takeIf { it.isNotBlank() }
+                                ?: return@mapNotNull null
+                            @Suppress("UNCHECKED_CAST")
+                            val childIds =
+                                (doc.get("childIds") as? List<*>)
+                                    ?.filterIsInstance<String>()
+                                    ?: emptyList()
+                            ParentRestore.RemoteDevice(
+                                id = doc.id,
+                                name = name,
+                                deviceType =
+                                    doc.getString("deviceType") ?: "tablet",
+                                childIds = childIds,
+                                paired = !doc.getString("authUid")
+                                    .isNullOrBlank(),
+                                archived = doc.getBoolean("archived") == true,
+                            )
+                        }
+                        onDone(FamilyRoster(children, devices), null)
+                    }
+                    .addOnFailureListener { e ->
+                        onDone(null, friendlyError(e))
+                    }
+            }
+            .addOnFailureListener { e -> onDone(null, friendlyError(e)) }
+    }
+
+    /**
+     * Parent: download the roster and merge it into the local
+     * family_admin_v1 state by server id (#193), persisting the merged
+     * state. Reward settings ride along via [fetchChildrenPolicy]
+     * afterwards (a fresh device has no applied policy timestamp, so
+     * the stored policy applies in full).
+     */
+    fun restoreFamilyRoster(
+        context: Context,
+        onDone: (ParentRestore.MergeResult?, String?) -> Unit,
+    ) {
+        fetchFamilyRoster(context) { roster, error ->
+            if (roster == null) {
+                onDone(null, error)
+                return@fetchFamilyRoster
+            }
+            val prefs = context.getSharedPreferences(
+                "parent_settings", Context.MODE_PRIVATE,
+            )
+            val local = FamilyAdminState.deserialize(
+                prefs.getString("family_admin_v1", null),
+            )
+            // Sample children (child-1/child-2) on a never-edited
+            // install must not survive a real restore or be pushed to
+            // the server as duplicates.
+            val base = if (prefs.getString("family_admin_v1", null) == null) {
+                FamilyAdminState()
+            } else {
+                local
+            }
+            val merged = ParentRestore.merge(
+                base, roster.children, roster.devices,
+                System.currentTimeMillis(),
+            )
+            prefs.edit()
+                .putString("family_admin_v1", merged.state.serialize())
+                .apply()
+            fetchChildrenPolicy(context) { }
+            onDone(merged, null)
+        }
+    }
+
+    /**
+     * Parent: archive (soft-delete) one child (#193). Hard delete is
+     * denied by firestore.rules (children/devices delete: false, and
+     * family childUids can only grow), so the doc stays with
+     * archived=true, device links to it are removed (a device left
+     * with no child is archived too), and the reward ledger entries
+     * under the old child id are deliberately left untouched — the UI
+     * says so before confirming. Un-archive restores the same id, so
+     * the ledger reconnects.
+     */
+    fun setChildArchived(
+        context: Context,
+        childId: String,
+        archived: Boolean,
+        onDone: (Result) -> Unit,
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!isParentSignedIn(context) || fid == null) {
+            onDone(Result(false, "먼저 부모 Google 로그인과 가족 연결이 필요해요."))
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val familyRef = db.collection("families").document(fid)
+        familyRef.collection("devices").get()
+            .addOnSuccessListener { deviceSnap ->
+                val batch = db.batch()
+                batch.set(
+                    familyRef.collection("children").document(childId),
+                    mapOf(
+                        "archived" to archived,
+                        "archivedAt" to if (archived) {
+                            FieldValue.serverTimestamp()
+                        } else {
+                            null
+                        },
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                    SetOptions.merge(),
+                )
+                if (archived) {
+                    for (doc in deviceSnap.documents) {
+                        @Suppress("UNCHECKED_CAST")
+                        val childIds = (doc.get("childIds") as? List<*>)
+                            ?.filterIsInstance<String>() ?: continue
+                        if (childId !in childIds) continue
+                        val remaining = childIds.filterNot { it == childId }
+                        batch.set(
+                            doc.reference,
+                            mapOf(
+                                "childIds" to remaining,
+                                "archived" to remaining.isEmpty(),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                            SetOptions.merge(),
+                        )
+                    }
+                }
+                batch.commit()
+                    .addOnSuccessListener {
+                        onDone(
+                            Result(
+                                true,
+                                if (archived) {
+                                    "자녀를 보관했어요. 보상 원장 기록은 " +
+                                        "그대로 남아 있고, 보관 목록에서 " +
+                                        "복원하면 같은 기록으로 다시 연결돼요."
+                                } else {
+                                    "자녀를 복원했어요. 기기 연결은 다시 " +
+                                        "페어링해야 해요."
+                                },
+                            ),
+                        )
+                    }
+                    .addOnFailureListener { e ->
+                        onDone(
+                            Result(
+                                false,
+                                "서버에 반영하지 못했어요: ${friendlyError(e)}",
+                            ),
+                        )
+                    }
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "기기 목록을 읽지 못했어요: ${friendlyError(e)}"))
+            }
     }
 
     /**
@@ -1044,13 +1318,31 @@ object FamilyAuth {
                                     "updatedAt" to FieldValue.serverTimestamp(),
                                 ),
                             ).addOnSuccessListener {
-                                onDone(
-                                    ParentJoinStatus(
-                                        true,
-                                        "가족에 공동 부모로 합류했어요.",
-                                        familyId = familyId,
-                                    ),
-                                )
+                                // #193: a joining spouse starts with an
+                                // empty local list; restore the server
+                                // children/devices before reporting done
+                                // so they do not create duplicates.
+                                restoreFamilyRoster(context) { restored, _ ->
+                                    val note = restored?.let { restoreNote(it) }
+                                        .orEmpty()
+                                    onDone(
+                                        ParentJoinStatus(
+                                            true,
+                                            "가족에 공동 부모로 합류했어요." +
+                                                when {
+                                                    note.isNotBlank() -> " $note"
+                                                    restored == null ->
+                                                        " 서버 자녀·기기 목록을 " +
+                                                            "내려받지 못했으니 자녀를 " +
+                                                            "새로 만들기 전에 공통 " +
+                                                            "설정에서 목록 복원을 " +
+                                                            "다시 시도해 주세요."
+                                                    else -> ""
+                                                },
+                                            familyId = familyId,
+                                        ),
+                                    )
+                                }
                             }.addOnFailureListener {
                                 onDone(
                                     ParentJoinStatus(
