@@ -156,9 +156,9 @@ class ParentPlaceAlertService : Service() {
             "${event.placeName} 출발"
         }
         val body = if (arrived) {
-            "$time에 ${event.placeName}에 도착했어요."
+            "${time}에 ${event.placeName}에 도착했어요."
         } else {
-            "$time에 ${event.placeName}에서 출발했어요."
+            "${time}에 ${event.placeName}에서 출발했어요."
         }
         // Tag/data keyed by the event id itself: hashCode() as the
         // notification id / request code could collide and let one

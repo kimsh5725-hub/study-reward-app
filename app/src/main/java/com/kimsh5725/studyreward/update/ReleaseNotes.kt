@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.66",
+            date = "2026-12-26",
+            items = listOf(
+                "[위치] 장소 도착·출발 알림 문구의 시간 표기를 고쳐 빌드가 정상으로 돌아왔어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.65",
             date = "2026-12-26",
             items = listOf(
