@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.68",
+            date = "2026-12-26",
+            items = listOf(
+                "[위치] 지도 인증 방식을 새 규격(NCP_KEY_ID)으로 바꿔 지도가 빈 화면으로 뜨던 문제를 고쳤어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.67",
             date = "2026-12-26",
             items = listOf(

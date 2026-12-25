@@ -30,6 +30,7 @@ import com.naver.maps.geometry.LatLngBounds
 import com.naver.maps.map.CameraUpdate
 import com.naver.maps.map.MapView
 import com.naver.maps.map.NaverMap
+import com.naver.maps.map.NaverMapSdk
 import com.naver.maps.map.overlay.CircleOverlay
 import com.naver.maps.map.overlay.Marker
 import com.naver.maps.map.overlay.PathOverlay
@@ -106,6 +107,10 @@ class ParentLocationActivity : Activity() {
                 ),
             )
         } else {
+            // #213 지도 401: 구형 CLIENT_ID 메타데이터는 deprecated
+            // 경로라 인증이 거부된다. NCP_KEY_ID + setClient 이중 적용.
+            NaverMapSdk.getInstance(this).client =
+                NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
             val map = MapView(this)
             mapView = map
             map.onCreate(savedInstanceState)
