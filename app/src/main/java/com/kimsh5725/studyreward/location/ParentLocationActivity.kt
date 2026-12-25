@@ -826,13 +826,13 @@ class ParentLocationActivity : Activity() {
         val segments = LocationPolicy.drawSegments(routePointList())
         segments.forEach { segment ->
             routeLines += PolylineOverlay().apply {
-                coords = segment.points.map { LatLng(it.lat, it.lng) }
+                setCoords(segment.points.map { LatLng(it.lat, it.lng) })
                 width = dp(if (segment.mode == "walk") 4 else 5)
                 color = LocationPolicy.sessionColor(segment.session)
                 if (segment.mode == "walk") {
-                    pattern = intArrayOf(dp(10), dp(7))
+                    setPattern(dp(10), dp(7))
                 }
-                zIndex = 3
+                setZIndex(3)
                 this.map = map
             }
         }
