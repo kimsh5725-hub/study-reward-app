@@ -95,7 +95,7 @@ object RewardSettingsValidation {
         if (dailyCap.isNotEmpty() && (dailyCap.toIntOrNull() ?: 0) <= 0) {
             errors += RewardSettingError(
                 Field.CAP_MINUTES_PER_DAY,
-                "하루 최대 분은 비우거나 0보다 크게 입력해 주세요.",
+                "하루 최대 보상 분은 비우거나 0보다 크게 입력해 주세요.",
             )
         }
         if (input.allowanceEnabled) {

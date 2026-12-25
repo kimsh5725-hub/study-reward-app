@@ -19,6 +19,7 @@ import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.DeviceCommands
+import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.google.firebase.firestore.ListenerRegistration
 
@@ -53,6 +54,7 @@ class LockGuardService : AccessibilityService() {
     private var meterCarryMs = 0L
     private var screenOff = false
     private var lastHeartbeatWriteMs = 0L
+    private var lastRemoteHeartbeatMs = 0L
     private var lastLockShownAtMs = 0L
     private val lockOverlay by lazy { LockOverlay(this) }
     /** Device-finder ring commands (#191); app-closed delivery path. */
@@ -90,11 +92,28 @@ class LockGuardService : AccessibilityService() {
             // only a fallback if that broadcast was missed.
             if (screenOff || !isScreenInteractive()) {
                 screenOff = true
+                // #207: liveness must not depend on opening the app
+                // (or the screen being on). The guard service is
+                // alive, so it reports that, throttled.
+                maybeSendRemoteHeartbeat(System.currentTimeMillis())
                 handler.postDelayed(this, SCREEN_OFF_RECHECK_MS)
                 return
             }
             tick()
             handler.postDelayed(this, Policy.DEFAULT_CONFIG.pollMs)
+        }
+    }
+
+    /**
+     * #207: independent of the lock poll, which pauses while the
+     * screen is off. Runs every [REMOTE_HEARTBEAT_MS] so a powered
+     * child device keeps reporting liveness even if the app is
+     * never opened. Doze may defer it; SCREEN_ON forces a send.
+     */
+    private val heartbeatPoll = object : Runnable {
+        override fun run() {
+            maybeSendRemoteHeartbeat(System.currentTimeMillis())
+            handler.postDelayed(this, REMOTE_HEARTBEAT_MS)
         }
     }
 
@@ -111,6 +130,7 @@ class LockGuardService : AccessibilityService() {
             GuardState.recordHeartbeatApplied(
                 this, GuardState.heartbeatIntervalMinutes(this), now,
             )
+            maybeSendRemoteHeartbeat(now, force = forceHeartbeat)
         }
         // Single lock source of truth (#1 P0-1): derive the flag from
         // the remaining time before judging the foreground window.
@@ -124,6 +144,23 @@ class LockGuardService : AccessibilityService() {
         // front (#2 P0-2): every tick re-shows the overlay and retries
         // the lock screen, no matter whether the package changed.
         if (GuardState.isLocked(this)) enforceLock(pkg, now) else lockOverlay.hide()
+    }
+
+    /**
+     * Remote heartbeat from the guard service (#207). Before this,
+     * only MainActivity auto-sync sent it, so a child device that
+     * was on and locked but never opened the app showed 확인필요
+     * on the parent phone for hours. Throttled to
+     * [REMOTE_HEARTBEAT_MS]; only the paired child device sends.
+     */
+    private fun maybeSendRemoteHeartbeat(now: Long, force: Boolean = false) {
+        if (!force && now - lastRemoteHeartbeatMs < REMOTE_HEARTBEAT_MS) return
+        val pairedId = FamilyAuth.pairedDeviceId(this) ?: return
+        lastRemoteHeartbeatMs = now
+        FirebaseSync.sendHeartbeat(
+            this, pairedId, "guard",
+            GuardState.heartbeatIntervalMinutes(this),
+        )
     }
 
     private fun pauseForScreenOff() {
@@ -232,6 +269,9 @@ class LockGuardService : AccessibilityService() {
         }
         handler.removeCallbacks(poll)
         handler.post(poll)
+        handler.removeCallbacks(heartbeatPoll)
+        maybeSendRemoteHeartbeat(System.currentTimeMillis(), force = true)
+        handler.postDelayed(heartbeatPoll, REMOTE_HEARTBEAT_MS)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -257,6 +297,7 @@ class LockGuardService : AccessibilityService() {
         ledgerListener?.remove()
         ledgerListener = null
         handler.removeCallbacks(poll)
+        handler.removeCallbacks(heartbeatPoll)
         lockOverlay.hide()
         try {
             unregisterReceiver(screenReceiver)
@@ -559,6 +600,7 @@ class LockGuardService : AccessibilityService() {
         private const val GRACE_TOKEN = "guard_grace"
         private const val SCREEN_OFF_RECHECK_MS = 30_000L
         private const val HEARTBEAT_WRITE_MS = 60_000L
+        private const val REMOTE_HEARTBEAT_MS = 15 * 60_000L
         private const val LOCK_RETRY_MS = 500L
     }
 }

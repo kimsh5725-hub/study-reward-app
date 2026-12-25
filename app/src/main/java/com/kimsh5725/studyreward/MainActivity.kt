@@ -3440,6 +3440,7 @@ class MainActivity : Activity() {
         titleRow.addView(
             connectionBadgeView(
                 ParentHomeModel.connectionBadge(pairedLinked.size, badgeHeartbeat),
+                badgeLast,
             ),
         )
         info.addView(titleRow)
@@ -7975,9 +7976,11 @@ class MainActivity : Activity() {
         timeBox.addView(
             sectionLabelWithHelp(
                 "보상 값", "보상 값",
-                "고른 보상 방식에 쓰는 숫자예요. 1회 최대 분과 하루 최대 분은 " +
-                    "비우면 제한이 없어요. 하루 최대 분은 오늘 이미 받은 " +
-                    "보상과 합쳐 그 이상 문제풀이 보상이 늘지 않게 해요.\n\n" +
+                "고른 보상 방식에 쓰는 숫자예요. 1회 최대 분과 하루 최대 보상 분은 " +
+                    "비우면 제한이 없어요. 하루 최대 보상 분은 오늘 이미 받은 " +
+                    "보상과 합쳐 그 이상 문제풀이 보상이 늘지 않게 해요. " +
+                    "요일별 기본시간과는 별도라, 기본시간보다 작게 정해도 " +
+                    "기본시간은 깎이지 않아요.\n\n" +
                     "예시: 구간 표 90:60,70:30 은 90점 이상 60분, 70점 이상 30분이에요.",
             ),
         )
@@ -8042,13 +8045,13 @@ class MainActivity : Activity() {
         val capMinutes = presetRowInput(
             valuesCard, "1회 최대 분 (비우면 제한 없음)",
             initial(KEY_CAP_MINUTES),
-            presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
+            presets = listOf(20, 30, 60, 90, 120), step = 5, suffix = "분",
             allowOff = true,
         )
         val dailyCapMinutes = presetRowInput(
-            valuesCard, "하루 최대 분 (비우면 제한 없음)",
+            valuesCard, "하루 최대 보상 분 (비우면 제한 없음)",
             initial(KEY_CAP_MINUTES_PER_DAY),
-            presets = listOf(30, 60, 90, 120), step = 5, min = 5,
+            presets = listOf(60, 90, 120, 180, 240), step = 5, min = 5,
             suffix = "분", allowOff = true, last = true,
         )
         timeBox.addView(valuesCard)
@@ -8682,6 +8685,7 @@ class MainActivity : Activity() {
     /** Pill badge for the child card connection state. */
     private fun connectionBadgeView(
         badge: ParentHomeModel.ConnectionBadge,
+        lastHeartbeatAtMs: Long? = null,
     ): TextView {
         val (label, fg, bg) = when (badge) {
             ParentHomeModel.ConnectionBadge.UNLINKED ->
@@ -8689,7 +8693,18 @@ class MainActivity : Activity() {
             ParentHomeModel.ConnectionBadge.CONNECTED ->
                 Triple("연결됨", COLOR_SUCCESS, Color.parseColor("#DCFCE7"))
             ParentHomeModel.ConnectionBadge.CHECK_NEEDED ->
-                Triple("확인필요", Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"))
+                Triple(
+                    // #207: show when we last heard from the device,
+                    // so 확인필요 is not a bare dead end.
+                    if (lastHeartbeatAtMs != null) {
+                        "확인필요 · 마지막 " + SimpleDateFormat(
+                            "HH:mm", Locale.KOREAN,
+                        ).format(Date(lastHeartbeatAtMs))
+                    } else {
+                        "확인필요"
+                    },
+                    Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"),
+                )
         }
         return text(label, 13f, fg, bold = true, center = true).apply {
             background = rounded(bg, fg, 999)
