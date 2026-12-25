@@ -770,6 +770,27 @@ class MainActivity : Activity() {
      */
     private fun handleWidgetIntent(intent: Intent?): Boolean {
         val childId = intent?.getStringExtra(WidgetUpdater.EXTRA_CHILD_ID)
+        // #213: 위치 화면 하단 탭에서 돌아온 경우.
+        val openTab = intent?.getStringExtra(
+            ParentLocationActivity.EXTRA_OPEN_PARENT_TAB,
+        )
+        if (openTab != null) {
+            val targetChild = intent.getStringExtra(
+                ParentLocationActivity.EXTRA_CHILD_ID,
+            )?.takeIf { familyAdmin().child(it) != null }
+                ?: ParentHomeModel.correctedSelection(
+                    familyAdmin().children.map { it.id },
+                    prefs().getString(KEY_LAST_SELECTED_CHILD, null),
+                )
+            when (openTab) {
+                "history" -> if (targetChild != null) {
+                    showChildHistory(targetChild)
+                } else showParentHome()
+                "settings" -> showParentSettingsHub(targetChild)
+                else -> showParentHome()
+            }
+            return true
+        }
         return when (intent?.action) {
             WidgetUpdater.ACTION_OPEN_QUIZ -> {
                 previewChildId = null
@@ -4520,8 +4541,8 @@ class MainActivity : Activity() {
      * 실시간 요청은 전용 화면에서 연다. 지점·반경·입출입 알림은
      * 2단계다.
      */
-    private fun showParentLocation(childId: String?) {
-        navTab = "location"
+    private fun showParentLocation(childId: String?, settingsMode: Boolean = false) {
+        navTab = if (settingsMode) "settings" else "location"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val family = familyAdmin()
@@ -4543,6 +4564,9 @@ class MainActivity : Activity() {
                 .putExtra(
                     ParentLocationActivity.EXTRA_DEVICE_NAMES,
                     linked.map { it.name }.toTypedArray(),
+                )
+                .putExtra(
+                    ParentLocationActivity.EXTRA_SETTINGS_MODE, settingsMode,
                 ),
         )
     }
@@ -9883,7 +9907,7 @@ class MainActivity : Activity() {
                     else needChild()
                 "문항" -> if (childId != null) showParentQuestions(childId)
                     else needChild()
-                "위치" -> showParentLocation(childId)
+                "위치" -> showParentLocation(childId, settingsMode = true)
                 else -> showCommonSettings(childId)
             }
         }

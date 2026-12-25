@@ -167,7 +167,7 @@ class ParentPlaceAlertService : Service() {
             this,
             0,
             Intent(this, MainActivity::class.java).apply {
-                data = Uri.parse("dapulgo://place-event/${event.id}")
+                data = Uri.parse("dapulgo://place-event/" + Uri.encode(event.id))
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -45,6 +46,7 @@ import java.util.Locale
  */
 class ParentLocationActivity : Activity() {
 
+    private var settingsMode: Boolean = false
     private var childId: String = ""
     private var childName: String = "자녀"
     private var deviceIds: List<String> = emptyList()
@@ -72,6 +74,7 @@ class ParentLocationActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        settingsMode = intent.getBooleanExtra(EXTRA_SETTINGS_MODE, false)
         childId = intent.getStringExtra(EXTRA_CHILD_ID).orEmpty()
         childName = intent.getStringExtra(EXTRA_CHILD_NAME) ?: "자녀"
         deviceIds = intent.getStringArrayExtra(EXTRA_DEVICE_IDS)?.toList().orEmpty()
@@ -82,11 +85,14 @@ class ParentLocationActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(24))
             setBackgroundColor(Color.rgb(255, 248, 240))
         }
-        root.addView(text("위치", 26f, bold = true))
+        root.addView(text(if (settingsMode) "위치 설정" else "위치", 26f, bold = true))
         root.addView(
             text(
-                "$childName 위치 경로예요. 수집은 기기별로 켜고, " +
-                    "자녀 기기에서도 위치 권한을 허용해야 동작해요.",
+                if (settingsMode) {
+                    "수집·장소·입출입 알림 설정이에요. 지도와 동선은 위치 탭에서 봐요."
+                } else {
+                    "$childName 위치 경로예요. 수집·장소 설정은 설정 탭의 위치 설정에서 바꿔요."
+                },
                 14f,
                 color = Color.rgb(107, 114, 128),
             ).withBottom(12),
@@ -111,6 +117,7 @@ class ParentLocationActivity : Activity() {
                 naverMap = ready
                 ready.uiSettings.isZoomControlEnabled = true
                 ready.setOnMapClickListener { _, coord ->
+                    if (!settingsMode) return@setOnMapClickListener
                     pendingCoord = coord
                     Toast.makeText(
                         this,
@@ -138,23 +145,24 @@ class ParentLocationActivity : Activity() {
             dayKey = LocationPolicy.dayKey(System.currentTimeMillis())
             refreshRoute()
         }.weighted(0.9f))
-        root.addView(dayRow.withBottom(10))
+        if (!settingsMode) root.addView(dayRow.withBottom(10))
 
         statusView = text("위치를 불러오는 중…", 15f).withBottom(10)
-        root.addView(statusView)
+        if (!settingsMode) root.addView(statusView)
 
-        root.addView(
+        if (!settingsMode) root.addView(
             button("지금 위치 요청") { requestRealtime() }.withBottom(14),
         )
 
-        root.addView(text("기기별 위치 수집", 18f, bold = true).withBottom(6))
+        if (settingsMode) root.addView(text("기기별 위치 수집", 18f, bold = true).withBottom(6))
         switchesBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            visibility = if (settingsMode) View.VISIBLE else View.GONE
         }
         root.addView(switchesBox.withBottom(14))
 
-        root.addView(text("장소 · 입출입 알림", 18f, bold = true).withBottom(6))
-        root.addView(
+        if (settingsMode) root.addView(text("장소 · 입출입 알림", 18f, bold = true).withBottom(6))
+        if (settingsMode) root.addView(
             text(
                 "지도를 눌러 위치를 고르거나 자녀 마지막 위치로 집·학교·학원을 " +
                     "등록하세요. 자녀별로 알림을 켠 장소만 도착·출발을 알려요.",
@@ -198,12 +206,13 @@ class ParentLocationActivity : Activity() {
             ).show()
         }
         alertRow.addView(alertToggle)
-        root.addView(alertRow.withBottom(8))
+        if (settingsMode) root.addView(alertRow.withBottom(8))
         placesBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            visibility = if (settingsMode) View.VISIBLE else View.GONE
         }
         root.addView(placesBox.withBottom(8))
-        root.addView(
+        if (settingsMode) root.addView(
             button("지도에서 고른 곳에 장소 추가") {
                 val coord = pendingCoord
                     ?: naverMap?.cameraPosition?.target
@@ -218,7 +227,7 @@ class ParentLocationActivity : Activity() {
                 }
             }.withBottom(8),
         )
-        root.addView(
+        if (settingsMode) root.addView(
             button("자녀 마지막 위치에 장소 추가") {
                 val latest = latestByDevice.values.filterNotNull()
                     .maxByOrNull { it.recordedAtMs }
@@ -233,19 +242,30 @@ class ParentLocationActivity : Activity() {
                 }
             }.withBottom(14),
         )
-        root.addView(text("입출입 기록", 18f, bold = true).withBottom(6))
+        if (!settingsMode) root.addView(text("입출입 기록", 18f, bold = true).withBottom(6))
         eventsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            visibility = if (settingsMode) View.GONE else View.VISIBLE
         }
         root.addView(eventsBox.withBottom(14))
 
-        root.addView(text("날짜별 경로", 18f, bold = true).withBottom(6))
+        if (!settingsMode) root.addView(text("날짜별 경로", 18f, bold = true).withBottom(6))
         routeList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            visibility = if (settingsMode) View.GONE else View.VISIBLE
         }
         root.addView(routeList)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(255, 248, 240))
+        }
+        shell.addView(
+            ScrollView(this).apply { addView(root) },
+            LinearLayout.LayoutParams(-1, 0, 1f),
+        )
+        shell.addView(bottomNavBar())
+        setContentView(shell)
 
         if (childId.isBlank() || deviceIds.isEmpty()) {
             statusView.text =
@@ -762,6 +782,80 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /** #213: 하단 탭은 위치 화면에서도 항상 유지한다. */
+    private fun bottomNavBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(8), dp(6), dp(8), dp(8))
+        }
+        val tabs = listOf(
+            "home" to "홈", "history" to "기록",
+            "location" to "위치", "settings" to "설정",
+        )
+        val active = if (settingsMode) "settings" else "location"
+        tabs.forEach { (key, label) ->
+            val cell = text(
+                label, 13f, bold = key == active, center = true,
+                color = if (key == active) {
+                    Color.rgb(25, 90, 180)
+                } else {
+                    Color.rgb(107, 114, 128)
+                },
+            ).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                isClickable = true
+                contentDescription = label
+                setOnClickListener {
+                    when {
+                        key == active -> Unit
+                        key == "location" -> {
+                            startActivity(
+                                Intent(
+                                    this@ParentLocationActivity,
+                                    ParentLocationActivity::class.java,
+                                ).putExtras(intent)
+                                    .putExtra(EXTRA_SETTINGS_MODE, false),
+                            )
+                            finish()
+                        }
+                        key == "settings" && !settingsMode -> {
+                            // 위치 탭에서 설정으로: 설정탭 위치 설정으로 연다.
+                            startActivity(
+                                Intent(
+                                    this@ParentLocationActivity,
+                                    ParentLocationActivity::class.java,
+                                ).putExtras(intent)
+                                    .putExtra(EXTRA_SETTINGS_MODE, true),
+                            )
+                            finish()
+                        }
+                        else -> openMainTab(key)
+                    }
+                }
+            }
+            bar.addView(cell)
+        }
+        return bar
+    }
+
+    private fun openMainTab(tab: String) {
+        val main = Intent().setClassName(
+            packageName,
+            "com.kimsh5725.studyreward.MainActivity",
+        ).apply {
+            putExtra(EXTRA_OPEN_PARENT_TAB, tab)
+            putExtra(EXTRA_CHILD_ID, childId)
+            addFlags(
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        }
+        startActivity(main)
+        finish()
+    }
+
     private fun formatTime(ms: Long): String {
         if (ms <= 0L) return "시각 없음"
         val today = LocationPolicy.dayKey(System.currentTimeMillis())
@@ -831,5 +925,7 @@ class ParentLocationActivity : Activity() {
         const val EXTRA_CHILD_NAME = "child_name"
         const val EXTRA_DEVICE_IDS = "device_ids"
         const val EXTRA_DEVICE_NAMES = "device_names"
+        const val EXTRA_SETTINGS_MODE = "settings_mode"
+        const val EXTRA_OPEN_PARENT_TAB = "open_parent_tab"
     }
 }

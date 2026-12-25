@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.67",
+            date = "2026-12-26",
+            items = listOf(
+                "[위치] 위치 화면에서도 하단 홈·기록·위치·설정 탭이 항상 보여요.",
+                "[위치] 위치 탭은 지도·동선·입출입 기록만 보여주고, 수집·장소·알림 설정은 설정 탭의 위치 설정으로 옮겼어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.66",
             date = "2026-12-26",
             items = listOf(
