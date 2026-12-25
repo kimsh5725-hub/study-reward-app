@@ -69,6 +69,7 @@ import com.kimsh5725.studyreward.sync.DeviceAppPolicySync
 import com.kimsh5725.studyreward.sync.DeviceCommands
 import com.kimsh5725.studyreward.guard.DeviceRinger
 import com.kimsh5725.studyreward.sync.FamilyAuth
+import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.sync.LocationSync
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
@@ -193,6 +194,10 @@ class MainActivity : Activity() {
         emptyMap()
     private val parentLocationListeners =
         mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
+    /** Stage 2 common places, for naming the parent-home fix. */
+    private var parentPlaces: List<LocationSync.Place> = emptyList()
+    private var parentPlacesListener:
+        com.google.firebase.firestore.ListenerRegistration? = null
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     /** Device-finder ring commands for this paired device (#191). */
@@ -946,6 +951,7 @@ class MainActivity : Activity() {
         parentRequestListener?.remove(); parentRequestListener = null
         parentLocationListeners.values.forEach { it?.remove() }
         parentLocationListeners.clear()
+        parentPlacesListener?.remove(); parentPlacesListener = null
         childRequestListener?.remove(); childRequestListener = null
         ringListener?.remove(); ringListener = null
         ringDialog?.dismiss(); ringDialog = null
@@ -3726,8 +3732,8 @@ class MainActivity : Activity() {
         })
         cardBox.addView(historyBox)
 
-        // Box 3: 현재 위치 슬림 카드 (확정 시안). 지점 이름(집 등)은
-        // 위치 2단계에서 붙고, 지금은 마지막 확인 시각을 보여준다.
+        // Box 3: 현재 위치 슬림 카드 (확정 시안). 2단계 장소 안에
+        // 있으면 장소 이름(집·학교 등)과 확인 시각을 함께 보여준다.
         val locationCard = homeCard()
         val locationRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3750,7 +3756,14 @@ class MainActivity : Activity() {
                 } else {
                     val time = SimpleDateFormat("HH:mm", Locale.KOREAN)
                         .format(Date(latestFix.recordedAtMs))
-                    "$time 확인" + when (badgeHeartbeat) {
+                    val placeName = parentPlaces.firstOrNull { place ->
+                        LocationPolicy.distanceM(
+                            place.lat, place.lng,
+                            latestFix.lat, latestFix.lng,
+                        ) <= place.radiusM
+                    }?.name
+                    (placeName?.let { "$it · " } ?: "") +
+                        "$time 확인" + when (badgeHeartbeat) {
                         HeartbeatStatus.NORMAL -> " (정상)"
                         HeartbeatStatus.DELAYED -> " (확인 필요)"
                         else -> ""
@@ -9517,6 +9530,16 @@ class MainActivity : Activity() {
 
     /** 부모 홈 현재 위치 카드용 최신 위치 구독 (기기별 1개 유지). */
     private fun ensureParentLocationListeners(deviceIds: List<String>) {
+        if (parentPlacesListener == null) {
+            parentPlacesListener =
+                LocationSync.listenPlaces(this) { places ->
+                    val changed = places != parentPlaces
+                    parentPlaces = places
+                    if (changed && screen == Screen.PARENT_HOME) {
+                        showParentHome()
+                    }
+                }
+        }
         val wanted = deviceIds.toSet()
         parentLocationListeners.keys.filter { it !in wanted }
             .forEach { id ->
@@ -9731,13 +9754,19 @@ class MainActivity : Activity() {
             }
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
+                // 2026-12-25 user: stat columns read left-stuck next
+                // to the dividers; centre value+label in each column
+                // (card titles stay left-aligned).
+                gravity = Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                addView(text(value, 17f, COLOR_INK, bold = true).apply {
-                    maxLines = 1
-                })
-                addView(text(label, 12f, COLOR_MUTED, bold = true).apply {
-                    maxLines = 1
-                })
+                addView(
+                    text(value, 17f, COLOR_INK, bold = true, center = true)
+                        .apply { maxLines = 1 },
+                )
+                addView(
+                    text(label, 12f, COLOR_MUTED, bold = true, center = true)
+                        .apply { maxLines = 1 },
+                )
                 clicks[index]?.let { onClick ->
                     isClickable = true
                     isFocusable = true

@@ -1,7 +1,10 @@
 package com.kimsh5725.studyreward.location
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,7 +12,10 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -23,6 +29,7 @@ import com.naver.maps.geometry.LatLngBounds
 import com.naver.maps.map.CameraUpdate
 import com.naver.maps.map.MapView
 import com.naver.maps.map.NaverMap
+import com.naver.maps.map.overlay.CircleOverlay
 import com.naver.maps.map.overlay.Marker
 import com.naver.maps.map.overlay.PathOverlay
 import java.text.SimpleDateFormat
@@ -31,9 +38,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Parent location tab (위치 MVP 1단계): Naver map, dated route,
- * per-device collection switch and realtime request. Places,
- * radius and enter/exit alerts are stage 2.
+ * Parent location tab: Naver map, dated route, per-device
+ * collection switch and realtime request (stage 1), plus common
+ * places (집·학교·학원) with per-child enter/exit alerts and the
+ * recent event list (stage 2).
  */
 class ParentLocationActivity : Activity() {
 
@@ -47,6 +55,10 @@ class ParentLocationActivity : Activity() {
     private var naverMap: NaverMap? = null
     private var routePath: PathOverlay? = null
     private val markers = mutableListOf<Marker>()
+    private val circles = mutableListOf<CircleOverlay>()
+    private var places: List<LocationSync.Place> = emptyList()
+    private var placeEvents: List<LocationSync.PlaceEvent> = emptyList()
+    private var pendingCoord: LatLng? = null
     private var routePoints: List<LocationSync.Point> = emptyList()
     private var latestByDevice: Map<String, LocationSync.Latest?> = emptyMap()
     private val listeners = mutableListOf<ListenerRegistration>()
@@ -55,6 +67,8 @@ class ParentLocationActivity : Activity() {
     private lateinit var dayView: TextView
     private lateinit var routeList: LinearLayout
     private lateinit var switchesBox: LinearLayout
+    private lateinit var placesBox: LinearLayout
+    private lateinit var eventsBox: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +110,15 @@ class ParentLocationActivity : Activity() {
             map.getMapAsync { ready ->
                 naverMap = ready
                 ready.uiSettings.isZoomControlEnabled = true
+                ready.setOnMapClickListener { _, coord ->
+                    pendingCoord = coord
+                    Toast.makeText(
+                        this,
+                        "장소 위치를 골랐어요. 아래 '장소 추가'를 눌러 주세요.",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    drawRoute()
+                }
                 drawRoute()
             }
         }
@@ -130,6 +153,92 @@ class ParentLocationActivity : Activity() {
         }
         root.addView(switchesBox.withBottom(14))
 
+        root.addView(text("장소 · 입출입 알림", 18f, bold = true).withBottom(6))
+        root.addView(
+            text(
+                "지도를 눌러 위치를 고르거나 자녀 마지막 위치로 집·학교·학원을 " +
+                    "등록하세요. 자녀별로 알림을 켠 장소만 도착·출발을 알려요.",
+                14f,
+                color = Color.rgb(107, 114, 128),
+            ).withBottom(8),
+        )
+        val alertRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(Color.WHITE)
+        }
+        alertRow.addView(
+            text("이 기기에서 입출입 알림 받기", 16f).weighted(1f),
+        )
+        val alertToggle = Switch(this).apply {
+            isChecked = ParentPlaceAlerts.enabled(this@ParentLocationActivity)
+            contentDescription = "입출입 알림 받기"
+        }
+        alertToggle.setOnCheckedChangeListener { _, checked ->
+            if (checked &&
+                android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    7201,
+                )
+            }
+            ParentPlaceAlerts.setEnabled(this, checked)
+            Toast.makeText(
+                this,
+                if (checked) {
+                    "입출입 알림을 켰어요. 알림 표시가 떠 있는 동안 받아요."
+                } else {
+                    "입출입 알림을 껐어요."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        alertRow.addView(alertToggle)
+        root.addView(alertRow.withBottom(8))
+        placesBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(placesBox.withBottom(8))
+        root.addView(
+            button("지도에서 고른 곳에 장소 추가") {
+                val coord = pendingCoord
+                    ?: naverMap?.cameraPosition?.target
+                if (coord == null) {
+                    Toast.makeText(
+                        this,
+                        "지도를 눌러 장소 위치를 먼저 골라 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    showPlaceDialog(null, coord.latitude, coord.longitude)
+                }
+            }.withBottom(8),
+        )
+        root.addView(
+            button("자녀 마지막 위치에 장소 추가") {
+                val latest = latestByDevice.values.filterNotNull()
+                    .maxByOrNull { it.recordedAtMs }
+                if (latest == null) {
+                    Toast.makeText(
+                        this,
+                        "아직 받은 자녀 위치가 없어요. 지금 위치를 먼저 요청해 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    showPlaceDialog(null, latest.lat, latest.lng)
+                }
+            }.withBottom(14),
+        )
+        root.addView(text("입출입 기록", 18f, bold = true).withBottom(6))
+        eventsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(eventsBox.withBottom(14))
+
         root.addView(text("날짜별 경로", 18f, bold = true).withBottom(6))
         routeList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -145,6 +254,10 @@ class ParentLocationActivity : Activity() {
             LocationSync.cleanupOldPoints(this)
             buildSwitches()
             listenLatestAndRequests()
+            listenPlacesAndEvents()
+            // Restart the alert listener if it was left on (e.g.
+            // after an app update or reboot killed the service).
+            ParentPlaceAlerts.startIfEnabled(this)
             refreshRoute()
         }
     }
@@ -267,6 +380,195 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    private fun listenPlacesAndEvents() {
+        LocationSync.listenPlaces(this) { updated ->
+            places = updated
+            renderPlaces()
+            drawRoute()
+        }?.let { listeners += it }
+        if (childId.isNotBlank()) {
+            LocationSync.listenChildEvents(this, childId) { events ->
+                placeEvents = events
+                renderEvents()
+            }?.let { listeners += it }
+        }
+    }
+
+    private fun renderPlaces() {
+        if (!::placesBox.isInitialized) return
+        placesBox.removeAllViews()
+        if (places.isEmpty()) {
+            placesBox.addView(
+                text(
+                    "등록된 장소가 없어요. 아래 버튼으로 집·학교·학원을 추가하세요.",
+                    14f,
+                    color = Color.rgb(107, 114, 128),
+                ).withBottom(4),
+            )
+            return
+        }
+        places.forEach { place ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = rounded(Color.WHITE)
+            }
+            val label = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            }
+            label.addView(text(place.name, 16f, bold = true))
+            label.addView(
+                text(
+                    "반경 ${place.radiusM}m · $childName 알림 " +
+                        if (childId in place.alertChildIds) "켜짐" else "꺼짐",
+                    13f,
+                    color = Color.rgb(107, 114, 128),
+                ),
+            )
+            row.addView(label)
+            val toggle = Switch(this).apply {
+                isChecked = childId in place.alertChildIds
+                contentDescription = "${place.name} $childName 알림"
+            }
+            toggle.setOnCheckedChangeListener { _, checked ->
+                val next = if (checked) {
+                    (place.alertChildIds + childId).distinct()
+                } else {
+                    place.alertChildIds - childId
+                }
+                toggle.isEnabled = false
+                LocationSync.savePlace(
+                    this, place.id, place.name, place.lat, place.lng,
+                    place.radiusM, next,
+                ) { result ->
+                    toggle.isEnabled = true
+                    if (!result.ok) {
+                        toggle.isChecked = !checked
+                        Toast.makeText(
+                            this, result.message, Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
+            row.addView(toggle)
+            row.addView(button("수정") {
+                showPlaceDialog(place, place.lat, place.lng)
+            })
+            placesBox.addView(row.withBottom(8))
+        }
+    }
+
+    private fun renderEvents() {
+        if (!::eventsBox.isInitialized) return
+        eventsBox.removeAllViews()
+        if (placeEvents.isEmpty()) {
+            eventsBox.addView(
+                text(
+                    "아직 입출입 기록이 없어요. 장소 알림을 켜면 도착·출발이 여기 쌓여요.",
+                    14f,
+                    color = Color.rgb(107, 114, 128),
+                ),
+            )
+            return
+        }
+        placeEvents.take(20).forEach { event ->
+            val verb = if (event.type == "enter") "도착" else "출발"
+            eventsBox.addView(
+                cardText(
+                    "${formatTime(event.recordedAtMs)} · " +
+                        "${event.placeName} $verb",
+                ),
+            )
+        }
+    }
+
+    private fun showPlaceDialog(
+        existing: LocationSync.Place?,
+        lat: Double,
+        lng: Double,
+    ) {
+        val radii = listOf(100, 150, 200, 300, 500)
+        var radiusIndex = radii.indexOf(
+            existing?.radiusM ?: LocationPolicy.PLACE_RADIUS_DEFAULT_M,
+        ).coerceAtLeast(0)
+        val nameInput = EditText(this).apply {
+            hint = "장소 이름 (예: 집, 학교, 학원)"
+            setText(existing?.name ?: "")
+            setSingleLine(true)
+        }
+        val radiusGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+        }
+        radii.forEachIndexed { index, radius ->
+            radiusGroup.addView(RadioButton(this).apply {
+                id = index + 1
+                text = "반경 ${radius}m"
+                isChecked = index == radiusIndex
+            })
+        }
+        radiusGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (checkedId > 0) radiusIndex = checkedId - 1
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(nameInput)
+            addView(
+                text(
+                    "반경이 클수록 일찍 알려요. 학교·학원은 150~200m를 권해요.",
+                    13f,
+                    color = Color.rgb(107, 114, 128),
+                ).withBottom(4),
+            )
+            addView(radiusGroup)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "장소 추가" else "장소 수정")
+            .setView(box)
+            .setPositiveButton("저장") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isBlank()) {
+                    Toast.makeText(
+                        this, "장소 이름을 입력해 주세요.", Toast.LENGTH_LONG,
+                    ).show()
+                    return@setPositiveButton
+                }
+                // New places alert for this child by default; the
+                // per-place switch can turn it off right away.
+                val alertChildIds = existing?.alertChildIds
+                    ?: listOf(childId).filter { it.isNotBlank() }
+                LocationSync.savePlace(
+                    this, existing?.id, name, lat, lng,
+                    radii[radiusIndex], alertChildIds,
+                ) { result ->
+                    Toast.makeText(
+                        this, result.message, Toast.LENGTH_LONG,
+                    ).show()
+                    if (result.ok) pendingCoord = null
+                }
+            }
+            .setNegativeButton("취소", null)
+        if (existing != null) {
+            dialog.setNeutralButton("삭제") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("'${existing.name}' 장소를 지울까요?")
+                    .setMessage("이 장소의 입출입 알림도 함께 멈춰요.")
+                    .setPositiveButton("삭제") { _, _ ->
+                        LocationSync.deletePlace(this, existing) { result ->
+                            Toast.makeText(
+                                this, result.message, Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            }
+        }
+        dialog.show()
+    }
+
     private fun requestRealtime() {
         if (deviceIds.isEmpty()) {
             Toast.makeText(this, "연결된 자녀 기기가 없어요.", Toast.LENGTH_LONG).show()
@@ -385,6 +687,31 @@ class ParentLocationActivity : Activity() {
         routePath = null
         markers.forEach { it.map = null }
         markers.clear()
+        circles.forEach { it.map = null }
+        circles.clear()
+        places.forEach { place ->
+            val center = LatLng(place.lat, place.lng)
+            circles += CircleOverlay().apply {
+                this.center = center
+                radius = place.radiusM.toDouble()
+                color = Color.argb(40, 49, 130, 246)
+                outlineWidth = dp(2)
+                outlineColor = Color.rgb(49, 130, 246)
+                this.map = map
+            }
+            markers += Marker().apply {
+                position = center
+                captionText = place.name
+                this.map = map
+            }
+        }
+        pendingCoord?.let { coord ->
+            markers += Marker().apply {
+                position = coord
+                captionText = "고른 위치"
+                this.map = map
+            }
+        }
 
         val coords = routePoints.map { LatLng(it.lat, it.lng) }
         if (coords.size >= 2) {

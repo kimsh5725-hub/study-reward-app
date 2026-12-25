@@ -16,6 +16,7 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Android 11+ package visibility (#8 P1-4): the child device must see
@@ -64,6 +65,13 @@
             android:name=".location.LocationCollectorService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Parent enter/exit alert listener (no FCM); parent turns
+             it on in the location tab, visible while running. -->
+        <service
+            android:name=".location.ParentPlaceAlertService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <receiver
             android:name=".location.LocationBootReceiver"

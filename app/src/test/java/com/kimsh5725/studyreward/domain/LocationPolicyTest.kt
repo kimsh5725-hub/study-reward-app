@@ -2,6 +2,7 @@ package com.kimsh5725.studyreward.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +79,57 @@ class LocationPolicyTest {
         assertEquals(2, segments[0].sampleCount)
         assertTrue(segments[0].isPlace)
         assertEquals(1, segments[1].sampleCount)
+    }
+
+    @Test
+    fun placeFirstObservationSeedsWithoutAlert() {
+        assertNull(
+            LocationPolicy.placeTransition(null, 10.0, 150, 20.0, 0L, 1_000L),
+        )
+        assertTrue(LocationPolicy.placeInside(150.0, 150))
+        assertFalse(LocationPolicy.placeInside(151.0, 150))
+    }
+
+    @Test
+    fun placeEnterExitUseHysteresis() {
+        val now = 10_000_000L
+        assertEquals(
+            LocationPolicy.PlaceTransition.ENTER,
+            LocationPolicy.placeTransition(false, 150.0, 150, 20.0, 0L, now),
+        )
+        // Inside the exit margin (150+50) is still "inside": no exit.
+        assertNull(
+            LocationPolicy.placeTransition(true, 200.0, 150, 20.0, 0L, now),
+        )
+        assertEquals(
+            LocationPolicy.PlaceTransition.EXIT,
+            LocationPolicy.placeTransition(true, 201.0, 150, 20.0, 0L, now),
+        )
+        // A sloppy fix widens the exit margin instead of alerting.
+        assertNull(
+            LocationPolicy.placeTransition(true, 240.0, 150, 100.0, 0L, now),
+        )
+        assertNull(
+            LocationPolicy.placeTransition(false, 10.0, 150, 101.0, 0L, now),
+        )
+    }
+
+    @Test
+    fun placeCooldownSuppressesBoundarySpam() {
+        val enteredAt = 10_000_000L
+        assertNull(
+            LocationPolicy.placeTransition(
+                true, 500.0, 150, 20.0, enteredAt,
+                enteredAt + LocationPolicy.PLACE_EVENT_COOLDOWN_MS - 1,
+            ),
+        )
+        assertEquals(
+            LocationPolicy.PlaceTransition.EXIT,
+            LocationPolicy.placeTransition(
+                true, 500.0, 150, 20.0, enteredAt,
+                enteredAt + LocationPolicy.PLACE_EVENT_COOLDOWN_MS,
+            ),
+        )
     }
 
     @Test

@@ -117,6 +117,42 @@ object LocationConsent {
     fun lastRequestAt(context: Context): Long =
         prefs(context).getLong(KEY_LAST_REQUEST_AT, 0L)
 
+    // Stage 2 place state, per place+child: seeded on first sight
+    // (no alert), then flipped only by a recorded enter/exit event.
+    private fun placeKey(placeId: String, childId: String) =
+        "place_state_${placeId}_$childId"
+
+    fun placeInside(
+        context: Context,
+        placeId: String,
+        childId: String,
+    ): Boolean? {
+        val value = prefs(context).getString(placeKey(placeId, childId), null)
+            ?: return null
+        return value.startsWith("inside")
+    }
+
+    fun placeLastEventAt(
+        context: Context,
+        placeId: String,
+        childId: String,
+    ): Long = prefs(context)
+        .getString(placeKey(placeId, childId), null)
+        ?.substringAfter(':', "0")?.toLongOrNull() ?: 0L
+
+    fun rememberPlaceState(
+        context: Context,
+        placeId: String,
+        childId: String,
+        inside: Boolean,
+        eventAtMs: Long,
+    ) {
+        prefs(context).edit().putString(
+            placeKey(placeId, childId),
+            (if (inside) "inside" else "outside") + ":" + eventAtMs,
+        ).apply()
+    }
+
     fun rememberRequest(context: Context, requestedAtMs: Long) {
         prefs(context).edit().putLong(KEY_LAST_REQUEST_AT, requestedAtMs).apply()
     }
@@ -148,6 +184,8 @@ class LocationCollectorService : Service(), LocationListener {
 
     private var configListener: ListenerRegistration? = null
     private var requestListener: ListenerRegistration? = null
+    private var placesListener: ListenerRegistration? = null
+    private var places: List<LocationSync.Place> = emptyList()
     private var remoteEnabled = false
     private var collecting = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -180,6 +218,10 @@ class LocationCollectorService : Service(), LocationListener {
                 answerRealtimeRequest(deviceId, request.requestedAtMs)
             }
         }
+        // Stage 2: common places this device evaluates on each fix.
+        placesListener = LocationSync.listenPlaces(this) { updated ->
+            places = updated
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -190,6 +232,7 @@ class LocationCollectorService : Service(), LocationListener {
     override fun onDestroy() {
         configListener?.remove(); configListener = null
         requestListener?.remove(); requestListener = null
+        placesListener?.remove(); placesListener = null
         stopCollecting()
         super.onDestroy()
     }
@@ -377,6 +420,12 @@ class LocationCollectorService : Service(), LocationListener {
         } else {
             null
         }
+        if (remoteEnabled) {
+            evaluatePlaces(
+                deviceId, childIds, location.latitude,
+                location.longitude, accuracyM, recordedAtMs,
+            )
+        }
         val mode = LocationPolicy.modeForSpeedKmh(speedKmh)
         if (!force) {
             val last = LocationConsent.lastFix(this)
@@ -416,6 +465,78 @@ class LocationCollectorService : Service(), LocationListener {
         }
     }
 
+
+    /**
+     * Stage 2 geofence evaluation on this device (no Play Services
+     * dependency): each fix is checked against the common places
+     * whose alerts include a child linked to this device. State is
+     * seeded silently on first sight; later crossings upload one
+     * enter/exit event per child. Stale fixes never alert.
+     */
+    private fun evaluatePlaces(
+        deviceId: String,
+        childIds: List<String>,
+        lat: Double,
+        lng: Double,
+        accuracyM: Double?,
+        recordedAtMs: Long,
+    ) {
+        if (places.isEmpty()) return
+        val ageMs = System.currentTimeMillis() - recordedAtMs
+        if (ageMs > LocationPolicy.PLACE_FIX_MAX_AGE_MS) return
+        if (accuracyM != null && accuracyM > LocationPolicy.MAX_ACCURACY_M) {
+            return
+        }
+        places.forEach { place ->
+            val distanceM = LocationPolicy.distanceM(
+                place.lat, place.lng, lat, lng,
+            )
+            childIds.filter { it in place.alertChildIds }
+                .forEach { childId ->
+                    val wasInside =
+                        LocationConsent.placeInside(this, place.id, childId)
+                    if (wasInside == null) {
+                        LocationConsent.rememberPlaceState(
+                            this, place.id, childId,
+                            LocationPolicy.placeInside(
+                                distanceM, place.radiusM,
+                            ),
+                            eventAtMs = 0L,
+                        )
+                        return@forEach
+                    }
+                    val transition = LocationPolicy.placeTransition(
+                        wasInside = wasInside,
+                        distanceToPlaceM = distanceM,
+                        radiusM = place.radiusM,
+                        accuracyM = accuracyM,
+                        lastEventAtMs = LocationConsent.placeLastEventAt(
+                            this, place.id, childId,
+                        ),
+                        recordedAtMs = recordedAtMs,
+                    ) ?: return@forEach
+                    val nowInside =
+                        transition == LocationPolicy.PlaceTransition.ENTER
+                    // Flip state first so a retry of the same fix
+                    // cannot double-alert; the event upload itself
+                    // is best-effort like route points.
+                    LocationConsent.rememberPlaceState(
+                        this, place.id, childId, nowInside, recordedAtMs,
+                    )
+                    LocationSync.uploadPlaceEvent(
+                        context = this,
+                        deviceId = deviceId,
+                        childId = childId,
+                        place = place,
+                        type = if (nowInside) "enter" else "exit",
+                        lat = lat,
+                        lng = lng,
+                        accuracyM = accuracyM,
+                        recordedAtMs = recordedAtMs,
+                    )
+                }
+        }
+    }
 
     private fun startForegroundWithNotification() {
         val manager = getSystemService(NotificationManager::class.java)

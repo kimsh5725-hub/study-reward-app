@@ -29,6 +29,16 @@ object LocationPolicy {
     const val RETENTION_DAYS = 30L
     const val REQUEST_STALE_MS = 2 * 60 * 1000L
 
+    // Stage 2 places (집·학교·학원): parent picks a point and a
+    // radius; enter/exit alerts use hysteresis + cooldown so a
+    // child standing on the boundary does not spam notifications.
+    const val PLACE_RADIUS_MIN_M = 50
+    const val PLACE_RADIUS_MAX_M = 1000
+    const val PLACE_RADIUS_DEFAULT_M = 150
+    const val PLACE_EXIT_MARGIN_M = 50.0
+    const val PLACE_EVENT_COOLDOWN_MS = 10 * 60 * 1000L
+    const val PLACE_FIX_MAX_AGE_MS = 10 * 60 * 1000L
+
     enum class Mode { STOP, WALK, CAR }
 
     fun dayKey(recordedAtMs: Long): String =
@@ -131,4 +141,52 @@ object LocationPolicy {
 
     fun retentionCutoffMs(nowMs: Long): Long =
         nowMs - RETENTION_DAYS * 24 * 60 * 60 * 1000L
+
+    enum class PlaceTransition { ENTER, EXIT }
+
+    /**
+     * Decide an enter/exit event for one place.
+     *
+     * [wasInside] is null on the first observation after the place
+     * was created (or app data was cleared): that only seeds the
+     * state and never alerts, so registering 집 while the child is
+     * already home does not fire a fake "도착". Entry needs the fix
+     * inside [radiusM]; exit needs it beyond radius + margin (or
+     * radius + accuracy, whichever is larger) so GPS jitter on the
+     * boundary cannot flip-flop. Fixes worse than [MAX_ACCURACY_M]
+     * and transitions inside the cooldown return null and the
+     * caller keeps the old state, so a real crossing still alerts
+     * once the cooldown passes.
+     */
+    fun placeTransition(
+        wasInside: Boolean?,
+        distanceToPlaceM: Double,
+        radiusM: Int,
+        accuracyM: Double?,
+        lastEventAtMs: Long,
+        recordedAtMs: Long,
+    ): PlaceTransition? {
+        if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return null
+        if (wasInside == null) return null
+        val radius = radiusM.coerceIn(PLACE_RADIUS_MIN_M, PLACE_RADIUS_MAX_M)
+        val transition = when {
+            !wasInside && distanceToPlaceM <= radius ->
+                PlaceTransition.ENTER
+            wasInside && distanceToPlaceM >
+                radius + maxOf(PLACE_EXIT_MARGIN_M, accuracyM ?: 0.0) ->
+                PlaceTransition.EXIT
+            else -> return null
+        }
+        if (lastEventAtMs > 0L &&
+            recordedAtMs - lastEventAtMs < PLACE_EVENT_COOLDOWN_MS
+        ) {
+            return null
+        }
+        return transition
+    }
+
+    /** Seeded inside/outside for a first observation (no alert). */
+    fun placeInside(distanceToPlaceM: Double, radiusM: Int): Boolean =
+        distanceToPlaceM <=
+            radiusM.coerceIn(PLACE_RADIUS_MIN_M, PLACE_RADIUS_MAX_M)
 }

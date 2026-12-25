@@ -598,6 +598,75 @@ service cloud.firestore {
         allow delete: if isParent(familyId);
       }
 
+      // Location stage 2 places (2026-12-25): common places are
+      // parent-managed; child devices read them to evaluate
+      // enter/exit on-device. alertChildIds decides which children
+      // alert per place.
+      match /locationPlaces/{placeId} {
+        allow get, list: if isParent(familyId) || isChild(familyId);
+        allow create, update: if isParent(familyId)
+          && request.resource.data.keys().hasOnly(
+               ['placeId', 'name', 'lat', 'lng', 'radiusM',
+                'alertChildIds', 'updatedByUid', 'updatedAtMs',
+                'updatedAt'])
+          && request.resource.data.placeId == placeId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 30
+          && request.resource.data.lat is number
+          && request.resource.data.lat >= -90
+          && request.resource.data.lat <= 90
+          && request.resource.data.lng is number
+          && request.resource.data.lng >= -180
+          && request.resource.data.lng <= 180
+          && request.resource.data.radiusM is int
+          && request.resource.data.radiusM >= 50
+          && request.resource.data.radiusM <= 1000
+          && request.resource.data.alertChildIds is list
+          && request.resource.data.alertChildIds.size() <= 10
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedAtMs is int
+          && request.resource.data.updatedAtMs > 0
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isParent(familyId);
+      }
+
+      // Enter/exit events: written only by the bound child device
+      // for a child linked to it; parents read them for alerts and
+      // the location tab history. Immutable once written.
+      match /locationEvents/{eventId} {
+        allow get, list: if isParent(familyId);
+        allow create: if hasUploadStamp()
+          && isBoundChild(
+               familyId,
+               request.resource.data.deviceId,
+               request.resource.data.childId)
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'childId', 'placeId', 'placeName', 'type',
+                'lat', 'lng', 'accuracyM', 'recordedAtMs', 'authUid',
+                'uploadedAt'])
+          && request.resource.data.placeId is string
+          && request.resource.data.placeId.size() >= 1
+          && request.resource.data.placeId.size() <= 128
+          && request.resource.data.placeName is string
+          && request.resource.data.placeName.size() >= 1
+          && request.resource.data.placeName.size() <= 30
+          && request.resource.data.type in ['enter', 'exit']
+          && request.resource.data.lat is number
+          && request.resource.data.lat >= -90
+          && request.resource.data.lat <= 90
+          && request.resource.data.lng is number
+          && request.resource.data.lng >= -180
+          && request.resource.data.lng <= 180
+          && (!('accuracyM' in request.resource.data)
+            || (request.resource.data.accuracyM is number
+              && request.resource.data.accuracyM >= 0))
+          && request.resource.data.recordedAtMs is int
+          && request.resource.data.recordedAtMs > 0;
+        allow update: if false;
+        allow delete: if isParent(familyId);
+      }
+
       // Diagnostics summary (v0.10.32): one latest document per
       // family, overwritten on sync failure/recovery. The summary
       // is whitelisted structured-log lines only (no answers, no

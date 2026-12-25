@@ -10,17 +10,21 @@ import com.kimsh5725.studyreward.domain.LocationPolicy
 import java.util.UUID
 
 /**
- * Location MVP stage 1 storage (2026-12-25).
+ * Location storage (stage 1 2026-12-25, stage 2 places same day).
  *
  * families/{familyId}/
  *   locationConfig/{deviceId}   parent on/off per device (default off)
  *   locationRequests/{deviceId} parent realtime request / child ack
  *   locationLatest/{deviceId}   newest fix per device
  *   locationPoints/{pointId}    dated route points, one per linked child
+ *   locationPlaces/{placeId}    common places (집·학교·학원), parent CRUD;
+ *                               alertChildIds = children alerted per place
+ *   locationEvents/{eventId}    enter/exit events written by the child
+ *                               device, read by parents for alerts
  *
- * Rules keep route reads parent-only; a bound child device may write
- * only its own latest/points and read only its own config/request.
- * Stage 2 (places/geofence alerts) builds on these points.
+ * Rules keep route/event reads parent-only; a bound child device may
+ * write only its own latest/points/events and read its own
+ * config/request plus the common places it must evaluate.
  */
 object LocationSync {
 
@@ -50,6 +54,25 @@ object LocationSync {
         val mode: String,
     )
 
+    data class Place(
+        val id: String,
+        val name: String,
+        val lat: Double,
+        val lng: Double,
+        val radiusM: Int,
+        val alertChildIds: List<String>,
+    )
+
+    data class PlaceEvent(
+        val id: String,
+        val childId: String,
+        val deviceId: String,
+        val placeId: String,
+        val placeName: String,
+        val type: String,
+        val recordedAtMs: Long,
+    )
+
     data class RequestState(
         val status: String,
         val requestedAtMs: Long,
@@ -75,6 +98,12 @@ object LocationSync {
 
     private fun points(context: Context) =
         familyDoc(context)?.collection("locationPoints")
+
+    private fun places(context: Context) =
+        familyDoc(context)?.collection("locationPlaces")
+
+    private fun events(context: Context) =
+        familyDoc(context)?.collection("locationEvents")
 
     // ---------- parent: config / realtime request ----------
 
@@ -235,6 +264,175 @@ object LocationSync {
             }
     }
 
+    // ---------- places / enter-exit events (stage 2) ----------
+
+    /** Live common places; parents manage them, child devices read. */
+    fun listenPlaces(
+        context: Context,
+        onPlaces: (List<Place>) -> Unit,
+    ): ListenerRegistration? {
+        val ref = places(context) ?: return null
+        return ref.limit(50).addSnapshotListener { snap, error ->
+            if (error != null || snap == null) return@addSnapshotListener
+            onPlaces(
+                snap.documents.mapNotNull { parsePlace(it) }
+                    .sortedBy { it.name },
+            )
+        }
+    }
+
+    fun savePlace(
+        context: Context,
+        placeId: String?,
+        name: String,
+        lat: Double,
+        lng: Double,
+        radiusM: Int,
+        alertChildIds: List<String>,
+        onDone: (Result) -> Unit,
+    ) {
+        val ref = places(context)
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        val cleanName = name.trim().take(30)
+        if (ref == null || uid == null ||
+            !FamilyAuth.isParentSignedIn(context)
+        ) {
+            onDone(Result(false, "부모 Google 로그인과 가족 연결이 먼저 필요해요."))
+            return
+        }
+        if (cleanName.isBlank() || !LocationPolicy.validCoordinate(lat, lng)) {
+            onDone(Result(false, "장소 이름과 위치를 확인해 주세요."))
+            return
+        }
+        val id = placeId ?: "place_" + UUID.randomUUID().toString().take(12)
+        ref.document(id).set(
+            mapOf<String, Any>(
+                "placeId" to id,
+                "name" to cleanName,
+                "lat" to lat,
+                "lng" to lng,
+                "radiusM" to radiusM.coerceIn(
+                    LocationPolicy.PLACE_RADIUS_MIN_M,
+                    LocationPolicy.PLACE_RADIUS_MAX_M,
+                ).toLong(),
+                "alertChildIds" to alertChildIds.distinct().take(10),
+                "updatedByUid" to uid,
+                "updatedAtMs" to System.currentTimeMillis(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).addOnSuccessListener {
+            onDone(Result(true, "'$cleanName' 장소를 저장했어요."))
+        }.addOnFailureListener { e ->
+            onDone(Result(false, "저장하지 못했어요. ${e.message ?: "네트워크를 확인해 주세요."}"))
+        }
+    }
+
+    fun deletePlace(
+        context: Context,
+        place: Place,
+        onDone: (Result) -> Unit,
+    ) {
+        val ref = places(context)
+        if (ref == null || !FamilyAuth.isParentSignedIn(context)) {
+            onDone(Result(false, "부모 Google 로그인과 가족 연결이 먼저 필요해요."))
+            return
+        }
+        ref.document(place.id).delete()
+            .addOnSuccessListener {
+                onDone(Result(true, "'${place.name}' 장소를 지웠어요."))
+            }
+            .addOnFailureListener { e ->
+                onDone(Result(false, "지우지 못했어요. ${e.message ?: "네트워크를 확인해 주세요."}"))
+            }
+    }
+
+    /** Parent: recent enter/exit events for one child, newest first. */
+    fun listenChildEvents(
+        context: Context,
+        childId: String,
+        onEvents: (List<PlaceEvent>) -> Unit,
+    ): ListenerRegistration? {
+        val ref = events(context) ?: return null
+        return ref.whereEqualTo("childId", childId)
+            .limit(100)
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null) return@addSnapshotListener
+                onEvents(
+                    snap.documents.mapNotNull { parseEvent(it) }
+                        .sortedByDescending { it.recordedAtMs }
+                        .take(30),
+                )
+            }
+    }
+
+    /**
+     * Parent alert service: events recorded after [sinceMs]. The
+     * caller dedupes by event id and advances its watermark, so a
+     * restart replays only what it has not notified yet.
+     */
+    fun listenEventsSince(
+        context: Context,
+        sinceMs: Long,
+        onEvents: (List<PlaceEvent>) -> Unit,
+    ): ListenerRegistration? {
+        val ref = events(context) ?: return null
+        return ref.whereGreaterThan("recordedAtMs", sinceMs)
+            .limit(100)
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null) return@addSnapshotListener
+                onEvents(
+                    snap.documents.mapNotNull { parseEvent(it) }
+                        .sortedBy { it.recordedAtMs },
+                )
+            }
+    }
+
+    /** Child device: record one enter/exit transition. */
+    fun uploadPlaceEvent(
+        context: Context,
+        deviceId: String,
+        childId: String,
+        place: Place,
+        type: String,
+        lat: Double,
+        lng: Double,
+        accuracyM: Double?,
+        recordedAtMs: Long,
+        onDone: (Result) -> Unit = {},
+    ) {
+        val ref = events(context)
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (ref == null || uid == null ||
+            !LocationPolicy.validCoordinate(lat, lng)
+        ) {
+            onDone(Result(false, "입출입 기록을 올릴 수 없어요."))
+            return
+        }
+        val data = mutableMapOf<String, Any>(
+            "deviceId" to deviceId,
+            "childId" to childId,
+            "placeId" to place.id,
+            "placeName" to place.name.take(30),
+            "type" to type,
+            "lat" to lat,
+            "lng" to lng,
+            "recordedAtMs" to recordedAtMs,
+            "authUid" to uid,
+            "uploadedAt" to FieldValue.serverTimestamp(),
+        )
+        if (accuracyM != null && accuracyM >= 0.0) {
+            data["accuracyM"] = accuracyM
+        }
+        ref.document(
+            "${deviceId}_${childId}_${place.id}_${recordedAtMs}_" +
+                UUID.randomUUID().toString().take(8),
+        ).set(data)
+            .addOnSuccessListener { onDone(Result(true, "입출입을 기록했어요.")) }
+            .addOnFailureListener { e ->
+                onDone(Result(false, e.message ?: "입출입을 기록하지 못했어요."))
+            }
+    }
+
     // ---------- child device ----------
 
     fun listenOwnConfig(
@@ -348,6 +546,43 @@ object LocationSync {
             .addOnFailureListener { e ->
                 onDone(Result(false, e.message ?: "위치를 올리지 못했어요."))
             }
+    }
+
+    private fun parsePlace(snap: DocumentSnapshot): Place? {
+        val lat = snap.getDouble("lat") ?: return null
+        val lng = snap.getDouble("lng") ?: return null
+        if (!LocationPolicy.validCoordinate(lat, lng)) return null
+        @Suppress("UNCHECKED_CAST")
+        val alertChildIds = (snap.get("alertChildIds") as? List<*>)
+            ?.filterIsInstance<String>() ?: emptyList()
+        return Place(
+            id = snap.getString("placeId") ?: snap.id,
+            name = snap.getString("name")?.takeIf { it.isNotBlank() }
+                ?: return null,
+            lat = lat,
+            lng = lng,
+            radiusM = (snap.getLong("radiusM")
+                ?: LocationPolicy.PLACE_RADIUS_DEFAULT_M.toLong()).toInt()
+                .coerceIn(
+                    LocationPolicy.PLACE_RADIUS_MIN_M,
+                    LocationPolicy.PLACE_RADIUS_MAX_M,
+                ),
+            alertChildIds = alertChildIds,
+        )
+    }
+
+    private fun parseEvent(snap: DocumentSnapshot): PlaceEvent? {
+        val type = snap.getString("type") ?: return null
+        if (type != "enter" && type != "exit") return null
+        return PlaceEvent(
+            id = snap.id,
+            childId = snap.getString("childId") ?: return null,
+            deviceId = snap.getString("deviceId") ?: "",
+            placeId = snap.getString("placeId") ?: "",
+            placeName = snap.getString("placeName") ?: "",
+            type = type,
+            recordedAtMs = snap.getLong("recordedAtMs") ?: 0L,
+        )
     }
 
     private fun parseLatest(snap: DocumentSnapshot): Latest? {
