@@ -210,9 +210,12 @@ object LocationPolicy {
             val ab = distanceM(a.lat, a.lng, b.lat, b.lng)
             val bc = distanceM(b.lat, b.lng, c.lat, c.lng)
             val ac = distanceM(a.lat, a.lng, c.lat, c.lng)
+            // ac == 0: B jumped away and the next fix landed back
+            // on exactly A's coordinates; the return ratio is
+            // unbounded, so it is a spike too (Gemini review).
             val spike = ab >= SPIKE_MIN_LEG_M && bc >= SPIKE_MIN_LEG_M &&
                 offLineM(a, b, c) > SPIKE_OFF_LINE_M &&
-                ac > 0.0 && (ab + bc) / ac >= SPIKE_RETURN_RATIO
+                (ac <= 0.0 || (ab + bc) / ac >= SPIKE_RETURN_RATIO)
             if (!spike) out += b
         }
         out += points.last()
@@ -284,9 +287,15 @@ object LocationPolicy {
             val prev = current.lastOrNull()
             if (prev != null) {
                 val gap = point.recordedAtMs - prev.recordedAtMs
-                val modeBreak = (prev.mode == "walk") !=
-                    (point.mode == "walk") &&
-                    prev.mode != "stop" && point.mode != "stop"
+                // Compare against the last non-stop mode in the
+                // segment: walk -> stop -> car must still break,
+                // or the car leg is drawn dashed as walk.
+                val lastMoveMode = current.lastOrNull {
+                    it.mode == "walk" || it.mode == "car"
+                }?.mode
+                val modeBreak = lastMoveMode != null &&
+                    point.mode != "stop" &&
+                    (lastMoveMode == "walk") != (point.mode == "walk")
                 if (gap > MAX_GAP_MS || modeBreak) {
                     flush()
                     // Bridge a mode change from the shared point so

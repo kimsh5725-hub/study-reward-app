@@ -157,6 +157,34 @@ class LocationPolicyTest {
             rp(37.5020, 127.0000, 120_000L, "car"),
         )
         assertEquals(3, LocationPolicy.despike(road).size)
+        // Exact return to A's coordinates (ac == 0) is a spike too.
+        val exactReturn = listOf(
+            rp(37.5000, 127.0000, 0L, "stop"),
+            rp(37.5025, 127.0050, 60_000L, "car"),
+            rp(37.5000, 127.0000, 120_000L, "stop"),
+        )
+        assertEquals(2, LocationPolicy.despike(exactReturn).size)
+        assertEquals(
+            0.0,
+            LocationPolicy.totalDistanceM(exactReturn),
+            0.001,
+        )
+    }
+
+    @Test
+    fun drawSegmentsBreakWalkStopCar() {
+        val min = 60_000L
+        val points = listOf(
+            rp(37.5000, 127.0000, 0L, "walk"),
+            rp(37.5010, 127.0000, 2 * min, "walk"),
+            rp(37.5020, 127.0000, 4 * min, "stop"),
+            rp(37.5120, 127.0000, 6 * min, "car"),
+            rp(37.5220, 127.0000, 8 * min, "car"),
+        )
+        val segments = LocationPolicy.drawSegments(points)
+        assertEquals(2, segments.size)
+        assertEquals("walk", segments[0].mode)
+        assertEquals("car", segments[1].mode)
     }
 
     @Test

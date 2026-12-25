@@ -28,7 +28,7 @@ import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 
 /**
  * Child-device location collector (위치 MVP 1단계).
@@ -248,23 +248,7 @@ class LocationCollectorService : Service(), LocationListener {
         val manager = getSystemService(LocationManager::class.java) ?: return
         collecting = true
         listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .forEach { provider ->
-                try {
-                    if (manager.isProviderEnabled(provider)) {
-                        manager.requestLocationUpdates(
-                            provider,
-                            60_000L,
-                            25f,
-                            this,
-                            Looper.getMainLooper(),
-                        )
-                    }
-                } catch (_: SecurityException) {
-                    // Permission revoked mid-run; next start re-checks.
-                } catch (_: IllegalArgumentException) {
-                    // Provider missing on this device.
-                }
-            }
+            .forEach { provider -> registerProvider(manager, provider) }
         // Seed one fix now so the parent tab is not empty until the
         // first periodic upload.
         requestOneFix(source = "periodic", force = false)
@@ -286,7 +270,36 @@ class LocationCollectorService : Service(), LocationListener {
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
-    override fun onProviderEnabled(provider: String) = Unit
+    override fun onProviderEnabled(provider: String) {
+        // GPS/network turned back on mid-run: startCollecting only
+        // registers providers that were enabled at service start,
+        // so re-register here or collection stays silent until a
+        // restart. Same listener+provider replaces, never dupes.
+        if (!collecting || !remoteEnabled) return
+        val manager = getSystemService(LocationManager::class.java) ?: return
+        registerProvider(manager, provider)
+        requestOneFix(source = "periodic", force = false)
+    }
+
+    private fun registerProvider(manager: LocationManager, provider: String) {
+        try {
+            // Register even while the provider is off: Android only
+            // delivers onProviderEnabled to registered listeners,
+            // so gating on isProviderEnabled would lose the
+            // turn-back-on recovery entirely.
+            manager.requestLocationUpdates(
+                provider,
+                60_000L,
+                25f,
+                this,
+                Looper.getMainLooper(),
+            )
+        } catch (_: SecurityException) {
+            // Permission revoked mid-run; next start re-checks.
+        } catch (_: IllegalArgumentException) {
+            // Provider missing on this device.
+        }
+    }
 
     override fun onProviderDisabled(provider: String) = Unit
 
@@ -345,45 +358,76 @@ class LocationCollectorService : Service(), LocationListener {
             }
         }.maxByOrNull { it.time }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            var answered = false
-            val timeout = Runnable {
-                if (!answered) {
-                    answered = true
-                    if (lastKnown != null) {
-                        maybeUpload(lastKnown, source, force, onDone)
-                    } else {
-                        onDone(false, "지금 위치를 찾지 못했어요.")
-                    }
+            // Ask GPS and network together: indoors GPS alone often
+            // times out while network fixes quickly. First non-null
+            // fix wins; the rest are cancelled. Callbacks run on
+            // the main handler, so no per-call executor thread is
+            // created (or leaked).
+            val providers = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+            ).filter { provider ->
+                try {
+                    manager.isProviderEnabled(provider)
+                } catch (_: IllegalArgumentException) {
+                    false
                 }
             }
-            mainHandler.postDelayed(timeout, 20_000L)
-            try {
-                manager.getCurrentLocation(
-                    LocationManager.GPS_PROVIDER,
-                    CancellationSignal(),
-                    Executors.newSingleThreadExecutor(),
-                ) { location ->
-                    mainHandler.post {
-                        if (answered) return@post
-                        answered = true
-                        mainHandler.removeCallbacks(timeout)
-                        val fix = location ?: lastKnown
-                        if (fix != null) {
-                            maybeUpload(fix, source, force, onDone)
-                        } else {
-                            onDone(false, "지금 위치를 찾지 못했어요.")
-                        }
-                    }
-                }
-            } catch (_: SecurityException) {
-                mainHandler.removeCallbacks(timeout)
-                onDone(false, "자녀 기기 위치 권한이 꺼져 있어요.")
-            } catch (_: IllegalArgumentException) {
-                mainHandler.removeCallbacks(timeout)
+            if (providers.isEmpty()) {
                 if (lastKnown != null) {
                     maybeUpload(lastKnown, source, force, onDone)
                 } else {
                     onDone(false, "지금 위치를 찾지 못했어요.")
+                }
+                return
+            }
+            var answered = false
+            var pending = providers.size
+            val signals = providers.map { CancellationSignal() }
+            fun finish(fix: Location?) {
+                if (answered) return
+                answered = true
+                signals.forEach { it.cancel() }
+                val chosen = fix ?: lastKnown
+                if (chosen != null) {
+                    maybeUpload(chosen, source, force, onDone)
+                } else {
+                    onDone(false, "지금 위치를 찾지 못했어요.")
+                }
+            }
+            val timeout = Runnable { finish(null) }
+            mainHandler.postDelayed(timeout, 20_000L)
+            val mainExecutor = Executor { runnable ->
+                mainHandler.post(runnable)
+            }
+            providers.forEachIndexed { index, provider ->
+                try {
+                    manager.getCurrentLocation(
+                        provider,
+                        signals[index],
+                        mainExecutor,
+                    ) { location ->
+                        if (answered) return@getCurrentLocation
+                        if (location != null) {
+                            mainHandler.removeCallbacks(timeout)
+                            finish(location)
+                        } else if (--pending <= 0) {
+                            mainHandler.removeCallbacks(timeout)
+                            finish(null)
+                        }
+                    }
+                } catch (_: SecurityException) {
+                    mainHandler.removeCallbacks(timeout)
+                    if (!answered) {
+                        answered = true
+                        signals.forEach { it.cancel() }
+                        onDone(false, "자녀 기기 위치 권한이 꺼져 있어요.")
+                    }
+                } catch (_: IllegalArgumentException) {
+                    if (--pending <= 0 && !answered) {
+                        mainHandler.removeCallbacks(timeout)
+                        finish(null)
+                    }
                 }
             }
         } else if (lastKnown != null) {
