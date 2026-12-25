@@ -42,6 +42,37 @@ enum class HeartbeatStatus { NORMAL, DELAYED, UNVERIFIABLE }
 /** Grace past one interval before a ping counts as delayed (SCREEN_PLAN P02). */
 const val HEARTBEAT_GRACE_MINUTES = 5
 
+/**
+ * Send throttle for the guard-service remote heartbeat (#207 follow-up,
+ * Gemini review 2026-12-25): the 15-minute interval counts from the
+ * last SUCCESS, never from the attempt. A failed send (offline, auth)
+ * retries after [RETRY_MS] instead of being silenced for the whole
+ * interval, and an in-flight send blocks duplicates. A forced send
+ * (screen on, service connect) bypasses both waits but not in-flight.
+ */
+object RemoteHeartbeatThrottle {
+    const val INTERVAL_MS = 15 * 60_000L
+    const val RETRY_MS = 2 * 60_000L
+
+    fun shouldSend(
+        nowMs: Long,
+        lastSuccessAtMs: Long,
+        lastFailureAtMs: Long,
+        inFlight: Boolean,
+        force: Boolean = false,
+    ): Boolean {
+        if (inFlight) return false
+        if (force) return true
+        if (lastSuccessAtMs > 0 && nowMs - lastSuccessAtMs < INTERVAL_MS) {
+            return false
+        }
+        if (lastFailureAtMs > 0 && nowMs - lastFailureAtMs < RETRY_MS) {
+            return false
+        }
+        return true
+    }
+}
+
 object Heartbeat {
 
     /**

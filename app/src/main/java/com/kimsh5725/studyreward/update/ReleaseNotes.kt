@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.52",
+            date = "2026-12-25",
+            items = listOf(
+                "[연결] 연결 상태 전송이 한 번 실패해도 15분을 기다리지 않고 잠시 뒤 다시 보내요. '확인필요 · 마지막' 시각은 오늘 것이 아니면 날짜까지 함께 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.51",
             date = "2026-12-25",
             items = listOf(

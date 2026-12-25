@@ -36,6 +36,28 @@ class HeartbeatConfigTest {
     }
 
     @Test
+    fun remoteHeartbeatThrottleCountsFromSuccessNotAttempt() {
+        val now = 10_000_000_000L
+        // Never sent: send.
+        assertEquals(true, RemoteHeartbeatThrottle.shouldSend(now, 0, 0, false))
+        // Recent success: wait out the 15-minute interval.
+        assertEquals(false, RemoteHeartbeatThrottle.shouldSend(
+            now, now - 14 * 60_000L, 0, false))
+        assertEquals(true, RemoteHeartbeatThrottle.shouldSend(
+            now, now - 15 * 60_000L, 0, false))
+        // Recent failure retries after 2 minutes, not 15.
+        assertEquals(false, RemoteHeartbeatThrottle.shouldSend(
+            now, 0, now - 60_000L, false))
+        assertEquals(true, RemoteHeartbeatThrottle.shouldSend(
+            now, 0, now - 2 * 60_000L, false))
+        // In-flight blocks even a forced send; force bypasses waits.
+        assertEquals(false, RemoteHeartbeatThrottle.shouldSend(
+            now, 0, 0, true, force = true))
+        assertEquals(true, RemoteHeartbeatThrottle.shouldSend(
+            now, now, now, false, force = true))
+    }
+
+    @Test
     fun graceMinutesStillNormal() {
         val config = HeartbeatConfig(120)
         val now = 10_000_000_000L

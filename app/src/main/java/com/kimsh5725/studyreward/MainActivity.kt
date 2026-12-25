@@ -8696,13 +8696,9 @@ class MainActivity : Activity() {
                 Triple(
                     // #207: show when we last heard from the device,
                     // so 확인필요 is not a bare dead end.
-                    if (lastHeartbeatAtMs != null) {
-                        "확인필요 · 마지막 " + SimpleDateFormat(
-                            "HH:mm", Locale.KOREAN,
-                        ).format(Date(lastHeartbeatAtMs))
-                    } else {
-                        "확인필요"
-                    },
+                    ParentHomeModel.lastHeartbeatLabel(
+                        lastHeartbeatAtMs, System.currentTimeMillis(),
+                    )?.let { "확인필요 · 마지막 $it" } ?: "확인필요",
                     Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"),
                 )
         }

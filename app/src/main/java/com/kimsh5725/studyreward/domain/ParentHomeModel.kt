@@ -1,5 +1,11 @@
 package com.kimsh5725.studyreward.domain
 
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
 /**
  * Pure model behind the P02 parent home (SCREEN_PLAN §5 P02, 2026-12-23):
  * circular child-card pager math, selection repair, today's quiz
@@ -109,6 +115,30 @@ object ParentHomeModel {
         linkedDeviceCount <= 0 -> ConnectionBadge.UNLINKED
         heartbeat == HeartbeatStatus.NORMAL -> ConnectionBadge.CONNECTED
         else -> ConnectionBadge.CHECK_NEEDED
+    }
+
+    /**
+     * "마지막 확인" clock label for the 확인필요 badge (#207 follow-up,
+     * Gemini review 2026-12-25): today shows HH:mm only, any other
+     * day shows MM/dd HH:mm so yesterday's ping cannot read as
+     * today's. Null when there is no heartbeat to show.
+     */
+    fun lastHeartbeatLabel(
+        lastHeartbeatAtMs: Long?,
+        nowMs: Long,
+        zone: TimeZone = TimeZone.getDefault(),
+    ): String? {
+        if (lastHeartbeatAtMs == null || lastHeartbeatAtMs <= 0) return null
+        val last = Calendar.getInstance(zone).apply {
+            timeInMillis = lastHeartbeatAtMs
+        }
+        val now = Calendar.getInstance(zone).apply { timeInMillis = nowMs }
+        val sameDay = last.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
+            last.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
+        val pattern = if (sameDay) "HH:mm" else "MM/dd HH:mm"
+        return SimpleDateFormat(pattern, Locale.KOREAN).apply {
+            timeZone = zone
+        }.format(Date(lastHeartbeatAtMs))
     }
 
     /** 이상 의심 count since [sinceMs]; ordinary lock on/off excluded. */

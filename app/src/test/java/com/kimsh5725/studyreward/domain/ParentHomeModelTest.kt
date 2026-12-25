@@ -1,5 +1,7 @@
 package com.kimsh5725.studyreward.domain
 
+import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -72,6 +74,23 @@ class ParentHomeModelTest {
             "이월 50% · 점수 80↑",
             ParentHomeModel.carryoverSummary(CarryoverConfig(minScorePercent = 80)),
         )
+    }
+
+    @Test
+    fun lastHeartbeatLabelShowsDateWhenNotToday() {
+        val zone = TimeZone.getTimeZone("Asia/Seoul")
+        fun at(day: Int, hour: Int, minute: Int): Long =
+            Calendar.getInstance(zone).apply {
+                set(2026, Calendar.DECEMBER, day, hour, minute, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        val now = at(25, 18, 0)
+        assertEquals("14:20", ParentHomeModel.lastHeartbeatLabel(
+            at(25, 14, 20), now, zone))
+        assertEquals("12/24 14:20", ParentHomeModel.lastHeartbeatLabel(
+            at(24, 14, 20), now, zone))
+        assertNull(ParentHomeModel.lastHeartbeatLabel(null, now, zone))
+        assertNull(ParentHomeModel.lastHeartbeatLabel(0, now, zone))
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.kimsh5725.studyreward.domain.GuardPolicy as Policy
 import com.kimsh5725.studyreward.domain.GuardAction
 import com.kimsh5725.studyreward.domain.GuardPolicy
 import com.kimsh5725.studyreward.domain.LockEventType
+import com.kimsh5725.studyreward.domain.RemoteHeartbeatThrottle
 import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.diag.DiagLog
@@ -54,7 +55,10 @@ class LockGuardService : AccessibilityService() {
     private var meterCarryMs = 0L
     private var screenOff = false
     private var lastHeartbeatWriteMs = 0L
+    /** Last SUCCESSFUL remote heartbeat; failures never move this. */
     private var lastRemoteHeartbeatMs = 0L
+    private var lastRemoteHeartbeatFailureMs = 0L
+    private var remoteHeartbeatInFlight = false
     private var lastLockShownAtMs = 0L
     private val lockOverlay by lazy { LockOverlay(this) }
     /** Device-finder ring commands (#191); app-closed delivery path. */
@@ -154,13 +158,30 @@ class LockGuardService : AccessibilityService() {
      * [REMOTE_HEARTBEAT_MS]; only the paired child device sends.
      */
     private fun maybeSendRemoteHeartbeat(now: Long, force: Boolean = false) {
-        if (!force && now - lastRemoteHeartbeatMs < REMOTE_HEARTBEAT_MS) return
+        // Gemini review 2026-12-25: record success only in the
+        // completion callback. Stamping the attempt here silenced
+        // retries for 15 minutes after one offline failure; now a
+        // failure retries after RemoteHeartbeatThrottle.RETRY_MS.
+        if (!RemoteHeartbeatThrottle.shouldSend(
+                now, lastRemoteHeartbeatMs,
+                lastRemoteHeartbeatFailureMs, remoteHeartbeatInFlight,
+                force,
+            )
+        ) return
         val pairedId = FamilyAuth.pairedDeviceId(this) ?: return
-        lastRemoteHeartbeatMs = now
+        remoteHeartbeatInFlight = true
         FirebaseSync.sendHeartbeat(
             this, pairedId, "guard",
             GuardState.heartbeatIntervalMinutes(this),
-        )
+        ) { ok ->
+            remoteHeartbeatInFlight = false
+            if (ok) {
+                lastRemoteHeartbeatMs = now
+                lastRemoteHeartbeatFailureMs = 0L
+            } else {
+                lastRemoteHeartbeatFailureMs = System.currentTimeMillis()
+            }
+        }
     }
 
     private fun pauseForScreenOff() {
