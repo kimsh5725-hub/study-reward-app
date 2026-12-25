@@ -598,6 +598,14 @@ object FirebaseSync {
                 "penalty" -> RewardEntryKind.PENALTY
                 else -> RewardEntryKind.CREDIT
             },
+            // #181 penalty breakdown; absent on older documents.
+            penaltyBaseSec = num("penaltyBaseSec").toInt().coerceAtLeast(0),
+            penaltyDeviceBonusSec =
+                num("penaltyDeviceBonusSec").toInt().coerceAtLeast(0),
+            penaltyStaticBonusSec =
+                num("penaltyStaticBonusSec").toInt().coerceAtLeast(0),
+            penaltyLedgerSec = num("penaltyLedgerSec").toInt().coerceAtLeast(0),
+            penaltyCarriedSec = num("penaltyCarriedSec").toInt().coerceAtLeast(0),
         )
         } catch (e: Exception) {
             null

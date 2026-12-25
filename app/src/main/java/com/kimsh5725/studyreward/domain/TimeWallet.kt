@@ -14,7 +14,7 @@ package com.kimsh5725.studyreward.domain
  *  1. device temporary-open time (only when usable for this profile;
  *     while it lasts, the child's own time is preserved untouched)
  *  2. today's base time (refilled at [RewardLedgerConfig.resetHour],
- *     carry-over penalty deducted first, never rolls over)
+ *     never rolls over; penalties never carry to tomorrow, #181)
  *  3. unified bonus: child+device bonus (narrowest), then the static
  *     child-wide pool plus the reward-ledger balance (CREDIT-SPEND
  *     minutes). Drawing from the ledger part appends an idempotent
@@ -56,6 +56,12 @@ data class ChildWallet(
     val childDeviceBonusSec: Int = 0,
     /** Leftover time from before ("지난번 남은 시간"); drawn last. */
     val carriedRemainingSec: Int = 0,
+    /**
+     * Legacy carry-over penalty (pre-#181). Penalties no longer carry
+     * over and any balance left here is extinguished on sight
+     * (user decision 2026-12-25); the field stays only so old
+     * serialized wallets still parse.
+     */
     val carryoverPenaltySec: Int = 0,
     val usedTodaySec: Int = 0,
     /**
@@ -129,8 +135,8 @@ data class TimeWalletState(
 
     /**
      * Seed wallets for new children/devices and run the 06:00 refill
-     * when [dayKey] moved on: carry-over penalty comes off today's
-     * grant first and any remainder stays carried over.
+     * when [dayKey] moved on. The full policy grant lands; a legacy
+     * carry-over penalty is extinguished, never deducted (#181).
      */
     fun ensureDay(family: FamilyAdminState, dayKey: String, weekdayIndex: Int): TimeWalletState {
         var state = this
@@ -152,9 +158,9 @@ data class TimeWalletState(
             } else if (dayKey > existing.dayKey) {
                 // Monotonic refill (#13 P1-9): a clock rollback
                 // (dayKey < existing.dayKey) never re-grants base time.
-                val policySec = managed.baseMinutesOn(weekdayIndex) * 60
-                val grant = (policySec - existing.carryoverPenaltySec).coerceAtLeast(0)
-                val carry = (existing.carryoverPenaltySec - policySec).coerceAtLeast(0)
+                // #181: no carry-over penalty comes off the grant; any
+                // legacy balance is extinguished (user 2026-12-25).
+                val grant = managed.baseMinutesOn(weekdayIndex) * 60
                 state = state.copy(
                     children = state.children.map {
                         if (it.childId == managed.id) {
@@ -162,9 +168,21 @@ data class TimeWalletState(
                                 dayKey = dayKey,
                                 baseRemainingSec = grant,
                                 baseGrantedSec = grant,
-                                carryoverPenaltySec = carry,
+                                carryoverPenaltySec = 0,
                                 usedTodaySec = 0,
                             )
+                        } else {
+                            it
+                        }
+                    },
+                )
+            } else if (existing.carryoverPenaltySec != 0) {
+                // Same-day upgrade path: extinguish the legacy
+                // carry-over now instead of at the next refill.
+                state = state.copy(
+                    children = state.children.map {
+                        if (it.childId == managed.id) {
+                            it.copy(carryoverPenaltySec = 0)
                         } else {
                             it
                         }
@@ -461,36 +479,117 @@ data class TimeWalletState(
         return state to applied
     }
 
+    /** Per-pool seconds one penalty deducted (#181). */
+    data class PenaltyBreakdown(
+        val baseSec: Int = 0,
+        val deviceBonusSec: Int = 0,
+        val staticBonusSec: Int = 0,
+        val ledgerSec: Int = 0,
+        val carriedSec: Int = 0,
+    ) {
+        val totalSec: Int
+            get() = baseSec + deviceBonusSec + staticBonusSec +
+                ledgerSec + carriedSec
+        /** Whole ledger minutes spent (sub-minute part is change). */
+        val ledgerMinutes: Int
+            get() = if (ledgerSec > 0) (ledgerSec + 59) / 60 else 0
+        val changeSec: Int get() = ledgerMinutes * 60 - ledgerSec
+    }
+
     data class PenaltyResult(
         val wallet: TimeWalletState,
-        val todaySec: Int,
-        val carryoverSec: Int,
+        val breakdown: PenaltyBreakdown,
+        /** Child's own total left after the penalty (seconds). */
+        val remainingTotalSec: Int,
     )
 
     /**
-     * D02 penalty: today's base time first, the rest carries over to
-     * the next 06:00 grant. Bonus pools are never touched.
+     * #181 penalty: deduct [seconds] from the child's TOTAL time in
+     * the usage waterfall order (base -> child-device bonus ->
+     * static child-wide bonus -> reward-ledger balance -> leftover),
+     * clamped at zero; any excess is dropped, never carried to
+     * tomorrow. Device temporary-open time is not the child's and
+     * is never touched. The ledger part is spent in whole minutes
+     * by the PENALTY entry the caller records
+     * ([RewardLedger.penaltyBreakdown]); the sub-minute change
+     * returns to the static pool here so seconds stay exact and
+     * "전부 차감" really reaches 0.
      */
-    fun applyPenalty(childId: String, minutes: Int): PenaltyResult {
-        require(minutes >= 0) { "minutes must be >= 0" }
+    fun applyPenalty(
+        childId: String,
+        seconds: Int,
+        ledgerBalanceMinutes: Int,
+    ): PenaltyResult {
+        require(seconds >= 0) { "seconds must be >= 0" }
         val child = child(childId) ?: error("unknown child $childId")
-        val totalSec = minutes * 60
-        val todaySec = minOf(totalSec, child.baseRemainingSec.coerceAtLeast(0))
-        val carrySec = totalSec - todaySec
-        val wallet = copy(
-            children = children.map {
-                if (it.childId == childId) {
-                    it.copy(
-                        baseRemainingSec = it.baseRemainingSec - todaySec,
-                        carryoverPenaltySec = it.carryoverPenaltySec + carrySec,
-                    )
-                } else {
-                    it
-                }
-            },
+        var remaining = seconds
+        val baseSec = minOf(remaining, child.baseRemainingSec.coerceAtLeast(0))
+        remaining -= baseSec
+        val deviceBonusSec =
+            minOf(remaining, child.childDeviceBonusSec.coerceAtLeast(0))
+        remaining -= deviceBonusSec
+        val staticBonusSec =
+            minOf(remaining, child.childWideBonusSec.coerceAtLeast(0))
+        remaining -= staticBonusSec
+        val ledgerSec = minOf(
+            remaining,
+            ledgerBalanceMinutes.coerceAtLeast(0) * 60,
         )
-        return PenaltyResult(wallet, todaySec, carrySec)
+        remaining -= ledgerSec
+        val carriedSec =
+            minOf(remaining, child.carriedRemainingSec.coerceAtLeast(0))
+        val breakdown = PenaltyBreakdown(
+            baseSec = baseSec,
+            deviceBonusSec = deviceBonusSec,
+            staticBonusSec = staticBonusSec,
+            ledgerSec = ledgerSec,
+            carriedSec = carriedSec,
+        )
+        val wallet = withPenaltyBreakdown(childId, breakdown)
+        return PenaltyResult(
+            wallet = wallet,
+            breakdown = breakdown,
+            remainingTotalSec = wallet.personalRemainingSec(
+                childId,
+                ledgerBalanceMinutes - breakdown.ledgerMinutes,
+            ),
+        )
     }
+
+    /**
+     * Deduct a recorded penalty breakdown from the wallet pools
+     * (remote apply). Pools clamp at zero: usage synced in the
+     * meantime may already have spent part of a pool, and a penalty
+     * must never drive a pool negative. The ledger part is NOT
+     * deducted here — the PENALTY entry itself reduces the ledger
+     * balance through the merge — only its change seconds land.
+     */
+    fun withPenaltyBreakdown(
+        childId: String,
+        breakdown: PenaltyBreakdown,
+    ): TimeWalletState = copy(
+        children = children.map {
+            if (it.childId == childId) {
+                it.copy(
+                    baseRemainingSec =
+                        (it.baseRemainingSec - breakdown.baseSec)
+                            .coerceAtLeast(0),
+                    childDeviceBonusSec =
+                        (it.childDeviceBonusSec - breakdown.deviceBonusSec)
+                            .coerceAtLeast(0),
+                    childWideBonusSec =
+                        (it.childWideBonusSec - breakdown.staticBonusSec)
+                            .coerceAtLeast(0) + breakdown.changeSec,
+                    carriedRemainingSec =
+                        (it.carriedRemainingSec - breakdown.carriedSec)
+                            .coerceAtLeast(0),
+                    carryoverPenaltySec = 0,
+                )
+            } else {
+                it
+            }
+        },
+    )
 
     /** Record a locally-applied penalty so sync never re-applies it. */
     fun markPenaltyApplied(penaltyId: String): TimeWalletState =
@@ -518,7 +617,39 @@ data class TimeWalletState(
             val child = state.child(entry.childId) ?: continue
             if (entry.dayKey > child.dayKey) continue
             state = if (entry.dayKey >= previousDayKey(child.dayKey)) {
-                state.applyPenalty(entry.childId, entry.creditedMinutes).wallet
+                if (entry.hasPenaltyBreakdown) {
+                    // #181: deduct the exact recorded pools once. The
+                    // ledger part already left the balance through
+                    // the ledger merge, so it is not deducted again.
+                    state.withPenaltyBreakdown(
+                        entry.childId,
+                        PenaltyBreakdown(
+                            baseSec = entry.penaltyBaseSec,
+                            deviceBonusSec = entry.penaltyDeviceBonusSec,
+                            staticBonusSec = entry.penaltyStaticBonusSec,
+                            ledgerSec = entry.penaltyLedgerSec,
+                            carriedSec = entry.penaltyCarriedSec,
+                        ),
+                    )
+                } else {
+                    // Legacy base-only penalty: deduct base time; the
+                    // old carry-over remainder is extinguished (#181).
+                    state.copy(
+                        children = state.children.map {
+                            if (it.childId == entry.childId) {
+                                it.copy(
+                                    baseRemainingSec = (
+                                        it.baseRemainingSec -
+                                            entry.creditedMinutes * 60
+                                        ).coerceAtLeast(0),
+                                    carryoverPenaltySec = 0,
+                                )
+                            } else {
+                                it
+                            }
+                        },
+                    )
+                }
             } else {
                 state
             }.markPenaltyApplied(entry.sessionId)

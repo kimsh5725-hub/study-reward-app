@@ -138,12 +138,32 @@ class MainActivity : Activity() {
     /** Child-card swipe direction for the entry slide animation. */
     private var cardSlideFrom = 0
 
+    /** Last accepted navigation tap, for the #183 debounce. */
+    private var lastNavAtMs = 0L
+
+    /**
+     * #183: a fast double tap (or touch-through) used to walk
+     * 홈 -> 정책 -> 보상 방식·값 in one gesture because the second
+     * tap landed on the next screen's button. Ignore navigation
+     * taps within 450ms of the previous accepted one.
+     */
+    private fun navDebounced(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastNavAtMs < 450L) return true
+        lastNavAtMs = now
+        return false
+    }
+
     private fun goDeeper(back: () -> Unit, next: () -> Unit) {
+        if (navDebounced()) return
+        captureRewardDraft()
         backStack.add(back)
         next()
     }
 
     private fun goTab(next: () -> Unit) {
+        if (navDebounced()) return
+        captureRewardDraft()
         backStack.clear()
         backStack.add { showParentHome() }
         next()
@@ -201,6 +221,8 @@ class MainActivity : Activity() {
     /** Child-home hero remaining-time view, ticked per second. */
     private var childHomeRemainingView: TextView? = null
     private var childHomeTick: Runnable? = null
+    /** Pool signature of the rendered child home (#181 rerender). */
+    private var childHomeSignature: String? = null
     /**
      * Unsaved 보상 설정 draft (v0.10.39): weekday base minutes and
      * carryover edits survive a trip into 보상 방식·값 설정 and
@@ -211,6 +233,51 @@ class MainActivity : Activity() {
     private var policyDraftCarryEnabled: Boolean? = null
     private var policyDraftRatio: String? = null
     private var policyDraftMinScore: String? = null
+    /**
+     * Unsaved 보상 방식·값 draft (#183): raw input values keyed by
+     * prefs key, captured whenever the screen is left (back, tab,
+     * deeper navigation) so toggling 용돈 보상 and wandering off no
+     * longer evaporates the edit. [rewardDraftCapture] is armed by
+     * showParent and disarmed once captured or saved.
+     */
+    private var rewardDraftChildId: String? = null
+    private var rewardDraftValues: Map<String, String>? = null
+    private var rewardDraftCapture: (() -> Unit)? = null
+
+    private fun captureRewardDraft() {
+        val capture = rewardDraftCapture ?: return
+        rewardDraftCapture = null
+        capture()
+    }
+
+    /** True when a captured draft differs from the saved prefs. */
+    private fun rewardDraftDirty(childId: String): Boolean {
+        val draft = rewardDraftValues ?: return false
+        if (rewardDraftChildId != childId) return false
+        return draft.any { (key, value) ->
+            savedRewardValue(key, childId) != value
+        }
+    }
+
+    /** Saved prefs value in the same raw-string shape as the draft. */
+    private fun savedRewardValue(key: String, childId: String): String =
+        when (key) {
+            KEY_PERFECT_ENABLED ->
+                childPrefBoolean(key, childId, true).toString()
+            KEY_ALLOWANCE_ENABLED, KEY_PERFECT_CAP_EXEMPT ->
+                childPrefBoolean(key, childId, false).toString()
+            KEY_CHALLENGE_ENABLED -> challengeEnabled(childId).toString()
+            KEY_QUESTIONS_PER_RUN ->
+                childPrefInt(key, childId, QUESTIONS_PER_RUN).toString()
+            KEY_PERFECT_MINUTES -> childPrefInt(key, childId, 10).toString()
+            KEY_PERFECT_WON -> childPrefInt(key, childId, 0).toString()
+            KEY_CHALLENGE_BONUS_MINUTES ->
+                challengeBonusMinutes(childId).toString()
+            KEY_MODE -> childPrefString(
+                key, childId, RewardCalculator.RewardMode.PER_POINT.name,
+            ) ?: RewardCalculator.RewardMode.PER_POINT.name
+            else -> childPrefString(key, childId, "") ?: ""
+        }
     /** Code whose completion already ran; a second answer for it is ignored. */
     private var pairingFinishedCode: String? = null
     private var lastPendingRequestIds: Set<String> = emptySet()
@@ -576,6 +643,7 @@ class MainActivity : Activity() {
 
     /** System Back and the on-screen ‹ header share this path. */
     private fun handleBack() {
+        captureRewardDraft()
         val shared = familyAdmin().devices.any {
             it.isShared && activeChildId in it.childIds
         }
@@ -1356,16 +1424,34 @@ class MainActivity : Activity() {
         childHomeRemainingView = null
     }
 
-    /** 1s hero refresh while the child home is visible (v0.10.39). */
+    /**
+     * 1s hero refresh while the child home is visible (v0.10.39),
+     * plus #181: a 30s periodic sync so a parent penalty/bonus
+     * lands on the open child home without re-entering it, and a
+     * full rerender when the pools (or today's penalty) changed so
+     * the breakdown tiles and 벌점 line move with the hero number.
+     */
     private fun startChildHomeTick(childId: String, deviceId: String) {
         val view = childHomeRemainingView
         stopChildHomeTick()
         childHomeRemainingView = view
+        var ticks = 0
         val tick = object : Runnable {
             override fun run() {
                 val view = childHomeRemainingView ?: return
                 if (screen != Screen.CHILD_HOME) return
+                ticks += 1
+                if (ticks % 30 == 0 && previewChildId == null) {
+                    autoSyncNow("child-home-periodic")
+                }
                 val snap = UsageMeter.snapshot(this@MainActivity)
+                val signature = childHomeSignatureOf(snap, childId)
+                if (signature != childHomeSignature) {
+                    // Pools moved under the open home (penalty, bonus,
+                    // settlement): redraw everything, not just hero.
+                    showChildHome()
+                    return
+                }
                 view.text = TimePools.format(
                     UsageMeter.displayRemainingSec(
                         snap, childId, deviceId,
@@ -1377,6 +1463,19 @@ class MainActivity : Activity() {
         }
         childHomeTick = tick
         mainHandler.postDelayed(tick, 1_000L)
+    }
+
+    private fun childHomeSignatureOf(
+        snap: UsageMeter.Snapshot,
+        childId: String,
+    ): String {
+        val breakdown = snap.wallet.childTimeBreakdown(
+            childId, snap.ledger.balanceMinutes(childId),
+        )
+        return listOf(
+            breakdown.baseSec, breakdown.bonusSec, breakdown.carriedSec,
+            snap.ledger.penaltySecOn(childId, todayKey()),
+        ).joinToString("|")
     }
 
     private fun showChildHome() {
@@ -1463,7 +1562,7 @@ class MainActivity : Activity() {
         )
         greetingText.addView(
             text(
-                "다풀고 v${AppUpdater.currentVersionName(this)} · 눌러서 업데이트 확인",
+                "다풀고 v${AppUpdater.currentVersionName(this)}",
                 12f, COLOR_MUTED,
             ).apply {
                 isClickable = true
@@ -1531,11 +1630,12 @@ class MainActivity : Activity() {
                 13f, COLOR_MUTED, center = true,
             ).withBottomMargin(4),
         )
-        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {
+        val todayPenaltySec = snap.ledger.penaltySecOn(child.id, todayKey())
+        if (todayPenaltySec > 0) {
             gauge.addView(
                 text(
-                    "내일 기본시간에서 ${TimePools.format(walletChild!!.carryoverPenaltySec)} 빠져요.",
-                    14f, COLOR_DANGER, bold = true,
+                    "오늘 벌점 -${TimePools.format(todayPenaltySec)}",
+                    14f, COLOR_DANGER, bold = true, center = true,
                 ).withBottomMargin(4),
             )
         }
@@ -1683,6 +1783,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, start))
         // setContentView stops the tick; re-arm it for this render.
         childHomeRemainingView = heroRemaining
+        childHomeSignature = childHomeSignatureOf(snap, child.id)
         startChildHomeTick(child.id, device.id)
     }
 
@@ -2764,7 +2865,7 @@ class MainActivity : Activity() {
             .apply { maxLines = 1 })
         titleBox.addView(text("${family.parentName}님, 안녕하세요 ", 22f, COLOR_INK, bold = true)
             .apply { maxLines = 1 })
-        titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)} · 눌러서 업데이트 확인", 13f, COLOR_MUTED)
+        titleBox.addView(text("$dateText · v${AppUpdater.currentVersionName(this)}", 13f, COLOR_MUTED)
             .apply {
                 maxLines = 1
                 isClickable = true
@@ -3028,10 +3129,12 @@ class MainActivity : Activity() {
                 ).withBottomMargin(4),
             )
         }
-        if ((walletChild?.carryoverPenaltySec ?: 0) > 0) {            info.addView(
-            text(
-                    "내일 이월 벌점 ${TimePools.format(walletChild!!.carryoverPenaltySec)}",
-                    14f, COLOR_DANGER,
+        val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
+        if (todayPenaltySec > 0) {
+            info.addView(
+                text(
+                    "오늘 벌점 -${TimePools.format(todayPenaltySec)}",
+                    14f, COLOR_DANGER, bold = true, center = true,
                 ).withBottomMargin(4),
             )
         }
@@ -3041,6 +3144,19 @@ class MainActivity : Activity() {
         infoButtons.addView(
             primaryButton(" 보너스 주기") { bonusDialog(managed.id, managed.name) }
                 .apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
+        )
+        infoButtons.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+        })
+        // #181: penalty lives next to bonus on the parent home,
+        // not only buried in the history tab.
+        infoButtons.addView(
+            secondaryButton("벌점 주기") {
+                penaltyDialog(managed.id, managed.name)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                setTextColor(COLOR_DANGER)
+            },
         )
         infoButtons.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(8), 1)
@@ -3695,7 +3811,7 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(
-            textButton("기본 시간 벌점") { penaltyDialog(childId, child.name) }.apply {
+            textButton("벌점 주기") { penaltyDialog(childId, child.name) }.apply {
                 layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     topMargin = dp(8)
@@ -3882,30 +3998,13 @@ class MainActivity : Activity() {
             )
         }
         for (child in state.children) {
+            // #182: tap goes straight to the edit dialog; delete
+            // lives inside it, no 수정/삭제 chooser first.
             settingsRow(
                 childrenCard, child.name,
                 value = "${child.gradeLabel} · 난이도 ${child.level}단계",
                 colorName = child.colorName,
-            ) {
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("${child.name} · ${child.gradeLabel}")
-                    .setItems(arrayOf("수정", "삭제")) { _, which ->
-                        if (which == 0) {
-                            childEditDialog(child)
-                        } else {
-                            AlertDialog.Builder(this, R.style.DapulgoDialog)
-                                .setTitle("${child.name} 삭제")
-                                .setMessage("자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.")
-                                .setPositiveButton("삭제") { _, _ ->
-                                    saveFamilyAdmin(familyAdmin().removeChild(child.id))
-                                    showCommonSettings()
-                                }
-                                .setNegativeButton("취소", null).show()
-                        }
-                    }
-                    .setNegativeButton("취소", null)
-                    .show()
-            }
+            ) { childEditDialog(child) }
         }
         settingsRow(childrenCard, "+ 아이 추가", accent = true) { childEditDialog(null) }
         layout.addView(childrenCard)
@@ -5920,11 +6019,17 @@ class MainActivity : Activity() {
 
     // ---------- P01 family / P03 devices / P04 policy (local) ----------
 
-    /** D02 벌점 시트 (간이): 10분 단위, 오늘 기본 먼저·부족분 이월. */
+    /**
+     * #181 penalty: deducts from the child's TOTAL time (기본 +
+     * 보너스 + 지난번 남은), clamped at zero, never carried to
+     * tomorrow. Fixed amounts above the total collapse into the
+     * "전부 차감해 0분으로" choice.
+     */
     private fun penaltyDialog(childId: String, childName: String) {
         val snap = UsageMeter.snapshot(this)
-        val baseMin = (snap.wallet.child(childId)?.baseRemainingSec ?: 0) / 60
-        val options = intArrayOf(10, 20, 30, 60)
+        val totalSec = snap.wallet.personalRemainingSec(
+            childId, snap.ledger.balanceMinutes(childId),
+        )
         // Custom view: AlertDialog setMessage + setItems together
         // hides the item list, so the options never appeared
         // (pickle on-device check 2026-12-24).
@@ -5934,35 +6039,57 @@ class MainActivity : Activity() {
         }
         form.addView(
             text(
-                "오늘 기본 시간 ${baseMin}분에서 먼저 차감하고, 부족하면 " +
-                    "내일 06:00 기본 시간에서 이어서 차감해요. " +
-                    "보너스·문제 보상 잔액은 건드리지 않아요.",
+                if (totalSec > 0) {
+                    "지금 남은 총 시간 ${TimePools.format(totalSec)}에서 " +
+                        "차감해요. 기본시간·보너스·지난번 남은 시간 순서로 " +
+                        "빠지고, 내일로 이월되지 않아요."
+                } else {
+                    "지금 남은 시간이 없어서 차감할 게 없어요."
+                },
                 14f, COLOR_MUTED,
             ).withBottomMargin(10),
         )
         lateinit var dialog: AlertDialog
-        for (minutes in options) {
+        fun applyAndReport(requestedSec: Int, label: String) {
+            dialog.dismiss()
+            val outcome = UsageMeter.applyPenalty(this, childId, requestedSec)
+            WidgetUpdater.refreshAll(this)
+            // Push the PENALTY entry now so the child device deducts
+            // without waiting for its next scheduled sync.
+            autoSyncNow("penalty")
+            Toast.makeText(
+                this,
+                if (outcome.appliedSec > 0) {
+                    "$label 적용 · 남은 시간 " +
+                        TimePools.format(outcome.remainingSec)
+                } else {
+                    "차감할 남은 시간이 없어요."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+            if (navTab == "history") {
+                showChildHistory(childId)
+            } else {
+                showParentHome()
+            }
+        }
+        if (totalSec > 0) {
+            for (minutes in intArrayOf(10, 20, 30, 60)) {
+                if (minutes * 60 >= totalSec) continue
+                form.addView(
+                    secondaryButton("${minutes}분 벌점") {
+                        applyAndReport(minutes * 60, "벌점 ${minutes}분")
+                    }.withBottomMargin(8),
+                )
+            }
             form.addView(
-                secondaryButton("${minutes}분 벌점") {
-                    dialog.dismiss()
-                    val outcome = UsageMeter.applyPenalty(this, childId, minutes)
-                    WidgetUpdater.refreshAll(this)
-                    Toast.makeText(
-                        this,
-                        "벌점 ${minutes}분 적용 · 오늘 ${outcome.todayMinutes}분" +
-                            if (outcome.carryoverMinutes > 0) {
-                                " · 내일 이월 ${outcome.carryoverMinutes}분"
-                            } else {
-                                ""
-                            },
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    showParentHome()
+                primaryButton("전부 차감해 0분으로") {
+                    applyAndReport(Int.MAX_VALUE, "전부 차감")
                 }.withBottomMargin(8),
             )
         }
         dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
-            .setTitle("${childName} 기본 시간 벌점")
+            .setTitle("${childName} 벌점 주기")
             .setView(form)
             .setNegativeButton("취소", null)
             .create()
@@ -5983,7 +6110,33 @@ class MainActivity : Activity() {
             form, "난이도", (1..5).toList(), existing?.level ?: 1, last = true,
         ) { "$it" }
         val color = colorChoice(form, existing?.colorName)
-        AlertDialog.Builder(this, R.style.DapulgoDialog)
+        lateinit var editDialog: AlertDialog
+        if (existing != null) {
+            // #182: delete inside the edit dialog, apart from
+            // 저장/취소 and in danger colour; absent for a new child.
+            form.addView(
+                secondaryButton("자녀 삭제") {
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("${existing.name} 삭제")
+                        .setMessage(
+                            "자녀와 기기 연결이 지워져요. 보상 원장 기록은 남아요.",
+                        )
+                        .setPositiveButton("삭제") { _, _ ->
+                            saveFamilyAdmin(
+                                familyAdmin().removeChild(existing.id),
+                            )
+                            editDialog.dismiss()
+                            showCommonSettings()
+                        }
+                        .setNegativeButton("취소", null).show()
+                }.apply {
+                    setTextColor(COLOR_DANGER)
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+                        .apply { topMargin = dp(16) }
+                },
+            )
+        }
+        editDialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle(if (existing == null) "자녀 추가" else "자녀 수정")
             .setView(form)
             .setPositiveButton(if (existing == null) "추가" else "저장") { _, _ ->
@@ -6557,6 +6710,44 @@ class MainActivity : Activity() {
                 15f, COLOR_MUTED,
             ).withBottomMargin(8),
         )
+        // #183/#184: never let an unsaved draft or a missing
+        // required value hide behind the summary line.
+        val draftErrors = if (rewardDraftDirty(childId)) {
+            RewardSettingsValidation.validate(
+                validationInput(rewardDraftValues ?: emptyMap()),
+            )
+        } else {
+            emptyList()
+        }
+        val savedErrors = RewardSettingsValidation.validate(
+            validationInput(savedRewardValues(childId)),
+        )
+        when {
+            rewardDraftDirty(childId) && draftErrors.isNotEmpty() ->
+                rewardCard.addView(
+                    text(
+                        "저장하지 않은 보상 변경에 필수값이 비어 있어요. " +
+                            "고치기 전에는 정책 저장이 막혀요.",
+                        14f, COLOR_DANGER, bold = true,
+                    ).withBottomMargin(8),
+                )
+            rewardDraftDirty(childId) ->
+                rewardCard.addView(
+                    text(
+                        "저장하지 않은 보상 방식·값 변경이 있어요. " +
+                            "정책 저장 시 함께 저장돼요.",
+                        14f, COLOR_DANGER, bold = true,
+                    ).withBottomMargin(8),
+                )
+            savedErrors.isNotEmpty() ->
+                rewardCard.addView(
+                    text(
+                        "보상 설정 필수값이 비어 있어요: " +
+                            savedErrors.first().message,
+                        14f, COLOR_DANGER, bold = true,
+                    ).withBottomMargin(8),
+                )
+        }
         rewardCard.addView(compactButton("보상 방식·값 설정") {
             // Keep unsaved edits across the round-trip (v0.10.39).
             policyDraftChildId = childId
@@ -6568,6 +6759,48 @@ class MainActivity : Activity() {
         })
         layout.addView(rewardCard)
         layout.addView(primaryButton("정책 저장") {
+            // #184: carryover required values while it is on.
+            val carryErrors = RewardSettingsValidation.validateCarryover(
+                enabled = carrySwitch.isChecked,
+                ratioPercent = ratioInput.text.toString(),
+                minScorePercent = minScoreInput.text.toString(),
+            )
+            if (carryErrors.isNotEmpty()) {
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
+                    .setTitle("필수값을 입력해 주세요")
+                    .setMessage(
+                        carryErrors.joinToString("\n") { "· ${it.message}" },
+                    )
+                    .setPositiveButton("확인", null)
+                    .show()
+                return@primaryButton
+            }
+            // #183: an unsaved reward draft is saved together with
+            // the policy (never overwritten by the old prefs), or
+            // blocks the save while its required values are missing.
+            var draftSavedTogether = false
+            if (rewardDraftDirty(childId)) {
+                val draftValues = rewardDraftValues ?: emptyMap()
+                val draftSaveErrors = RewardSettingsValidation.validate(
+                    validationInput(draftValues),
+                )
+                if (draftSaveErrors.isNotEmpty()) {
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("보상 설정 필수값이 비어 있어요")
+                        .setMessage(
+                            draftSaveErrors.joinToString("\n") {
+                                "· ${it.message}"
+                            } + "\n보상 방식·값 설정에서 고친 뒤 다시 저장해 주세요.",
+                        )
+                        .setPositiveButton("확인", null)
+                        .show()
+                    return@primaryButton
+                }
+                applyRewardValues(childId, draftValues)
+                rewardDraftChildId = null
+                rewardDraftValues = null
+                draftSavedTogether = true
+            }
             val values = weekdayValues.map { it.coerceIn(0, 1439) }
             val carryover = CarryoverConfig(
                 enabled = carrySwitch.isChecked,
@@ -6592,7 +6825,15 @@ class MainActivity : Activity() {
                 policyDraftRatio = null
                 policyDraftMinScore = null
             }
-            Toast.makeText(this, "저장했어요. 이력 탭에서 확인할 수 있어요.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                if (draftSavedTogether) {
+                    "정책과 보상 방식·값을 함께 저장했어요."
+                } else {
+                    "저장했어요. 이력 탭에서 확인할 수 있어요."
+                },
+                Toast.LENGTH_SHORT,
+            ).show()
             WidgetUpdater.refreshAll(this)
             showChildPolicy(childId)
         }.withBottomMargin(12))
@@ -6616,6 +6857,38 @@ class MainActivity : Activity() {
                 else "보상 방식·값 설정",
             ),
         )
+        // #183: restore an unsaved draft captured when this screen
+        // was left; #184: surface already-saved missing required
+        // values instead of letting them pay 0 silently.
+        val draft = if (rewardDraftChildId == childId) {
+            rewardDraftValues
+        } else {
+            null
+        }
+        fun initial(key: String): String =
+            draft?.get(key) ?: savedRewardValue(key, childId)
+        if (rewardDraftDirty(childId)) {
+            layout.addView(
+                text(
+                    "저장하지 않은 변경이 있어요. 아래 '보상 설정 저장'을 " +
+                        "눌러야 적용돼요.",
+                    14f, COLOR_DANGER, bold = true,
+                ).withBottomMargin(10),
+            )
+        } else {
+            val savedErrors = RewardSettingsValidation.validate(
+                validationInput(savedRewardValues(childId)),
+            )
+            if (savedErrors.isNotEmpty()) {
+                layout.addView(
+                    text(
+                        "필수값이 비어 있어요: " +
+                            savedErrors.joinToString(" ") { it.message },
+                        14f, COLOR_DANGER, bold = true,
+                    ).withBottomMargin(10),
+                )
+            }
+        }
 
         // 시간/용돈 tabs (2026-12-24 user): time rewards and money
         // rewards were interleaved in one long scroll (the special
@@ -6649,7 +6922,7 @@ class MainActivity : Activity() {
         }
         val timeTab = tabButton("시간 보상 · ON")
         val allowanceTab = tabButton("용돈 보상")
-        var allowanceOn = childPrefBoolean(KEY_ALLOWANCE_ENABLED, childId, false)
+        var allowanceOn = initial(KEY_ALLOWANCE_ENABLED).toBoolean()
         var allowanceSelected = false
         fun renderTabs(showAllowance: Boolean) {
             allowanceSelected = showAllowance
@@ -6734,8 +7007,8 @@ class MainActivity : Activity() {
             RewardCalculator.RewardMode.THRESHOLD to "② 최소 점수 시간 (기준 이상이면 정해진 시간)",
             RewardCalculator.RewardMode.SCORE_BANDS to "③ 점수 구간별 시간",
         )
-        val savedMode = childPrefString(KEY_MODE, childId, RewardCalculator.RewardMode.PER_POINT.name)
-            ?.takeIf { name -> modes.any { it.first.name == name } }
+        val savedMode = initial(KEY_MODE)
+            .takeIf { name -> modes.any { it.first.name == name } }
             ?: RewardCalculator.RewardMode.PER_POINT.name
         var selectedRadioId = -1
         for ((mode, label) in modes) {
@@ -6779,20 +7052,20 @@ class MainActivity : Activity() {
         val minutesPerPoint = labeledInput(
             perPointBox,
             "1점당 분 (예: 1)",
-            childPrefString(KEY_MINUTES_PER_POINT, childId, "") ?: "",
+            initial(KEY_MINUTES_PER_POINT),
         )
         val thresholdScore = presetRowInput(
-            thresholdBox, "기준 점수", childPrefString(KEY_THRESHOLD_SCORE, childId, "") ?: "",
+            thresholdBox, "기준 점수", initial(KEY_THRESHOLD_SCORE),
             presets = listOf(60, 70, 80, 90), step = 5, max = 100,
         )
         val thresholdMinutes = presetRowInput(
-            thresholdBox, "기준 도달 시 분", childPrefString(KEY_THRESHOLD_MINUTES, childId, "") ?: "",
+            thresholdBox, "기준 도달 시 분", initial(KEY_THRESHOLD_MINUTES),
             presets = listOf(10, 20, 30, 60), step = 5, suffix = "분", last = true,
         )
         val scoreBands = labeledInput(
             bandsBox,
             "구간 표 (예: 90:60,70:30)",
-            childPrefString(KEY_SCORE_BANDS, childId, "") ?: "",
+            initial(KEY_SCORE_BANDS),
             numeric = false,
         )
         fun renderModeInputs() {
@@ -6822,7 +7095,7 @@ class MainActivity : Activity() {
         renderModeInputs()
         val capMinutes = presetRowInput(
             valuesCard, "1회 최대 분 (비우면 제한 없음)",
-            childPrefString(KEY_CAP_MINUTES, childId, "") ?: "",
+            initial(KEY_CAP_MINUTES),
             presets = listOf(10, 20, 30, 60), step = 5, suffix = "분",
             allowOff = true, last = true,
         )
@@ -6838,18 +7111,18 @@ class MainActivity : Activity() {
         val bonusTimeCard = card()
         val perfectSwitch = Switch(this).apply {
             text = "100점 스페셜 보너스 사용"; textSize = 16f
-            isChecked = childPrefBoolean(KEY_PERFECT_ENABLED, childId, true)
+            isChecked = initial(KEY_PERFECT_ENABLED).toBoolean()
         }
         bonusTimeCard.addView(perfectSwitch)
         val perfectMinutes = presetRowInput(
             bonusTimeCard, "스페셜 추가 시간",
-            childPrefInt(KEY_PERFECT_MINUTES, childId, 10).toString(),
+            initial(KEY_PERFECT_MINUTES),
             presets = listOf(0, 5, 10, 15, 20), step = 5, suffix = "분",
             last = true,
         )
         val perfectCapExemptSwitch = Switch(this).apply {
             text = "상한을 넘어도 스페셜 보너스 지급"; textSize = 16f
-            isChecked = childPrefBoolean(KEY_PERFECT_CAP_EXEMPT, childId, false)
+            isChecked = initial(KEY_PERFECT_CAP_EXEMPT).toBoolean()
         }
         bonusTimeCard.addView(perfectCapExemptSwitch)
         timeBox.addView(bonusTimeCard)
@@ -6864,7 +7137,7 @@ class MainActivity : Activity() {
         val allowanceCard = card()
         val allowanceSwitch = Switch(this).apply {
             text = "용돈 적립 사용 (점수 비례)"; textSize = 16f
-            isChecked = childPrefBoolean(KEY_ALLOWANCE_ENABLED, childId, false)
+            isChecked = initial(KEY_ALLOWANCE_ENABLED).toBoolean()
         }
         allowanceCard.addView(allowanceSwitch)
         allowanceSwitch.setOnCheckedChangeListener { _, checked ->
@@ -6873,11 +7146,11 @@ class MainActivity : Activity() {
         }
         val allowanceWonPerPoint = labeledInput(
             allowanceCard, "용돈 1점당 원 (예: 10)",
-            childPrefString(KEY_ALLOWANCE_WON_PER_POINT, childId, "") ?: "",
+            initial(KEY_ALLOWANCE_WON_PER_POINT),
         )
         val allowanceCap = presetRowInput(
             allowanceCard, "용돈 1회 최대 원 (비우면 제한 없음)",
-            childPrefString(KEY_ALLOWANCE_CAP, childId, "") ?: "",
+            initial(KEY_ALLOWANCE_CAP),
             presets = listOf(500, 1000, 2000), step = 100, max = 100000,
             suffix = "원", allowOff = true, last = true,
         )
@@ -6892,7 +7165,7 @@ class MainActivity : Activity() {
         val bonusWonCard = card()
         val perfectWon = presetRowInput(
             bonusWonCard, "스페셜 추가 용돈 (용돈 켰을 때만)",
-            childPrefInt(KEY_PERFECT_WON, childId, 0).toString(),
+            initial(KEY_PERFECT_WON),
             presets = listOf(0, 500, 1000), step = 100, max = 100000,
             suffix = "원", last = true,
         )
@@ -6907,18 +7180,18 @@ class MainActivity : Activity() {
         val commonCard = card()
         val questionsPerRun = presetRowInput(
             commonCard, "한 번에 풀 문제 수",
-            childPrefInt(KEY_QUESTIONS_PER_RUN, childId, QUESTIONS_PER_RUN).toString(),
+            initial(KEY_QUESTIONS_PER_RUN),
             presets = listOf(3, 5, 10, 15), step = 1, min = 1, max = 30,
             suffix = "개",
         )
         val challengeSwitch = Switch(this).apply {
             text = "도전 문제 사용 (하루 1회, 난이도 +2단계)"; textSize = 16f
-            isChecked = challengeEnabled(childId)
+            isChecked = initial(KEY_CHALLENGE_ENABLED).toBoolean()
         }
         commonCard.addView(challengeSwitch)
         val challengeBonus = presetRowInput(
             commonCard, "도전 성공 보너스 시간",
-            challengeBonusMinutes(childId).toString(),
+            initial(KEY_CHALLENGE_BONUS_MINUTES),
             presets = listOf(10, 20, 30, 60), step = 5, max = 600,
             suffix = "분", last = true,
         )
@@ -6967,31 +7240,94 @@ class MainActivity : Activity() {
         sourceCard.addView(toggle.withBottomMargin(12))
         sourceCard.addView(sourceList)
         layout.addView(sourceCard)
-        val save = primaryButton("보상 설정 저장") {
+        // #183: snapshot every input in prefs-key shape; armed as
+        // the leave-screen capture and reused by the save button.
+        fun currentValues(): Map<String, String> {
             val checkedId = modeGroup.checkedRadioButtonId
             val checked = if (checkedId >= 0) {
                 modeGroup.findViewById<RadioButton>(checkedId)?.tag as? String
             } else {
                 null
             }
-            prefs.edit()
-                .putString(childKey(KEY_MODE, childId), checked ?: RewardCalculator.RewardMode.PER_POINT.name)
-                .putString(childKey(KEY_MINUTES_PER_POINT, childId), minutesPerPoint.text.toString().trim())
-                .putString(childKey(KEY_THRESHOLD_SCORE, childId), thresholdScore.text.toString().trim())
-                .putString(childKey(KEY_THRESHOLD_MINUTES, childId), thresholdMinutes.text.toString().trim())
-                .putString(childKey(KEY_SCORE_BANDS, childId), scoreBands.text.toString().trim())
-                .putString(childKey(KEY_CAP_MINUTES, childId), capMinutes.text.toString().trim())
-                .putInt(childKey(KEY_QUESTIONS_PER_RUN, childId), questionsPerRun.text.toString().toIntOrNull()?.coerceIn(1, 30) ?: QUESTIONS_PER_RUN)
-                .putBoolean(childKey(KEY_PERFECT_ENABLED, childId), perfectSwitch.isChecked)
-                .putInt(childKey(KEY_PERFECT_MINUTES, childId), perfectMinutes.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 10)
-                .putInt(childKey(KEY_PERFECT_WON, childId), perfectWon.text.toString().toIntOrNull()?.coerceIn(0, 100000) ?: 0)
-                .putBoolean(childKey(KEY_PERFECT_CAP_EXEMPT, childId), perfectCapExemptSwitch.isChecked)
-                .putBoolean(childKey(KEY_ALLOWANCE_ENABLED, childId), allowanceSwitch.isChecked)
-                .putString(childKey(KEY_ALLOWANCE_WON_PER_POINT, childId), allowanceWonPerPoint.text.toString().trim())
-                .putString(childKey(KEY_ALLOWANCE_CAP, childId), allowanceCap.text.toString().trim())
-                .putBoolean(childKey(KEY_CHALLENGE_ENABLED, childId), challengeSwitch.isChecked)
-                .putInt(childKey(KEY_CHALLENGE_BONUS_MINUTES, childId), challengeBonus.text.toString().toIntOrNull()?.coerceIn(0, 600) ?: 30)
-                .apply()
+            return mapOf(
+                KEY_MODE to (checked
+                    ?: RewardCalculator.RewardMode.PER_POINT.name),
+                KEY_MINUTES_PER_POINT to minutesPerPoint.text.toString().trim(),
+                KEY_THRESHOLD_SCORE to thresholdScore.text.toString().trim(),
+                KEY_THRESHOLD_MINUTES to thresholdMinutes.text.toString().trim(),
+                KEY_SCORE_BANDS to scoreBands.text.toString().trim(),
+                KEY_CAP_MINUTES to capMinutes.text.toString().trim(),
+                KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
+                KEY_PERFECT_ENABLED to perfectSwitch.isChecked.toString(),
+                KEY_PERFECT_MINUTES to perfectMinutes.text.toString().trim(),
+                KEY_PERFECT_WON to perfectWon.text.toString().trim(),
+                KEY_PERFECT_CAP_EXEMPT to
+                    perfectCapExemptSwitch.isChecked.toString(),
+                KEY_ALLOWANCE_ENABLED to allowanceSwitch.isChecked.toString(),
+                KEY_ALLOWANCE_WON_PER_POINT to
+                    allowanceWonPerPoint.text.toString().trim(),
+                KEY_ALLOWANCE_CAP to allowanceCap.text.toString().trim(),
+                KEY_CHALLENGE_ENABLED to challengeSwitch.isChecked.toString(),
+                KEY_CHALLENGE_BONUS_MINUTES to
+                    challengeBonus.text.toString().trim(),
+            )
+        }
+        rewardDraftCapture = {
+            rewardDraftChildId = childId
+            rewardDraftValues = currentValues()
+        }
+        val save = primaryButton("보상 설정 저장") {
+            val values = currentValues()
+            // #184: required values per option; nothing is saved,
+            // recorded or published while any is missing.
+            val errors = RewardSettingsValidation.validate(
+                validationInput(values),
+            )
+            if (errors.isNotEmpty()) {
+                val first = errors.first()
+                renderTabs(
+                    first.field in setOf(
+                        RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT,
+                        RewardSettingsValidation.Field.ALLOWANCE_CAP,
+                    ),
+                )
+                val focus = when (first.field) {
+                    RewardSettingsValidation.Field.MINUTES_PER_POINT ->
+                        minutesPerPoint
+                    RewardSettingsValidation.Field.THRESHOLD_SCORE ->
+                        thresholdScore
+                    RewardSettingsValidation.Field.THRESHOLD_MINUTES ->
+                        thresholdMinutes
+                    RewardSettingsValidation.Field.SCORE_BANDS -> scoreBands
+                    RewardSettingsValidation.Field.CAP_MINUTES -> capMinutes
+                    RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT ->
+                        allowanceWonPerPoint
+                    RewardSettingsValidation.Field.ALLOWANCE_CAP ->
+                        allowanceCap
+                    RewardSettingsValidation.Field.CHALLENGE_BONUS ->
+                        challengeBonus
+                    RewardSettingsValidation.Field.QUESTIONS_PER_RUN ->
+                        questionsPerRun
+                    else -> perfectMinutes
+                }
+                focus.error = first.message
+                focus.requestFocus()
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
+                    .setTitle("필수값을 입력해 주세요")
+                    .setMessage(errors.joinToString("\n") { "· ${it.message}" })
+                    .setPositiveButton("확인", null)
+                    .show()
+                return@primaryButton
+            }
+            applyRewardValues(childId, values)
+            // Saved: the draft is now the saved state. Keep the
+            // capture armed so later edits still survive leaving.
+            rewardDraftChildId = null
+            rewardDraftValues = null
+            rewardDraftCapture = {
+                rewardDraftChildId = childId
+                rewardDraftValues = currentValues()
+            }
             // 보상 방식·값 변경도 이력 탭에서 확인할 수 있게 남긴다.
             saveFamilyAdmin(
                 familyAdmin().recordHistory(
@@ -7018,29 +7354,168 @@ class MainActivity : Activity() {
     private fun saveRewardLedger(ledger: RewardLedger) {
         prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()    }
 
+    /** All reward-setting keys, in draft/payload shape. */
+    private fun savedRewardValues(childId: String): Map<String, String> =
+        listOf(
+            KEY_MODE, KEY_MINUTES_PER_POINT, KEY_THRESHOLD_SCORE,
+            KEY_THRESHOLD_MINUTES, KEY_SCORE_BANDS, KEY_CAP_MINUTES,
+            KEY_QUESTIONS_PER_RUN, KEY_PERFECT_ENABLED,
+            KEY_PERFECT_MINUTES, KEY_PERFECT_WON, KEY_PERFECT_CAP_EXEMPT,
+            KEY_ALLOWANCE_ENABLED, KEY_ALLOWANCE_WON_PER_POINT,
+            KEY_ALLOWANCE_CAP, KEY_CHALLENGE_ENABLED,
+            KEY_CHALLENGE_BONUS_MINUTES,
+        ).associateWith { savedRewardValue(it, childId) }
+
+    private fun validationInput(
+        values: Map<String, String>,
+    ): RewardSettingsInput {
+        val mode = try {
+            RewardCalculator.RewardMode.valueOf(
+                values[KEY_MODE]
+                    ?: RewardCalculator.RewardMode.PER_POINT.name,
+            )
+        } catch (e: IllegalArgumentException) {
+            RewardCalculator.RewardMode.PER_POINT
+        }
+        return RewardSettingsInput(
+            mode = mode,
+            minutesPerPoint = values[KEY_MINUTES_PER_POINT] ?: "",
+            thresholdScore = values[KEY_THRESHOLD_SCORE] ?: "",
+            thresholdMinutes = values[KEY_THRESHOLD_MINUTES] ?: "",
+            scoreBands = values[KEY_SCORE_BANDS] ?: "",
+            capMinutesPerAttempt = values[KEY_CAP_MINUTES] ?: "",
+            allowanceEnabled =
+                values[KEY_ALLOWANCE_ENABLED]?.toBoolean() ?: false,
+            allowanceWonPerPoint = values[KEY_ALLOWANCE_WON_PER_POINT] ?: "",
+            allowanceCapPerAttempt = values[KEY_ALLOWANCE_CAP] ?: "",
+            challengeEnabled =
+                values[KEY_CHALLENGE_ENABLED]?.toBoolean() ?: false,
+            challengeBonusMinutes =
+                values[KEY_CHALLENGE_BONUS_MINUTES] ?: "",
+            questionsPerRun = values[KEY_QUESTIONS_PER_RUN] ?: "",
+            perfectBonusEnabled =
+                values[KEY_PERFECT_ENABLED]?.toBoolean() ?: false,
+            perfectBonusMinutes = values[KEY_PERFECT_MINUTES] ?: "",
+            perfectBonusWon = values[KEY_PERFECT_WON] ?: "",
+        )
+    }
+
+    /** Persist reward values (already validated) to per-child prefs. */
+    private fun applyRewardValues(childId: String, values: Map<String, String>) {
+        prefs().edit()
+            .putString(
+                childKey(KEY_MODE, childId),
+                values[KEY_MODE]
+                    ?: RewardCalculator.RewardMode.PER_POINT.name,
+            )
+            .putString(
+                childKey(KEY_MINUTES_PER_POINT, childId),
+                values[KEY_MINUTES_PER_POINT] ?: "",
+            )
+            .putString(
+                childKey(KEY_THRESHOLD_SCORE, childId),
+                values[KEY_THRESHOLD_SCORE] ?: "",
+            )
+            .putString(
+                childKey(KEY_THRESHOLD_MINUTES, childId),
+                values[KEY_THRESHOLD_MINUTES] ?: "",
+            )
+            .putString(
+                childKey(KEY_SCORE_BANDS, childId),
+                values[KEY_SCORE_BANDS] ?: "",
+            )
+            .putString(
+                childKey(KEY_CAP_MINUTES, childId),
+                values[KEY_CAP_MINUTES] ?: "",
+            )
+            .putInt(
+                childKey(KEY_QUESTIONS_PER_RUN, childId),
+                values[KEY_QUESTIONS_PER_RUN]?.toIntOrNull()
+                    ?.coerceIn(1, 30) ?: QUESTIONS_PER_RUN,
+            )
+            .putBoolean(
+                childKey(KEY_PERFECT_ENABLED, childId),
+                values[KEY_PERFECT_ENABLED]?.toBoolean() ?: true,
+            )
+            .putInt(
+                childKey(KEY_PERFECT_MINUTES, childId),
+                values[KEY_PERFECT_MINUTES]?.toIntOrNull()
+                    ?.coerceIn(0, 600) ?: 10,
+            )
+            .putInt(
+                childKey(KEY_PERFECT_WON, childId),
+                values[KEY_PERFECT_WON]?.toIntOrNull()
+                    ?.coerceIn(0, 100000) ?: 0,
+            )
+            .putBoolean(
+                childKey(KEY_PERFECT_CAP_EXEMPT, childId),
+                values[KEY_PERFECT_CAP_EXEMPT]?.toBoolean() ?: false,
+            )
+            .putBoolean(
+                childKey(KEY_ALLOWANCE_ENABLED, childId),
+                values[KEY_ALLOWANCE_ENABLED]?.toBoolean() ?: false,
+            )
+            .putString(
+                childKey(KEY_ALLOWANCE_WON_PER_POINT, childId),
+                values[KEY_ALLOWANCE_WON_PER_POINT] ?: "",
+            )
+            .putString(
+                childKey(KEY_ALLOWANCE_CAP, childId),
+                values[KEY_ALLOWANCE_CAP] ?: "",
+            )
+            .putBoolean(
+                childKey(KEY_CHALLENGE_ENABLED, childId),
+                values[KEY_CHALLENGE_ENABLED]?.toBoolean() ?: false,
+            )
+            .putInt(
+                childKey(KEY_CHALLENGE_BONUS_MINUTES, childId),
+                values[KEY_CHALLENGE_BONUS_MINUTES]?.toIntOrNull()
+                    ?.coerceIn(0, 600) ?: 30,
+            )
+            .apply()
+    }
+
     /**
      * Reward settings as the Firestore policy map (#6 P1-2); keys match
      * the local prefs keys so the child device applies them verbatim.
+     * #183: an unsaved draft wins over the saved prefs, so a policy
+     * publish can never push the old 용돈 value over a fresh edit.
      */
-    private fun rewardSettingsPayload(childId: String): Map<String, Any?> = mapOf(
-        "reward_mode" to childPrefString(
-            KEY_MODE, childId, RewardCalculator.RewardMode.PER_POINT.name,
-        ),
-        "minutes_per_point" to (childPrefString(KEY_MINUTES_PER_POINT, childId, "") ?: ""),
-        "threshold_score" to (childPrefString(KEY_THRESHOLD_SCORE, childId, "") ?: ""),        "threshold_minutes" to (childPrefString(KEY_THRESHOLD_MINUTES, childId, "") ?: ""),
-        "score_bands" to (childPrefString(KEY_SCORE_BANDS, childId, "") ?: ""),
-        "cap_minutes_per_attempt" to (childPrefString(KEY_CAP_MINUTES, childId, "") ?: ""),
-        "questions_per_run" to childPrefInt(KEY_QUESTIONS_PER_RUN, childId, QUESTIONS_PER_RUN).toLong(),
-        "perfect_bonus_enabled" to childPrefBoolean(KEY_PERFECT_ENABLED, childId, true),
-        "perfect_bonus_minutes" to childPrefInt(KEY_PERFECT_MINUTES, childId, 10).toLong(),
-        "perfect_bonus_won" to childPrefInt(KEY_PERFECT_WON, childId, 0).toLong(),
-        "perfect_bonus_cap_exempt" to childPrefBoolean(KEY_PERFECT_CAP_EXEMPT, childId, false),
-        "allowance_enabled" to childPrefBoolean(KEY_ALLOWANCE_ENABLED, childId, false),
-        "allowance_won_per_point" to (childPrefString(KEY_ALLOWANCE_WON_PER_POINT, childId, "") ?: ""),
-        "allowance_cap_per_attempt" to (childPrefString(KEY_ALLOWANCE_CAP, childId, "") ?: ""),
-        "challenge_enabled" to childPrefBoolean(KEY_CHALLENGE_ENABLED, childId, true),
-        "challenge_bonus_minutes" to childPrefInt(KEY_CHALLENGE_BONUS_MINUTES, childId, 30).toLong(),
-    )
+    private fun rewardSettingsPayload(childId: String): Map<String, Any?> {
+        val values = if (rewardDraftChildId == childId) {
+            rewardDraftValues ?: savedRewardValues(childId)
+        } else {
+            savedRewardValues(childId)
+        }
+        fun longOf(key: String, fallback: Long): Long =
+            values[key]?.toLongOrNull() ?: fallback
+        return mapOf(
+            "reward_mode" to (values[KEY_MODE]
+                ?: RewardCalculator.RewardMode.PER_POINT.name),
+            "minutes_per_point" to (values[KEY_MINUTES_PER_POINT] ?: ""),
+            "threshold_score" to (values[KEY_THRESHOLD_SCORE] ?: ""),
+            "threshold_minutes" to (values[KEY_THRESHOLD_MINUTES] ?: ""),
+            "score_bands" to (values[KEY_SCORE_BANDS] ?: ""),
+            "cap_minutes_per_attempt" to (values[KEY_CAP_MINUTES] ?: ""),
+            "questions_per_run" to
+                longOf(KEY_QUESTIONS_PER_RUN, QUESTIONS_PER_RUN.toLong()),
+            "perfect_bonus_enabled" to
+                (values[KEY_PERFECT_ENABLED]?.toBoolean() ?: true),
+            "perfect_bonus_minutes" to longOf(KEY_PERFECT_MINUTES, 10L),
+            "perfect_bonus_won" to longOf(KEY_PERFECT_WON, 0L),
+            "perfect_bonus_cap_exempt" to
+                (values[KEY_PERFECT_CAP_EXEMPT]?.toBoolean() ?: false),
+            "allowance_enabled" to
+                (values[KEY_ALLOWANCE_ENABLED]?.toBoolean() ?: false),
+            "allowance_won_per_point" to
+                (values[KEY_ALLOWANCE_WON_PER_POINT] ?: ""),
+            "allowance_cap_per_attempt" to (values[KEY_ALLOWANCE_CAP] ?: ""),
+            "challenge_enabled" to
+                (values[KEY_CHALLENGE_ENABLED]?.toBoolean() ?: true),
+            "challenge_bonus_minutes" to
+                longOf(KEY_CHALLENGE_BONUS_MINUTES, 30L),
+        )
+    }
 
     /** Push one child's base/carryover/reward policy to Firestore (parent only, #6 P1-2). */
     private fun publishChildPolicy(childId: String) {
@@ -7485,7 +7960,12 @@ class MainActivity : Activity() {
                 isClickable = true
                 isFocusable = true
                 contentDescription = tab.label
-                setOnClickListener { tab.action() }
+                setOnClickListener {
+                    if (!navDebounced()) {
+                        captureRewardDraft()
+                        tab.action()
+                    }
+                }
             }
             cell.addView(
                 ImageView(this).apply {

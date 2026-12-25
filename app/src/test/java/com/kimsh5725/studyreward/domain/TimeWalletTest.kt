@@ -133,19 +133,123 @@ class TimeWalletTest {
     }
 
     @Test
-    fun penaltyHitsBaseFirstThenCarriesOverToNextReset() {
-        val f = family(baseMin = 20)
-        val wallet = seeded(f)
-        val penalty = wallet.applyPenalty("child-1", minutes = 30)
-        assertEquals(20 * 60, penalty.todaySec)
-        assertEquals(10 * 60, penalty.carryoverSec)
-        assertEquals(0, penalty.wallet.child("child-1")!!.baseRemainingSec)
-        // Next 06:00: 20min policy - 10min carry-over = 10min granted.
+    fun penaltyDeductsTotalTimeAndNeverCarriesOver() {
+        // #181: base 20 + bonus 15 (device 5 + static 10) + ledger
+        // 10 + carried 5 = 50분 total; a 30분 penalty walks the
+        // waterfall and tomorrow's grant is untouched.
+        val f = family(baseMin = 20, childWideSec = 600, childDeviceSec = 300)
+        val wallet = seeded(f).let {
+            it.copy(
+                children = it.children.map { c ->
+                    c.copy(carriedRemainingSec = 300)
+                },
+            )
+        }
+        val penalty = wallet.applyPenalty(
+            "child-1", seconds = 30 * 60, ledgerBalanceMinutes = 10,
+        )
+        assertEquals(20 * 60, penalty.breakdown.baseSec)
+        assertEquals(5 * 60, penalty.breakdown.deviceBonusSec)
+        assertEquals(5 * 60, penalty.breakdown.staticBonusSec)
+        assertEquals(0, penalty.breakdown.ledgerSec)
+        assertEquals(0, penalty.breakdown.carriedSec)
+        assertEquals(20 * 60, penalty.remainingTotalSec)
         val nextDay = penalty.wallet.ensureDay(f, "2026-12-24", weekdayIndex = 3)
         val child = nextDay.child("child-1")!!
-        assertEquals(10 * 60, child.baseRemainingSec)
+        assertEquals(20 * 60, child.baseRemainingSec)
         assertEquals(0, child.carryoverPenaltySec)
         assertEquals(0, child.usedTodaySec)
+    }
+
+    @Test
+    fun penaltyAllDeductReachesExactlyZeroIncludingLedger() {
+        // 전부 차감: base 0, bonus is all ledger balance 15분 plus
+        // 30초 carried — the total must land on exactly 0.
+        val f = family(baseMin = 0)
+        val wallet = seeded(f).let {
+            it.copy(
+                children = it.children.map { c ->
+                    c.copy(carriedRemainingSec = 30)
+                },
+            )
+        }
+        val total = wallet.personalRemainingSec("child-1", 15)
+        val penalty = wallet.applyPenalty(
+            "child-1", seconds = total, ledgerBalanceMinutes = 15,
+        )
+        assertEquals(15 * 60, penalty.breakdown.ledgerSec)
+        assertEquals(30, penalty.breakdown.carriedSec)
+        assertEquals(0, penalty.remainingTotalSec)
+        // Excess penalty clamps at zero; nothing carries over.
+        val excess = wallet.applyPenalty(
+            "child-1", seconds = 999 * 60, ledgerBalanceMinutes = 15,
+        )
+        assertEquals(total, excess.breakdown.totalSec)
+        assertEquals(0, excess.remainingTotalSec)
+        assertEquals(
+            0, excess.wallet.child("child-1")!!.carryoverPenaltySec,
+        )
+    }
+
+    @Test
+    fun penaltyLedgerSubMinuteChangeReturnsToStaticPool() {
+        // Ledger 10분, penalty eats 90초 of it: 2 whole minutes are
+        // spent and 30초 change lands back in the static pool.
+        val wallet = seeded(family(baseMin = 0))
+        val penalty = wallet.applyPenalty(
+            "child-1", seconds = 90, ledgerBalanceMinutes = 10,
+        )
+        assertEquals(90, penalty.breakdown.ledgerSec)
+        assertEquals(2, penalty.breakdown.ledgerMinutes)
+        assertEquals(30, penalty.breakdown.changeSec)
+        assertEquals(
+            30, penalty.wallet.child("child-1")!!.childWideBonusSec,
+        )
+        assertEquals(10 * 60 - 90, penalty.remainingTotalSec)
+    }
+
+    @Test
+    fun remotePenaltyBreakdownAppliesExactPoolsOnce() {
+        // Parent: base 10 + static 10 + ledger 10, penalty 25분
+        // (base 10, static 10, ledger 5). Child wallet mirrors it;
+        // the ledger part leaves via the entry itself, so the
+        // wallet apply must not deduct it again.
+        val ledger = RewardLedger()
+            .credit(
+                sessionId = "s1", childId = "child-1",
+                computedMinutes = 10, score = 100, totalQuestions = 10,
+                firstCorrect = 10, retryCorrect = 0, practice = false,
+                createdAtMs = 500, dayKey = "2026-12-23",
+            ).ledger
+            .penaltyBreakdown(
+                penaltyId = "penalty-child-1-1000", childId = "child-1",
+                baseSec = 600, deviceBonusSec = 0, staticBonusSec = 600,
+                ledgerSec = 300, carriedSec = 0,
+                createdAtMs = 1000, dayKey = "2026-12-23",
+            ).ledger
+        assertEquals(5, ledger.balanceMinutes("child-1"))
+        assertEquals(25 * 60, ledger.penaltySecOn("child-1", "2026-12-23"))
+        val wallet = seeded(family(baseMin = 10, childWideSec = 600))
+        val (applied, count) = wallet.withRemotePenalties(ledger.entries)
+        assertEquals(1, count)
+        val child = applied.child("child-1")!!
+        assertEquals(0, child.baseRemainingSec)
+        assertEquals(0, child.childWideBonusSec)
+        assertEquals(
+            5 * 60,
+            applied.personalRemainingSec(
+                "child-1", ledger.balanceMinutes("child-1"),
+            ),
+        )
+        val (again, recount) = applied.withRemotePenalties(ledger.entries)
+        assertEquals(0, recount)
+        assertEquals(child, again.child("child-1"))
+        // Breakdown survives persistence on both stores.
+        val restoredLedger = RewardLedger.deserialize(ledger.serialize())
+        assertEquals(5, restoredLedger.balanceMinutes("child-1"))
+        assertEquals(
+            25 * 60, restoredLedger.penaltySecOn("child-1", "2026-12-23"),
+        )
     }
 
     @Test
@@ -177,7 +281,8 @@ class TimeWalletTest {
             minutes = 20, createdAtMs = 2000, dayKey = "2026-12-23",
         ).ledger
         val wallet = seeded(family(baseMin = 60))
-            .applyPenalty("child-1", minutes = 20).wallet
+            .applyPenalty("child-1", seconds = 20 * 60, ledgerBalanceMinutes = 0)
+            .wallet
             .markPenaltyApplied("penalty-child-1-2000")
         val (after, count) = wallet.withRemotePenalties(ledger.entries)
         assertEquals(0, count)
@@ -197,13 +302,25 @@ class TimeWalletTest {
     }
 
     @Test
-    fun carryoverLargerThanGrantKeepsRemainder() {
+    fun legacyCarryoverPenaltyIsExtinguished() {
+        // #181 user decision: an already-stacked carry-over (30분 in
+        // the report) is wiped, same-day and at the next refill;
+        // the grant is never reduced by it.
         val f = family(baseMin = 10)
-        val wallet = seeded(f).applyPenalty("child-1", minutes = 25).wallet
+        val wallet = seeded(f).let {
+            it.copy(
+                children = it.children.map { c ->
+                    c.copy(carryoverPenaltySec = 30 * 60)
+                },
+            )
+        }
+        val sameDay = wallet.ensureDay(f, "2026-12-23", weekdayIndex = 2)
+        assertEquals(0, sameDay.child("child-1")!!.carryoverPenaltySec)
+        assertEquals(10 * 60, sameDay.child("child-1")!!.baseRemainingSec)
         val nextDay = wallet.ensureDay(f, "2026-12-24", weekdayIndex = 3)
         val child = nextDay.child("child-1")!!
-        assertEquals(0, child.baseRemainingSec)
-        assertEquals(5 * 60, child.carryoverPenaltySec)
+        assertEquals(10 * 60, child.baseRemainingSec)
+        assertEquals(0, child.carryoverPenaltySec)
     }
 
     @Test

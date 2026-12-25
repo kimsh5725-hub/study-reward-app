@@ -81,10 +81,41 @@ data class RewardEntry(
     val dayKey: String,
     /** CREDIT adds, SPEND/PENALTY subtract (append-only, signed delta). */
     val kind: RewardEntryKind = RewardEntryKind.CREDIT,
+    /**
+     * PENALTY pool breakdown in seconds (#181, v0.10.42): how much of
+     * the penalty came off each pool, so every device deducts the
+     * exact same pools once (idempotent by sessionId) instead of
+     * re-deriving a waterfall from a possibly stale wallet.
+     * [creditedMinutes] of such an entry is only the reward-ledger
+     * minutes spent (ceil of [penaltyLedgerSec]); the sub-minute
+     * change goes back to the static bonus pool on apply. Legacy
+     * PENALTY entries (base-time only, carry-over) have all zeros.
+     */
+    val penaltyBaseSec: Int = 0,
+    val penaltyDeviceBonusSec: Int = 0,
+    val penaltyStaticBonusSec: Int = 0,
+    val penaltyLedgerSec: Int = 0,
+    val penaltyCarriedSec: Int = 0,
 ) {
     /** Signed effect on the balance; [creditedMinutes] stays a magnitude. */
     val deltaMinutes: Int
         get() = if (kind == RewardEntryKind.CREDIT) creditedMinutes else -creditedMinutes
+
+    /** Total seconds a #181 penalty deducted across every pool. */
+    val penaltyTotalSec: Int
+        get() = penaltyBaseSec + penaltyDeviceBonusSec +
+            penaltyStaticBonusSec + penaltyLedgerSec + penaltyCarriedSec
+
+    /** True for #181 penalties; legacy base-only ones stay audit-only. */
+    val hasPenaltyBreakdown: Boolean get() = penaltyTotalSec > 0
+
+    /** Sub-minute change returned to the static pool (ledger ceil). */
+    val penaltyChangeSec: Int
+        get() = if (penaltyLedgerSec > 0) {
+            ((penaltyLedgerSec + 59) / 60) * 60 - penaltyLedgerSec
+        } else {
+            0
+        }
 
     init {
         require(sessionId.isNotBlank() && '|' !in sessionId && '\n' !in sessionId) { "bad sessionId" }
@@ -94,6 +125,14 @@ data class RewardEntry(
         require(totalQuestions >= 0 && firstCorrect >= 0 && retryCorrect >= 0) { "bad counts" }
         require(!practice || creditedMinutes == 0) { "practice never credits" }
         require(kind == RewardEntryKind.CREDIT || !practice) { "practice is credit-shaped only" }
+        require(
+            penaltyBaseSec >= 0 && penaltyDeviceBonusSec >= 0 &&
+                penaltyStaticBonusSec >= 0 && penaltyLedgerSec >= 0 &&
+                penaltyCarriedSec >= 0,
+        ) { "bad penalty breakdown" }
+        require(kind == RewardEntryKind.PENALTY || penaltyTotalSec == 0) {
+            "penalty breakdown is penalty-only"
+        }
     }
 }
 
@@ -111,18 +150,33 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
     }
 
     /**
-     * Reward-pool balance (CREDIT - SPEND). PENALTY entries are the
-     * append-only audit record for a base-time penalty (SCREEN_PLAN
-     * D02): the minutes come off today's base pool / carry-over in
-     * [TimeWallet], so counting them here too would deduct twice.
+     * Reward-pool balance (CREDIT - SPEND - penalty ledger part).
+     * A #181 PENALTY entry's [RewardEntry.creditedMinutes] is exactly
+     * the ledger minutes it spent, so it counts here; the other pools
+     * are deducted from the wallet by the recorded breakdown, never
+     * twice. Legacy PENALTY entries (no breakdown) deducted base time
+     * only and stay audit-only, or upgrading would suddenly eat the
+     * reward balance a second time.
      */
     fun balanceMinutes(childId: String): Int =
-        entries.filter { it.childId == childId && it.kind != RewardEntryKind.PENALTY }
-            .sumOf { it.deltaMinutes }
+        entries.filter {
+            it.childId == childId &&
+                (it.kind != RewardEntryKind.PENALTY || it.hasPenaltyBreakdown)
+        }.sumOf { it.deltaMinutes }
 
     fun penaltyMinutes(childId: String): Int =
         entries.filter { it.childId == childId && it.kind == RewardEntryKind.PENALTY }
             .sumOf { it.creditedMinutes }
+
+    /** Penalty seconds recorded on [dayKey] ("오늘 벌점" display). */
+    fun penaltySecOn(childId: String, dayKey: String): Int =
+        entries.filter {
+            it.childId == childId && it.dayKey == dayKey &&
+                it.kind == RewardEntryKind.PENALTY
+        }.sumOf {
+            if (it.hasPenaltyBreakdown) it.penaltyTotalSec
+            else it.creditedMinutes * 60
+        }
 
     fun creditedOn(childId: String, dayKey: String): Int =
         entries.filter {
@@ -218,10 +272,9 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
     ): CreditResult = debit(spendId, childId, minutes, createdAtMs, dayKey, RewardEntryKind.SPEND)
 
     /**
-     * Penalty audit record (P06/D02). The actual deduction is applied
-     * to the base-time pool by [TimeWallet.applyPenalty]; this entry
-     * keeps the append-only trail without double-deducting the
-     * reward balance (see [balanceMinutes]).
+     * Legacy base-time penalty record (pre-#181 shape; kept so old
+     * entries and their tests keep their meaning). New penalties go
+     * through [penaltyBreakdown].
      */
     fun penalty(
         penaltyId: String,
@@ -230,6 +283,55 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         createdAtMs: Long,
         dayKey: String,
     ): CreditResult = debit(penaltyId, childId, minutes, createdAtMs, dayKey, RewardEntryKind.PENALTY)
+
+    /**
+     * #181 penalty: deduct from the child's TOTAL time (base +
+     * bonus + leftover), never carried to tomorrow. The caller
+     * ([TimeWallet.applyPenalty]) already deducted the wallet pools
+     * locally; this entry records the per-pool breakdown so other
+     * devices deduct the same pools exactly once, and its
+     * creditedMinutes (ledger minutes spent) reduces the reward
+     * balance on every device through the ledger merge itself.
+     */
+    fun penaltyBreakdown(
+        penaltyId: String,
+        childId: String,
+        baseSec: Int,
+        deviceBonusSec: Int,
+        staticBonusSec: Int,
+        ledgerSec: Int,
+        carriedSec: Int,
+        createdAtMs: Long,
+        dayKey: String,
+    ): CreditResult {
+        entries.firstOrNull { it.sessionId == penaltyId }?.let {
+            return CreditResult.Duplicate(this, it)
+        }
+        val totalSec = baseSec + deviceBonusSec + staticBonusSec +
+            ledgerSec + carriedSec
+        require(totalSec > 0) { "penalty must deduct something" }
+        val ledgerMinutes = if (ledgerSec > 0) (ledgerSec + 59) / 60 else 0
+        val entry = RewardEntry(
+            sessionId = penaltyId,
+            childId = childId,
+            creditedMinutes = ledgerMinutes,
+            computedMinutes = maxOf((totalSec + 59) / 60, ledgerMinutes),
+            score = 0,
+            totalQuestions = 0,
+            firstCorrect = 0,
+            retryCorrect = 0,
+            practice = false,
+            createdAtMs = createdAtMs,
+            dayKey = dayKey,
+            kind = RewardEntryKind.PENALTY,
+            penaltyBaseSec = baseSec,
+            penaltyDeviceBonusSec = deviceBonusSec,
+            penaltyStaticBonusSec = staticBonusSec,
+            penaltyLedgerSec = ledgerSec,
+            penaltyCarriedSec = carriedSec,
+        )
+        return CreditResult.Credited(copy(entries = entries + entry), entry)
+    }
 
     private fun debit(
         id: String,
@@ -266,11 +368,23 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
     }
 
     fun serialize(): String = entries.joinToString("\n") { e ->
-        listOf(
+        val base = listOf(
             e.sessionId, e.childId, e.creditedMinutes, e.computedMinutes, e.score,
             e.totalQuestions, e.firstCorrect, e.retryCorrect,
             if (e.practice) 1 else 0, e.createdAtMs, e.dayKey, e.kind.name,
-        ).joinToString("|")
+        )
+        // Breakdown fields ride along only when present, so lines an
+        // older build wrote keep their exact shape.
+        val fields = if (e.hasPenaltyBreakdown) {
+            base + listOf(
+                e.penaltyBaseSec, e.penaltyDeviceBonusSec,
+                e.penaltyStaticBonusSec, e.penaltyLedgerSec,
+                e.penaltyCarriedSec,
+            )
+        } else {
+            base
+        }
+        fields.joinToString("|")
     }
 
     companion object {
@@ -279,8 +393,11 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
             if (raw.isNullOrBlank()) return RewardLedger()
             val parsed = raw.lineSequence().mapNotNull { line ->
                 val p = line.split("|")
-                // v1 lines have 11 fields (implicit CREDIT); v2 adds kind.
-                if (p.size != 11 && p.size != 12) return@mapNotNull null
+                // v1 lines have 11 fields (implicit CREDIT); v2 adds
+                // kind; v3 (#181) appends the 5 penalty-breakdown secs.
+                if (p.size != 11 && p.size != 12 && p.size != 17) {
+                    return@mapNotNull null
+                }
                 try {
                     RewardEntry(
                         sessionId = p[0],
@@ -294,7 +411,7 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
                         practice = p[8] == "1",
                         createdAtMs = p[9].toLong(),
                         dayKey = p[10],
-                        kind = if (p.size == 12) {
+                        kind = if (p.size >= 12) {
                             try {
                                 RewardEntryKind.valueOf(p[11])
                             } catch (e: IllegalArgumentException) {
@@ -303,6 +420,13 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
                         } else {
                             RewardEntryKind.CREDIT
                         },
+                        penaltyBaseSec = if (p.size == 17) p[12].toInt() else 0,
+                        penaltyDeviceBonusSec =
+                            if (p.size == 17) p[13].toInt() else 0,
+                        penaltyStaticBonusSec =
+                            if (p.size == 17) p[14].toInt() else 0,
+                        penaltyLedgerSec = if (p.size == 17) p[15].toInt() else 0,
+                        penaltyCarriedSec = if (p.size == 17) p[16].toInt() else 0,
                     )
                 } catch (e: Exception) {
                     null

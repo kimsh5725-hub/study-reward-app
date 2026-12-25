@@ -57,6 +57,15 @@ object SyncPlan {
                     "practice" to entry.practice,
                     "createdAtMs" to entry.createdAtMs,
                     "dayKey" to entry.dayKey,
+                    // #181 penalty pool breakdown (0 for other kinds);
+                    // the receiving device deducts these exact pools.
+                    "penaltyBaseSec" to entry.penaltyBaseSec.toLong(),
+                    "penaltyDeviceBonusSec" to
+                        entry.penaltyDeviceBonusSec.toLong(),
+                    "penaltyStaticBonusSec" to
+                        entry.penaltyStaticBonusSec.toLong(),
+                    "penaltyLedgerSec" to entry.penaltyLedgerSec.toLong(),
+                    "penaltyCarriedSec" to entry.penaltyCarriedSec.toLong(),
                 ),
             )
         }

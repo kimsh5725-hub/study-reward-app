@@ -255,29 +255,57 @@ object UsageMeter {
         return applied
     }
 
-    data class PenaltyOutcome(val todayMinutes: Int, val carryoverMinutes: Int)
+    data class PenaltyOutcome(
+        /** Seconds actually deducted (clamped to the total left). */
+        val appliedSec: Int,
+        /** Child's own total left after the penalty (seconds). */
+        val remainingSec: Int,
+    )
 
-    /** D02: base-time penalty + PENALTY audit entry, applied once. */
+    /**
+     * #181: deduct [requestedSec] from the child's TOTAL time
+     * (base + bonus + leftover), clamped at zero with no carry-over
+     * to tomorrow. Pass [Int.MAX_VALUE] for "전부 차감해 0분으로".
+     * The PENALTY entry records the per-pool breakdown; other
+     * devices deduct the same pools once via withRemotePenalties,
+     * and the ledger part leaves the balance through the merge.
+     */
     @Synchronized
     fun applyPenalty(
         context: Context,
         childId: String,
-        minutes: Int,
+        requestedSec: Int,
         nowMs: Long = System.currentTimeMillis(),
     ): PenaltyOutcome {
         val snap = snapshot(context, nowMs)
+        if (snap.family.child(childId) == null ||
+            snap.wallet.child(childId) == null
+        ) {
+            return PenaltyOutcome(0, 0)
+        }
+        val balanceMin = snap.ledger.balanceMinutes(childId)
+        val totalSec = snap.wallet.personalRemainingSec(childId, balanceMin)
+        val appliedSec = minOf(requestedSec.coerceAtLeast(0), totalSec)
+        if (appliedSec <= 0) return PenaltyOutcome(0, totalSec)
         val penaltyId = "penalty-$childId-$nowMs"
-        val penalty = snap.wallet.applyPenalty(childId, minutes)
-        val ledger = snap.ledger.penalty(
+        val penalty = snap.wallet.applyPenalty(childId, appliedSec, balanceMin)
+        val b = penalty.breakdown
+        val ledger = snap.ledger.penaltyBreakdown(
             penaltyId = penaltyId,
             childId = childId,
-            minutes = minutes,
+            baseSec = b.baseSec,
+            deviceBonusSec = b.deviceBonusSec,
+            staticBonusSec = b.staticBonusSec,
+            ledgerSec = b.ledgerSec,
+            carriedSec = b.carriedSec,
             createdAtMs = nowMs,
             dayKey = snap.dayKey,
         ).ledger
         // Mark locally so the synced-back entry never deducts twice
         // here; other devices apply it once via withRemotePenalties.
         save(context, penalty.wallet.markPenaltyApplied(penaltyId), ledger)
-        return PenaltyOutcome(penalty.todaySec / 60, penalty.carryoverSec / 60)
+        // A penalty can take the child to 0: re-derive the lock now.
+        LockReconciler.reconcile(context, nowMs)
+        return PenaltyOutcome(b.totalSec, penalty.remainingTotalSec)
     }
 }

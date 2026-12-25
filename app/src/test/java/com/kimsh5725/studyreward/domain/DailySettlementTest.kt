@@ -140,10 +140,12 @@ class DailySettlementTest {
     }
 
     @Test
-    fun penaltyStillComesOffNewGrant() {
+    fun legacyCarryoverPenaltyDoesNotComeOffNewGrant() {
+        // #181: penalties never carry over; a legacy stacked
+        // balance is extinguished and the full grant lands.
         val result = settle(wallet = wallet(penaltyMin = 10))
         val child = result.wallet.child("child-1")!!
-        assertEquals(15 * 60, child.baseRemainingSec)
+        assertEquals(25 * 60, child.baseRemainingSec)
         assertEquals(0, child.carryoverPenaltySec)
     }
 

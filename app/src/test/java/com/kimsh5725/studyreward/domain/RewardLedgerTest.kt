@@ -81,9 +81,10 @@ class RewardLedgerTest {
     }
 
     @Test
-    fun penaltyIsAuditOnlyAndDoesNotDoubleDeductRewardBalance() {
-        // D02 penalty comes off base time (TimeWallet); the PENALTY
-        // entry is the audit trail, so the reward balance is unchanged.
+    fun legacyPenaltyIsAuditOnlyAndDoesNotDoubleDeductRewardBalance() {
+        // Legacy base-time penalty: the PENALTY entry is the audit
+        // trail only, so the reward balance is unchanged even after
+        // the #181 upgrade.
         val credited = credit(RewardLedger(), minutes = 10).ledger
         val penalised = credited.penalty("pen1", "child-1", 25, 2_000L, "2026-12-23").ledger
         assertEquals(10, penalised.balanceMinutes("child-1"))

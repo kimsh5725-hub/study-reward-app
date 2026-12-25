@@ -22,8 +22,8 @@ package com.kimsh5725.studyreward.domain
  *    moves the existing bonus + ledger balance 100% into carried time
  *    (no sudden loss); base time still expires. From the next day the
  *    ratio rule applies.
- *  - Then [TimeWalletState.ensureDay] grants today's base time with
- *    the carry-over penalty deducted, exactly as before.
+ *  - Then [TimeWalletState.ensureDay] grants today's full base
+ *    time; penalties never carry over (#181).
  *
  * Idempotent: a child already on [newDayKey] is untouched, and days
  * skipped while the app was closed settle once, against the last
