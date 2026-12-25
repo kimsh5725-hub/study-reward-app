@@ -708,8 +708,11 @@ object FamilyAuth {
             prefs.edit()
                 .putString("family_admin_v1", merged.state.serialize())
                 .apply()
-            fetchChildrenPolicy(context) { }
-            onDone(merged, null)
+            // onDone only after the policy (reward settings) lands:
+            // opening the UI first let a parent open reward settings
+            // on defaults and overwrite the server copy (Gemini
+            // review 2026-12-25).
+            fetchChildrenPolicy(context) { onDone(merged, null) }
         }
     }
 
@@ -1153,6 +1156,13 @@ object FamilyAuth {
                                         "childIds" to device.childIds,
                                         "authUid" to childUid,
                                         "pairedAt" to FieldValue.serverTimestamp(),
+                                        // Re-pairing an archived device
+                                        // (child archived -> device
+                                        // archived) must un-archive it,
+                                        // or ParentRestore skips it on
+                                        // every later login (Gemini
+                                        // review 2026-12-25).
+                                        "archived" to false,
                                     ),
                                     // Merge: re-pairing must not wipe the
                                     // per-device allowed-app policy or the
@@ -1162,7 +1172,13 @@ object FamilyAuth {
                                 for (child in children.filter { it.id in device.childIds }) {
                                     batch.set(
                                         familyRef.collection("children").document(child.id),
-                                        childPolicyFields(child, nowMs = System.currentTimeMillis()),
+                                        // archived=false: pairing a child
+                                        // back in un-archives it too, same
+                                        // reason as the device above.
+                                        childPolicyFields(
+                                            child,
+                                            nowMs = System.currentTimeMillis(),
+                                        ) + mapOf<String, Any?>("archived" to false),
                                         // Merge: pairing approval must not wipe
                                         // rewardSettings published earlier.
                                         SetOptions.merge(),

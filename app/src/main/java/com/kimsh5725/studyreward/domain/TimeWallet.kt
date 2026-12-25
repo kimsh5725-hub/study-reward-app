@@ -602,9 +602,13 @@ data class TimeWalletState(
      * child wallet had no path to apply the synced record, so the
      * two devices disagreed by exactly the penalty). Idempotent by
      * entry id. An entry for a future reward day is held unmarked;
-     * one older than the previous reward day is marked without
-     * deducting (stale history on a fresh install must not eat
-     * today's base). Returns (new state, applied count).
+     * one from any earlier reward day is marked without deducting
+     * (#181 no-carryover: a penalty issued yesterday but synced only
+     * after today's 06:00 refill must not eat today's time, and
+     * stale history on a fresh install must not either). Same-day
+     * entries still deduct, including ones synced before the 06:00
+     * boundary while the wallet dayKey is still the issue day.
+     * Returns (new state, applied count).
      */
     fun withRemotePenalties(
         entries: List<RewardEntry>,
@@ -616,7 +620,7 @@ data class TimeWalletState(
             if (entry.sessionId in state.appliedPenaltyIds) continue
             val child = state.child(entry.childId) ?: continue
             if (entry.dayKey > child.dayKey) continue
-            state = if (entry.dayKey >= previousDayKey(child.dayKey)) {
+            state = if (entry.dayKey == child.dayKey) {
                 if (entry.hasPenaltyBreakdown) {
                     // #181: deduct the exact recorded pools once. The
                     // ledger part already left the balance through
@@ -689,21 +693,6 @@ data class TimeWalletState(
     }
 
     companion object {
-        /** yyyy-MM-dd minus one day; malformed keys return themselves. */
-        fun previousDayKey(dayKey: String): String = try {
-            val cal = java.util.Calendar.getInstance()
-            val parts = dayKey.split("-")
-            cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
-            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
-            "%04d-%02d-%02d".format(
-                cal.get(java.util.Calendar.YEAR),
-                cal.get(java.util.Calendar.MONTH) + 1,
-                cal.get(java.util.Calendar.DAY_OF_MONTH),
-            )
-        } catch (e: Exception) {
-            dayKey
-        }
-
         /** Malformed lines are skipped, never fatal. */
         fun deserialize(raw: String?): TimeWalletState {
             if (raw.isNullOrBlank()) return TimeWalletState()

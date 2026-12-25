@@ -350,6 +350,56 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Device finder ring (#191): one command document per device,
+      // overwritten by a parent. Only a parent can request/stop a
+      // ring; the bound child device may only ack and report its
+      // local stop/timeout, never create a request or ring another
+      // device. requestedAtMs bounds staleness on the child.
+      match /deviceCommands/{deviceId} {
+        allow read: if isMember(familyId);
+        allow create: if isParent(familyId)
+          && request.resource.data.keys().hasOnly(
+               ['type', 'status', 'requestedAtMs', 'requestedByUid',
+                'requestedByName', 'updatedAt'])
+          && request.resource.data.type == 'ring'
+          && request.resource.data.status == 'requested'
+          && request.resource.data.requestedAtMs is int
+          && request.resource.data.requestedAtMs > 0
+          && request.resource.data.requestedByUid == request.auth.uid
+          && request.resource.data.requestedByName is string
+          && request.resource.data.requestedByName.size() <= 40
+          && request.resource.data.updatedAt == request.time;
+        // Parent re-request overwrites the whole document (ack
+        // fields drop out); parent stop touches status only.
+        allow update: if isParent(familyId)
+          && (
+            (request.resource.data.keys().hasOnly(
+               ['type', 'status', 'requestedAtMs', 'requestedByUid',
+                'requestedByName', 'updatedAt'])
+             && request.resource.data.type == 'ring'
+             && request.resource.data.status == 'requested'
+             && request.resource.data.requestedAtMs is int
+             && request.resource.data.requestedAtMs > 0
+             && request.resource.data.requestedByUid == request.auth.uid
+             && request.resource.data.requestedByName is string
+             && request.resource.data.requestedByName.size() <= 40)
+            || (request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status', 'updatedAt'])
+                && request.resource.data.status == 'stopped')
+          )
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isBoundDevice(familyId, deviceId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'ackAtMs', 'stoppedAtMs', 'updatedAt'])
+          && request.resource.data.status in ['acked', 'stopped', 'done']
+          && (!('ackAtMs' in request.resource.data)
+            || request.resource.data.ackAtMs is int)
+          && (!('stoppedAtMs' in request.resource.data)
+            || request.resource.data.stoppedAtMs is int)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
       // Diagnostics summary (v0.10.32): one latest document per
       // family, overwritten on sync failure/recovery. The summary
       // is whitelisted structured-log lines only (no answers, no

@@ -65,6 +65,8 @@ import com.kimsh5725.studyreward.update.AppUpdater
 import com.kimsh5725.studyreward.update.ReleaseNotes
 import com.kimsh5725.studyreward.widget.WidgetUpdater
 import com.kimsh5725.studyreward.sync.DeviceAppPolicySync
+import com.kimsh5725.studyreward.sync.DeviceCommands
+import com.kimsh5725.studyreward.guard.DeviceRinger
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
@@ -181,6 +183,10 @@ class MainActivity : Activity() {
         com.google.firebase.firestore.ListenerRegistration? = null
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
+    /** Device-finder ring commands for this paired device (#191). */
+    private var ringListener:
+        com.google.firebase.firestore.ListenerRegistration? = null
+    private var ringDialog: AlertDialog? = null
     /**
      * Child waiting screen (v0.10.36): live watch on the pending
      * pairingRequests document so a parent approval finishes pairing
@@ -767,6 +773,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         parentRequestListener?.remove(); parentRequestListener = null
         childRequestListener?.remove(); childRequestListener = null
+        ringListener?.remove(); ringListener = null
+        ringDialog?.dismiss(); ringDialog = null
         stopPairingWatch()
         tts?.stop()
         tts?.shutdown()
@@ -2708,6 +2716,7 @@ class MainActivity : Activity() {
      * surfaces it and refreshes the child home balance.
      */
     private fun ensureChildRequestListener() {
+        ensureRingListener()
         if (childRequestListener != null) return
         val deviceId = FamilyAuth.pairedDeviceId(this) ?: return
         childRequestListener = TimeRequests.listenForChild(this, deviceId) { request ->
@@ -2723,6 +2732,44 @@ class MainActivity : Activity() {
             }
             Toast.makeText(this, "부모님 답장 · $body", Toast.LENGTH_LONG).show()
             if (screen == Screen.CHILD_HOME) showChildHome()
+        }
+    }
+
+    /**
+     * Child device: parent "벨소리 울리기" commands (#191). The guard
+     * service registers the same listener for when the app is closed;
+     * DeviceRinger dedupes by request id. Here we only add the
+     * foreground stop dialog.
+     */
+    private fun ensureRingListener() {
+        if (ringListener != null) return
+        ringListener = DeviceCommands.listenForRing(this) { ringing, byName ->
+            if (ringing) {
+                if (ringDialog?.isShowing != true) {
+                    ringDialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("기기 찾기 중이에요")
+                        .setMessage(
+                            "${byName}님이 벨소리 울리기를 눌렀어요. " +
+                                "1분 뒤 자동으로 꺼져요.",
+                        )
+                        .setPositiveButton("벨소리 끄기") { _, _ ->
+                            DeviceRinger.stopLocal(this)
+                        }
+                        .setCancelable(false)
+                        .show()
+                    // Auto-stop (60s) or notification stop leaves no
+                    // callback here; close the dialog with the ring.
+                    mainHandler.postDelayed({
+                        if (!DeviceRinger.isRinging) {
+                            ringDialog?.dismiss()
+                            ringDialog = null
+                        }
+                    }, DeviceRinger.RING_MS + 1_000L)
+                }
+            } else {
+                ringDialog?.dismiss()
+                ringDialog = null
+            }
         }
     }
 
@@ -3078,7 +3125,7 @@ class MainActivity : Activity() {
         )
         if (pairedLinked.isEmpty()) {
             info.addView(
-                primaryButton("자녀 기기 코드 입력해 연결하기") {
+                primaryButton("자녀 기기 연결하기") {
                     afterParentDialog = { showParentHome() }
                     approvePairingDialog(preselectChildId = managed.id)
                 }.withBottomMargin(8),
@@ -4752,7 +4799,10 @@ class MainActivity : Activity() {
      * is saved locally until approval succeeds: on failure/cancel
      * the entered profile is discarded with the pairing.
      */
-    private fun approvePairingDialog(preselectChildId: String? = null) {
+    private fun approvePairingDialog(
+        preselectChildId: String? = null,
+        preselectDeviceId: String? = null,
+    ) {
         val state = familyAdmin()
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -4772,6 +4822,18 @@ class MainActivity : Activity() {
             state.children.any { it.id == preselectChildId }
         ) {
             selectedChildIds.add(preselectChildId)
+        }
+        // "이어서 연결" (#190): the waiting device and its children
+        // arrive pre-selected, so only the code is left to type.
+        val preselectedDevice = preselectDeviceId?.let { id ->
+            state.devices.firstOrNull { it.id == id && !it.revoked }
+        }
+        if (preselectedDevice != null) {
+            selectedChildIds.addAll(
+                preselectedDevice.childIds.filter { childId ->
+                    state.children.any { it.id == childId }
+                },
+            )
         }
         var createNew = state.children.isEmpty()
         val newProfileBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -4839,7 +4901,7 @@ class MainActivity : Activity() {
 
         // Device: reuse a registered one or register this as new.
         val usableDevices = state.devices.filter { !it.revoked }
-        var selectedDeviceId: String? = null
+        var selectedDeviceId: String? = preselectedDevice?.id
         if (usableDevices.isNotEmpty()) {
             form.addView(
                 text("기기", 14f, COLOR_INK, bold = true).withBottomMargin(6),
@@ -6515,121 +6577,30 @@ class MainActivity : Activity() {
 
 
     /**
-     * 기기·페어링 (P03). [preselectChildId] is set when the parent just
-     * created a child profile (v0.10.36): that child is pre-checked in
-     * the 새 기기 등록 form, the device name is pre-filled with
-     * "<child> 기기", and the screen scrolls to the form so registering
-     * a device is one step away.
+     * 기기·페어링 (P03), reworked for #190 (2026-12-25): one entry,
+     * one flow. "자녀 기기 연결하기" opens [approvePairingDialog],
+     * which picks child + device (new or existing) + the 6-digit
+     * code the child device minted, and only a successful approval
+     * saves anything. The old screen had three competing paths
+     * (top approval button, yellow banner button, device-only
+     * registration form ending in "등록했어요" before any real
+     * connection) plus local pairing-code rows ("코드 없음" /
+     * "코드 다시 발급") that meant nothing to the real flow.
      *
-     * v0.10.37 (MEDIUM 1): the real pairing code is the 6-digit code the
-     * CHILD device mints and the parent enters to approve — not a code
-     * issued here. The screen says so and puts the approval button right
-     * at the top; [justRegisteredDeviceId] closes the loop right after
-     * 기기 등록 with the same approval action.
+     * Existing devices show 연결됨 / 연결 대기 plainly; a waiting
+     * device's "이어서 연결" reopens the same dialog with that
+     * device and its children pre-selected. Card actions are
+     * compact chips in one row (#190 user note), with the danger
+     * action kept visually separate. Paired devices get
+     * "벨소리 울리기" (#191).
      */
-    private fun showDeviceAdmin(
-        preselectChildId: String? = null,
-        justRegisteredDeviceId: String? = null,
-    ) {
+    private fun showDeviceAdmin(preselectChildId: String? = null) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val state = familyAdmin()
-        val now = System.currentTimeMillis()
         val layout = screenLayout()
         layout.addView(subHeader("기기·페어링"))
-        layout.addView(primaryButton("자녀 기기 코드 입력 승인") {
-            afterParentDialog = { showDeviceAdmin() }
-            approvePairingDialog()
-        }.withBottomMargin(6))
-        layout.addView(
-            text(
-                "자녀 기기에 다풀고를 설치해 [페어링 코드 받기]를 누르면 6자리 코드가 떠요. " +
-                    "그 코드를 여기서 입력해 승인해야 연결돼요.",
-                14f, COLOR_MUTED,
-            ).withBottomMargin(14),
-        )
-        val justRegistered = justRegisteredDeviceId?.let { id ->
-            state.devices.firstOrNull { it.id == id && !it.revoked }
-        }
-        if (justRegistered != null) {
-            val done = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
-            done.addView(
-                text(
-                    "${justRegistered.name} 기기를 등록했어요",
-                    16f, COLOR_ACCENT_INK, bold = true,
-                ).withBottomMargin(4),
-            )
-            done.addView(
-                text(
-                    "이제 자녀 기기에 뜬 6자리 코드를 입력해 승인하면 연결이 끝나요.",
-                    14f, COLOR_ACCENT_INK,
-                ).withBottomMargin(6),
-            )
-            done.addView(primaryButton("자녀 기기 코드 입력 승인") {
-                afterParentDialog = { showDeviceAdmin() }
-                approvePairingDialog()
-            })
-            layout.addView(done)
-        }
-        layout.addView(
-            sectionLabelWithHelp(
-                "등록된 기기", "기기·페어링",
-                "자녀 기기를 등록해 두면 페어링 코드 승인 때 이 기기로 연결돼요.\n\n" +
-                    "연결 해제를 누르면 목록에서 바로 삭제돼요. " +
-                    "학습 기록과 남은 시간은 지워지지 않아요.",
-            ),
-        )
-        if (state.devices.none { !it.revoked }) {
-            layout.addView(text("아직 등록한 기기가 없어요.", 16f, COLOR_MUTED).withBottomMargin(12))
-        }
-        for (device in state.devices.filter { !it.revoked }) {
-            val names = device.childIds.mapNotNull { state.child(it)?.name }.joinToString(", ")
-            val pairing = when (device.pairingState(now)) {
-                PairingState.PENDING -> {
-                    val remainSec = ((device.pairingExpiresAtMs - now) / 1000).coerceAtLeast(0)
-                    "연결 대기 · 코드 ${device.pairingCode} · ${remainSec / 60}:${"%02d".format(remainSec % 60)} 남음"
-                }
-                PairingState.EXPIRED -> "코드가 만료됐어요"
-                PairingState.REVOKED -> "연결 해제됨"
-                PairingState.NONE -> "코드 없음"
-            }
-            val c = card()
-            c.addView(
-                text(
-                    "${device.name} · ${if (device.deviceType == "tablet") " 태블릿" else " 폰"} · " +
-                        if (device.isShared) "공용" else "개인",
-                    18f, COLOR_INK, bold = true,
-                ),
-            )
-            c.addView(infoRow("연결 자녀", names))
-            c.addView(infoRow("페어링", pairing))
-            if (device.isShared) {
-                c.addView(text("공용 기기라 사후 증빙 촬영이 켜지는 구성이에요.", 14f, COLOR_MUTED))
-            }
-            c.addView(secondaryButton("기기별 설정 · 허용 앱") {
-                goDeeper({ showDeviceAdmin() }) { showDeviceAppSettings(device) }
-            }.withBottomMargin(8))
-            c.addView(secondaryButton("코드 다시 발급") {
-                saveFamilyAdmin(familyAdmin().issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()))
-                showDeviceAdmin()
-            }.withBottomMargin(8))
-            c.addView(secondaryButton("연결 해제·삭제") {
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("${device.name} 연결 해제·삭제")
-                    .setMessage(
-                        "해제하면 이 기기는 목록에서 바로 삭제돼요. " +
-                            "학습 기록과 남은 시간은 남아요.",
-                    )
-                    .setPositiveButton("해제·삭제") { _, _ ->
-                        saveFamilyAdmin(familyAdmin().removeDevice(device.id))
-                        showDeviceAdmin()
-                    }
-                    .setNegativeButton("취소", null).show()
-            })
-            layout.addView(c)
-        }
-        layout.addView(sectionLabel("새 기기 등록"))
         val addedChild = preselectChildId?.let { state.child(it) }
         if (addedChild != null) {
             val note = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
@@ -6641,62 +6612,169 @@ class MainActivity : Activity() {
             )
             note.addView(
                 text(
-                    "연결할 자녀가 미리 선택돼 있어요. 기기 이름과 종류만 고르고 [기기 등록]을 누른 뒤, " +
-                        "자녀 기기에 뜬 6자리 코드를 위의 [자녀 기기 코드 입력 승인]에서 입력해 승인해야 연결돼요.",
+                    "아래 [자녀 기기 연결하기]에서 ${addedChild.name}이(가) " +
+                        "미리 선택돼 있어요. 자녀 기기에 뜬 6자리 코드를 " +
+                        "입력해 승인하면 연결이 끝나요.",
                     14f, COLOR_ACCENT_INK,
-                ).withBottomMargin(4),
+                ),
             )
             layout.addView(note)
         }
-        val form = card()
-        val deviceName = labeledInput(
-            form, "기기 이름 (예: 거실 태블릿)",
-            addedChild?.let { ChildPairingFlow.suggestedDeviceName(it.name) } ?: "",
-            numeric = false,
+        layout.addView(primaryButton("자녀 기기 연결하기") {
+            afterParentDialog = { showDeviceAdmin() }
+            approvePairingDialog(preselectChildId = preselectChildId)
+        }.withBottomMargin(6))
+        layout.addView(
+            text(
+                "자녀 기기에 다풀고를 설치해 [페어링 코드 받기]를 누르면 " +
+                    "6자리 코드가 떠요. 연결할 자녀와 기기를 고르고 그 " +
+                    "코드를 입력해 승인하면 한 번에 연결돼요.",
+                14f, COLOR_MUTED,
+            ).withBottomMargin(14),
         )
-        val typeGroup = RadioGroup(this)
-        var tabletRadioId = -1
-        for ((value, label) in listOf("phone" to "폰", "tablet" to "태블릿")) {
-            val radio = RadioButton(this).apply {
-                id = View.generateViewId()
-                text = label; textSize = 17f; tag = value; minHeight = dp(52)
-            }
-            if (value == "tablet") tabletRadioId = radio.id
-            typeGroup.addView(radio)
-        }
-        // check() after ids exist: preset isChecked without ids left
-        // both buttons lit (user report 2026-12-24).
-        if (tabletRadioId >= 0) typeGroup.check(tabletRadioId)
-        form.addView(text("기기 종류", 15f, COLOR_MUTED, bold = true))
-        form.addView(typeGroup)
-        form.addView(text("연결할 자녀 (2명 이상이면 공용)", 15f, COLOR_MUTED, bold = true))
-        val checks = state.children.map { child ->
-            CheckBox(this).apply {
-                text = "● ${child.name}"; textSize = 17f; tag = child.id; minHeight = dp(52)
-                isChecked = child.id == preselectChildId
-            }.also { form.addView(it) }
-        }
-        layout.addView(form)
-        layout.addView(primaryButton("기기 등록") {
-            val name = deviceName.text.toString().trim()
-            val childIds = checks.filter { it.isChecked }.map { it.tag as String }
-            if (name.isBlank() || childIds.isEmpty()) {
-                Toast.makeText(this, "기기 이름과 연결할 자녀를 골라 주세요.", Toast.LENGTH_LONG).show()
-                return@primaryButton
-            }
-            val type = (typeGroup.findViewById<RadioButton>(typeGroup.checkedRadioButtonId)?.tag as? String) ?: "tablet"
-            val device = ManagedDevice(
-                id = "device-" + UUID.randomUUID().toString().take(8),
-                name = name.take(16), deviceType = type, childIds = childIds,
+        layout.addView(
+            sectionLabelWithHelp(
+                "등록된 기기", "기기·페어링",
+                "연결됨: 코드 승인이 끝나 자녀 기기와 실제로 연결된 " +
+                    "기기예요. 벨소리 울리기와 허용 앱 설정을 쓸 수 있어요.\n\n" +
+                    "연결 대기: 기기 정보만 있고 아직 코드 승인이 안 된 " +
+                    "기기예요. [이어서 연결]을 눌러 코드만 입력하면 돼요.\n\n" +
+                    "연결 해제를 누르면 목록에서 바로 삭제돼요. " +
+                    "학습 기록과 남은 시간은 지워지지 않아요.",
+            ),
+        )
+        if (state.devices.none { !it.revoked }) {
+            layout.addView(
+                text(
+                    "아직 등록한 기기가 없어요. 위 [자녀 기기 연결하기]로 " +
+                        "첫 기기를 연결해 주세요.",
+                    16f, COLOR_MUTED,
+                ).withBottomMargin(12),
             )
-            saveFamilyAdmin(
-                familyAdmin().addDevice(device)
-                    .issuePairingCode(device.id, newPairingCode(), System.currentTimeMillis()),
+        }
+        for (device in state.devices.filter { !it.revoked }) {
+            val names = device.childIds
+                .mapNotNull { state.child(it)?.name }.joinToString(", ")
+            val c = card()
+            c.addView(
+                text(
+                    "${device.name} · " +
+                        if (device.deviceType == "tablet") "태블릿" else "폰",
+                    18f, COLOR_INK, bold = true,
+                ),
             )
-            showDeviceAdmin(justRegisteredDeviceId = device.id)
-        }.withBottomMargin(12))
+            c.addView(infoRow("연결 자녀", names.ifBlank { "없음" }))
+            c.addView(
+                infoRow(
+                    "상태",
+                    if (device.isPaired) {
+                        "연결됨" + if (device.isShared) " · 공용 기기" else ""
+                    } else {
+                        "연결 대기 · 코드 입력 승인이 필요해요"
+                    },
+                ),
+            )
+            // Compact chip row (#190): main actions side by side,
+            // danger action separate below.
+            val chipRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(8)
+                }
+            }
+            fun chip(label: String, first: Boolean, action: () -> Unit) {
+                chipRow.addView(
+                    compactButton(label, heightDp = 40) { action() }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                            .apply { if (!first) leftMargin = dp(6) }
+                    },
+                )
+            }
+            if (device.isPaired) {
+                chip("벨소리 울리기", first = true) { ringDeviceDialog(device) }
+            } else {
+                chip("이어서 연결", first = true) {
+                    afterParentDialog = { showDeviceAdmin() }
+                    approvePairingDialog(preselectDeviceId = device.id)
+                }
+            }
+            chip("기기별 설정 · 허용 앱", first = false) {
+                goDeeper({ showDeviceAdmin() }) { showDeviceAppSettings(device) }
+            }
+            c.addView(chipRow)
+            c.addView(
+                compactButton("연결 해제·삭제", heightDp = 36) {
+                    AlertDialog.Builder(this, R.style.DapulgoDialog)
+                        .setTitle("${device.name} 연결 해제·삭제")
+                        .setMessage(
+                            "해제하면 이 기기는 목록에서 바로 삭제돼요. " +
+                                "학습 기록과 남은 시간은 남아요.",
+                        )
+                        .setPositiveButton("해제·삭제") { _, _ ->
+                            saveFamilyAdmin(familyAdmin().removeDevice(device.id))
+                            showDeviceAdmin()
+                        }
+                        .setNegativeButton("취소", null).show()
+                }.apply {
+                    setTextColor(COLOR_DANGER)
+                    background = ripple(COLOR_PINK_BG, null, 14)
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(36))
+                        .apply { topMargin = dp(6) }
+                },
+            )
+            layout.addView(c)
+        }
         setContentView(screenWithBottom(layout, null))
-        if (preselectChildId != null) scrollContentToBottom(layout)
+    }
+
+    /**
+     * Parent "벨소리 울리기" (#191): send the ring command and show
+     * live state — waiting for the child device, ringing (acked),
+     * or stopped — so an offline device is distinguishable from a
+     * ringing one. Stoppable from here; auto-stops after 1 minute.
+     */
+    private fun ringDeviceDialog(device: ManagedDevice) {
+        val statusView = text(
+            "벨소리를 보내는 중이에요…", 15f, COLOR_INK,
+        ).apply { setPadding(dp(20), dp(8), dp(20), 0) }
+        var listener: com.google.firebase.firestore.ListenerRegistration? = null
+        val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle("${device.name} 벨소리 울리기")
+            .setMessage(
+                "무음·진동이어도 가장 큰 소리로 울려요. " +
+                    "방해금지 모드에서는 기기 설정에 따라 소리가 " +
+                    "막힐 수 있어요.",
+            )
+            .setView(statusView)
+            .setPositiveButton("벨소리 끄기") { _, _ ->
+                DeviceCommands.stopRing(this, device.id)
+            }
+            .setNegativeButton("닫기", null)
+            .create()
+        dialog.setOnDismissListener { listener?.remove() }
+        dialog.show()
+        val sentAtMs = System.currentTimeMillis()
+        listener = DeviceCommands.listenRingState(this, device.id) { state ->
+            if (state == null || state.requestedAtMs < sentAtMs - 5_000L) {
+                return@listenRingState
+            }
+            statusView.text = when (state.status) {
+                DeviceCommands.STATUS_REQUESTED ->
+                    "보냈어요. 자녀 기기 응답을 기다리는 중이에요. " +
+                        "기기가 꺼져 있거나 오프라인이면 응답이 없어요."
+                DeviceCommands.STATUS_ACKED ->
+                    "자녀 기기가 받았어요. 최대 볼륨으로 울리는 중이에요. " +
+                        "1분 뒤 자동으로 꺼져요."
+                DeviceCommands.STATUS_DONE ->
+                    "1분이 지나 벨소리가 자동으로 꺼졌어요."
+                DeviceCommands.STATUS_STOPPED ->
+                    "벨소리가 꺼졌어요."
+                else -> statusView.text
+            }
+        }
+        DeviceCommands.requestRing(this, device.id) { result ->
+            if (!result.ok) statusView.text = result.message
+        }
     }
 
 
@@ -6917,8 +6995,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
-    private fun newPairingCode(): String = "%06d".format((0..999999).random())
 
     private fun showChildPolicy(childId: String) {
         navTab = "reward"
@@ -8017,6 +8093,16 @@ class MainActivity : Activity() {
         else -> COLOR_PRIMARY
     }
 
+    /** [color] lightened toward white by [fraction] (0..1). */
+    private fun blendWithWhite(color: Int, fraction: Float): Int {
+        fun mix(channel: Int) =
+            (channel + (255 - channel) * fraction).toInt().coerceIn(0, 255)
+        return Color.rgb(
+            mix(Color.red(color)), mix(Color.green(color)),
+            mix(Color.blue(color)),
+        )
+    }
+
     /** "● 이름 · …" with the dot in the child's profile colour. */
     private fun childTitleText(label: String, colorName: String, size: Float): TextView =
         text("● $label", size, COLOR_INK, bold = true).apply {
@@ -8067,18 +8153,31 @@ class MainActivity : Activity() {
         fun render() {
             for ((value, button) in buttons) {
                 val isSelected = value == selected
-                val dot = SpannableString("● ${colorLabel(value)}")
-                dot.setSpan(
-                    ForegroundColorSpan(
-                        if (isSelected) Color.WHITE else profileColorValue(value),
-                    ),
-                    0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-                button.text = dot
-                button.setTextColor(if (isSelected) Color.WHITE else COLOR_INK)
+                val own = profileColorValue(value)
+                // #192: the dot is a real oval drawable in the
+                // option's own colour, not a "●" span — the span
+                // rendered every dot in the button's blue text
+                // colour on device. The dot keeps its colour when
+                // selected; selection shows as a tinted fill, a
+                // thick own-colour border and a check.
+                val dot = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(own)
+                    setStroke(dp(1), COLOR_BORDER)
+                    setSize(dp(14), dp(14))
+                }
+                button.setCompoundDrawables(dot, null, null, null)
+                button.compoundDrawablePadding = dp(6)
+                button.text = if (isSelected) {
+                    "${colorLabel(value)} ✓"
+                } else {
+                    colorLabel(value)
+                }
+                button.setTextColor(COLOR_INK)
                 button.background = ripple(
-                    if (isSelected) profileColorValue(value) else COLOR_SELECTED_BG,
-                    if (isSelected) null else COLOR_BORDER, 999,
+                    if (isSelected) blendWithWhite(own, 0.78f)
+                    else COLOR_SELECTED_BG,
+                    if (isSelected) own else COLOR_BORDER, 999,
                 )
             }
         }

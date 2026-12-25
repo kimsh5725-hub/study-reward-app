@@ -17,6 +17,8 @@ import com.kimsh5725.studyreward.domain.LockEventType
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.widget.WidgetUpdater
+import com.kimsh5725.studyreward.sync.DeviceCommands
+import com.google.firebase.firestore.ListenerRegistration
 
 /**
  * Soft-lock watchdog (DESIGN.md §9.10, SCREEN_PLAN.md §6.8).
@@ -51,6 +53,8 @@ class LockGuardService : AccessibilityService() {
     private var lastHeartbeatWriteMs = 0L
     private var lastLockShownAtMs = 0L
     private val lockOverlay by lazy { LockOverlay(this) }
+    /** Device-finder ring commands (#191); app-closed delivery path. */
+    private var ringListener: ListenerRegistration? = null
 
     /** Lock released while an overlay is up (bonus/reward): drop it now, not next tick. */
     private val lockStateReceiver = object : BroadcastReceiver() {
@@ -173,6 +177,13 @@ class LockGuardService : AccessibilityService() {
             // Poll/enforcement still runs every tick.
         }
         LockReconciler.reconcile(this)
+        // Ring commands must land even with the app closed (#191).
+        // If pairing finishes after this service connected, the
+        // listener is null here and MainActivity's copy covers the
+        // foreground until the service restarts.
+        if (ringListener == null) {
+            ringListener = DeviceCommands.listenForRing(this)
+        }
         handler.removeCallbacks(poll)
         handler.post(poll)
     }
@@ -195,6 +206,8 @@ class LockGuardService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        ringListener?.remove()
+        ringListener = null
         handler.removeCallbacks(poll)
         lockOverlay.hide()
         try {

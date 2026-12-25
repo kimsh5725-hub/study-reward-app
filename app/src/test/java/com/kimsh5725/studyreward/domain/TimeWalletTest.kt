@@ -302,6 +302,24 @@ class TimeWalletTest {
     }
 
     @Test
+    fun yesterdayPenaltySyncedAfterRefillDoesNotEatToday() {
+        // #181: issued on the previous reward day, delivered only
+        // after today's 06:00 refill (child device was offline).
+        // It is marked applied so it never replays, but today's
+        // base is untouched — penalties do not carry over.
+        val ledger = RewardLedger().penalty(
+            penaltyId = "penalty-child-1-4000", childId = "child-1",
+            minutes = 20, createdAtMs = 4000, dayKey = "2026-12-22",
+        ).ledger
+        val wallet = seeded(family(baseMin = 60))
+        val (after, count) = wallet.withRemotePenalties(ledger.entries)
+        assertEquals(1, count)
+        assertEquals(60 * 60, after.child("child-1")!!.baseRemainingSec)
+        val (_, recount) = after.withRemotePenalties(ledger.entries)
+        assertEquals(0, recount)
+    }
+
+    @Test
     fun legacyCarryoverPenaltyIsExtinguished() {
         // #181 user decision: an already-stacked carry-over (30분 in
         // the report) is wiped, same-day and at the next refill;
