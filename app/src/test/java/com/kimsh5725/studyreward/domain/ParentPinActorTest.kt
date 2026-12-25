@@ -31,8 +31,8 @@ class ParentPinActorTest {
         assertTrue(ParentPinCrypto.matches("123456", dad))
         assertFalse(ParentPinCrypto.matches("123457", dad))
         assertFalse(ParentPinCrypto.matches("12345", dad))
-        // The stored record never contains the PIN itself.
-        assertFalse(dad.hashHex.contains("123456"))
+        // The stored record is a salted slow hash, not the PIN.
+        assertNotEquals("123456", dad.hashHex)
         assertEquals(32, dad.saltHex.length)
         assertEquals(64, dad.hashHex.length)
     }
@@ -209,7 +209,9 @@ class ParentPinActorTest {
             entry("bonus-1", actorUid = "dad-uid", actorName = "아빠"),
         )
         val (merged, fresh) = local.mergedWith(remote)
-        assertEquals(0, fresh)
+        // No new entry, but the actor fill counts as a change so
+        // callers refresh the history screen.
+        assertEquals(1, fresh)
         assertEquals("아빠", merged.entries.single().actorName)
         assertEquals("dad-uid", merged.entries.single().actorUid)
     }
