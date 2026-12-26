@@ -543,6 +543,9 @@ object FamilyAuth {
             str("allowance_cap_per_attempt")
             flag("challenge_enabled")
             num("challenge_bonus_minutes")
+            // 문항 설정 본체·#203 프롬프트 (2026-12-27): 단원/난이도 체크,
+            // 프롬프트·해석 규칙·반영 상태를 직렬화한 한 문자열로 동기화한다.
+            str("question_settings")
             editor.apply()
         }
         return true
