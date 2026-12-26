@@ -11,6 +11,7 @@ enum class RecordFilter(val label: String) {
     QUIZ("풀이"),
     BONUS_PENALTY("보너스·감점"),
     USAGE("앱·시간 사용"),
+    LOCATION("위치"),
 }
 
 object RecordFilters {
@@ -30,6 +31,9 @@ object RecordFilters {
             RecordFilter.USAGE ->
                 entry.kind == RewardEntryKind.SPEND ||
                     entry.sessionId.startsWith("settle-")
+            // 입출입 기록은 원장 행이 아니라 위치 이벤트라
+            // 기록 탭이 따로 그린다 (2026-12-26).
+            RecordFilter.LOCATION -> false
         }
 
     /** Policy-change rows show under 전체 and 보너스·감점 only. */

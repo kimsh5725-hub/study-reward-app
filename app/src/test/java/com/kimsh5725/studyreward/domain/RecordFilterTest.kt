@@ -55,6 +55,9 @@ class RecordFilterTest {
         assertEquals(true, RecordFilters.policyRowVisible(RecordFilter.BONUS_PENALTY))
         assertEquals(false, RecordFilters.policyRowVisible(RecordFilter.QUIZ))
         assertEquals(false, RecordFilters.policyRowVisible(RecordFilter.USAGE))
+        // 위치 하위탭은 원장 행이 아니라 입출입 이벤트를 그린다.
+        assertEquals(false, RecordFilters.matches(quiz, RecordFilter.LOCATION))
+        assertEquals(false, RecordFilters.policyRowVisible(RecordFilter.LOCATION))
     }
 
     @Test

@@ -119,19 +119,6 @@ class ParentLocationActivity : Activity() {
             ).withBottom(12),
         )
 
-        if (!settingsMode) {
-            if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
-                root.addView(
-                    cardText(
-                        "지도 키가 이 빌드에 들어 있지 않아 지도를 표시할 수 없어요. " +
-                            "아래 목록과 실시간 요청은 그대로 쓸 수 있어요.",
-                    ),
-                )
-            } else {
-                addMapView(root, savedInstanceState, alreadyStarted = false)
-            }
-        }
-
         val dayRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -147,14 +134,29 @@ class ParentLocationActivity : Activity() {
             dayKey = LocationPolicy.dayKey(System.currentTimeMillis())
             refreshRoute()
         }.weighted(0.9f))
+        // 동선형 레이아웃 (2026-12-26): 최상단 날짜 줄 오른쪽에
+        // 실시간 위치 찾기 (내보내기 버튼 없음).
+        dayRow.addView(
+            button("실시간 위치 찾기") { requestRealtime() }.weighted(1.3f),
+        )
         if (!settingsMode) root.addView(dayRow.withBottom(10))
 
         statusView = text("위치를 불러오는 중…", 15f).withBottom(10)
         if (!settingsMode) root.addView(statusView)
 
-        if (!settingsMode) root.addView(
-            button("지금 위치 요청") { requestRealtime() }.withBottom(14),
-        )
+        // 중간 지도: 날짜 줄 아래, 위치 로그 위.
+        if (!settingsMode) {
+            if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
+                root.addView(
+                    cardText(
+                        "지도 키가 이 빌드에 들어 있지 않아 지도를 표시할 수 없어요. " +
+                            "아래 목록과 실시간 요청은 그대로 쓸 수 있어요.",
+                    ),
+                )
+            } else {
+                addMapView(root, savedInstanceState, alreadyStarted = false)
+            }
+        }
 
         if (settingsMode) root.addView(text("기기별 위치 수집", 18f, bold = true).withBottom(6))
         switchesBox = LinearLayout(this).apply {
@@ -183,6 +185,7 @@ class ParentLocationActivity : Activity() {
             text("이 기기에서 입출입 알림 받기", 16f).weighted(1f),
         )
         val alertToggle = Switch(this).apply {
+            setTextColor(tokens.ink)
             isChecked = ParentPlaceAlerts.enabled(this@ParentLocationActivity)
             contentDescription = "입출입 알림 받기"
         }
@@ -277,14 +280,15 @@ class ParentLocationActivity : Activity() {
                 }
             }.withBottom(14),
         )
-        if (!settingsMode) root.addView(text("입출입 기록", 18f, bold = true).withBottom(6))
+        // 입출입 기록은 기록 탭 위치 하위탭으로 옮겼다 (2026-12-26).
+        // 위치 탭은 날짜 → 지도 → 위치 로그(세션)만 남긴다.
         eventsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = if (settingsMode) View.GONE else View.VISIBLE
+            visibility = View.GONE
         }
-        root.addView(eventsBox.withBottom(14))
+        root.addView(eventsBox)
 
-        if (!settingsMode) root.addView(text("오늘의 동선", 18f, bold = true).withBottom(6))
+        if (!settingsMode) root.addView(text("위치 로그", 18f, bold = true).withBottom(6))
         routeList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (settingsMode) View.GONE else View.VISIBLE
@@ -369,6 +373,7 @@ class ParentLocationActivity : Activity() {
             )
             row.addView(label.weighted(1f))
             val toggle = Switch(this).apply {
+                setTextColor(tokens.ink)
                 isEnabled = false
                 contentDescription = "${label.text} 위치 수집"
             }
@@ -484,6 +489,7 @@ class ParentLocationActivity : Activity() {
             )
             row.addView(label)
             val toggle = Switch(this).apply {
+                setTextColor(tokens.ink)
                 isChecked = childId in place.alertChildIds
                 contentDescription = "${place.name} $childName 알림"
             }
@@ -549,6 +555,8 @@ class ParentLocationActivity : Activity() {
             existing?.radiusM ?: LocationPolicy.PLACE_RADIUS_DEFAULT_M,
         ).coerceAtLeast(0)
         val nameInput = EditText(this).apply {
+            setTextColor(tokens.ink)
+            setHintTextColor(tokens.muted)
             hint = "장소 이름 (예: 집, 학교, 학원)"
             setText(existing?.name ?: "")
             setSingleLine(true)
@@ -558,6 +566,7 @@ class ParentLocationActivity : Activity() {
         }
         radii.forEachIndexed { index, radius ->
             radiusGroup.addView(RadioButton(this).apply {
+                setTextColor(tokens.ink)
                 id = index + 1
                 text = "반경 ${radius}m"
                 isChecked = index == radiusIndex
@@ -826,9 +835,9 @@ class ParentLocationActivity : Activity() {
             circles += CircleOverlay().apply {
                 this.center = center
                 radius = place.radiusM.toDouble()
-                color = Color.argb(40, 49, 130, 246)
+                color = (tokens.primary and 0x00FFFFFF) or (40 shl 24)
                 outlineWidth = dp(2)
-                outlineColor = Color.rgb(49, 130, 246)
+                outlineColor = tokens.primary
                 this.map = map
             }
             markers += Marker().apply {
@@ -1079,11 +1088,22 @@ class ParentLocationActivity : Activity() {
             text = label
             textSize = 15f
             minHeight = dp(48)
-            setTextColor(tokens.ink)
+            minWidth = 0
+            minimumWidth = 0
+            // 안드로이드 기본 버튼 크롬(그림자·대문자·기본 배경 틴트)을
+            // 걷어내고 테마 토큰으로만 그린다 (2026-12-26).
+            isAllCaps = false
+            stateListAnimator = null
+            elevation = 0f
+            backgroundTintList = null
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setTextColor(tokens.primaryDark)
+            typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
                 setColor(tokens.selectedBg)
+                setStroke(dp(1), tokens.border)
             }
             setOnClickListener { action() }
         }

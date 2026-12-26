@@ -198,6 +198,11 @@ class MainActivity : Activity() {
     private var parentPlaces: List<LocationSync.Place> = emptyList()
     private var parentPlacesListener:
         com.google.firebase.firestore.ListenerRegistration? = null
+    /** 기록 탭 위치 하위탭: 입출입 이벤트 (2026-12-26 이동). */
+    private var historyPlaceEvents: List<LocationSync.PlaceEvent> = emptyList()
+    private var historyPlaceListener:
+        com.google.firebase.firestore.ListenerRegistration? = null
+    private var historyPlaceChildId: String = ""
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     /** Device-finder ring commands for this paired device (#191). */
@@ -2574,7 +2579,10 @@ class MainActivity : Activity() {
         val pool = questions.filter { it.level == targetLevel }
             .ifEmpty { questions.filter { it.level >= targetLevel } }
             .ifEmpty { questions }
-        val question = pool.random()
+        val question = QuestionSelection.pick(
+            pool, 1,
+            loadStudyHistory().recentQuestionIds(child.id),
+        ).first()
         challengeStartedAtMs = System.currentTimeMillis()
         recordChallengeAttempt(child.id, "pending")
         screen = Screen.QUIZ
@@ -4251,7 +4259,8 @@ class MainActivity : Activity() {
         layout.addView(subHeader("${child.name} 기록"))
         val day = selectedDay ?: todayKey()
         val activeFilter = if (filter == RecordFilter.BONUS_PENALTY ||
-            filter == RecordFilter.USAGE
+            filter == RecordFilter.USAGE ||
+            filter == RecordFilter.LOCATION
         ) {
             filter
         } else {
@@ -4266,15 +4275,76 @@ class MainActivity : Activity() {
             RecordFilter.QUIZ,
             RecordFilter.BONUS_PENALTY,
             RecordFilter.USAGE,
+            RecordFilter.LOCATION,
         )
         layout.addView(
             underlineTabs(
-                listOf("풀이", "보너스·감점", "앱·사용"),
+                listOf("풀이", "보너스·감점", "앱·사용", "위치"),
                 filterTabs.indexOf(activeFilter),
             ) { index ->
                 showChildHistory(childId, day, showAll, filterTabs[index])
             },
         )
+        if (activeFilter == RecordFilter.LOCATION) {
+            // 입출입 기록은 위치 탭에서 기록 탭 위치 하위탭으로
+            // 옮겼다 (2026-12-26). 날짜 선택 기준은 다른 필터와 같다.
+            if (historyPlaceChildId != childId) {
+                historyPlaceListener?.remove()
+                historyPlaceChildId = childId
+                historyPlaceEvents = emptyList()
+                historyPlaceListener =
+                    LocationSync.listenChildEvents(this, childId) { events ->
+                        if (events != historyPlaceEvents) {
+                            historyPlaceEvents = events
+                            if (navTab == "history") {
+                                showChildHistory(
+                                    childId, day, showAll,
+                                    RecordFilter.LOCATION,
+                                )
+                            }
+                        }
+                    }
+            }
+            layout.addView(sectionLabel("입출입 기록"))
+            val events = historyPlaceEvents
+                .filter { showAll || RewardDayKey.of(it.recordedAtMs) == day }
+                .sortedByDescending { it.recordedAtMs }
+                .take(50)
+            if (events.isEmpty()) {
+                layout.addView(
+                    text(
+                        "아직 입출입 기록이 없어요. 장소 알림을 켜면 " +
+                            "도착·출발이 여기 쌓여요.",
+                        15f, COLOR_MUTED,
+                    ).withBottomMargin(8),
+                )
+            } else {
+                for (event in events) {
+                    val whenText = SimpleDateFormat(
+                        "MM/dd HH:mm", Locale.KOREAN,
+                    ).format(Date(event.recordedAtMs))
+                    val verb = if (event.type == "enter") "도착" else "출발"
+                    val row = plainSection()
+                    row.addView(
+                        statusPill(
+                            if (event.type == "enter") "도착" else "출발",
+                            COLOR_SELECTED_BG, COLOR_PRIMARY_DARK,
+                        ).withBottomMargin(6),
+                    )
+                    row.addView(
+                        text(
+                            "${event.placeName} $verb",
+                            15f, COLOR_INK, bold = true,
+                        ).withBottomMargin(4),
+                    )
+                    row.addView(text(whenText, 13f, COLOR_MUTED))
+                    layout.addView(row)
+                    layout.addView(dividerView())
+                }
+            }
+            setContentView(screenWithBottom(layout, null))
+            return
+        }
         val allEntries = loadRewardLedger().entries
             .filter {
                 it.childId == childId && (showAll || it.dayKey == day) &&
@@ -6054,7 +6124,14 @@ class MainActivity : Activity() {
     }
 
     private fun startQuiz() {
-        val picked = questions.shuffled().take(childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN).coerceIn(1, 30))
+        // 최근 문제 회피: 방금 푼 문제는 뒤로 밀어 새 문제가
+        // 먼저 나오게 한다 (2026-12-26).
+        val picked = QuestionSelection.pick(
+            questions,
+            childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN)
+                .coerceIn(1, 30),
+            loadStudyHistory().recentQuestionIds(activeChildId),
+        )
         sessionId = UUID.randomUUID().toString()
         sessionElapsedBaseSeconds = 0L
         sessionSegmentStartedAtMs = System.currentTimeMillis()

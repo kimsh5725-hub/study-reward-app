@@ -87,6 +87,20 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
         records.filter { it.childId == childId && it.dayKey == dayKey }
             .sortedBy { it.createdAtMs }
 
+    /**
+     * Recently solved question ids for [childId], newest session
+     * first and de-duplicated, for 최근 문제 회피 출제. Old records
+     * without question order fall back to their answer keys.
+     */
+    fun recentQuestionIds(childId: String, maxIds: Int = 60): List<String> =
+        records.filter { it.childId == childId }
+            .sortedByDescending { it.createdAtMs }
+            .flatMap { record ->
+                record.questionIds.ifEmpty { record.firstAnswers.keys.toList() }
+            }
+            .distinct()
+            .take(maxIds.coerceAtLeast(0))
+
     fun todayWrongCount(childId: String, dayKey: String): Int =
         today(childId, dayKey).sumOf { it.wrongQuestionIds.size }
 
