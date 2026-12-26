@@ -303,8 +303,7 @@ class MainActivity : Activity() {
 
     /** 문항 화면이 소유하는 초안 키 (보상 화면과 분리, Gemini 리뷰). */
     private val questionDraftKeys = setOf(
-        KEY_QUESTIONS_PER_RUN, KEY_CHALLENGE_ENABLED,
-        KEY_CHALLENGE_BONUS_MINUTES,
+        KEY_QUESTIONS_PER_RUN, KEY_CHALLENGE_ENABLED, KEY_QUESTION_SETTINGS,
     )
 
     /**
@@ -373,6 +372,9 @@ class MainActivity : Activity() {
             KEY_PERFECT_WON -> childPrefInt(key, childId, 0).toString()
             KEY_CHALLENGE_BONUS_MINUTES ->
                 challengeBonusMinutes(childId).toString()
+            KEY_QUESTION_SETTINGS -> QuestionSettings.deserialize(
+                childPrefString(key, childId, "") ?: "",
+            ).serialize()
             KEY_MODE -> childPrefString(
                 key, childId, RewardCalculator.RewardMode.PER_POINT.name,
             ) ?: RewardCalculator.RewardMode.PER_POINT.name
@@ -2617,11 +2619,35 @@ class MainActivity : Activity() {
         }
         val targetLevel = DailyChallengeSettings().challengeLevel(child.level, 5)
         val reported = reportedQuestionIds(child.id)
+        // 신고 문항은 절대 제외한다(전부 신고돼도 전체 풀로 되살리지 않음).
         val usable = questions.filterNot { it.id in reported }
-            .ifEmpty { questions }
-        val pool = usable.filter { it.level == targetLevel }
-            .ifEmpty { usable.filter { it.level >= targetLevel } }
-            .ifEmpty { usable }
+        // 2026-12-27 뮤즈 리뷰 MEDIUM 2: 도전 문제에도 일반 문제와 같은 절대 기준을
+        // 일관되게 적용한다 — 체크한 단원·난이도 체크·프롬프트 excludeUnits와
+        // 부정으로 하드 제외된 유형·난이도(2026-12-27 뮤즈 MEDIUM: 가중치 0이 아니라 scope 제외).
+        val settings = loadQuestionSettings(child.id)
+        val scope = usable.filter { q ->
+            val key = QuestionCatalog.unitKeyOf(q)
+            (settings.checkedUnits.isEmpty() || key in settings.checkedUnits) &&
+                (settings.rules.excludeUnits.isEmpty() || key !in settings.rules.excludeUnits) &&
+                (settings.rules.excludedKinds.isEmpty() ||
+                    q.kind !in settings.rules.excludedKinds) &&
+                (settings.rules.excludedDifficulties.isEmpty() ||
+                    QuestionCatalog.difficultyTagOf(q) !in settings.rules.excludedDifficulties) &&
+                (settings.difficultyTags.isEmpty() ||
+                    QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
+        }
+        if (scope.isEmpty()) {
+            Toast.makeText(
+                this,
+                "체크한 문항 범위에 도전 문제로 낼 문제가 없어요. 문항 탭에서 범위를 확인해 주세요.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        // 목표 난이도(+2단계) 우선, 없으면 그 이상, 그래도 없으면 같은 범위 안에서 고른다.
+        val pool = scope.filter { it.level == targetLevel }
+            .ifEmpty { scope.filter { it.level >= targetLevel } }
+            .ifEmpty { scope }
         val question = QuestionSelection.pick(
             pool, 1,
             loadStudyHistory().recentQuestionIds(child.id),
@@ -2778,6 +2804,10 @@ class MainActivity : Activity() {
             val succeeded = QuizSession.isCorrect(question, answer)
             recordChallengeAttempt(child.id, if (succeeded) "success" else "fail")
             var bonus = 0
+            // 도전 문제가 꺼져 있으면 실제 지급은 0분(ChallengeBonusSetting.effectiveBonusMinutes).
+            val effectiveChallengeBonus = ChallengeBonusSetting.effectiveBonusMinutes(
+                challengeEnabled(child.id), challengeBonusMinutes(child.id),
+            )
             // 도전문제도 이력에 남긴다 (성공/실패 모두, 2026-12-24).
             // sessionId는 보너스 원장과 같아 부모 이력 문항별 보기가
             // 그대로 연결된다.
@@ -2793,7 +2823,7 @@ class MainActivity : Activity() {
                         firstCorrect = if (succeeded) 1 else 0,
                         retryCorrect = 0,
                         creditedMinutes =
-                            if (succeeded) challengeBonusMinutes(child.id) else 0,
+                            if (succeeded) effectiveChallengeBonus else 0,
                         allowanceWon = 0,
                         perfectBonusMinutes = 0,
                         perfectBonusWon = 0,
@@ -2817,7 +2847,7 @@ class MainActivity : Activity() {
                 ),
             )
             if (succeeded) {
-                bonus = challengeBonusMinutes(child.id)
+                bonus = effectiveChallengeBonus
                 if (bonus > 0) {
                     val outcome = loadRewardLedger().credit(
                         sessionId = "challenge-${child.id}-${todayKey()}",
@@ -4368,7 +4398,7 @@ class MainActivity : Activity() {
         // parallel (v0.10.34): chaining the downloads inside the
         // upload callback meant one slow/failed upload also blocked
         // receiving a parent bonus on the child device.
-        var branchesLeft = 6
+        var branchesLeft = 7
         fun branchDone() {
             branchesLeft -= 1
             if (branchesLeft > 0) return
@@ -4475,6 +4505,21 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            branchDone()
+        }
+        // 뮤즈 리뷰 HIGH 1: 자녀 기기가 attempts에 남긴 question_settings_applied 마커를
+        // 부모 기기가 읽어 로컬 PENDING 질문 상태를 APPLIED로 병합한다.
+        if (FamilyAuth.isParentSignedIn(this)) {
+            FamilyAuth.fetchQuestionApplied(this) { changed ->
+                if (changed > 0) {
+                    when (screen) {
+                        Screen.PARENT_HOME -> showParentHome()
+                        else -> Unit
+                    }
+                }
+                branchDone()
+            }
+        } else {
             branchDone()
         }
     }
@@ -6627,17 +6672,82 @@ class MainActivity : Activity() {
     }
 
     private fun startQuiz() {
-        // 최근 문제 회피: 방금 푼 문제는 뒤로 밀어 새 문제가
-        // 먼저 나오게 한다 (2026-12-26).
-        val reported = reportedQuestionIds(activeChildId)
-        val pool = questions.filterNot { it.id in reported }
-            .ifEmpty { questions }
-        val picked = QuestionSelection.pick(
-            pool,
-            childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN)
-                .coerceIn(1, 30),
-            loadStudyHistory().recentQuestionIds(activeChildId),
+        // 문항 설정 본체 + #203 프롬프트 규칙 (2026-12-27): 체크한 단원·난이도와
+        // 저장된 해석 규칙으로 문제팩의 고정 ID 문항을 고르고, 조건에 맞는 문항이
+        // 없거나 부족하면 QuestionPicker가 전체 풀로 안전하게 폴백한다.
+        // 최근 문제 회피: 방금 푼 문제는 뒤로 밀어 새 문제가 먼저 나오게 한다 (2026-12-26).
+        val settings = loadQuestionSettings(activeChildId)
+        val questionCount = childPrefInt(
+            KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN,
+        ).coerceIn(1, 30)
+        val result = QuestionPicker.pick(
+            pool = questions,
+            count = questionCount,
+            context = QuestionPickerContext(
+                checkedUnits = settings.checkedUnits,
+                difficultyTags = settings.difficultyTags,
+                rules = settings.rules,
+                excludedIds = reportedQuestionIds(activeChildId),
+            ),
+            recentIds = loadStudyHistory().recentQuestionIds(activeChildId),
         )
+        var picked = result.questions
+        if (picked.isEmpty()) {
+            // 문제팩이 비어 있는 등 예외 상황의 최후 안전망.
+            // 단 신고 문항·체크한 단원 밖·프롬프트 제외 단원·제외 유형·제외 난이도는
+            // 여기서도 되살리지 않는다(2026-12-27 뮤즈 리뷰 MEDIUM).
+            val safePool = questions.filter { q ->
+                q.id !in reportedQuestionIds(activeChildId) &&
+                    (settings.checkedUnits.isEmpty() ||
+                        QuestionCatalog.unitKeyOf(q) in settings.checkedUnits) &&
+                    (settings.rules.excludeUnits.isEmpty() ||
+                        QuestionCatalog.unitKeyOf(q) !in settings.rules.excludeUnits) &&
+                    (settings.rules.excludedKinds.isEmpty() ||
+                        q.kind !in settings.rules.excludedKinds) &&
+                    (settings.rules.excludedDifficulties.isEmpty() ||
+                        QuestionCatalog.difficultyTagOf(q) !in settings.rules.excludedDifficulties) &&
+                    (settings.difficultyTags.isEmpty() ||
+                        QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
+            }
+            picked = QuestionSelection.pick(safePool, questionCount, emptyList())
+        }
+        if (picked.isEmpty()) {
+            // 체크한 범위에 낼 문항이 하나도 없다 — 범위 밖으로 넘어가지 않고 안내만 한다.
+            val reason = result.fallbackReasons.firstOrNull()
+                ?: "체크한 문항 범위에 출제할 문제가 없어요."
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+            return
+        }
+        // 프롬프트가 "반영 대기"였다면 이번 출제에 규칙을 문제팩에 적용했으므로
+        // "반영 완료"로 바꿔 부모 기기에도 상태를 알린다(뮤즈 리뷰 HIGH 1).
+        // 부모 미리보기(previewChildId)는 자녀가 실제로 풀지 않았으므로 상태·마커를 바꾸지 않는다
+        // (제미나이 리뷰 2026-12-27).
+        if (previewChildId == null && settings.promptStatus == QuestionPromptStatus.PENDING) {
+            val applied = QuestionSettingsComposer.markApplied(
+                settings, result.copy(questions = picked), System.currentTimeMillis(),
+            )
+            if (applied != settings) {
+                saveQuestionSettings(activeChildId, applied)
+                if (FamilyAuth.isParentSignedIn(this)) {
+                    publishChildPolicy(activeChildId)
+                } else {
+                    // 자녀 기기는 children 문서를 쓸 수 없다(부모 전용 가드). 대신 이미
+                    // write 권한이 있는 attempts/{id}에 question_settings_applied를 남긴다.
+                    FamilyAuth.publishQuestionApplied(this, activeChildId, applied)
+                }
+            }
+        } else if (previewChildId == null &&
+            settings.promptStatus == QuestionPromptStatus.APPLIED &&
+            !FamilyAuth.isParentSignedIn(this)
+        ) {
+            // 이전에 마커 기록이 네트워크 문제로 실패했다면 다음 출제 때 다시 올린다.
+            val hash = QuestionPromptHash.of(settings.prompt)
+            if (settings.prompt.isNotBlank() &&
+                !FamilyAuth.isQuestionAppliedSynced(this, activeChildId, hash)
+            ) {
+                FamilyAuth.publishQuestionApplied(this, activeChildId, settings)
+            }
+        }
         sessionId = UUID.randomUUID().toString()
         sessionElapsedBaseSeconds = 0L
         sessionSegmentStartedAtMs = System.currentTimeMillis()
@@ -8628,8 +8738,7 @@ class MainActivity : Activity() {
             val savedErrors = RewardSettingsValidation.validate(
                 validationInput(savedRewardValues(childId)),
             ).filter {
-                it.field != RewardSettingsValidation.Field.QUESTIONS_PER_RUN &&
-                    it.field != RewardSettingsValidation.Field.CHALLENGE_BONUS
+                it.field != RewardSettingsValidation.Field.QUESTIONS_PER_RUN
             }
             if (savedErrors.isNotEmpty()) {
                 layout.addView(
@@ -8889,6 +8998,35 @@ class MainActivity : Activity() {
         bonusTimeCard.addView(perfectCapExemptSwitch)
         timeBox.addView(bonusTimeCard)
 
+        // 도전 문제 보너스 시간 (2026-12-27 문항 → 보상 탭 이동).
+        // 도전 문제 사용 스위치는 문항 탭에 있고, 그 값이 ON일 때만 여기서 조절할 수 있다.
+        val challengeOn = initial(KEY_CHALLENGE_ENABLED).toBoolean()
+        timeBox.addView(
+            sectionLabelWithHelp(
+                "도전 문제 보너스", "도전 문제 보너스",
+                "하루 1회 도전 문제를 맞히면 받는 보너스 시간이에요. " +
+                    "도전 문제를 켜고 끄는 스위치는 문항 탭에 있어요.",
+            ),
+        )
+        val challengeBonusCard = card()
+        challengeBonusCard.addView(
+            text(
+                ChallengeBonusSetting.hintText(challengeOn),
+                13f,
+                if (challengeOn) COLOR_MUTED else COLOR_DANGER,
+                bold = !challengeOn,
+            ).withBottomMargin(4),
+        )
+        val challengeBonus = presetRowInput(
+            challengeBonusCard, "도전 성공 보너스 시간",
+            initial(KEY_CHALLENGE_BONUS_MINUTES),
+            presets = listOf(10, 20, 30, 60), step = 5, max = 600,
+            suffix = "분", last = true,
+            enabled = ChallengeBonusSetting.isInputEnabled(challengeOn),
+            disabledText = ChallengeBonusSetting.VALUE_OFF_LABEL,
+        )
+        timeBox.addView(challengeBonusCard)
+
         allowanceBox.addView(
             sectionLabelWithHelp(
                 "용돈 적립", "용돈 적립",
@@ -8957,7 +9095,6 @@ class MainActivity : Activity() {
                 KEY_CAP_MINUTES to capMinutes.text.toString().trim(),
                 KEY_CAP_MINUTES_PER_DAY to
                     dailyCapMinutes.text.toString().trim(),
-                KEY_QUESTIONS_PER_RUN to savedRewardValue(KEY_QUESTIONS_PER_RUN, childId),
                 KEY_PERFECT_ENABLED to perfectSwitch.isChecked.toString(),
                 KEY_PERFECT_MINUTES to perfectMinutes.text.toString().trim(),
                 KEY_PERFECT_WON to perfectWon.text.toString().trim(),
@@ -8967,10 +9104,8 @@ class MainActivity : Activity() {
                 KEY_ALLOWANCE_WON_PER_POINT to
                     allowanceWonPerPoint.text.toString().trim(),
                 KEY_ALLOWANCE_CAP to allowanceCap.text.toString().trim(),
-                KEY_CHALLENGE_ENABLED to
-                    savedRewardValue(KEY_CHALLENGE_ENABLED, childId),
                 KEY_CHALLENGE_BONUS_MINUTES to
-                    savedRewardValue(KEY_CHALLENGE_BONUS_MINUTES, childId),
+                    challengeBonus.text.toString().trim(),
             )
         }
         rewardDraftCapture = {
@@ -8980,11 +9115,11 @@ class MainActivity : Activity() {
         // 상태줄에 알린다. 초안은 그대로 남아 탭을 오가도 이어진다.
         fun autoSaveReward() {
             val values = currentValues()
+            // 도전 문제 보너스 검증에는 문항 탭의 도전 사용 값이 필요해 합쳐서 본다.
             val errors = RewardSettingsValidation.validate(
-                validationInput(values),
+                validationInput(savedRewardValues(childId) + values),
             ).filter {
-                it.field != RewardSettingsValidation.Field.QUESTIONS_PER_RUN &&
-                    it.field != RewardSettingsValidation.Field.CHALLENGE_BONUS
+                it.field != RewardSettingsValidation.Field.QUESTIONS_PER_RUN
             }
             if (errors.isNotEmpty()) {
                 autoSaveStatus.text = "아직 저장 안 됐어요: " +
@@ -9031,7 +9166,7 @@ class MainActivity : Activity() {
         listOf(
             minutesPerPoint, thresholdScore, thresholdMinutes, scoreBands,
             capMinutes, dailyCapMinutes, perfectMinutes,
-            allowanceWonPerPoint, allowanceCap, perfectWon,
+            allowanceWonPerPoint, allowanceCap, perfectWon, challengeBonus,
         ).forEach { input -> input.afterTextChanged { scheduleAutoSave() } }
         perfectSwitch.setOnCheckedChangeListener { _, _ -> scheduleAutoSave() }
         perfectCapExemptSwitch.setOnCheckedChangeListener { _, _ ->
@@ -9049,12 +9184,20 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 문항 전용 설정 (v0.10.55, 사용자 선택 "지금 바로 분리"):
-     * 문제 수·도전 문제·문항 출처 태그만 모은 화면. 보상 화면
-     * (showParent)과 같은 초안(rewardDraftValues)·저장 경로
-     * (applyRewardValues + publishChildPolicy)를 쓰되, 이 화면에서
-     * 고치지 않는 보상 값은 초안/저장값 그대로 보존한다. 반대도
-     * 마찬가지라 어느 화면에서 저장해도 다른 쪽 값이 덮이지 않는다.
+     * 문항 탭 (2026-12-27 개편) — 문항 설정 본체 + #203 프롬프트.
+     *
+     * ① 문항: 한 번에 풀 문제 수, 도전 문제 사용(보너스 시간은 보상 탭으로 이동).
+     * ② 배운 단원: 학년·학기별 단원을 체크하고, 단원마다 실제 샘플 문제(정답은 눌러야
+     *    보이고 "다른 샘플 보기"로 교체)를 펼쳐 볼 수 있다. 체크한 단원에서만 출제되고,
+     *    아무것도 체크하지 않으면 전체 단원에서 출제한다.
+     * ③ 난이도: 쉬움/보통/어려움 체크(비어 있으면 전체).
+     * ④ 출제 프롬프트(#203): 자유 문장을 저장하면 결정론적 해석 규칙으로 바꿔
+     *    반영 대기 → 다음 문제풀기에서 반영 완료로 표시한다.
+     *
+     * 보상 화면(showParent)과 같은 초안(rewardDraftValues)·저장 경로
+     * (applyRewardValues + publishChildPolicy)를 쓰되, 이 화면에서 고치지 않는
+     * 보상 값은 초안/저장값 그대로 보존한다. 반대도 마찬가지라 어느 화면에서
+     * 저장해도 다른 쪽 값이 덮이지 않는다.
      */
     private fun showParentQuestions(childId: String) {
         navTab = "settings"
@@ -9081,20 +9224,39 @@ class MainActivity : Activity() {
         // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
         val autoSaveStatus = text(
             "", 13f, COLOR_MUTED,
-        ).withBottomMargin(10).apply {
-            visibility = View.GONE
-        }
+        ).withBottomMargin(10).apply { visibility = View.GONE }
         layout.addView(autoSaveStatus)
         var scheduleAutoSave: () -> Unit = {}
+
+        val rawSavedSettings = QuestionSettings.deserialize(
+            savedRewardValue(KEY_QUESTION_SETTINGS, childId),
+        )
+        // 뮤즈 리뷰 HIGH 1: 자녀 기기가 이미 적용(APPLIED)했던 같은 프롬프트면
+        // 로컬에 병합해 부모 화면이 "반영 대기"로 되돌아가지 않게 한다.
+        val savedSettings = QuestionSettingsComposer.mergeRemoteApplied(
+            rawSavedSettings, FamilyAuth.cachedAppliedMarker(this, childId),
+        )
+        if (savedSettings != rawSavedSettings) saveQuestionSettings(childId, savedSettings)
+        val draftSettingsRaw = draft?.get(KEY_QUESTION_SETTINGS)
+        val initSettings = if (draftSettingsRaw != null) {
+            QuestionSettingsComposer.mergeRemoteApplied(
+                QuestionSettings.deserialize(draftSettingsRaw),
+                FamilyAuth.cachedAppliedMarker(this, childId),
+            )
+        } else {
+            savedSettings
+        }
+        var lastSavedSettings = savedSettings
+        val catalog = QuestionCatalog.effectiveCatalog(questions)
+        val checkedUnits = initSettings.checkedUnits.toMutableSet()
+        val difficultyTags = initSettings.difficultyTags.toMutableSet()
+        var bulkUpdating = false
+
         if (!rewardDraftDirty(childId, questionScope = true)) {
-            // 보상 필드 오류는 보상 화면에서 고치므로 여기서는
-            // 문항 필드 오류만 보여준다.
+            // 보상 필드 오류는 보상 화면에서 고치므로 여기서는 문항 필드 오류만 보여준다.
             val savedErrors = RewardSettingsValidation.validate(
                 validationInput(savedRewardValues(childId)),
-            ).filter {
-                it.field == RewardSettingsValidation.Field.QUESTIONS_PER_RUN ||
-                    it.field == RewardSettingsValidation.Field.CHALLENGE_BONUS
-            }
+            ).filter { it.field == RewardSettingsValidation.Field.QUESTIONS_PER_RUN }
             if (savedErrors.isNotEmpty()) {
                 layout.addView(
                     text(
@@ -9106,11 +9268,12 @@ class MainActivity : Activity() {
             }
         }
 
+        // ① 문항: 문제 수 + 도전 문제 사용. 도전 보너스 시간은 보상 탭으로 이동(2026-12-27).
         layout.addView(
             sectionLabelWithHelp(
                 "문항", "문항",
-                "한 번에 풀 문제 수와 하루 1회 도전 문제(난이도 +2단계)를 " +
-                    "정해요. 도전에 성공하면 보너스 시간이 붙어요.",
+                "한 번에 풀 문제 수와 하루 1회 도전 문제(난이도 +2단계)를 정해요. " +
+                    "도전 문제의 보너스 시간은 보상 탭에서 정해요.",
             ),
         )
         val questionCard = card()
@@ -9123,15 +9286,468 @@ class MainActivity : Activity() {
         val challengeSwitch = Switch(this).apply {
             text = "도전 문제 사용 (하루 1회, 난이도 +2단계)"; textSize = 16f
             isChecked = initial(KEY_CHALLENGE_ENABLED).toBoolean()
+            setPadding(dp(4), dp(10), dp(4), dp(4))
         }
         questionCard.addView(challengeSwitch)
-        val challengeBonus = presetRowInput(
-            questionCard, "도전 성공 보너스 시간",
-            initial(KEY_CHALLENGE_BONUS_MINUTES),
-            presets = listOf(10, 20, 30, 60), step = 5, max = 600,
-            suffix = "분", last = true,
+        questionCard.addView(
+            text(
+                "도전 성공 보너스 시간은 보상 탭에서 정해요. 도전 문제를 끄면 보너스는 적용되지 않아요.",
+                13f, COLOR_MUTED,
+            ).withBottomMargin(2),
         )
         layout.addView(questionCard)
+
+        // ② 배운 단원 체크 + 샘플 미리보기.
+        layout.addView(
+            sectionLabelWithHelp(
+                "배운 단원", "배운 단원",
+                "부모가 체크한 단원에서만 출제돼요. 아직 배우지 않은 단원은 체크를 풀어 주세요.\n\n" +
+                    "아무것도 체크하지 않으면 전체 단원에서 출제돼요. 체크한 범위의 문제가 풀 문제 수보다 " +
+                    "적으면 체크하지 않은 단원으로 넘어가지 않고 있는 만큼만 출제해요. " +
+                    "단원 오른쪽 '샘플 보기'를 누르면 " +
+                    "그 단원의 실제 문제를 보고, '정답 보기'를 눌러 정답과 풀이를 확인할 수 있어요.",
+            ),
+        )
+        val unitSummaryView = text("", 13f, COLOR_MUTED).withBottomMargin(6)
+        layout.addView(unitSummaryView)
+        val unitCard = card()
+        val unitChecks = mutableMapOf<String, CheckBox>()
+        val sampleRenderers = mutableListOf<() -> Unit>()
+        val sampleIndexByUnit = mutableMapOf<String, Int>()
+
+        fun refreshSummary() {
+            val unitPool = if (checkedUnits.isEmpty()) {
+                questions
+            } else {
+                questions.filter { QuestionCatalog.unitKeyOf(it) in checkedUnits }
+            }
+            val filtered = if (difficultyTags.isEmpty()) {
+                unitPool
+            } else {
+                unitPool.filter { QuestionCatalog.difficultyTagOf(it) in difficultyTags }
+            }
+            val unitText = if (checkedUnits.isEmpty()) {
+                "전체 단원"
+            } else {
+                "${checkedUnits.size}개 단원"
+            }
+            val diffText = if (difficultyTags.isEmpty()) {
+                "전체 난이도"
+            } else {
+                difficultyTags.sorted().joinToString("·")
+            }
+            val noUnitMatch = checkedUnits.isNotEmpty() &&
+                questions.isNotEmpty() &&
+                questions.none { QuestionCatalog.unitKeyOf(it) in checkedUnits }
+            val note = when {
+                noUnitMatch -> " · 체크한 단원에 문항이 없어 출제할 수 없어요"
+                filtered.isEmpty() && questions.isNotEmpty() ->
+                    " · 이 범위에 문항이 없어 출제할 수 없어요"
+                else -> ""
+            }
+            unitSummaryView.text =
+                "출제 범위 · $unitText · $diffText · 지금 조건 ${filtered.size}문항$note"
+        }
+
+        val difficultyChecks = mutableListOf<Pair<String, CheckBox>>()
+        fun refreshDifficultyCounts() {
+            val unitPool = if (checkedUnits.isEmpty()) {
+                questions
+            } else {
+                questions.filter { QuestionCatalog.unitKeyOf(it) in checkedUnits }
+            }
+            for ((tag, view) in difficultyChecks) {
+                val count = unitPool.count { QuestionCatalog.difficultyTagOf(it) == tag }
+                view.text = "$tag · ${count}문제"
+            }
+        }
+        fun refreshSamples() {
+            sampleRenderers.forEach { it() }
+        }
+
+        val grouped = catalog.groupBy { it.grade to it.semester }
+            .toList()
+            .sortedWith(compareBy({ it.first.first }, { it.first.second }))
+        for ((gradeSemester, units) in grouped) {
+            val (grade, semester) = gradeSemester
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(8), dp(2), dp(2))
+            }
+            header.addView(
+                text("초${grade} · ${semester}학기", 14f, COLOR_PRIMARY_DARK, bold = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
+            )
+            header.addView(
+                textButton("전체 선택") {
+                    bulkUpdating = true
+                    units.forEach { unit ->
+                        checkedUnits += unit.key
+                        unitChecks[unit.key]?.isChecked = true
+                    }
+                    bulkUpdating = false
+                    refreshSummary()
+                    refreshDifficultyCounts()
+                    scheduleAutoSave()
+                },
+            )
+            header.addView(
+                textButton("해제") {
+                    bulkUpdating = true
+                    units.forEach { unit ->
+                        checkedUnits -= unit.key
+                        unitChecks[unit.key]?.isChecked = false
+                    }
+                    bulkUpdating = false
+                    refreshSummary()
+                    refreshDifficultyCounts()
+                    scheduleAutoSave()
+                },
+            )
+            unitCard.addView(header)
+            for (unit in units) {
+                val unitRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                val head = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val sampleBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    setPadding(0, dp(4), 0, dp(8))
+                }
+                var expanded = false
+
+                fun renderSample(box: LinearLayout) {
+                    box.removeAllViews()
+                    val unitPool = questions.filter {
+                        QuestionCatalog.unitKeyOf(it) == unit.key
+                    }
+                    val filtered = if (difficultyTags.isEmpty()) {
+                        unitPool
+                    } else {
+                        unitPool.filter {
+                            QuestionCatalog.difficultyTagOf(it) in difficultyTags
+                        }
+                    }
+                    if (difficultyTags.isNotEmpty() && filtered.isEmpty() && unitPool.isNotEmpty()) {
+                        box.addView(
+                            text(
+                                "체크한 난이도에 맞는 샘플이 없어 전체 난이도에서 보여줘요.",
+                                12f, COLOR_MUTED,
+                            ).withBottomMargin(4),
+                        )
+                    }
+                    val pool = filtered.ifEmpty { unitPool }
+                    if (pool.isEmpty()) {
+                        box.addView(text("이 단원의 샘플 문항이 없어요.", 13f, COLOR_MUTED))
+                        return
+                    }
+                    val start = sampleIndexByUnit[unit.key] ?: 0
+                    val picks = (0 until minOf(2, pool.size)).map {
+                        pool[(start + it) % pool.size]
+                    }
+                    picks.forEachIndexed { index, q ->
+                        val item = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = rounded(COLOR_BG, COLOR_BORDER, 10)
+                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                                bottomMargin = dp(6)
+                            }
+                        }
+                        item.addView(
+                            text(
+                                "샘플 ${index + 1} · ${QuestionCatalog.difficultyTagOf(q)} · L${q.level}",
+                                12f, COLOR_MUTED,
+                            ).withBottomMargin(2),
+                        )
+                        item.addView(
+                            text(q.prompt, 14f, COLOR_INK, bold = true).withBottomMargin(4),
+                        )
+                        if (q.choices.isNotEmpty()) {
+                            item.addView(
+                                text(
+                                    "보기: " + q.choices.joinToString(" / "),
+                                    13f, COLOR_INK,
+                                ).withBottomMargin(4),
+                            )
+                        }
+                        val answerView = text(
+                            "정답: ${q.answer}\n풀이: ${q.solutionSteps.joinToString(" → ")}",
+                            13f, COLOR_PRIMARY_DARK,
+                        ).apply { visibility = View.GONE }
+                        val answerButton = textButton("정답 보기") {}
+                        answerButton.setOnClickListener {
+                            val show = answerView.visibility != View.VISIBLE
+                            answerView.visibility = if (show) View.VISIBLE else View.GONE
+                            answerButton.text = if (show) "정답 숨기기" else "정답 보기"
+                        }
+                        item.addView(answerButton)
+                        item.addView(answerView)
+                        box.addView(item)
+                    }
+                    box.addView(
+                        textButton("다른 샘플 보기") {
+                            sampleIndexByUnit[unit.key] =
+                                (start + picks.size) % pool.size
+                            renderSample(box)
+                        },
+                    )
+                }
+
+                val check = CheckBox(this).apply {
+                    text = "${unit.unit} · ${unit.questionCount}문제"
+                    textSize = 15f
+                    setTextColor(COLOR_INK)
+                    isChecked = unit.key in checkedUnits
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (bulkUpdating) return@setOnCheckedChangeListener
+                        if (checked) checkedUnits += unit.key else checkedUnits -= unit.key
+                        refreshSummary()
+                        refreshDifficultyCounts()
+                        scheduleAutoSave()
+                    }
+                }
+                unitChecks[unit.key] = check
+                head.addView(check)
+                val sampleToggle = textButton(if (expanded) "샘플 닫기" else "샘플 보기") {}
+                sampleToggle.setOnClickListener {
+                    expanded = !expanded
+                    sampleBox.visibility = if (expanded) View.VISIBLE else View.GONE
+                    sampleToggle.text = if (expanded) "샘플 닫기" else "샘플 보기"
+                    if (expanded) renderSample(sampleBox)
+                }
+                head.addView(sampleToggle)
+                unitRow.addView(head)
+                unitRow.addView(sampleBox)
+                unitCard.addView(unitRow)
+                sampleRenderers += { if (expanded) renderSample(sampleBox) }
+            }
+        }
+        layout.addView(unitCard)
+
+        // ③ 난이도 체크.
+        layout.addView(
+            sectionLabelWithHelp(
+                "난이도", "난이도",
+                "체크한 난이도의 문제만 출제돼요. 아무것도 체크하지 않으면 전체 난이도에서 출제돼요.\n\n" +
+                    "쉬움은 1~2단계, 보통은 3단계, 어려움은 4~5단계 문제예요. " +
+                    "체크한 단원·난이도 안의 문제가 풀 문제 수보다 적으면 다른 난이도로 넘어가지 않고 " +
+                    "있는 만큼만 출제해요. " +
+                    "단원 샘플을 열어 두면 난이도를 바꿀 때마다 샘플이 바로 바뀌어요.",
+            ),
+        )
+        val difficultyCard = card()
+        for (tag in listOf("쉬움", "보통", "어려움")) {
+            val check = CheckBox(this).apply {
+                text = tag
+                textSize = 15f
+                setTextColor(COLOR_INK)
+                isChecked = tag in difficultyTags
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) difficultyTags += tag else difficultyTags -= tag
+                    refreshSummary()
+                    refreshDifficultyCounts()
+                    refreshSamples()
+                    scheduleAutoSave()
+                }
+            }
+            difficultyChecks += tag to check
+            difficultyCard.addView(check)
+        }
+        difficultyCard.addView(
+            text(
+                "아무것도 체크하지 않으면 전체 난이도에서 출제해요.",
+                13f, COLOR_MUTED,
+            ).withBottomMargin(2),
+        )
+        layout.addView(difficultyCard)
+
+        // ④ 출제 프롬프트(#203): 자유 문장 → 결정론적 해석 규칙 + 반영 대기/완료 상태.
+        layout.addView(
+            sectionLabelWithHelp(
+                "출제 프롬프트", "출제 프롬프트",
+                "자유롭게 쓰면 앱이 학년·학기·단원·난이도·유형·키워드를 해석해 출제에 반영해요.\n\n" +
+                    "예: 초2 1학기 덧셈과 뺄셈 위주로, 쉬운 문제와 보통 문제를 골고루, " +
+                    "받아올림이 있는 문제도 조금.\n" +
+                    "단원 체크가 항상 우선이에요. 체크하지 않은 단원으로는 프롬프트가 출제 범위를 넓히지 않아요.",
+            ),
+        )
+        val promptCard = card()
+        val promptInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setText(initSettings.prompt)
+            hint = "예: 초2 1학기 덧셈과 뺄셈 위주로, 쉬운 문제와 보통 문제를 골고루"
+            textSize = 15f
+            setTextColor(COLOR_INK)
+            setHintTextColor(COLOR_MUTED)
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+            maxLines = 6
+            background = rounded(COLOR_BG, COLOR_BORDER, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        promptCard.addView(promptInput)
+        val rulesSummaryView = text("", 13f, COLOR_PRIMARY_DARK).withBottomMargin(4)
+        promptCard.addView(rulesSummaryView)
+        val promptStatusView = text("", 13f, COLOR_MUTED).withBottomMargin(4)
+        promptCard.addView(promptStatusView)
+        promptCard.addView(
+            textButton("프롬프트 지우기") { promptInput.setText("") },
+        )
+        layout.addView(promptCard)
+
+        fun updatePromptPreview() {
+            val typed = promptInput.text.toString().trim()
+            when {
+                typed.isEmpty() -> {
+                    rulesSummaryView.text =
+                        "아직 프롬프트가 없어요. 비워 두면 단원·난이도 체크만으로 출제돼요."
+                    promptStatusView.text = ""
+                }
+                typed == lastSavedSettings.prompt -> {
+                    rulesSummaryView.text =
+                        "해석 규칙 · " + lastSavedSettings.rules.summary(catalog)
+                    promptStatusView.text = lastSavedSettings.promptStatusLabel().orEmpty()
+                    promptStatusView.setTextColor(
+                        if (lastSavedSettings.promptStatus == QuestionPromptStatus.PENDING) {
+                            COLOR_DANGER
+                        } else {
+                            COLOR_PRIMARY_DARK
+                        },
+                    )
+                }
+                else -> {
+                    val rules = QuestionPromptParser.parse(typed, catalog)
+                    rulesSummaryView.text = "해석 규칙(저장 전) · " + rules.summary(catalog)
+                    promptStatusView.text = "저장하면 반영 대기로 바뀌어요."
+                    promptStatusView.setTextColor(COLOR_MUTED)
+                }
+            }
+        }
+
+        fun buildSettings(): QuestionSettings {
+            val promptText = promptInput.text.toString().trim()
+            var next = lastSavedSettings.copy(
+                checkedUnits = checkedUnits.toSet(),
+                difficultyTags = difficultyTags.toSet(),
+            )
+            if (promptText != lastSavedSettings.prompt) {
+                next = QuestionSettingsComposer.withPrompt(
+                    next, promptText, catalog, System.currentTimeMillis(),
+                    appliedMarker = FamilyAuth.cachedAppliedMarker(this@MainActivity, childId),
+                )
+            }
+            // 같은 promptHash가 이미 적용된 상태면 자동저장이 다시 PENDING으로 덮지 않는다.
+            next = QuestionSettingsComposer.mergeRemoteApplied(
+                next, FamilyAuth.cachedAppliedMarker(this@MainActivity, childId),
+            )
+            return next
+        }
+
+        // Full-map values: 문항 inputs from this screen only. Reward keys
+        // are written by 보상 화면만, so each tab saves only its own keys
+        // and never overwrites the other tab's saved/draft values (2026-12-27).
+        fun currentValues(): Map<String, String> {
+            return mapOf(
+                KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
+                KEY_CHALLENGE_ENABLED to challengeSwitch.isChecked.toString(),
+                KEY_QUESTION_SETTINGS to buildSettings().serialize(),
+            )
+        }
+        rewardDraftCapture = {
+            mergeRewardDraft(childId, currentValues(), questionScope = true)
+        }
+        // S1 자동 저장 (보상 화면과 같은 규칙).
+        fun autoSaveQuestions() {
+            val nextSettings = buildSettings()
+            val values = mapOf(
+                KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
+                KEY_CHALLENGE_ENABLED to challengeSwitch.isChecked.toString(),
+                KEY_QUESTION_SETTINGS to nextSettings.serialize(),
+            )
+            val errors = RewardSettingsValidation.validate(
+                validationInput(savedRewardValues(childId) + values),
+            ).filter { it.field == RewardSettingsValidation.Field.QUESTIONS_PER_RUN }
+            if (errors.isNotEmpty()) {
+                autoSaveStatus.text = "아직 저장 안 됐어요: " +
+                    errors.joinToString(" ") { it.message }
+                autoSaveStatus.setTextColor(COLOR_DANGER)
+                autoSaveStatus.visibility = View.VISIBLE
+                return
+            }
+            val changed = values.any { (key, value) ->
+                key in questionDraftKeys &&
+                    savedRewardValue(key, childId) != value
+            }
+            if (!changed) {
+                autoSaveStatus.text = ""
+                autoSaveStatus.visibility = View.GONE
+                return
+            }
+            applyRewardValues(childId, values)
+            lastSavedSettings = nextSettings
+            clearRewardDraftScope(questionScope = true)
+            rewardDraftCapture = {
+                mergeRewardDraft(childId, currentValues(), questionScope = true)
+            }
+            saveFamilyAdmin(
+                familyAdmin().recordHistory(
+                    childId = childId,
+                    summary = "문항 설정 자동 저장",
+                    updatedBy = familyAdmin().parentName,
+                    nowMs = System.currentTimeMillis(),
+                ),
+            )
+            publishChildPolicy(childId)
+            autoSaveStatus.text = "자동 저장됐어요. 다음 문제풀기부터 적용돼요."
+            autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
+            autoSaveStatus.visibility = View.VISIBLE
+            updatePromptPreview()
+        }
+        val autoSaveHandler = Handler(Looper.getMainLooper())
+        var pendingAutoSave: Runnable? = null
+        scheduleAutoSave = {
+            pendingAutoSave?.let { autoSaveHandler.removeCallbacks(it) }
+            val runnable = Runnable { autoSaveQuestions() }
+            pendingAutoSave = runnable
+            autoSaveHandler.postDelayed(runnable, 700)
+        }
+        questionsPerRun.afterTextChanged { scheduleAutoSave() }
+        challengeSwitch.setOnCheckedChangeListener { _, _ -> scheduleAutoSave() }
+        promptInput.afterTextChanged {
+            updatePromptPreview()
+            scheduleAutoSave()
+        }
+        refreshSummary()
+        refreshDifficultyCounts()
+        updatePromptPreview()
+        if (rewardDraftDirty(childId, questionScope = true)) {
+            scheduleAutoSave()
+        }
+        // 화면을 열면 자녀 기기의 question_settings_applied 마커를 바로 확인해
+        // 부모 화면 상태를 갱신한다(뮤즈 리뷰 HIGH 1).
+        if (FamilyAuth.isParentSignedIn(this)) {
+            FamilyAuth.fetchQuestionApplied(this) {
+                val cached = FamilyAuth.cachedAppliedMarker(this, childId)
+                val latest = QuestionSettingsComposer.mergeRemoteApplied(lastSavedSettings, cached)
+                if (latest != lastSavedSettings && latest.prompt == lastSavedSettings.prompt) {
+                    lastSavedSettings = latest
+                    if (screen == Screen.PARENT_SUB) updatePromptPreview()
+                }
+            }
+        }
 
         // Source tags are parent-only and long (one row per question), so
         // they start collapsed instead of pushing the settings off screen.
@@ -9175,80 +9791,6 @@ class MainActivity : Activity() {
         sourceCard.addView(sourceList)
         layout.addView(sourceCard)
 
-        // Full-map values: 문항 inputs from this screen, every other
-        // key preserved from the draft/saved state (see class note).
-        fun currentValues(): Map<String, String> {
-            // 보상 값은 저장값 기준 — 보상 초안을 암묵 저장하지 않는다.
-            val base = savedRewardValues(childId)
-            return base + mapOf(
-                KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
-                KEY_CHALLENGE_ENABLED to challengeSwitch.isChecked.toString(),
-                KEY_CHALLENGE_BONUS_MINUTES to
-                    challengeBonus.text.toString().trim(),
-            )
-        }
-        rewardDraftCapture = {
-            mergeRewardDraft(childId, currentValues(), questionScope = true)
-        }
-        // S1 자동 저장 (보상 화면과 같은 규칙).
-        fun autoSaveQuestions() {
-            val values = currentValues()
-            val errors = RewardSettingsValidation.validate(
-                validationInput(values),
-            ).filter {
-                it.field == RewardSettingsValidation.Field.QUESTIONS_PER_RUN ||
-                    it.field == RewardSettingsValidation.Field.CHALLENGE_BONUS
-            }
-            if (errors.isNotEmpty()) {
-                autoSaveStatus.text = "아직 저장 안 됐어요: " +
-                    errors.joinToString(" ") { it.message }
-                autoSaveStatus.setTextColor(COLOR_DANGER)
-                autoSaveStatus.visibility = View.VISIBLE
-                return
-            }
-            val changed = values.any { (key, value) ->
-                key in questionDraftKeys &&
-                    savedRewardValue(key, childId) != value
-            }
-            if (!changed) {
-                autoSaveStatus.text = ""
-                autoSaveStatus.visibility = View.GONE
-                return
-            }
-            applyRewardValues(childId, values)
-            clearRewardDraftScope(questionScope = true)
-            rewardDraftCapture = {
-                mergeRewardDraft(childId, currentValues(), questionScope = true)
-            }
-            saveFamilyAdmin(
-                familyAdmin().recordHistory(
-                    childId = childId,
-                    summary = "문항 설정 자동 저장",
-                    updatedBy = familyAdmin().parentName,
-                    nowMs = System.currentTimeMillis(),
-                ),
-            )
-            publishChildPolicy(childId)
-            autoSaveStatus.text = "자동 저장됐어요. 다음 문제풀기부터 적용돼요."
-            autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
-            autoSaveStatus.visibility = View.VISIBLE
-        }
-        val autoSaveHandler = Handler(Looper.getMainLooper())
-        var pendingAutoSave: Runnable? = null
-        scheduleAutoSave = {
-            pendingAutoSave?.let { autoSaveHandler.removeCallbacks(it) }
-            val runnable = Runnable { autoSaveQuestions() }
-            pendingAutoSave = runnable
-            autoSaveHandler.postDelayed(runnable, 700)
-        }
-        questionsPerRun.afterTextChanged { scheduleAutoSave() }
-        challengeBonus.afterTextChanged { scheduleAutoSave() }
-        challengeSwitch.setOnCheckedChangeListener { _, _ ->
-            scheduleAutoSave()
-        }
-        if (rewardDraftDirty(childId, questionScope = true)) {
-            scheduleAutoSave()
-        }
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -9273,8 +9815,20 @@ class MainActivity : Activity() {
             KEY_PERFECT_MINUTES, KEY_PERFECT_WON, KEY_PERFECT_CAP_EXEMPT,
             KEY_ALLOWANCE_ENABLED, KEY_ALLOWANCE_WON_PER_POINT,
             KEY_ALLOWANCE_CAP, KEY_CHALLENGE_ENABLED,
-            KEY_CHALLENGE_BONUS_MINUTES,
+            KEY_CHALLENGE_BONUS_MINUTES, KEY_QUESTION_SETTINGS,
         ).associateWith { savedRewardValue(it, childId) }
+
+    /** 자녀별 문항 설정(단원/난이도/프롬프트/해석 규칙/반영 상태). */
+    private fun loadQuestionSettings(childId: String): QuestionSettings =
+        QuestionSettings.deserialize(
+            childPrefString(KEY_QUESTION_SETTINGS, childId, "") ?: "",
+        )
+
+    private fun saveQuestionSettings(childId: String, settings: QuestionSettings) {
+        prefs().edit()
+            .putString(childKey(KEY_QUESTION_SETTINGS, childId), settings.serialize())
+            .apply()
+    }
 
     private fun validationInput(
         values: Map<String, String>,
@@ -9311,83 +9865,48 @@ class MainActivity : Activity() {
         )
     }
 
-    /** Persist reward values (already validated) to per-child prefs. */
+    /**
+     * Persist reward values (already validated) to per-child prefs.
+     * [values]에 들어 있는 키만 쓴다 — 문항 화면은 문항 키만, 보상 화면은
+     * 보상 키만 저장해서 다른 탭의 저장 안 한 초안·설정을 덮지 않는다(2026-12-27).
+     */
     private fun applyRewardValues(childId: String, values: Map<String, String>) {
-        prefs().edit()
-            .putString(
+        val editor = prefs().edit()
+        fun str(key: String) {
+            values[key]?.let { editor.putString(childKey(key, childId), it) }
+        }
+        fun flag(key: String) {
+            values[key]?.let { editor.putBoolean(childKey(key, childId), it.toBoolean()) }
+        }
+        fun int(key: String, range: IntRange, default: Int) {
+            values[key]?.let {
+                editor.putInt(childKey(key, childId), it.toIntOrNull()?.coerceIn(range) ?: default)
+            }
+        }
+        values[KEY_MODE]?.let {
+            editor.putString(
                 childKey(KEY_MODE, childId),
-                values[KEY_MODE]
-                    ?: RewardCalculator.RewardMode.PER_POINT.name,
+                it.ifBlank { RewardCalculator.RewardMode.PER_POINT.name },
             )
-            .putString(
-                childKey(KEY_MINUTES_PER_POINT, childId),
-                values[KEY_MINUTES_PER_POINT] ?: "",
-            )
-            .putString(
-                childKey(KEY_THRESHOLD_SCORE, childId),
-                values[KEY_THRESHOLD_SCORE] ?: "",
-            )
-            .putString(
-                childKey(KEY_THRESHOLD_MINUTES, childId),
-                values[KEY_THRESHOLD_MINUTES] ?: "",
-            )
-            .putString(
-                childKey(KEY_SCORE_BANDS, childId),
-                values[KEY_SCORE_BANDS] ?: "",
-            )
-            .putString(
-                childKey(KEY_CAP_MINUTES, childId),
-                values[KEY_CAP_MINUTES] ?: "",
-            )
-            .putString(
-                childKey(KEY_CAP_MINUTES_PER_DAY, childId),
-                values[KEY_CAP_MINUTES_PER_DAY] ?: "",
-            )
-            .putInt(
-                childKey(KEY_QUESTIONS_PER_RUN, childId),
-                values[KEY_QUESTIONS_PER_RUN]?.toIntOrNull()
-                    ?.coerceIn(1, 30) ?: QUESTIONS_PER_RUN,
-            )
-            .putBoolean(
-                childKey(KEY_PERFECT_ENABLED, childId),
-                values[KEY_PERFECT_ENABLED]?.toBoolean() ?: true,
-            )
-            .putInt(
-                childKey(KEY_PERFECT_MINUTES, childId),
-                values[KEY_PERFECT_MINUTES]?.toIntOrNull()
-                    ?.coerceIn(0, 600) ?: 10,
-            )
-            .putInt(
-                childKey(KEY_PERFECT_WON, childId),
-                values[KEY_PERFECT_WON]?.toIntOrNull()
-                    ?.coerceIn(0, 100000) ?: 0,
-            )
-            .putBoolean(
-                childKey(KEY_PERFECT_CAP_EXEMPT, childId),
-                values[KEY_PERFECT_CAP_EXEMPT]?.toBoolean() ?: false,
-            )
-            .putBoolean(
-                childKey(KEY_ALLOWANCE_ENABLED, childId),
-                values[KEY_ALLOWANCE_ENABLED]?.toBoolean() ?: false,
-            )
-            .putString(
-                childKey(KEY_ALLOWANCE_WON_PER_POINT, childId),
-                values[KEY_ALLOWANCE_WON_PER_POINT] ?: "",
-            )
-            .putString(
-                childKey(KEY_ALLOWANCE_CAP, childId),
-                values[KEY_ALLOWANCE_CAP] ?: "",
-            )
-            .putBoolean(
-                childKey(KEY_CHALLENGE_ENABLED, childId),
-                values[KEY_CHALLENGE_ENABLED]?.toBoolean() ?: false,
-            )
-            .putInt(
-                childKey(KEY_CHALLENGE_BONUS_MINUTES, childId),
-                values[KEY_CHALLENGE_BONUS_MINUTES]?.toIntOrNull()
-                    ?.coerceIn(0, 600) ?: 30,
-            )
-            .apply()
+        }
+        str(KEY_MINUTES_PER_POINT)
+        str(KEY_THRESHOLD_SCORE)
+        str(KEY_THRESHOLD_MINUTES)
+        str(KEY_SCORE_BANDS)
+        str(KEY_CAP_MINUTES)
+        str(KEY_CAP_MINUTES_PER_DAY)
+        int(KEY_QUESTIONS_PER_RUN, 1..30, QUESTIONS_PER_RUN)
+        flag(KEY_PERFECT_ENABLED)
+        int(KEY_PERFECT_MINUTES, 0..600, 10)
+        int(KEY_PERFECT_WON, 0..100000, 0)
+        flag(KEY_PERFECT_CAP_EXEMPT)
+        flag(KEY_ALLOWANCE_ENABLED)
+        str(KEY_ALLOWANCE_WON_PER_POINT)
+        str(KEY_ALLOWANCE_CAP)
+        flag(KEY_CHALLENGE_ENABLED)
+        int(KEY_CHALLENGE_BONUS_MINUTES, 0..600, 30)
+        str(KEY_QUESTION_SETTINGS)
+        editor.apply()
     }
 
     /**
@@ -9427,6 +9946,8 @@ class MainActivity : Activity() {
                 (values[KEY_CHALLENGE_ENABLED]?.toBoolean() ?: true),
             "challenge_bonus_minutes" to
                 longOf(KEY_CHALLENGE_BONUS_MINUTES, 30L),
+            // 문항 설정 본체·#203 프롬프트 직렬화 문자열(다른 부모·자녀 기기 동기화).
+            "question_settings" to (values[KEY_QUESTION_SETTINGS] ?: ""),
         )
     }
 
@@ -10927,9 +11448,11 @@ class MainActivity : Activity() {
         parent: LinearLayout, label: String, value: String,
         presets: List<Int>, step: Int = 5, min: Int = 0, max: Int = 600,
         suffix: String = "", allowOff: Boolean = false, last: Boolean = false,
+        enabled: Boolean = true, disabledText: String = "꺼짐",
     ): EditText {
         val holder = EditText(this).apply { setText(value) }
         fun display(): String {
+            if (!enabled) return "$disabledText ›"
             val current = holder.text.toString().trim()
             return when {
                 current.isEmpty() && allowOff -> "끔 ›"
@@ -10940,37 +11463,43 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
+            isClickable = enabled
+            isFocusable = enabled
+            alpha = if (enabled) 1f else 0.45f
             setPadding(dp(4), dp(14), dp(4), dp(14))
-            contentDescription = "$label 바꾸기"
+            contentDescription = if (enabled) "$label 바꾸기" else "$label 비활성화"
         }
         row.addView(
-            text(label, 15f, COLOR_INK, bold = true).apply {
+            text(label, 15f, if (enabled) COLOR_INK else COLOR_MUTED, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
-        val valueView = text(display(), 15f, COLOR_PRIMARY_DARK, bold = true)
+        val valueView = text(
+            display(), 15f,
+            if (enabled) COLOR_PRIMARY_DARK else COLOR_MUTED, bold = true,
+        )
         row.addView(valueView)
-        row.setOnClickListener {
-            val form = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(8), dp(20), 0)
-            }
-            val sheetInput = presetStepperInput(
-                form, label, holder.text.toString(),
-                presets = presets, step = step, min = min, max = max,
-                suffix = suffix, allowOff = allowOff, last = true,
-            )
-            AlertDialog.Builder(this, R.style.DapulgoDialog)
-                .setTitle(label)
-                .setView(form)
-                .setPositiveButton("확인") { _, _ ->
-                    holder.setText(sheetInput.text.toString())
-                    valueView.text = display()
+        if (enabled) {
+            row.setOnClickListener {
+                val form = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), 0)
                 }
-                .setNegativeButton("취소", null)
-                .show()
+                val sheetInput = presetStepperInput(
+                    form, label, holder.text.toString(),
+                    presets = presets, step = step, min = min, max = max,
+                    suffix = suffix, allowOff = allowOff, last = true,
+                )
+                AlertDialog.Builder(this, R.style.DapulgoDialog)
+                    .setTitle(label)
+                    .setView(form)
+                    .setPositiveButton("확인") { _, _ ->
+                        holder.setText(sheetInput.text.toString())
+                        valueView.text = display()
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            }
         }
         parent.addView(row)
         if (!last) {
@@ -11370,6 +11899,8 @@ class MainActivity : Activity() {
         private const val KEY_CHALLENGE_ENABLED = "challenge_enabled"
         private const val KEY_CHALLENGE_BONUS_MINUTES = "challenge_bonus_minutes"
         private const val KEY_CHALLENGE_ATTEMPT = "challenge_attempt"
+        /** 문항 설정 본체·#203 프롬프트·해석 규칙·반영 상태 직렬화 문자열 (2026-12-27). */
+        private const val KEY_QUESTION_SETTINGS = "question_settings"
         private const val PAIRED_DEVICE_FETCH_COOLDOWN_MS = 30_000L
 
         /**

@@ -22,6 +22,10 @@ import com.kimsh5725.studyreward.domain.PairingRequestDoc
 import com.kimsh5725.studyreward.domain.ParentJoinCode
 import com.kimsh5725.studyreward.domain.ParentPinRecord
 import com.kimsh5725.studyreward.domain.ParentRestore
+import com.kimsh5725.studyreward.domain.QuestionAppliedMarker
+import com.kimsh5725.studyreward.domain.QuestionPromptHash
+import com.kimsh5725.studyreward.domain.QuestionSettings
+import com.kimsh5725.studyreward.domain.QuestionSettingsComposer
 import com.kimsh5725.studyreward.guard.ParentPinGate
 import java.util.UUID
 
@@ -543,10 +547,178 @@ object FamilyAuth {
             str("allowance_cap_per_attempt")
             flag("challenge_enabled")
             num("challenge_bonus_minutes")
+            // 문항 설정 본체·#203 프롬프트 (2026-12-27): 단원/난이도 체크,
+            // 프롬프트·해석 규칙·반영 상태를 직렬화한 한 문자열로 동기화한다.
+            // 뮤즈 리뷰 HIGH 1: 같은 프롬프트인데 원격이 PENDING이면 이미 APPLIED인
+            // 이 기기의 상태를 되돌리지 않는다(부모 자동저장 재게시로 자녀/부모 로컬이
+            // 다시 PENDING으로 되덮이지 않게). 다른 프롬프트면 원격을 그대로 따른다.
+            val qsKey = "question_settings@$childId"
+            val qsRaw = reward["question_settings"] as? String
+            if (qsRaw != null) {
+                if (qsRaw.isBlank()) {
+                    editor.putString(qsKey, qsRaw)
+                } else {
+                    val localSettings = QuestionSettings.deserialize(
+                        prefs.getString(qsKey, null) ?: prefs.getString("question_settings", null),
+                    )
+                    val merged = QuestionSettingsComposer.mergeIncomingPolicy(
+                        localSettings, QuestionSettings.deserialize(qsRaw),
+                    )
+                    editor.putString(qsKey, merged.serialize())
+                }
+            }
             editor.apply()
         }
         return true
     }
+
+    /**
+     * Child device: record that [settings]'s prompt was actually applied to a quiz,
+     * so the parent phone can show "반영 완료" (뮤즈 리뷰 HIGH 1).
+     *
+     * A child device cannot call [publishChildPolicy] (parent-only guard), but it can
+     * create `families/{fid}/attempts/{id}` (firestore.rules: isChild + childUid +
+     * submittedAt=server timestamp + int counts). No rules change is needed.
+     * Document id is deterministic per (child, promptHash), so retries are idempotent;
+     * the write is skipped when the document already exists.
+     */
+    fun publishQuestionApplied(
+        context: Context,
+        childId: String,
+        settings: QuestionSettings,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!FirebaseSync.isConfigured(context) || fid == null) {
+            onDone(false)
+            return
+        }
+        val marker = QuestionSettingsComposer.appliedMarker(settings, childId) ?: run {
+            onDone(false)
+            return
+        }
+        val uid = FirebaseSync.currentUid(context)
+        if (uid.isNullOrBlank()) {
+            onDone(false)
+            return
+        }
+        val db = FirebaseFirestore.getInstance()
+        val ref = db.collection("families").document(fid)
+            .collection("attempts")
+            .document("qsa-$childId-${marker.promptHash}")
+        ref.get()
+            .addOnSuccessListener { existing ->
+                if (existing.exists()) {
+                    markQuestionAppliedSynced(context, childId, marker)
+                    onDone(true)
+                    return@addOnSuccessListener
+                }
+                ref.set(
+                    mapOf(
+                        "childUid" to uid,
+                        "submittedAt" to FieldValue.serverTimestamp(),
+                        "correctCount" to 0L,
+                        "totalCount" to 0L,
+                        "childId" to childId,
+                        "deviceId" to (pairedDeviceId(context) ?: ""),
+                        "kind" to KIND_QUESTION_SETTINGS_APPLIED,
+                        "question_settings_applied" to marker.toMap(),
+                    ),
+                )
+                    .addOnSuccessListener {
+                        markQuestionAppliedSynced(context, childId, marker)
+                        onDone(true)
+                    }
+                    .addOnFailureListener { onDone(false) }
+            }
+            .addOnFailureListener { onDone(false) }
+    }
+
+    /**
+     * Parent device: read child-written `question_settings_applied` markers and merge
+     * them into the local `question_settings@childId` prefs (PENDING → APPLIED).
+     * Returns how many children's local settings changed.
+     */
+    fun fetchQuestionApplied(
+        context: Context,
+        onDone: (Int) -> Unit = {},
+    ) {
+        val fid = FirebaseSync.familyId(context)
+        if (!FirebaseSync.isConfigured(context) || fid == null) {
+            onDone(0)
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("attempts")
+            .whereEqualTo("kind", KIND_QUESTION_SETTINGS_APPLIED)
+            .get()
+            .addOnSuccessListener { snap ->
+                val markersByChild = mutableMapOf<String, MutableList<QuestionAppliedMarker>>()
+                for (doc in snap.documents) {
+                    val data = doc.data ?: continue
+                    val childId = (data["childId"] as? String)?.takeIf { it.isNotBlank() }
+                        ?: continue
+                    val marker = QuestionAppliedMarker.fromMap(
+                        childId, data["question_settings_applied"],
+                    ) ?: continue
+                    markersByChild.getOrPut(childId) { mutableListOf() } += marker
+                }
+                val prefs = context.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                var changed = 0
+                for ((childId, markers) in markersByChild) {
+                    val key = "question_settings@$childId"
+                    val local = QuestionSettings.deserialize(
+                        prefs.getString(key, null) ?: prefs.getString("question_settings", null),
+                    )
+                    // 현재 부모 화면의 프롬프트와 같은 해시의 마커 중 가장 최근 것을 쓴다.
+                    val hash = if (local.prompt.isBlank()) "" else QuestionPromptHash.of(local.prompt)
+                    val marker = markers.filter { it.promptHash == hash }
+                        .maxByOrNull { it.appliedAtMs }
+                    if (marker != null) {
+                        val merged = QuestionSettingsComposer.mergeRemoteApplied(local, marker)
+                        if (merged != local) {
+                            editor.putString(key, merged.serialize())
+                            changed++
+                        }
+                    }
+                    // 다음 자동저장이 같은 프롬프트를 다시 PENDING으로 덮지 않도록
+                    // 마지막 적용 마커를 해시와 상관없이 캐시해 둔다.
+                    markers.maxByOrNull { it.appliedAtMs }?.let {
+                        editor.putString("question_applied_marker@$childId", it.serialize())
+                    }
+                }
+                editor.apply()
+                onDone(changed)
+            }
+            .addOnFailureListener { onDone(0) }
+    }
+
+    /** 마지막으로 확인한 자녀 기기의 적용 마커(로컬 캐시). 없으면 null. */
+    fun cachedAppliedMarker(context: Context, childId: String): QuestionAppliedMarker? =
+        QuestionAppliedMarker.deserialize(
+            context.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString("question_applied_marker@$childId", null),
+        )
+
+    private fun markQuestionAppliedSynced(
+        context: Context,
+        childId: String,
+        marker: QuestionAppliedMarker,
+    ) {
+        context.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString("question_applied_synced@$childId", marker.promptHash)
+            .apply()
+    }
+
+    /** 이 프롬프트 해시를 이미 자녀 기기에 적용했다고 기록했는지(재시도 생략용). */
+    fun isQuestionAppliedSynced(context: Context, childId: String, promptHash: String): Boolean =
+        context.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+            .getString("question_applied_synced@$childId", null) == promptHash
+
+    private const val KIND_QUESTION_SETTINGS_APPLIED = "question_settings_applied"
 
     private fun writeChildren(
         db: FirebaseFirestore,
