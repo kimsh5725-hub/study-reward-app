@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -133,27 +134,42 @@ class ParentLocationActivity : Activity() {
             // 상태바와 겹치지 않게 그 높이만큼 내린다. 다른 설정
             // 분류에서 위치로 넘어오면 탭 위치가 위로 튀던 원인
             // (2026-12-26 v0.10.75 리포트).
+            // L20: 설정-위치는 다른 설정 분류(MainActivity
+            // screenLayout dp14 + subHeader)와 같은 상단 여백·
+            // 헤더 높이를 써야 탭 줄이 위아래로 틀어지지 않는다.
             setPadding(
-                dp(16), dp(16) + statusBarHeightPx(), dp(16), dp(24),
+                dp(16),
+                statusBarHeightPx() + dp(if (settingsMode) 14 else 16),
+                dp(16), dp(24),
             )
             setBackgroundColor(tokens.bg)
         }
-        root.addView(text(if (settingsMode) "위치 설정" else "위치", 26f, bold = true))
-        root.addView(
-            text(
-                if (settingsMode) {
-                    "수집·장소·입출입 알림 설정이에요. 지도와 동선은 위치 탭에서 봐요."
-                } else {
-                    "$childName 위치 경로예요. 수집·장소 설정은 설정 탭의 위치 설정에서 바꿔요."
-                },
-                14f,
-                color = tokens.muted,
-            ).withBottom(12),
-        )
-        // 설정-위치도 다른 설정 분류처럼 상단 탭(시간-문항-보상-
-        // 위치-공통)을 둔다. 예전에는 이 화면에만 상단 탭이 없어
-        // 다른 분류로 바로 넘어갈 수 없었다 (S2 대조에서 확인).
-        if (settingsMode) root.addView(settingsTopTabs())
+        if (settingsMode) {
+            // L20: 다른 설정 분류와 같은 ‹ + 가운데 '설정' 헤더,
+            // 그 아래 상단 탭, 설명은 탭 아래. 예전에는 '위치
+            // 설정' 큰 제목 + 설명 + 탭 순서라 위치 탭을 누르면
+            // 탭 줄 높이가 다른 분류와 틀어졌다.
+            root.addView(settingsHeader())
+            root.addView(settingsTopTabs())
+            root.addView(
+                text(
+                    "수집·장소·입출입 알림 설정이에요. " +
+                        "지도와 동선은 위치 탭에서 봐요.",
+                    13f,
+                    color = tokens.muted,
+                ).withBottom(12),
+            )
+        } else {
+            root.addView(text("위치", 26f, bold = true))
+            root.addView(
+                text(
+                    "$childName 위치 경로예요. 수집·장소 설정은 " +
+                        "설정 탭의 위치 설정에서 바꿔요.",
+                    14f,
+                    color = tokens.muted,
+                ).withBottom(12),
+            )
+        }
 
         val dayRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1127,6 +1143,8 @@ class ParentLocationActivity : Activity() {
             themeInput(this)
             hint = "주소·장소 검색 (예: ○○초등학교, ○○로 123)"
             imeOptions = EditorInfo.IME_ACTION_SEARCH
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
         }
         lateinit var searchButton: Button
         fun applySearchResults(results: List<Address>) {
@@ -1225,7 +1243,18 @@ class ParentLocationActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        searchRow.addView(searchInput.weighted(1f))
+        // L19: 검색 버튼이 좁은 폭에 찌그러지지 않게 고정 폭·
+        // 입력칸과 같은 높이로 둔다 ('검색 중…'도 한 줄).
+        searchButton.apply {
+            setSingleLine(true)
+            minWidth = dp(76)
+            setPadding(dp(8), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(dp(76), dp(48))
+                .apply { leftMargin = dp(8) }
+        }
+        searchRow.addView(searchInput.weighted(1f).apply {
+            (layoutParams as LinearLayout.LayoutParams).height = dp(48)
+        })
         searchRow.addView(searchButton)
         box.addView(searchRow.withBottom(8))
         var dialogMapView: MapView? = null
@@ -1242,6 +1271,18 @@ class ParentLocationActivity : Activity() {
                 NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
             val map = MapView(this)
             dialogMapView = map
+            // L19: 팝업이 ScrollView 안이라 지도 드래그를 부모
+            // 스크롤이 가로채 검색 후 지도 이동·선택이 안 됐다.
+            // 지도 위 터치는 부모가 가로채지 않게 막는다.
+            map.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
             map.onCreate(null)
             box.addView(
                 map,
@@ -1254,6 +1295,8 @@ class ParentLocationActivity : Activity() {
             map.getMapAsync { ready ->
                 dialogMap = ready
                 ready.uiSettings.isZoomControlEnabled = false
+                ready.uiSettings.isScrollGesturesEnabled = true
+                ready.uiSettings.isZoomGesturesEnabled = true
                 ready.setOnMapClickListener { _, coord ->
                     picked = coord
                     renderPicked()
@@ -1261,6 +1304,9 @@ class ParentLocationActivity : Activity() {
                 val latest = latestByDevice.values.filterNotNull()
                     .maxByOrNull { it.recordedAtMs }
                 val start = when {
+                    // 검색이 지도 준비보다 먼저 끝났으면 검색
+                    // 결과로 바로 이동한다 (L19).
+                    picked != null -> picked
                     existing != null -> LatLng(existing.lat, existing.lng)
                     latest != null -> LatLng(latest.lat, latest.lng)
                     places.isNotEmpty() ->
@@ -1530,6 +1576,35 @@ class ParentLocationActivity : Activity() {
      * underlineTabs와 같은 모양). 위치가 선택 상태이고, 나머지는
      * open_parent_tab 내부 키로 메인에 넘긴다 (라벨과 분리, S2).
      */
+    /** MainActivity subHeader와 같은 모양·높이의 설정 헤더 (L20). */
+    private fun settingsHeader(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(12)
+            }
+            addView(
+                text("‹", 30f, bold = true, center = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "이전 페이지로 돌아가기"
+                    setOnClickListener { onBackPressed() }
+                },
+            )
+            addView(
+                text("설정", 18f, bold = true, center = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    maxLines = 1
+                },
+            )
+            addView(View(this@ParentLocationActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            })
+        }
+
     private fun settingsTopTabs(): LinearLayout {
         val tabs = listOf(
             "시간" to "settings_time",

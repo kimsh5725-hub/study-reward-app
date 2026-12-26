@@ -512,6 +512,7 @@ object LocationSync {
         recordedAtMs: Long,
         source: String,
         mode: String = "stop",
+        recordPoint: Boolean = true,
         onDone: (Result) -> Unit = {},
     ) {
         val latest = latestDoc(context, deviceId)
@@ -541,6 +542,10 @@ object LocationSync {
         }
         latest.set(latestData)
             .addOnSuccessListener {
+                if (!recordPoint) {
+                    onDone(Result(true, "위치를 올렸어요."))
+                    return@addOnSuccessListener
+                }
                 val dayKey = LocationPolicy.dayKey(recordedAtMs)
                 childIds.forEach { childId ->
                     val pointData = HashMap(base).apply {

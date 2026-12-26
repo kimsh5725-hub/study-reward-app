@@ -12,7 +12,8 @@ import kotlin.math.sqrt
 /**
  * Location sampling transplanted from 달토끼 동선 (RouteRules /
  * RoutePath / RouteLog / RouteCamera / RouteListOrder, #213):
- * stop 15m, walk 2m, non-BT car 1m, accuracy over 100m discarded,
+ * stop 15m, walk 1m, non-BT car 30s (동선처럼 촘촘하게,
+ * 2026-12-26), accuracy over 100m discarded,
  * stay radius 80m, stay pins from 15m, move sessions split after a
  * 30m stay, walk drawn dashed, GPS spikes removed from the drawn
  * line, camera moves only on explicit request, list newest first.
@@ -22,8 +23,10 @@ import kotlin.math.sqrt
  */
 object LocationPolicy {
     const val STOP_INTERVAL_MS = 15 * 60 * 1000L
-    const val WALK_INTERVAL_MS = 120 * 1000L
-    const val CAR_INTERVAL_MS = 60 * 1000L
+    const val WALK_INTERVAL_MS = 60 * 1000L
+    const val CAR_INTERVAL_MS = 30 * 1000L
+    /** 실내 GPS 흔들림으로 찍히는 가짜 동선 최소 이동 거리. */
+    const val MIN_ROUTE_STEP_M = 25.0
     const val MAX_ACCURACY_M = 100.0
     const val STAY_RADIUS_M = 80.0
     const val MIN_PLACE_STAY_MS = 60 * 1000L
@@ -96,6 +99,7 @@ object LocationPolicy {
         lng: Double,
         accuracyM: Double?,
         mode: Mode,
+        lastAccuracyM: Double? = null,
     ): Boolean {
         if (!validCoordinate(lat, lng)) return false
         if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return false
@@ -104,11 +108,26 @@ object LocationPolicy {
         }
         val elapsed = recordedAtMs - lastRecordedAtMs
         if (elapsed < 0L) return false
-        if (elapsed >= intervalMs(mode)) return true
+        // 정확도 반경 안의 흔들림은 실제 이동이 아니다. 실내에서
+        // 58~100m 오차로 점이 튀어 도보·차량 동선처럼 찍히던
+        // 원인이라, 평균 오차를 뺀 실이동으로 판정한다.
+        val avgAccuracyM = ((accuracyM ?: 0.0) +
+            (lastAccuracyM ?: accuracyM ?: 0.0)) / 2.0
+        val effectiveM = (distanceM(lastLat, lastLng, lat, lng) -
+            avgAccuracyM).coerceAtLeast(0.0)
+        if (elapsed >= intervalMs(mode)) {
+            // 이동 모드인데 실이동이 거의 없으면 흔들림이다.
+            // 정지 간격까지 기다려 체류 점 하나로 남긴다.
+            if (mode != Mode.STOP && elapsed < STOP_INTERVAL_MS &&
+                effectiveM < MIN_ROUTE_STEP_M
+            ) {
+                return false
+            }
+            return true
+        }
         // Leaving the 80m stay radius is worth a point even inside
         // the stop interval, but never faster than the car cadence.
-        return elapsed >= CAR_INTERVAL_MS &&
-            distanceM(lastLat, lastLng, lat, lng) > STAY_RADIUS_M
+        return elapsed >= CAR_INTERVAL_MS && effectiveM > STAY_RADIUS_M
     }
 
     data class StaySegment(
@@ -379,18 +398,43 @@ object LocationPolicy {
         gpsSpeedKmh: Double?,
         displacementM: Double,
         elapsedMs: Long,
+        accuracyM: Double? = null,
+        lastAccuracyM: Double? = null,
     ): Mode {
+        // 오차 반경 안의 이동은 속도로 치지 않는다. 실내 오차
+        // (58~81m)가 1~2분 간격으로 튀면 평균 속도가 차량
+        // 기준을 넘어 '차량'으로 찍혔다 (2026-12-26).
+        val avgAccuracyM = ((accuracyM ?: 0.0) +
+            (lastAccuracyM ?: accuracyM ?: 0.0)) / 2.0
+        val effectiveM = (displacementM - avgAccuracyM)
+            .coerceAtLeast(0.0)
         val derivedKmh = if (elapsedMs > 0L) {
-            (displacementM / 1000.0) / (elapsedMs / 3_600_000.0)
+            (effectiveM / 1000.0) / (elapsedMs / 3_600_000.0)
         } else {
             null
         }
-        if (displacementM >= CAR_FAR_DISTANCE_M &&
+        if (effectiveM >= CAR_FAR_DISTANCE_M &&
             (derivedKmh ?: 0.0) >= CAR_FAR_SPEED_KMH
         ) {
             return Mode.CAR
         }
-        return modeForSpeedKmh(gpsSpeedKmh ?: derivedKmh)
+        // 정확도가 나쁠 때의 GPS 속도는 믿지 않고 실이동으로
+        // 판정한다. 또 오차가 클 때 짧은 이동만으로 차량이라
+        // 하지 않는다 (실제 차량은 1분에도 수백 m를 간다).
+        val poorAccuracy = (accuracyM ?: 0.0) > 50.0
+        val speedKmh = if (poorAccuracy) {
+            derivedKmh
+        } else {
+            gpsSpeedKmh ?: derivedKmh
+        }
+        val mode = modeForSpeedKmh(speedKmh)
+        return if (mode == Mode.CAR && poorAccuracy &&
+            displacementM < 250.0
+        ) {
+            Mode.WALK
+        } else {
+            mode
+        }
     }
 
     fun retentionCutoffMs(nowMs: Long): Long =

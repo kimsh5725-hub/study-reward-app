@@ -57,10 +57,19 @@ class LocationPolicyTest {
                 LocationPolicy.Mode.STOP,
             ),
         )
-        assertTrue(
+        // 차량 간격이 됐어도 실이동이 없으면 실내 흔들림이라
+        // 동선 점으로 남기지 않는다.
+        assertFalse(
             LocationPolicy.shouldUploadPeriodic(
                 start, 37.5, 127.0,
                 start + LocationPolicy.CAR_INTERVAL_MS, 37.5, 127.0, 20.0,
+                LocationPolicy.Mode.CAR,
+            ),
+        )
+        assertTrue(
+            LocationPolicy.shouldUploadPeriodic(
+                start, 37.5, 127.0,
+                start + LocationPolicy.CAR_INTERVAL_MS, 37.502, 127.0, 20.0,
                 LocationPolicy.Mode.CAR,
             ),
         )
@@ -238,6 +247,22 @@ class LocationPolicyTest {
         assertEquals(
             LocationPolicy.Mode.STOP,
             LocationPolicy.resolveMode(null, 0.0, 0L),
+        )
+        // 실내 오차 흔들림: 120m 튀어도 정확도가 81m면 차량이
+        // 아니다 (2026-12-26 나은이 폰 10:41 차량 오판).
+        assertEquals(
+            LocationPolicy.Mode.WALK,
+            LocationPolicy.resolveMode(
+                null, 120.0, 60_000L,
+                accuracyM = 81.0, lastAccuracyM = 58.0,
+            ),
+        )
+        assertEquals(
+            LocationPolicy.Mode.STOP,
+            LocationPolicy.resolveMode(
+                null, 60.0, 120_000L,
+                accuracyM = 64.0, lastAccuracyM = 67.0,
+            ),
         )
     }
 }

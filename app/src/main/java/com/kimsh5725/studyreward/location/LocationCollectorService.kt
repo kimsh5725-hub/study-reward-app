@@ -315,10 +315,13 @@ class LocationCollectorService : Service(), LocationListener {
             // delivers onProviderEnabled to registered listeners,
             // so gating on isProviderEnabled would lose the
             // turn-back-on recovery entirely.
+            // 동선 모양이 나오게 30초·10m로 받는다. 서버 업로드
+            // 간격(정지 15분·도보 1분·차량 30초)은 정책이 따로
+            // 거르므로, 받는 빈도가 곧 기록 빈도는 아니다.
             manager.requestLocationUpdates(
                 provider,
-                60_000L,
-                25f,
+                30_000L,
+                10f,
                 this,
                 Looper.getMainLooper(),
             )
@@ -521,6 +524,8 @@ class LocationCollectorService : Service(), LocationListener {
             } else {
                 0L
             },
+            accuracyM = accuracyM,
+            lastAccuracyM = LocationConsent.lastAccuracy(this),
         )
         if (!force) {
             val last = lastFix
@@ -533,12 +538,17 @@ class LocationCollectorService : Service(), LocationListener {
                 lng = location.longitude,
                 accuracyM = accuracyM,
                 mode = mode,
+                lastAccuracyM = LocationConsent.lastAccuracy(this),
             )
             if (!should) {
                 onDone(true, "최근 위치가 이미 올라가 있어요.")
                 return
             }
         }
+        // 실시간 요청이라도 정확도 100m 초과 점은 동선 기록에
+        // 남기지 않는다. 마지막 위치 표시만 갱신한다.
+        val recordPoint = accuracyM == null ||
+            accuracyM <= LocationPolicy.MAX_ACCURACY_M
         LocationSync.uploadFix(
             context = this,
             deviceId = deviceId,
@@ -549,8 +559,9 @@ class LocationCollectorService : Service(), LocationListener {
             recordedAtMs = recordedAtMs,
             source = source,
             mode = mode.name.lowercase(),
+            recordPoint = recordPoint,
         ) { result ->
-            if (result.ok) {
+            if (result.ok && recordPoint) {
                 LocationConsent.rememberFix(
                     this, recordedAtMs,
                     location.latitude, location.longitude, accuracyM,
