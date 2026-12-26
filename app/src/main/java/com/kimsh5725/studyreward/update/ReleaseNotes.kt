@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.90",
+            date = "2026-12-27",
+            items = listOf(
+                "[위치] 지도 핀이 훨씬 작아졌어요. 기본 핀이 장소명과 시간을 가리던 것을, 동선처럼 줌에 따라 크기가 바뀌게 했어요. 멀리서 볼 때는 14dp로 작게, 확대할수록 28dp까지 커지지만 지도 축척이 더 크게 늘어나 상대적으로는 작아 보여요. 장소 등록 팝업 지도 핀도 같아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.89",
             date = "2026-12-26",
             items = listOf(

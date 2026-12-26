@@ -527,6 +527,18 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun markerSizeFollowsZoom() {
+        // 2026-12-27 user choice: zoomed out 14dp, zoomed in
+        // 28dp, linear in between, clamped outside the range.
+        assertEquals(14, LocationPolicy.markerSizeDp(5.0))
+        assertEquals(14, LocationPolicy.markerSizeDp(11.0))
+        assertEquals(21, LocationPolicy.markerSizeDp(14.0))
+        assertEquals(28, LocationPolicy.markerSizeDp(17.0))
+        assertEquals(28, LocationPolicy.markerSizeDp(20.0))
+        assertEquals(14, LocationPolicy.markerSizeDp(Double.NaN))
+    }
+
+    @Test
     fun stayCentreFollowsRunningAverage() {
         // Points creeping north: each within 80m of the moving
         // average centre merges, unlike a fixed first anchor.

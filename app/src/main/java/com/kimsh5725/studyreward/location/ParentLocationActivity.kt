@@ -110,6 +110,9 @@ class ParentLocationActivity : Activity() {
     private val stayAddressQueued = mutableSetOf<String>()
     private var stayAddressRunning = false
     private val markers = mutableListOf<Marker>()
+    // Last pin size applied to [markers], so camera moves only
+    // resize pins when the zoom actually crosses a dp step.
+    private var lastMarkerSizePx = -1
     private val circles = mutableListOf<CircleOverlay>()
     private var places: List<LocationSync.Place> = emptyList()
     private var placeEvents: List<LocationSync.PlaceEvent> = emptyList()
@@ -1169,8 +1172,34 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /**
+     * Pin size follows the zoom (LocationPolicy.markerSizeDp:
+     * 14dp zoomed out to 28dp zoomed in) instead of the large
+     * fixed default pin that covered place names and times
+     * (2026-12-27 user report and choice).
+     */
+    private fun applyMarkerSize(marker: Marker, zoom: Double) {
+        val size = dp(LocationPolicy.markerSizeDp(zoom))
+        if (marker.width != size || marker.height != size) {
+            marker.width = size
+            marker.height = size
+        }
+    }
+
+    private fun resizeMarkers(zoom: Double) {
+        val size = dp(LocationPolicy.markerSizeDp(zoom))
+        if (size == lastMarkerSizePx) return
+        lastMarkerSizePx = size
+        markers.forEach { marker ->
+            marker.width = size
+            marker.height = size
+        }
+    }
+
     private fun drawRoute() {
         val map = naverMap ?: return
+        val zoom = map.cameraPosition.zoom
+        lastMarkerSizePx = dp(LocationPolicy.markerSizeDp(zoom))
         routeLines.forEach { it.map = null }
         routeLines.clear()
         markers.forEach { it.map = null }
@@ -1190,6 +1219,7 @@ class ParentLocationActivity : Activity() {
             markers += Marker().apply {
                 position = center
                 captionText = place.name
+                applyMarkerSize(this, zoom)
                 this.map = map
             }
         }
@@ -1197,6 +1227,7 @@ class ParentLocationActivity : Activity() {
             markers += Marker().apply {
                 position = coord
                 captionText = "고른 위치"
+                applyMarkerSize(this, zoom)
                 this.map = map
             }
         }
@@ -1250,6 +1281,7 @@ class ParentLocationActivity : Activity() {
                     }
                 // 선택 마커가 다른 핀·경로선 위에 오게 한다.
                 setZIndex(if (selected) 10 else 1)
+                applyMarkerSize(this, zoom)
                 this.map = map
             }
         }
@@ -1267,6 +1299,7 @@ class ParentLocationActivity : Activity() {
             markers += Marker().apply {
                 position = focus
                 captionText = childName
+                applyMarkerSize(this, zoom)
                 this.map = map
             }
         }
@@ -1385,6 +1418,10 @@ class ParentLocationActivity : Activity() {
             naverMap = ready
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false
+            // 핀 크기가 줌을 따라가게 한다 (14dp→28dp).
+            ready.addOnCameraChangeListener { _, _ ->
+                resizeMarkers(ready.cameraPosition.zoom)
+            }
             ready.setOnMapClickListener { _, coord ->
                 if (!settingsMode) return@setOnMapClickListener
                 pendingCoord = coord
@@ -1509,6 +1546,7 @@ class ParentLocationActivity : Activity() {
                 marker = Marker().apply {
                     position = coord
                     captionText = "새 장소"
+                    applyMarkerSize(this, map.cameraPosition.zoom)
                     this.map = map
                 }
                 circle = CircleOverlay().apply {
@@ -1689,6 +1727,11 @@ class ParentLocationActivity : Activity() {
                 ready.uiSettings.isZoomControlEnabled = false
                 ready.uiSettings.isScrollGesturesEnabled = true
                 ready.uiSettings.isZoomGesturesEnabled = true
+                ready.addOnCameraChangeListener { _, _ ->
+                    marker?.let {
+                        applyMarkerSize(it, ready.cameraPosition.zoom)
+                    }
+                }
                 ready.setOnMapClickListener { _, coord ->
                     picked = coord
                     renderPicked()

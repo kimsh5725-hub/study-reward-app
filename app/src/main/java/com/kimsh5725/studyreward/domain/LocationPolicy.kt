@@ -6,6 +6,7 @@ import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -63,6 +64,24 @@ object LocationPolicy {
     // shorter than 25m is not a move; samples further apart than
     // RouteLog.maxGapMs(15) are a recording gap, never bridged.
     const val PIN_MIN_STAY_MS = 15 * 60 * 1000L
+    // Map pin size (2026-12-27 user choice): the default Naver
+    // pin covered place names and times, so pins follow the
+    // 동선 direction but smaller — 14dp zoomed out (zoom <= 11)
+    // growing to 28dp zoomed in (zoom >= 17), linear between.
+    // The map scale grows faster than the pin, so a pin still
+    // looks relatively smaller the more you zoom in.
+    const val MARKER_MIN_DP = 14
+    const val MARKER_MAX_DP = 28
+    const val MARKER_MIN_ZOOM = 11.0
+    const val MARKER_MAX_ZOOM = 17.0
+
+    fun markerSizeDp(zoom: Double): Int {
+        if (zoom.isNaN()) return MARKER_MIN_DP
+        val t = ((zoom - MARKER_MIN_ZOOM) /
+            (MARKER_MAX_ZOOM - MARKER_MIN_ZOOM)).coerceIn(0.0, 1.0)
+        return (MARKER_MIN_DP +
+            (MARKER_MAX_DP - MARKER_MIN_DP) * t).roundToInt()
+    }
     const val STAY_SPLIT_MS = 30 * 60 * 1000L
     const val JITTER_STEP_M = 8.0
     const val TRAIL_MIN_M = 25.0
