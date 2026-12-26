@@ -6710,7 +6710,9 @@ class MainActivity : Activity() {
         }
         // 프롬프트가 "반영 대기"였다면 이번 출제에 규칙을 문제팩에 적용했으므로
         // "반영 완료"로 바꿔 부모 기기에도 상태를 알린다(뮤즈 리뷰 HIGH 1).
-        if (settings.promptStatus == QuestionPromptStatus.PENDING) {
+        // 부모 미리보기(previewChildId)는 자녀가 실제로 풀지 않았으므로 상태·마커를 바꾸지 않는다
+        // (제미나이 리뷰 2026-12-27).
+        if (previewChildId == null && settings.promptStatus == QuestionPromptStatus.PENDING) {
             val applied = QuestionSettingsComposer.markApplied(
                 settings, result.copy(questions = picked), System.currentTimeMillis(),
             )
@@ -6724,7 +6726,8 @@ class MainActivity : Activity() {
                     FamilyAuth.publishQuestionApplied(this, activeChildId, applied)
                 }
             }
-        } else if (settings.promptStatus == QuestionPromptStatus.APPLIED &&
+        } else if (previewChildId == null &&
+            settings.promptStatus == QuestionPromptStatus.APPLIED &&
             !FamilyAuth.isParentSignedIn(this)
         ) {
             // 이전에 마커 기록이 네트워크 문제로 실패했다면 다음 출제 때 다시 올린다.
