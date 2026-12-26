@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.77",
+            date = "2026-12-26",
+            items = listOf(
+                "[위치] 장소 수정도 등록과 같은 화면으로 열려요. 지도·주소 검색으로 좌표를 다시 찍고 반경·이름을 바꿀 수 있어요.",
+                "[설정] 위치 설정 제목과 상단 탭이 상태바와 겹치지 않게 내렸어요. 다른 설정에서 넘어와도 탭 위치가 튀지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.76",
             date = "2026-12-26",
             items = listOf(

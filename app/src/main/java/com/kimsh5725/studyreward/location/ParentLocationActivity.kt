@@ -26,8 +26,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -131,7 +129,13 @@ class ParentLocationActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
+            // 화면이 상태바 뒤까지 차오르므로 제목·상단 탭이
+            // 상태바와 겹치지 않게 그 높이만큼 내린다. 다른 설정
+            // 분류에서 위치로 넘어오면 탭 위치가 위로 튀던 원인
+            // (2026-12-26 v0.10.75 리포트).
+            setPadding(
+                dp(16), dp(16) + statusBarHeightPx(), dp(16), dp(24),
+            )
             setBackgroundColor(tokens.bg)
         }
         root.addView(text(if (settingsMode) "위치 설정" else "위치", 26f, bold = true))
@@ -257,7 +261,7 @@ class ParentLocationActivity : Activity() {
         }
         root.addView(placesBox.withBottom(8))
         if (settingsMode) root.addView(
-            button("+ 장소 추가") { showPlaceAddPopup() }.withBottom(14),
+            button("+ 장소 추가") { showPlacePopup() }.withBottom(14),
         )
         // 입출입 기록은 기록 탭 위치 하위탭으로 옮겼다 (2026-12-26).
         // 위치 탭은 날짜 → 지도 → 위치 로그(세션)만 남긴다.
@@ -526,7 +530,7 @@ class ParentLocationActivity : Activity() {
             )
             buttons.addView(
                 smallButton("수정") {
-                    showPlaceDialog(place, place.lat, place.lng)
+                    showPlacePopup(place)
                 }.weighted(0.6f),
             )
             row.addView(buttons)
@@ -605,95 +609,6 @@ class ParentLocationActivity : Activity() {
                 ),
             )
         }
-    }
-
-    private fun showPlaceDialog(
-        existing: LocationSync.Place?,
-        lat: Double,
-        lng: Double,
-    ) {
-        val radii = listOf(100, 150, 200, 300, 500)
-        var radiusIndex = radii.indexOf(
-            existing?.radiusM ?: LocationPolicy.PLACE_RADIUS_DEFAULT_M,
-        ).coerceAtLeast(0)
-        val nameInput = EditText(this).apply {
-            themeInput(this)
-            setText(existing?.name ?: "")
-        }
-        val radiusGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-        }
-        radii.forEachIndexed { index, radius ->
-            radiusGroup.addView(RadioButton(this).apply {
-                buttonTintList = ColorStateList.valueOf(tokens.primaryDark)
-                setTextColor(tokens.ink)
-                id = index + 1
-                text = "반경 ${radius}m"
-                isChecked = index == radiusIndex
-            })
-        }
-        radiusGroup.setOnCheckedChangeListener { _, checkedId ->
-            if (checkedId > 0) radiusIndex = checkedId - 1
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(nameInput)
-            addView(
-                text(
-                    "반경이 클수록 일찍 알려요. 학교·학원은 150~200m를 권해요.",
-                    13f,
-                    color = tokens.muted,
-                ).withBottom(4),
-            )
-            addView(radiusGroup)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "장소 추가" else "장소 수정")
-            .setView(box)
-            .setPositiveButton("저장") { _, _ ->
-                val name = nameInput.text.toString().trim()
-                if (name.isBlank()) {
-                    Toast.makeText(
-                        this, "장소 이름을 입력해 주세요.", Toast.LENGTH_LONG,
-                    ).show()
-                    return@setPositiveButton
-                }
-                // New places alert for this child by default; the
-                // per-place switch can turn it off right away.
-                val alertChildIds = existing?.alertChildIds
-                    ?: listOf(childId).filter { it.isNotBlank() }
-                LocationSync.savePlace(
-                    this, existing?.id, name, lat, lng,
-                    radii[radiusIndex], alertChildIds,
-                    existing?.alertEnterChildIds ?: alertChildIds,
-                    existing?.alertExitChildIds ?: alertChildIds,
-                ) { result ->
-                    Toast.makeText(
-                        this, result.message, Toast.LENGTH_LONG,
-                    ).show()
-                    if (result.ok) pendingCoord = null
-                }
-            }
-            .setNegativeButton("취소", null)
-        if (existing != null) {
-            dialog.setNeutralButton("삭제") { _, _ ->
-                AlertDialog.Builder(this)
-                    .setTitle("'${existing.name}' 장소를 지울까요?")
-                    .setMessage("이 장소의 입출입 알림도 함께 멈춰요.")
-                    .setPositiveButton("삭제") { _, _ ->
-                        LocationSync.deletePlace(this, existing) { result ->
-                            Toast.makeText(
-                                this, result.message, Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    }
-                    .setNegativeButton("취소", null)
-                    .show()
-                    .also { themeDialogButtons(it) }
-            }
-        }
-        dialog.show().also { themeDialogButtons(it) }
     }
 
     private fun armRealtimeTimeout(requestedAtMs: Long) {
@@ -1152,16 +1067,17 @@ class ParentLocationActivity : Activity() {
     }
 
     /**
-     * L15: 장소 추가 팝업. 지도에서 좌표를 찍고 반경·이름을
-     * 정해 한 번에 등록한다. 자녀 마지막 위치로 찍는 길도
-     * 팝업 안에 둔다.
+     * L15: 장소 추가·수정 팝업. 지도에서 좌표를 찍고 반경·이름을
+     * 정해 한 번에 등록한다. 수정도 등록과 같은 화면을 쓰며
+     * 기존 좌표·반경·이름을 채워 연다 (2026-12-26 리포트:
+     * 수정만 옛 이름·라디오 팝업이라 좌표를 못 바꿨다).
      */
-    private fun showPlaceAddPopup() {
+    private fun showPlacePopup(existing: LocationSync.Place? = null) {
         val radii = listOf(100, 150, 200, 300, 500)
         var radiusIndex = radii.indexOf(
-            LocationPolicy.PLACE_RADIUS_DEFAULT_M,
+            existing?.radiusM ?: LocationPolicy.PLACE_RADIUS_DEFAULT_M,
         ).coerceAtLeast(0)
-        var picked: LatLng? = null
+        var picked: LatLng? = existing?.let { LatLng(it.lat, it.lng) }
         var dialogMap: NaverMap? = null
         var marker: Marker? = null
         var circle: CircleOverlay? = null
@@ -1345,6 +1261,7 @@ class ParentLocationActivity : Activity() {
                 val latest = latestByDevice.values.filterNotNull()
                     .maxByOrNull { it.recordedAtMs }
                 val start = when {
+                    existing != null -> LatLng(existing.lat, existing.lng)
                     latest != null -> LatLng(latest.lat, latest.lng)
                     places.isNotEmpty() ->
                         LatLng(places[0].lat, places[0].lng)
@@ -1412,15 +1329,35 @@ class ParentLocationActivity : Activity() {
         box.addView(radiusRow.withBottom(8))
         val nameInput = EditText(this).apply {
             themeInput(this)
+            setText(existing?.name ?: "")
         }
         box.addView(nameInput)
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("장소 추가")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "장소 추가" else "장소 수정")
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("등록", null)
+            .setPositiveButton(
+                if (existing == null) "등록" else "저장", null,
+            )
             .setNegativeButton("취소", null)
-            .create()
+        if (existing != null) {
+            builder.setNeutralButton("삭제") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("'${existing.name}' 장소를 지울까요?")
+                    .setMessage("이 장소의 입출입 알림도 함께 멈춰요.")
+                    .setPositiveButton("삭제") { _, _ ->
+                        LocationSync.deletePlace(this, existing) { result ->
+                            Toast.makeText(
+                                this, result.message, Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+                    .also { themeDialogButtons(it) }
+            }
+        }
+        val dialog = builder.create()
         dialog.setOnDismissListener {
             dialogMapView?.onPause()
             dialogMapView?.onStop()
@@ -1442,13 +1379,15 @@ class ParentLocationActivity : Activity() {
                         Toast.LENGTH_LONG,
                     ).show()
                     else -> {
-                        val alertIds =
-                            listOf(childId).filter { it.isNotBlank() }
+                        // 수정이면 기존 알림 대상을 그대로 유지한다.
+                        val alertIds = existing?.alertChildIds
+                            ?: listOf(childId).filter { it.isNotBlank() }
                         LocationSync.savePlace(
-                            this, null, name,
+                            this, existing?.id, name,
                             coord.latitude, coord.longitude,
                             radii[radiusIndex], alertIds,
-                            alertIds, alertIds,
+                            existing?.alertEnterChildIds ?: alertIds,
+                            existing?.alertExitChildIds ?: alertIds,
                         ) { result ->
                             Toast.makeText(
                                 this, result.message, Toast.LENGTH_LONG,
