@@ -14,6 +14,8 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.location.Address
+import android.location.Geocoder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -200,6 +202,11 @@ class MainActivity : Activity() {
     private var parentPlaces: List<LocationSync.Place> = emptyList()
     private var parentPlacesListener:
         com.google.firebase.firestore.ListenerRegistration? = null
+    /** 홈 위치 주소 캐시: 좌표가 100m 이상 움직일 때만 재변환. */
+    private var homeAddressLat: Double? = null
+    private var homeAddressLng: Double? = null
+    private var homeAddressText: String? = null
+    private var homeAddressPendingKey: String? = null
     /** 기록 탭 위치 하위탭: 입출입 이벤트 (2026-12-26 이동). */
     private var historyPlaceEvents: List<LocationSync.PlaceEvent> = emptyList()
     private var historyPlaceListener:
@@ -3980,7 +3987,10 @@ class MainActivity : Activity() {
                     else -> "연결된 기기 없음"
                 },
                 13f, COLOR_MUTED,
-            ).apply { maxLines = 1 },
+            ).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
         )
         headerRow.addView(headerText)
         headerRow.addView(
@@ -4158,16 +4168,26 @@ class MainActivity : Activity() {
                 if (latestFix == null) {
                     "아직 확인된 위치가 없어요"
                 } else {
-                    val time = SimpleDateFormat("HH:mm", Locale.KOREAN)
-                        .format(Date(latestFix.recordedAtMs))
+                    val sameDay = LocationPolicy.dayKey(
+                        latestFix.recordedAtMs,
+                    ) == LocationPolicy.dayKey(System.currentTimeMillis())
+                    val time = SimpleDateFormat(
+                        if (sameDay) "HH:mm" else "MM/dd HH:mm",
+                        Locale.KOREAN,
+                    ).format(Date(latestFix.recordedAtMs))
                     val placeName = parentPlaces.firstOrNull { place ->
                         LocationPolicy.distanceM(
                             place.lat, place.lng,
                             latestFix.lat, latestFix.lng,
                         ) <= place.radiusM
                     }?.name
-                    (placeName?.let { "$it · " } ?: "") +
-                        "$time 확인" + when (badgeHeartbeat) {
+                    // 장소 안이면 장소명, 밖이면 동 단위 주소.
+                    // 주소는 비동기 변환이라 처음엔 '주소 확인 중'
+                    // 으로 두고 변환이 끝나면 홈을 다시 그린다.
+                    val where = placeName
+                        ?: homeAddressFor(latestFix.lat, latestFix.lng)
+                        ?: "주소 확인 중"
+                    "$where · $time 확인" + when (badgeHeartbeat) {
                         HeartbeatStatus.NORMAL -> " (정상)"
                         HeartbeatStatus.DELAYED -> " (확인 필요)"
                         else -> ""
@@ -10111,6 +10131,90 @@ class MainActivity : Activity() {
         return labels.zip(parts)
             .filter { it.second > 0 }
             .map { "${it.first} +${it.second}분" }
+    }
+
+    /**
+     * 홈 카드용 동 단위 주소. 캐시된 좌표에서 100m 안이면 그대로
+     * 쓰고, 아니면 비동기로 역지오코딩한 뒤 홈을 다시 그린다.
+     * 변환 실패·미지원 기기에서는 null(카드에 '주소 확인 중').
+     */
+    private fun homeAddressFor(lat: Double, lng: Double): String? {
+        val cachedLat = homeAddressLat
+        val cachedLng = homeAddressLng
+        if (cachedLat != null && cachedLng != null &&
+            homeAddressText != null &&
+            LocationPolicy.distanceM(cachedLat, cachedLng, lat, lng) <= 100.0
+        ) {
+            return homeAddressText
+        }
+        val key = "%.4f,%.4f".format(Locale.US, lat, lng)
+        if (homeAddressPendingKey == key) return homeAddressText
+        homeAddressPendingKey = key
+        if (!Geocoder.isPresent()) {
+            homeAddressPendingKey = null
+            return homeAddressText
+        }
+        val applyResult = { addresses: List<Address> ->
+            val text = addresses.firstOrNull()?.let { shortAddress(it) }
+            if (text != null) {
+                homeAddressLat = lat
+                homeAddressLng = lng
+                homeAddressText = text
+            }
+            if (homeAddressPendingKey == key) homeAddressPendingKey = null
+            if (text != null && screen == Screen.PARENT_HOME) {
+                showParentHome()
+            }
+        }
+        try {
+            val geocoder = Geocoder(this, Locale.KOREA)
+            if (Build.VERSION.SDK_INT >= 33) {
+                geocoder.getFromLocation(
+                    lat, lng, 1,
+                    object : Geocoder.GeocodeListener {
+                        override fun onGeocode(
+                            addresses: MutableList<Address>,
+                        ) {
+                            runOnUiThread { applyResult(addresses) }
+                        }
+
+                        override fun onError(errorMessage: String?) {
+                            runOnUiThread { applyResult(emptyList()) }
+                        }
+                    },
+                )
+            } else {
+                Thread {
+                    val results = try {
+                        @Suppress("DEPRECATION")
+                        geocoder.getFromLocation(lat, lng, 1).orEmpty()
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    runOnUiThread { applyResult(results) }
+                }.start()
+            }
+        } catch (e: Exception) {
+            homeAddressPendingKey = null
+        }
+        return homeAddressText
+    }
+
+    /** 경기도 안양시 호계동 수준으로 축약한 주소. */
+    private fun shortAddress(address: Address): String? {
+        val parts = listOfNotNull(
+            address.adminArea,
+            address.locality,
+            address.subLocality,
+            address.thoroughfare,
+        ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (parts.isNotEmpty()) return parts.joinToString(" ")
+        val line = address.getAddressLine(0)?.trim().orEmpty()
+        if (line.isEmpty()) return null
+        // "대한민국 경기도 안양시 동안구 호계동 ..." -> 앞 4토막.
+        return line.removePrefix("대한민국 ").trim()
+            .split(" ").take(4).joinToString(" ")
+            .ifBlank { null }
     }
 
     /** 부모 홈 현재 위치 카드용 최신 위치 구독 (기기별 1개 유지). */

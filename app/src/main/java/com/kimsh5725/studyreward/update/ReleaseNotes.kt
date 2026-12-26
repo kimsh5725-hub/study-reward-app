@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.83",
+            date = "2026-12-26",
+            items = listOf(
+                "[위치] 부모 홈 현재 위치 카드에 장소명 또는 동 단위 주소(예: 경기도 안양시 호계동)와 위치 확인 시각이 함께 보여요.",
+                "[위치] 장소 목록이 표 형태(장소 | 입문 | 출문 | 가족 한 줄 스위치)로 바뀌었어요. 장소명을 누르면 수정 팝업이 열려요.",
+            ),
+        ),
+        Entry(
             version = "0.10.82",
             date = "2026-12-26",
             items = listOf(

@@ -519,6 +519,11 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /**
+     * 장소 목록 표 형태 (2026-12-26 사용자 제안): 한 줄에 장소
+     * 하나, 오른쪽에 입문·출문·가족 스위치. 장소명을 누르면
+     * 수정 팝업(주소·반경·삭제)이 열린다.
+     */
     private fun renderPlaces() {
         if (!::placesBox.isInitialized) return
         placesBox.removeAllViews()
@@ -532,111 +537,194 @@ class ParentLocationActivity : Activity() {
             )
             return
         }
-        places.forEach { place ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = rounded(tokens.card)
-            }
-            row.addView(text(place.name, 16f, bold = true))
-            row.addView(
-                text(
-                    if (place.familyPlace) {
-                        "반경 ${place.radiusM}m · 가족 장소 · " +
-                            "모든 자녀 · 부모 모두 알림"
-                    } else {
-                        "반경 ${place.radiusM}m · $childName"
-                    },
-                    13f,
-                    color = tokens.muted,
-                ).withBottom(6),
-            )
-            val buttons = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            buttons.addView(
-                alertToggleButton(
-                    place, enter = true,
-                    on = if (place.familyPlace) {
-                        place.alertEnterChildIds.isNotEmpty()
-                    } else {
-                        childId in place.alertEnterChildIds
-                    },
-                ).weighted(1f),
-            )
-            buttons.addView(
-                alertToggleButton(
-                    place, enter = false,
-                    on = if (place.familyPlace) {
-                        place.alertExitChildIds.isNotEmpty()
-                    } else {
-                        childId in place.alertExitChildIds
-                    },
-                ).weighted(1f),
-            )
-            buttons.addView(
-                smallButton("수정") {
-                    showPlacePopup(place)
-                }.weighted(0.6f),
-            )
-            row.addView(buttons)
-            placesBox.addView(row.withBottom(8))
+        val table = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(tokens.card)
         }
+        table.addView(placeTableHeader())
+        places.forEach { place -> table.addView(placeTableRow(place)) }
+        table.addView(
+            text(
+                "장소명을 누르면 수정할 수 있어요. 가족 장소를 켜면 " +
+                    "모든 자녀에게 함께 적용되고 부모 모두 알림을 받아요.",
+                12f,
+                color = tokens.muted,
+            ).apply { setPadding(0, dp(8), 0, 0) },
+        )
+        placesBox.addView(table.withBottom(8))
     }
 
-    private fun alertToggleButton(
+    private fun placeTableHeader(): LinearLayout {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        header.addView(
+            text("장소", 13f, bold = true, color = tokens.muted)
+                .weighted(1f),
+        )
+        listOf("입문", "출문", "가족").forEach { label ->
+            header.addView(
+                text(label, 13f, bold = true, center = true, color = tokens.muted)
+                    .apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(56), -2)
+                    },
+            )
+        }
+        return header
+    }
+
+    private fun placeTableRow(place: LocationSync.Place): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val nameBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            setOnClickListener { showPlacePopup(place) }
+            contentDescription = "${place.name} 수정"
+        }
+        nameBox.addView(
+            text(place.name, 16f, bold = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
+        )
+        nameBox.addView(
+            text(
+                if (place.familyPlace) {
+                    "반경 ${place.radiusM}m · 가족 장소"
+                } else {
+                    "반경 ${place.radiusM}m · $childName"
+                },
+                12f,
+                color = tokens.muted,
+            ).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
+        )
+        row.addView(nameBox.weighted(1f))
+        row.addView(
+            placeSwitch(
+                place, "입문 알림",
+                on = if (place.familyPlace) {
+                    place.alertEnterChildIds.isNotEmpty()
+                } else {
+                    childId in place.alertEnterChildIds
+                },
+            ) { checked ->
+                val enterIds = when {
+                    place.familyPlace && checked -> allChildIds
+                    place.familyPlace -> emptyList()
+                    checked -> (place.alertEnterChildIds + childId).distinct()
+                    else -> place.alertEnterChildIds - childId
+                }
+                savePlaceToggle(
+                    place, enterIds, place.alertExitChildIds,
+                    place.familyPlace,
+                )
+            },
+        )
+        row.addView(
+            placeSwitch(
+                place, "출문 알림",
+                on = if (place.familyPlace) {
+                    place.alertExitChildIds.isNotEmpty()
+                } else {
+                    childId in place.alertExitChildIds
+                },
+            ) { checked ->
+                val exitIds = when {
+                    place.familyPlace && checked -> allChildIds
+                    place.familyPlace -> emptyList()
+                    checked -> (place.alertExitChildIds + childId).distinct()
+                    else -> place.alertExitChildIds - childId
+                }
+                savePlaceToggle(
+                    place, place.alertEnterChildIds, exitIds,
+                    place.familyPlace,
+                )
+            },
+        )
+        row.addView(
+            placeSwitch(place, "가족 장소", on = place.familyPlace) { checked ->
+                if (checked) {
+                    savePlaceToggle(place, allChildIds, allChildIds, true)
+                } else {
+                    // 실수로 끄면 다른 자녀 알림이 빠지므로 확인한다.
+                    AlertDialog.Builder(this)
+                        .setTitle("가족 장소 끄기")
+                        .setMessage(
+                            "'${place.name}'을(를) 가족 장소에서 빼면 " +
+                                "다른 자녀의 입문·출문 알림 대상에서 " +
+                                "빠져요. 계속할까요?",
+                        )
+                        .setPositiveButton("끄기") { _, _ ->
+                            savePlaceToggle(
+                                place,
+                                if (place.alertEnterChildIds.isNotEmpty()) {
+                                    listOf(childId)
+                                        .filter { it.isNotBlank() }
+                                } else {
+                                    emptyList()
+                                },
+                                if (place.alertExitChildIds.isNotEmpty()) {
+                                    listOf(childId)
+                                        .filter { it.isNotBlank() }
+                                } else {
+                                    emptyList()
+                                },
+                                false,
+                            )
+                        }
+                        .setNegativeButton("취소") { _, _ -> renderPlaces() }
+                        .setOnCancelListener { renderPlaces() }
+                        .show()
+                        .also { themeDialogButtons(it) }
+                }
+            },
+        )
+        return row
+    }
+
+    private fun placeSwitch(
         place: LocationSync.Place,
-        enter: Boolean,
+        label: String,
         on: Boolean,
-    ): Button {
-        val label = if (enter) "입문 알림" else "출문 알림"
-        return smallButton("$label ${if (on) "켜짐" else "꺼짐"}") {
-            // 가족 장소는 방향 토글이 모든 자녀에게 함께 적용된다:
-            // 켜면 전 자녀, 끄면 빈 목록(아무도 알림 없음).
-            val enterIds = if (enter) {
-                when {
-                    place.familyPlace && on -> emptyList()
-                    place.familyPlace -> allChildIds
-                    on -> place.alertEnterChildIds - childId
-                    else -> (place.alertEnterChildIds + childId).distinct()
-                }
-            } else {
-                place.alertEnterChildIds
-            }
-            val exitIds = if (enter) {
-                place.alertExitChildIds
-            } else {
-                when {
-                    place.familyPlace && on -> emptyList()
-                    place.familyPlace -> allChildIds
-                    on -> place.alertExitChildIds - childId
-                    else -> (place.alertExitChildIds + childId).distinct()
-                }
-            }
-            LocationSync.savePlace(
-                this, place.id, place.name, place.lat, place.lng,
-                place.radiusM,
-                (enterIds + exitIds).distinct(),
-                enterIds, exitIds,
-                familyPlace = place.familyPlace,
-            ) { result ->
-                if (!result.ok) {
-                    Toast.makeText(
-                        this, result.message, Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-        }.apply {
-            contentDescription = "${place.name} $label"
-            if (!on) {
-                setTextColor(tokens.muted)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
-                    setColor(tokens.card)
-                    setStroke(dp(1), tokens.border)
-                }
+        action: (Boolean) -> Unit,
+    ): Switch = Switch(this).apply {
+        themeSwitch(this)
+        isChecked = on
+        contentDescription = "${place.name} $label"
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(56), dp(44))
+        setOnCheckedChangeListener { _, checked -> action(checked) }
+    }
+
+    private fun savePlaceToggle(
+        place: LocationSync.Place,
+        enterIds: List<String>,
+        exitIds: List<String>,
+        familyPlace: Boolean,
+    ) {
+        LocationSync.savePlace(
+            this, place.id, place.name, place.lat, place.lng,
+            place.radiusM,
+            (enterIds + exitIds).distinct(),
+            enterIds, exitIds,
+            familyPlace = familyPlace,
+        ) { result ->
+            if (!result.ok) {
+                Toast.makeText(
+                    this, result.message, Toast.LENGTH_LONG,
+                ).show()
+                // 저장 실패 시 스위치를 직전 상태로 되돌린다.
+                renderPlaces()
             }
         }
     }
