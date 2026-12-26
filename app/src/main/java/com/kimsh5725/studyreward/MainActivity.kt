@@ -4216,12 +4216,17 @@ class MainActivity : Activity() {
                 },
             )
         }
+        // 오늘 사용 요약은 이미 동기화되는 usedTodaySec로 바로
+        // 보여준다. 앱별 사용시간은 자녀 기기 수집 자체가 아직
+        // 없어 다음 단계로 남긴다 (없는 데이터를 지어내지 않음).
         deviceCard.addView(
             text(
-                "앱별 사용시간은 다음 단계에서 여기에 붙여요.",
+                "오늘 사용 ${minuteLabel(usedTodaySec)}" +
+                    " · 앱별 사용시간은 아직 수집하지 않아요.",
                 12f, COLOR_MUTED,
             ).apply {
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(-1, -2)
                     .apply { topMargin = dp(8) }
             },

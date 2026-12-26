@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.location.Address
 import android.location.Geocoder
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -100,6 +102,13 @@ class ParentLocationActivity : Activity() {
     private var cameraMoveRequested = true
     private var routeLoaded = false
     private var selectedStayStartMs: Long = -1L
+    // 세션 카드 주소 변환 (v0.10.86): 약 100m 격자 캐시 +
+    // 한 번에 하나씩 순차 변환해 지오코더 스로틀을 피한다.
+    // 값 ""는 변환 실패 표시(같은 화면에서 무한 재시도 방지).
+    private val stayAddressCache = mutableMapOf<String, String>()
+    private val stayAddressQueue = mutableListOf<Pair<Double, Double>>()
+    private val stayAddressQueued = mutableSetOf<String>()
+    private var stayAddressRunning = false
     private val markers = mutableListOf<Marker>()
     private val circles = mutableListOf<CircleOverlay>()
     private var places: List<LocationSync.Place> = emptyList()
@@ -766,6 +775,8 @@ class ParentLocationActivity : Activity() {
 
     private fun refreshRoute() {
         cameraMoveRequested = true
+        // 날짜를 바꾸면 실패했던 주소도 다시 시도한다.
+        stayAddressCache.entries.removeAll { it.value.isEmpty() }
         dayView.text = shortDay(dayKey)
         if (childId.isBlank()) return
         statusView.text = "$dayKey 경로를 불러오는 중…"
@@ -888,20 +899,31 @@ class ParentLocationActivity : Activity() {
                     " · ${LocationPolicy.sessionLabel(sessions[index])}",
                 )
             }
-            if (selected) sub.append(" · 선택됨")
-            val card = cardText(
-                "$number. ${placeName ?: "체류"}\n$sub",
+            // 오늘의 동선과 동일하게: 번호 동그라미 + 큰
+            // 장소명/주소 + 시간·체류·좌표 보조줄 (v0.10.86).
+            // 등록 장소면 장소명, 아니면 동 단위 주소로 바꾸고
+            // GPS 좌표만 제목으로 보여주지 않는다.
+            val title = placeName
+                ?: stayAddressFor(stay.lat, stay.lng)
+                ?: "주소 확인 중"
+            val card = stayCard(
+                number = number,
+                title = title,
+                sub = sub.toString(),
+                selected = selected,
+                onToggle = {
+                    // 다시 누르면 선택 해제(RouteScreen):
+                    // 카메라는 하루 전체로 돌아간다.
+                    selectedStayStartMs =
+                        if (selected) -1L else stay.startMs
+                    cameraMoveRequested = true
+                    renderRouteList()
+                    drawRoute()
+                },
+                onNaverMap = {
+                    openNaverMap(stay.lat, stay.lng, title)
+                },
             )
-            card.isClickable = true
-            card.setOnClickListener {
-                // 다시 누르면 선택 해제(RouteScreen): 카메라는
-                // 하루 전체로 돌아간다.
-                selectedStayStartMs =
-                    if (selected) -1L else stay.startMs
-                cameraMoveRequested = true
-                renderRouteList()
-                drawRoute()
-            }
             routeList.addView(card)
             // 들어온 이동: 보이는 앞 대표 거점에서 여기까지.
             val prevIndex = shown.getOrNull(shown.size - 2 - order)
@@ -948,6 +970,203 @@ class ParentLocationActivity : Activity() {
                 color = tokens.muted,
             ),
         )
+    }
+
+    private fun stayAddressKey(lat: Double, lng: Double): String =
+        "%.3f,%.3f".format(Locale.US, lat, lng)
+
+    /**
+     * 세션 카드용 동 단위 주소. 홈 기기 정보 카드와 같은 방식
+     * (약 100m 격자 캐시, 경기도 안양시 호계동 수준 축약)이고,
+     * 세션이 많아도 한 번에 하나씩 순차로 변환한다. 변환이
+     * 끝나면 목록만 다시 그려 제목을 채운다.
+     */
+    private fun stayAddressFor(lat: Double, lng: Double): String? {
+        val key = stayAddressKey(lat, lng)
+        stayAddressCache[key]?.let { return it.ifBlank { null } }
+        if (!Geocoder.isPresent()) return null
+        if (key !in stayAddressQueued) {
+            stayAddressQueued += key
+            stayAddressQueue.add(lat to lng)
+            pumpStayAddressQueue()
+        }
+        return null
+    }
+
+    private fun pumpStayAddressQueue() {
+        if (stayAddressRunning) return
+        if (stayAddressQueue.isEmpty()) return
+        val next = stayAddressQueue.removeAt(0)
+        stayAddressRunning = true
+        val (lat, lng) = next
+        val key = stayAddressKey(lat, lng)
+        val finish = { addresses: List<Address> ->
+            stayAddressCache[key] =
+                addresses.firstOrNull()?.let { shortAddress(it) } ?: ""
+            stayAddressQueued -= key
+            stayAddressRunning = false
+            if (!settingsMode && routeLoaded) renderRouteList()
+            pumpStayAddressQueue()
+        }
+        try {
+            val geocoder = Geocoder(this, Locale.KOREA)
+            if (Build.VERSION.SDK_INT >= 33) {
+                geocoder.getFromLocation(
+                    lat, lng, 1,
+                    object : Geocoder.GeocodeListener {
+                        override fun onGeocode(
+                            addresses: MutableList<Address>,
+                        ) {
+                            runOnUiThread { finish(addresses) }
+                        }
+
+                        override fun onError(errorMessage: String?) {
+                            runOnUiThread { finish(emptyList()) }
+                        }
+                    },
+                )
+            } else {
+                Thread {
+                    val results = try {
+                        @Suppress("DEPRECATION")
+                        geocoder.getFromLocation(lat, lng, 1).orEmpty()
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    runOnUiThread { finish(results) }
+                }.start()
+            }
+        } catch (e: Exception) {
+            finish(emptyList())
+        }
+    }
+
+    /** 경기도 안양시 호계동 수준으로 축약한 주소 (홈 카드와 동일). */
+    private fun shortAddress(address: Address): String? {
+        val parts = listOfNotNull(
+            address.adminArea,
+            address.locality,
+            address.subLocality,
+            address.thoroughfare,
+        ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (parts.isNotEmpty()) return parts.joinToString(" ")
+        val line = address.getAddressLine(0)?.trim().orEmpty()
+        if (line.isEmpty()) return null
+        return line.removePrefix("대한민국 ").trim()
+            .split(" ").take(4).joinToString(" ")
+            .ifBlank { null }
+    }
+
+    /**
+     * 오늘의 동선 세션 카드: 번호 동그라미 + 큰 장소명/주소 +
+     * 보조줄. 색은 다풀고 테마 토큰으로 통일하고, 선택되면
+     * 배경·테두리로 강조하며 네이버 지도/선택 해제 버튼을 연다.
+     */
+    private fun stayCard(
+        number: Int,
+        title: String,
+        sub: String,
+        selected: Boolean,
+        onToggle: () -> Unit,
+        onNaverMap: () -> Unit,
+    ): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(tokens.cardRadiusDp).toFloat()
+                setColor(if (selected) tokens.selectedBg else tokens.card)
+                if (selected) setStroke(dp(2), tokens.primary)
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            contentDescription = "$number $title"
+            setOnClickListener { onToggle() }
+        }
+        row.addView(
+            text(
+                number.toString(), 15f, bold = true, center = true,
+                color = if (selected) Color.WHITE else tokens.primaryDark,
+            ).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(
+                        if (selected) tokens.primary else tokens.selectedBg,
+                    )
+                    if (!selected) setStroke(dp(1), tokens.border)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                    .apply { rightMargin = dp(12) }
+            },
+        )
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        texts.addView(
+            text(title, 17f, bold = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
+        )
+        texts.addView(
+            text(sub, 13f, color = tokens.muted).apply {
+                setPadding(0, dp(2), 0, 0)
+            },
+        )
+        row.addView(texts)
+        card.addView(row)
+        if (selected) {
+            val buttons = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(48), dp(8), 0, 0)
+            }
+            buttons.addView(
+                smallButton("네이버 지도로 보기") { onNaverMap() }
+                    .weighted(1f),
+            )
+            buttons.addView(
+                smallButton("선택 해제") { onToggle() }.weighted(1f),
+            )
+            card.addView(buttons)
+        }
+        return card
+    }
+
+    /** 네이버 지도 앱 우선, 미설치면 웹 지도로 폴백한다. */
+    private fun openNaverMap(lat: Double, lng: Double, label: String) {
+        val appUri = Uri.parse(
+            "nmap://place?lat=$lat&lng=$lng" +
+                "&name=${Uri.encode(label)}&appname=$packageName",
+        )
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, appUri))
+            return
+        } catch (e: ActivityNotFoundException) {
+            // 네이버 지도 미설치: 웹으로 연다.
+        }
+        try {
+            startActivity(
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse(
+                        "https://map.naver.com/p?c=$lng,$lat,16,0,0,0,dh",
+                    ),
+                ),
+            )
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(
+                this, "지도를 열 수 있는 앱이 없어요.", Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     private fun drawRoute() {
@@ -1017,13 +1236,20 @@ class ParentLocationActivity : Activity() {
                 LocationPolicy.representativeNumber(keep, index)
             markers += Marker().apply {
                 position = LatLng(stay.lat, stay.lng)
-                captionText = "$number ${placeNameFor(stay.lat, stay.lng) ?: "체류"}" +
-                    " ${formatTime(stay.startMs)}"
-                subCaptionText = if (stay.endMs > stay.startMs) {
-                    "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}"
-                } else {
-                    formatTime(stay.startMs)
-                }
+                val label = placeNameFor(stay.lat, stay.lng)
+                    ?: stayAddressCache[stayAddressKey(stay.lat, stay.lng)]
+                        ?.ifBlank { null }
+                    ?: "체류"
+                captionText = (if (selected) "▶ " else "") +
+                    "$number $label ${formatTime(stay.startMs)}"
+                subCaptionText = (if (selected) "선택됨 · " else "") +
+                    if (stay.endMs > stay.startMs) {
+                        "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}"
+                    } else {
+                        formatTime(stay.startMs)
+                    }
+                // 선택 마커가 다른 핀·경로선 위에 오게 한다.
+                setZIndex(if (selected) 10 else 1)
                 this.map = map
             }
         }
