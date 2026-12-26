@@ -11,20 +11,30 @@ import kotlin.math.sqrt
 
 /**
  * Location sampling transplanted from 달토끼 동선 (RouteRules /
- * RoutePath / RouteLog / RouteCamera / RouteListOrder, #213):
- * stop 15m, walk 1m, non-BT car 30s (동선처럼 촘촘하게,
- * 2026-12-26), accuracy over 100m discarded,
- * stay radius 80m, stay pins from 15m, move sessions split after a
- * 30m stay, walk drawn dashed, GPS spikes removed from the drawn
- * line, camera moves only on explicit request, list newest first.
+ * RoutePath / RouteLog / RouteStatus / RouteListOrder, #213 and
+ * the 2026-12-26 "모두 동선과 동일하게" pass): stop 15m (2m until
+ * 3 consecutive still samples settle it), walk 2m, non-BT car 1m,
+ * car while charging 30s, accuracy over 100m discarded, stay
+ * radius 80m around the running-average centre, representative
+ * stays numbered like RoutePath, move sessions split after a
+ * 30m stay (the day's first stay never splits), walk drawn
+ * dashed, GPS spikes removed from the drawn line, camera moves
+ * only on explicit request, list newest first.
  * Registered car Bluetooth / home Wi-Fi / step counts do not exist
- * in 다풀고 yet, so those branches are skipped and speed (GPS, or
- * derived from the previous fix) decides the mode.
+ * in 다풀고 yet, so those branches take RouteRules' unknown-steps
+ * path: average speed since the last recorded point (동선 does
+ * not use GPS speed) and whether it moved past the 80m radius
+ * decide the mode. The one deliberate deviation is shrinking the
+ * displacement by the average accuracy radius first, so indoor
+ * jitter that 동선's step sensor would veto cannot fake a move.
  */
 object LocationPolicy {
     const val STOP_INTERVAL_MS = 15 * 60 * 1000L
-    const val WALK_INTERVAL_MS = 60 * 1000L
-    const val CAR_INTERVAL_MS = 30 * 1000L
+    const val WALK_INTERVAL_MS = 2 * 60 * 1000L
+    const val CAR_INTERVAL_MS = 60 * 1000L
+    const val CAR_CHARGING_INTERVAL_MS = 30 * 1000L
+    /** RouteRules.STOP_SAMPLES: still samples before stop settles. */
+    const val STOP_SAMPLES = 3
     /** 실내 GPS 흔들림으로 찍히는 가짜 동선 최소 이동 거리. */
     const val MIN_ROUTE_STEP_M = 25.0
     const val MAX_ACCURACY_M = 100.0
@@ -84,11 +94,68 @@ object LocationPolicy {
         else -> Mode.WALK
     }
 
-    fun intervalMs(mode: Mode): Long = when (mode) {
-        Mode.STOP -> STOP_INTERVAL_MS
+    fun intervalMs(
+        mode: Mode,
+        charging: Boolean = false,
+        stopSamples: Int = STOP_SAMPLES,
+    ): Long = when (mode) {
+        // RouteRules.nextIntervalSeconds without car Bluetooth /
+        // home Wi-Fi: charging car 30s, other car 1m, walk 2m,
+        // stop 2m until settled (3 still samples), then 15m.
+        Mode.CAR ->
+            if (charging) CAR_CHARGING_INTERVAL_MS else CAR_INTERVAL_MS
         Mode.WALK -> WALK_INTERVAL_MS
-        Mode.CAR -> CAR_INTERVAL_MS
+        Mode.STOP ->
+            if (stopSamples >= STOP_SAMPLES) {
+                STOP_INTERVAL_MS
+            } else {
+                WALK_INTERVAL_MS
+            }
     }
+
+    /** RouteRules.modeText: stop reads as staying, not halted. */
+    fun modeText(mode: String): String = when (mode) {
+        "car" -> "🚗 차량"
+        "walk" -> "🚶 도보"
+        "stop" -> "📍 체류 중"
+        else -> "📍 확인 중"
+    }
+
+    /** RouteRules.intervalText + RouteStatus badge: `주기 2분`. */
+    fun intervalBadge(mode: String): String {
+        val seconds = when (mode) {
+            "car" -> (CAR_INTERVAL_MS / 1000L).toInt()
+            "walk" -> (WALK_INTERVAL_MS / 1000L).toInt()
+            else -> (STOP_INTERVAL_MS / 1000L).toInt()
+        }
+        val text = if (seconds < 60) "${seconds}초" else "${seconds / 60}분"
+        return "주기 $text"
+    }
+
+    /** RouteLog.kmText: under 1km in metres, else one decimal. */
+    fun kmText(meters: Double): String =
+        if (meters < 1000.0) {
+            "${Math.round(meters)}m"
+        } else {
+            String.format(Locale.KOREAN, "%.1fkm", meters / 1000.0)
+        }
+
+    /** RouteLog.durationText: `9시간 30분` / `45분` / `1분 미만`. */
+    fun durationText(seconds: Long): String {
+        if (seconds < 60L) return "1분 미만"
+        val min = seconds / 60L
+        val h = min / 60L
+        val m = min % 60L
+        return if (h > 0L) {
+            "$h" + "시간" + if (m > 0L) " $m" + "분" else ""
+        } else {
+            "$m" + "분"
+        }
+    }
+
+    /** RoutePath.sessionLabel: `세션 N`, 1-based. */
+    fun sessionLabel(session: Int): String =
+        "세션 ${Math.max(0, session) + 1}"
 
     fun shouldUploadPeriodic(
         lastRecordedAtMs: Long?,
@@ -100,6 +167,8 @@ object LocationPolicy {
         accuracyM: Double?,
         mode: Mode,
         lastAccuracyM: Double? = null,
+        charging: Boolean = false,
+        stopSamples: Int = STOP_SAMPLES,
     ): Boolean {
         if (!validCoordinate(lat, lng)) return false
         if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return false
@@ -115,7 +184,7 @@ object LocationPolicy {
             (lastAccuracyM ?: accuracyM ?: 0.0)) / 2.0
         val effectiveM = (distanceM(lastLat, lastLng, lat, lng) -
             avgAccuracyM).coerceAtLeast(0.0)
-        if (elapsed >= intervalMs(mode)) {
+        if (elapsed >= intervalMs(mode, charging, stopSamples)) {
             // 이동 모드인데 실이동이 거의 없으면 흔들림이다.
             // 정지 간격까지 기다려 체류 점 하나로 남긴다.
             if (mode != Mode.STOP && elapsed < STOP_INTERVAL_MS &&
@@ -126,7 +195,8 @@ object LocationPolicy {
             return true
         }
         // Leaving the 80m stay radius is worth a point even inside
-        // the stop interval, but never faster than the car cadence.
+        // the stop interval, but never faster than the non-BT car
+        // cadence (1m).
         return elapsed >= CAR_INTERVAL_MS && effectiveM > STAY_RADIUS_M
     }
 
@@ -144,37 +214,44 @@ object LocationPolicy {
     }
 
     /**
-     * Group consecutive points inside the 80m stay radius into one
-     * stay, regardless of the time gap (달토끼 체류 병합 기준).
-     * Input must be time-sorted (lat, lng, recordedAtMs).
+     * Group consecutive points into stays the RouteLog way: a
+     * point merges into the current stay while it is within the
+     * 80m radius of the stay centre, and the centre follows the
+     * running average of merged points, regardless of the time
+     * gap. Input must be time-sorted (lat, lng, recordedAtMs).
      */
     fun staySegments(
         points: List<Triple<Double, Double, Long>>,
     ): List<StaySegment> {
         val segments = mutableListOf<StaySegment>()
-        var anchor: Triple<Double, Double, Long>? = null
+        var centreLat = 0.0
+        var centreLng = 0.0
         var startMs = 0L
         var endMs = 0L
         var count = 0
         var startIndex = -1
         var endIndex = -1
         fun flush() {
-            val a = anchor ?: return
+            if (count == 0) return
             segments += StaySegment(
-                startMs, endMs, count, a.first, a.second,
+                startMs, endMs, count, centreLat, centreLng,
                 startIndex, endIndex,
             )
         }
         points.forEachIndexed { index, point ->
-            val a = anchor
-            if (a == null ||
-                distanceM(a.first, a.second, point.first, point.second) > STAY_RADIUS_M
+            if (count == 0 ||
+                distanceM(centreLat, centreLng, point.first, point.second) >
+                STAY_RADIUS_M
             ) {
                 flush()
-                anchor = point
+                centreLat = point.first
+                centreLng = point.second
                 startMs = point.third
                 startIndex = index
                 count = 0
+            } else {
+                centreLat = (centreLat * count + point.first) / (count + 1)
+                centreLng = (centreLng * count + point.second) / (count + 1)
             }
             endMs = point.third
             endIndex = index
@@ -182,6 +259,97 @@ object LocationPolicy {
         }
         flush()
         return segments
+    }
+
+    /**
+     * RoutePath.sessionByVisit: the session a stay was arrived
+     * in. The day's first stay never splits; a later stay of
+     * 30m+ ends its session, so the next move takes the next
+     * colour.
+     */
+    fun sessionByStay(stays: List<StaySegment>): List<Int> {
+        val out = mutableListOf<Int>()
+        var session = 0
+        stays.forEachIndexed { index, stay ->
+            out += session
+            if (index > 0 && stay.endMs - stay.startMs >= STAY_SPLIT_MS) {
+                session += 1
+            }
+        }
+        return out
+    }
+
+    /**
+     * RoutePath.representatives: stays the list numbers — the
+     * first, the last, ones stayed at for the base interval
+     * (15m), and ones at least that far after the last kept stay.
+     */
+    fun representativeStays(stays: List<StaySegment>): List<Boolean> {
+        val keep = MutableList(stays.size) { false }
+        if (stays.isEmpty()) return keep
+        keep[0] = true
+        keep[stays.lastIndex] = true
+        var lastKeptStart = stays[0].startMs
+        for (i in 1 until stays.lastIndex) {
+            val stay = stays[i]
+            val stayed = stay.endMs - stay.startMs >= STOP_INTERVAL_MS
+            val spaced = stay.startMs - lastKeptStart >= STOP_INTERVAL_MS
+            if (stayed || spaced) {
+                keep[i] = true
+                lastKeptStart = stay.startMs
+            }
+        }
+        return keep
+    }
+
+    /** RoutePath.representativeNumber: 1-based, 0 if not kept. */
+    fun representativeNumber(keep: List<Boolean>, index: Int): Int {
+        if (index !in keep.indices || !keep[index]) return 0
+        return keep.subList(0, index + 1).count { it }
+    }
+
+    /**
+     * RoutePath.dominantMode for the move between two stays:
+     * the majority recorded mode wins, a walk that covers 1.5km+
+     * at 6km/h+ is really a car, and an unconfirmed span is
+     * classified by speed/distance instead of assumed walk.
+     * Returns "car", "walk", or "" (unclassified).
+     */
+    fun dominantMode(
+        modes: List<String>,
+        from: StaySegment?,
+        to: StaySegment?,
+    ): String {
+        val car = modes.count { it == "car" }
+        val walk = modes.count { it == "walk" }
+        val stop = modes.count { it == "stop" }
+        if (car > walk && car >= stop) return "car"
+        if (walk > car && walk >= stop) return plausibleWalk(from, to)
+        if (stop > car && stop > walk) return ""
+        if (from != null && to != null && to.startMs > from.endMs) {
+            val meters = distanceM(from.lat, from.lng, to.lat, to.lng)
+            val kmh = meters / ((to.startMs - from.endMs) / 1000.0) * 3.6
+            if (kmh >= CAR_SPEED_KMH) return "car"
+            if (meters >= CAR_FAR_DISTANCE_M && kmh >= CAR_FAR_SPEED_KMH) {
+                return "car"
+            }
+        }
+        return ""
+    }
+
+    private fun plausibleWalk(
+        from: StaySegment?,
+        to: StaySegment?,
+    ): String {
+        if (from == null || to == null || to.startMs <= from.endMs) {
+            return "walk"
+        }
+        val meters = distanceM(from.lat, from.lng, to.lat, to.lng)
+        if (meters < CAR_FAR_DISTANCE_M) return "walk"
+        val dt = to.startMs - from.endMs
+        if (dt < 1000L) return ""
+        val kmh = meters / (dt / 1000.0) * 3.6
+        return if (kmh >= CAR_FAR_SPEED_KMH) "car" else "walk"
     }
 
     fun validCoordinate(lat: Double, lng: Double): Boolean =
@@ -276,8 +444,12 @@ object LocationPolicy {
         stays.filter { it.isPlace }.forEach { stay ->
             for (i in stay.startIndex..stay.endIndex) inStay[i] = true
         }
-        fun sessionAt(index: Int): Int = stays.count { stay ->
-            stay.isPlace && stay.endMs - stay.startMs >= STAY_SPLIT_MS &&
+        // RoutePath.sessionByVisit: the first stay never splits,
+        // a later 30m+ stay ends its session.
+        fun sessionAt(index: Int): Int = stays.withIndex().count {
+            (stayIndex, stay) ->
+            stayIndex > 0 &&
+                stay.endMs - stay.startMs >= STAY_SPLIT_MS &&
                 stay.endIndex < index
         }
         val raw = mutableListOf<DrawSegment>()
@@ -371,28 +543,113 @@ object LocationPolicy {
         }
     }
 
-    /** Day distance over despiked points; gaps are not counted. */
+    /**
+     * RouteLog.totalMeters: sum of consecutive point distances,
+     * dropping legs faster than 250km/h (cell-tower jumps).
+     * Recording gaps still count their straight-line leg, like
+     * 동선; only the drawn line refuses to bridge them.
+     */
     fun totalDistanceM(points: List<RoutePoint>): Double {
-        val pts = despike(points.sortedBy { it.recordedAtMs })
+        val pts = points.sortedBy { it.recordedAtMs }
         var total = 0.0
         for (i in 1 until pts.size) {
-            if (pts[i].recordedAtMs - pts[i - 1].recordedAtMs in
-                0..MAX_GAP_MS
-            ) {
-                total += distanceM(
-                    pts[i - 1].lat, pts[i - 1].lng,
-                    pts[i].lat, pts[i].lng,
-                )
-            }
+            val dtMs = pts[i].recordedAtMs - pts[i - 1].recordedAtMs
+            if (dtMs <= 0L) continue
+            val legM = distanceM(
+                pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng,
+            )
+            if (legM / (dtMs / 1000.0) <= 250.0 / 3.6) total += legM
         }
         return total
     }
 
+    /** RoutePath.SessionStat, minus step counts 다풀고 lacks. */
+    data class SessionStat(
+        val session: Int,
+        val meters: Double,
+        val ms: Long,
+        val carMeters: Double,
+        val carMs: Long,
+        val walkMeters: Double,
+        val walkMs: Long,
+    ) {
+        val has: Boolean get() = meters > 0.0 || ms > 0L
+    }
+
     /**
-     * Mode when GPS speed is missing (network fixes often have
-     * none): derive it from displacement since the previous fix,
-     * with RoutePath's far-car rule (1.5km+ at 6km/h+ is a car even
-     * below the 10km/h threshold).
+     * Per-session distance/time over the drawn segments, split
+     * by mode, the RoutePath.sessionStat way. Segment time is
+     * its first-to-last point span.
+     */
+    fun sessionStats(points: List<RoutePoint>): List<SessionStat> {
+        val bySession = sortedMapOf<Int, SessionStat>()
+        drawSegments(points).forEach { segment ->
+            var meters = 0.0
+            for (i in 1 until segment.points.size) {
+                meters += distanceM(
+                    segment.points[i - 1].lat, segment.points[i - 1].lng,
+                    segment.points[i].lat, segment.points[i].lng,
+                )
+            }
+            val ms = (segment.points.last().recordedAtMs -
+                segment.points.first().recordedAtMs).coerceAtLeast(0L)
+            val prev = bySession[segment.session] ?: SessionStat(
+                segment.session, 0.0, 0L, 0.0, 0L, 0.0, 0L,
+            )
+            bySession[segment.session] = prev.copy(
+                meters = prev.meters + meters,
+                ms = prev.ms + ms,
+                carMeters = prev.carMeters +
+                    if (segment.mode == "car") meters else 0.0,
+                carMs = prev.carMs + if (segment.mode == "car") ms else 0L,
+                walkMeters = prev.walkMeters +
+                    if (segment.mode == "walk") meters else 0.0,
+                walkMs = prev.walkMs +
+                    if (segment.mode == "walk") ms else 0L,
+            )
+        }
+        return bySession.values.filter { it.has }
+    }
+
+    /** RoutePath.sessionText: `총 3.4km · 12분 · 🚗 2.9km · 9분`. */
+    fun sessionText(stat: SessionStat): String {
+        if (!stat.has) return ""
+        val sb = StringBuilder("총 ").append(kmText(stat.meters))
+        if (stat.ms >= 60_000L) {
+            sb.append(" · ").append(durationText(stat.ms / 1000L))
+        }
+        if (stat.carMeters > 0.0) {
+            sb.append(" · 🚗 ").append(kmText(stat.carMeters))
+            if (stat.carMs >= 60_000L) {
+                sb.append(" · ").append(durationText(stat.carMs / 1000L))
+            }
+        }
+        if (stat.walkMeters > 0.0) {
+            sb.append(" · 🚶 ").append(kmText(stat.walkMeters))
+            if (stat.walkMs >= 60_000L) {
+                sb.append(" · ").append(durationText(stat.walkMs / 1000L))
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * RouteRules.mode on its unknown-steps path (다풀고 has no
+     * step sensor, car Bluetooth, or parking state yet), judged
+     * like RouteTracker: average speed since the last recorded
+     * point, not GPS speed. [gpsSpeedKmh] is accepted for the
+     * caller's convenience and deliberately unused, as in 동선.
+     *
+     *  - not moved past the 80m stay radius and slower than
+     *    2km/h: stop (체류 중)
+     *  - moved and at least 9km/h (WALK_MAX_SPEED_KMH): car
+     *  - at least 10km/h even inside the radius: car
+     *  - moved at any slower speed: walk; otherwise stop
+     *
+     * Displacement is shrunk by the average accuracy radius
+     * first (the one deviation from 동선, whose step sensor
+     * vetoes indoor jitter): a 120m jump at 81m accuracy is
+     * not a move, so it cannot read as 차량 indoors.
      */
     fun resolveMode(
         gpsSpeedKmh: Double?,
@@ -401,40 +658,20 @@ object LocationPolicy {
         accuracyM: Double? = null,
         lastAccuracyM: Double? = null,
     ): Mode {
-        // 오차 반경 안의 이동은 속도로 치지 않는다. 실내 오차
-        // (58~81m)가 1~2분 간격으로 튀면 평균 속도가 차량
-        // 기준을 넘어 '차량'으로 찍혔다 (2026-12-26).
         val avgAccuracyM = ((accuracyM ?: 0.0) +
             (lastAccuracyM ?: accuracyM ?: 0.0)) / 2.0
         val effectiveM = (displacementM - avgAccuracyM)
             .coerceAtLeast(0.0)
-        val derivedKmh = if (elapsedMs > 0L) {
+        val speedKmh = if (elapsedMs > 0L) {
             (effectiveM / 1000.0) / (elapsedMs / 3_600_000.0)
         } else {
-            null
+            0.0
         }
-        if (effectiveM >= CAR_FAR_DISTANCE_M &&
-            (derivedKmh ?: 0.0) >= CAR_FAR_SPEED_KMH
-        ) {
-            return Mode.CAR
-        }
-        // 정확도가 나쁠 때의 GPS 속도는 믿지 않고 실이동으로
-        // 판정한다. 또 오차가 클 때 짧은 이동만으로 차량이라
-        // 하지 않는다 (실제 차량은 1분에도 수백 m를 간다).
-        val poorAccuracy = (accuracyM ?: 0.0) > 50.0
-        val speedKmh = if (poorAccuracy) {
-            derivedKmh
-        } else {
-            gpsSpeedKmh ?: derivedKmh
-        }
-        val mode = modeForSpeedKmh(speedKmh)
-        return if (mode == Mode.CAR && poorAccuracy &&
-            displacementM < 250.0
-        ) {
-            Mode.WALK
-        } else {
-            mode
-        }
+        val moved = effectiveM > STAY_RADIUS_M
+        if (!moved && speedKmh < STOP_SPEED_KMH) return Mode.STOP
+        if (moved && speedKmh >= WALK_MAX_SPEED_KMH) return Mode.CAR
+        if (speedKmh >= CAR_SPEED_KMH) return Mode.CAR
+        return if (moved) Mode.WALK else Mode.STOP
     }
 
     fun retentionCutoffMs(nowMs: Long): Long =

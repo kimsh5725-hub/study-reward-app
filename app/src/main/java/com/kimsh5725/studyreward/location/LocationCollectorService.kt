@@ -8,11 +8,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -48,6 +50,7 @@ object LocationConsent {
     private const val KEY_LAST_LNG = "last_lng"
     private const val KEY_LAST_ACCURACY = "last_accuracy"
     private const val KEY_LAST_REQUEST_AT = "last_request_at"
+    private const val KEY_STOP_SAMPLES = "stop_samples"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -112,6 +115,23 @@ object LocationConsent {
             editor.remove(KEY_LAST_ACCURACY)
         }
         editor.apply()
+    }
+
+    /**
+     * Consecutive recorded stop points (RouteRules stop
+     * hysteresis): the recording interval stays 2m until this
+     * reaches LocationPolicy.STOP_SAMPLES, then settles to 15m.
+     */
+    fun stopSamples(context: Context): Int =
+        prefs(context).getInt(KEY_STOP_SAMPLES, 0)
+
+    fun rememberMode(context: Context, mode: LocationPolicy.Mode) {
+        val next = if (mode == LocationPolicy.Mode.STOP) {
+            stopSamples(context) + 1
+        } else {
+            0
+        }
+        prefs(context).edit().putInt(KEY_STOP_SAMPLES, next).apply()
     }
 
     fun lastRequestAt(context: Context): Long =
@@ -315,9 +335,10 @@ class LocationCollectorService : Service(), LocationListener {
             // delivers onProviderEnabled to registered listeners,
             // so gating on isProviderEnabled would lose the
             // turn-back-on recovery entirely.
-            // 동선 모양이 나오게 30초·10m로 받는다. 서버 업로드
-            // 간격(정지 15분·도보 1분·차량 30초)은 정책이 따로
-            // 거르므로, 받는 빈도가 곧 기록 빈도는 아니다.
+            // 동선 모양이 나오게 30초·10m로 받는다. 기록 간격은
+            // 동선과 같은 정책이 따로 거른다: 체류 15분(정지 확정
+            // 전 2분)·도보 2분·차량 1분·충전 중 차량 30초.
+            // 받는 빈도가 곧 기록 빈도는 아니다.
             manager.requestLocationUpdates(
                 provider,
                 30_000L,
@@ -505,9 +526,10 @@ class LocationCollectorService : Service(), LocationListener {
                 location.longitude, accuracyM, recordedAtMs,
             )
         }
-        // #213 RouteRules: network fixes often carry no GPS speed;
-        // derive the mode from displacement since the last fix
-        // instead of defaulting every such fix to stop/15min.
+        // RouteRules: mode from average speed since the last
+        // recorded point and whether it left the 80m stay radius
+        // (동선 does not judge by GPS speed; 다풀고 has no step
+        // sensor, so this is its unknown-steps path).
         val lastFix = LocationConsent.lastFix(this)
         val mode = LocationPolicy.resolveMode(
             gpsSpeedKmh = speedKmh,
@@ -539,6 +561,8 @@ class LocationCollectorService : Service(), LocationListener {
                 accuracyM = accuracyM,
                 mode = mode,
                 lastAccuracyM = LocationConsent.lastAccuracy(this),
+                charging = isCharging(),
+                stopSamples = LocationConsent.stopSamples(this),
             )
             if (!should) {
                 onDone(true, "최근 위치가 이미 올라가 있어요.")
@@ -562,6 +586,7 @@ class LocationCollectorService : Service(), LocationListener {
             recordPoint = recordPoint,
         ) { result ->
             if (result.ok && recordPoint) {
+                LocationConsent.rememberMode(this, mode)
                 LocationConsent.rememberFix(
                     this, recordedAtMs,
                     location.latitude, location.longitude, accuracyM,
@@ -571,6 +596,17 @@ class LocationCollectorService : Service(), LocationListener {
         }
     }
 
+
+    /** RouteRules charging branch: car + charging records 30s. */
+    private fun isCharging(): Boolean {
+        val battery = registerReceiver(
+            null,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+        ) ?: return false
+        val status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        return status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+    }
 
     /**
      * Stage 2 geofence evaluation on this device (no Play Services

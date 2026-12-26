@@ -13,9 +13,23 @@ class LocationPolicyTest {
         assertEquals(LocationPolicy.Mode.STOP, LocationPolicy.modeForSpeedKmh(1.9))
         assertEquals(LocationPolicy.Mode.WALK, LocationPolicy.modeForSpeedKmh(5.0))
         assertEquals(LocationPolicy.Mode.CAR, LocationPolicy.modeForSpeedKmh(10.0))
-        assertEquals(LocationPolicy.STOP_INTERVAL_MS, LocationPolicy.intervalMs(LocationPolicy.Mode.STOP))
-        assertEquals(LocationPolicy.WALK_INTERVAL_MS, LocationPolicy.intervalMs(LocationPolicy.Mode.WALK))
-        assertEquals(LocationPolicy.CAR_INTERVAL_MS, LocationPolicy.intervalMs(LocationPolicy.Mode.CAR))
+        // RouteRules intervals: stop 15m, walk 2m, non-BT car 1m,
+        // charging car 30s, unsettled stop 2m.
+        assertEquals(15 * 60_000L, LocationPolicy.intervalMs(LocationPolicy.Mode.STOP))
+        assertEquals(2 * 60_000L, LocationPolicy.intervalMs(LocationPolicy.Mode.WALK))
+        assertEquals(60_000L, LocationPolicy.intervalMs(LocationPolicy.Mode.CAR))
+        assertEquals(
+            30_000L,
+            LocationPolicy.intervalMs(LocationPolicy.Mode.CAR, charging = true),
+        )
+        assertEquals(
+            2 * 60_000L,
+            LocationPolicy.intervalMs(LocationPolicy.Mode.STOP, stopSamples = 2),
+        )
+        assertEquals(
+            15 * 60_000L,
+            LocationPolicy.intervalMs(LocationPolicy.Mode.STOP, stopSamples = 3),
+        )
     }
 
     @Test
@@ -173,11 +187,15 @@ class LocationPolicyTest {
             rp(37.5000, 127.0000, 120_000L, "stop"),
         )
         assertEquals(2, LocationPolicy.despike(exactReturn).size)
-        assertEquals(
-            0.0,
-            LocationPolicy.totalDistanceM(exactReturn),
-            0.001,
+        // RouteLog.totalMeters counts recorded legs under
+        // 250km/h even when the drawn line despikes them.
+        assertTrue(LocationPolicy.totalDistanceM(exactReturn) > 500.0)
+        // A >250km/h leg is a cell jump and is dropped.
+        val jump = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            rp(37.6000, 127.0000, 60_000L, "car"),
         )
+        assertEquals(0.0, LocationPolicy.totalDistanceM(jump), 0.001)
     }
 
     @Test
@@ -215,7 +233,9 @@ class LocationPolicyTest {
         val segments = LocationPolicy.drawSegments(points)
         assertEquals(2, segments.size)
         assertEquals("walk", segments[0].mode)
-        assertEquals(1, segments[0].session)
+        // RoutePath.sessionByVisit: the day's first stay (overnight
+        // at home) never splits, so the first move is session 0.
+        assertEquals(0, segments[0].session)
         assertEquals("car", segments[1].mode)
         assertTrue(
             LocationPolicy.sessionColor(0) !=
@@ -239,19 +259,35 @@ class LocationPolicyTest {
             LocationPolicy.Mode.WALK,
             LocationPolicy.resolveMode(null, 100.0, 120_000L),
         )
-        // RoutePath far-car: 1.5km+ at 6km/h+ is a car below 10km/h.
+        // Per-sample RouteRules has no far-car rule (that is
+        // dominantMode's): 1.6km in 800s is 7.2km/h, so walk here.
+        assertEquals(
+            LocationPolicy.Mode.WALK,
+            LocationPolicy.resolveMode(7.0, 1600.0, 800_000L),
+        )
+        // Moved past 80m at 9km/h+ is a car (WALK_MAX_SPEED_KMH),
+        // and GPS speed alone never decides (동선 평균속도 기준).
         assertEquals(
             LocationPolicy.Mode.CAR,
-            LocationPolicy.resolveMode(7.0, 1600.0, 800_000L),
+            LocationPolicy.resolveMode(null, 320.0, 120_000L),
+        )
+        assertEquals(
+            LocationPolicy.Mode.STOP,
+            LocationPolicy.resolveMode(50.0, 0.0, 120_000L),
+        )
+        // Inside the 80m radius at walking speed is 체류, not 도보.
+        assertEquals(
+            LocationPolicy.Mode.STOP,
+            LocationPolicy.resolveMode(null, 50.0, 60_000L),
         )
         assertEquals(
             LocationPolicy.Mode.STOP,
             LocationPolicy.resolveMode(null, 0.0, 0L),
         )
-        // 실내 오차 흔들림: 120m 튀어도 정확도가 81m면 차량이
-        // 아니다 (2026-12-26 나은이 폰 10:41 차량 오판).
+        // 실내 오차 흔들림: 120m 튀어도 정확도가 81m면 실이동이
+        // 80m 반경 안이라 체류다 (2026-12-26 나은이 폰 차량 오판).
         assertEquals(
-            LocationPolicy.Mode.WALK,
+            LocationPolicy.Mode.STOP,
             LocationPolicy.resolveMode(
                 null, 120.0, 60_000L,
                 accuracyM = 81.0, lastAccuracyM = 58.0,
@@ -264,5 +300,85 @@ class LocationPolicyTest {
                 accuracyM = 64.0, lastAccuracyM = 67.0,
             ),
         )
+    }
+
+    @Test
+    fun displayTextFollowsDaltoRoute() {
+        assertEquals("🚗 차량", LocationPolicy.modeText("car"))
+        assertEquals("🚶 도보", LocationPolicy.modeText("walk"))
+        assertEquals("📍 체류 중", LocationPolicy.modeText("stop"))
+        assertEquals("주기 1분", LocationPolicy.intervalBadge("car"))
+        assertEquals("주기 2분", LocationPolicy.intervalBadge("walk"))
+        assertEquals("주기 15분", LocationPolicy.intervalBadge("stop"))
+        assertEquals("500m", LocationPolicy.kmText(500.0))
+        assertEquals("3.4km", LocationPolicy.kmText(3400.0))
+        assertEquals("1분 미만", LocationPolicy.durationText(30))
+        assertEquals("45분", LocationPolicy.durationText(45 * 60))
+        assertEquals("9시간 30분", LocationPolicy.durationText(9 * 3600 + 30 * 60))
+        assertEquals("세션 1", LocationPolicy.sessionLabel(0))
+        assertEquals("세션 3", LocationPolicy.sessionLabel(2))
+    }
+
+    @Test
+    fun sessionByStayAndRepresentativesFollowRoutePath() {
+        val min = 60_000L
+        fun stay(start: Long, end: Long) = LocationPolicy.StaySegment(
+            start, end, 2, 37.5, 127.0,
+        )
+        val stays = listOf(
+            stay(0, 40 * min),          // first: never splits
+            stay(50 * min, 55 * min),
+            stay(70 * min, 110 * min),  // 40m: splits after it
+            stay(130 * min, 135 * min),
+        )
+        assertEquals(listOf(0, 0, 0, 1), LocationPolicy.sessionByStay(stays))
+        val keep = LocationPolicy.representativeStays(stays)
+        assertTrue(keep[0])
+        assertTrue(keep[3])
+        assertEquals(1, LocationPolicy.representativeNumber(keep, 0))
+    }
+
+    @Test
+    fun dominantModeAndSessionTextFollowRoutePath() {
+        val min = 60_000L
+        val from = LocationPolicy.StaySegment(0, 0, 1, 37.5000, 127.0)
+        val far = LocationPolicy.StaySegment(
+            20 * min, 20 * min, 1, 37.5200, 127.0,
+        )
+        // Walk samples but 2.2km in 20m (6.7km/h): really a car.
+        assertEquals(
+            "car",
+            LocationPolicy.dominantMode(listOf("walk", "walk"), from, far),
+        )
+        assertEquals(
+            "car",
+            LocationPolicy.dominantMode(listOf("car", "walk"), from, far),
+        )
+        assertEquals(
+            "",
+            LocationPolicy.dominantMode(listOf("stop", "stop"), from, far),
+        )
+        val stat = LocationPolicy.SessionStat(
+            0, 3400.0, 12 * min, 2900.0, 9 * min, 500.0, 3 * min,
+        )
+        assertEquals(
+            "총 3.4km · 12분 · 🚗 2.9km · 9분 · 🚶 500m · 3분",
+            LocationPolicy.sessionText(stat),
+        )
+    }
+
+    @Test
+    fun stayCentreFollowsRunningAverage() {
+        // Points creeping north: each within 80m of the moving
+        // average centre merges, unlike a fixed first anchor.
+        val segments = LocationPolicy.staySegments(
+            listOf(
+                Triple(37.5000, 127.0, 0L),
+                Triple(37.5004, 127.0, 60_000L),
+                Triple(37.5008, 127.0, 120_000L),
+            ),
+        )
+        assertEquals(1, segments.size)
+        assertEquals(3, segments[0].sampleCount)
     }
 }

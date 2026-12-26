@@ -477,7 +477,10 @@ class ParentLocationActivity : Activity() {
         val latest = latestByDevice.values.filterNotNull()
             .maxByOrNull { it.recordedAtMs }
             ?: return "아직 받은 위치가 없어요."
+        // RouteStatus line: mode as 체류 중/도보/차량 + 주기.
         return "마지막 위치 ${formatTime(latest.recordedAtMs)}" +
+            " · ${LocationPolicy.modeText(latest.mode)}" +
+            " · ${LocationPolicy.intervalBadge(latest.mode)}" +
             (latest.accuracyM?.let { " · 정확도 약 ${it.toInt()}m" } ?: "")
     }
 
@@ -723,10 +726,11 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /** All stays (RouteLog visits); list/pins filter from here. */
     private fun currentStays(): List<LocationPolicy.StaySegment> =
         LocationPolicy.staySegments(
             routePoints.map { Triple(it.lat, it.lng, it.recordedAtMs) },
-        ).filter { it.isPlace }
+        )
 
     private fun routePointList(): List<LocationPolicy.RoutePoint> =
         routePoints.map {
@@ -754,36 +758,71 @@ class ParentLocationActivity : Activity() {
             )
             return
         }
-        // 달토끼 체류 기준: 80m 안 연속 기록은 한 체류로 묶고,
-        // 목록은 최근 거점이 위로 온다(RouteListOrder). 거점 아래
-        // 줄은 그 거점으로 들어온 이동이다.
+        // 달토끼 동선 목록과 같은 모양 (RouteScreen.renderLog):
+        // 요약(오늘/그날 이동 약 · 방문 거점) → 세션 요약 →
+        // 대표 거점(최근순, 번호·시간범위·체류시간·좌표·세션) →
+        // 그 거점으로 들어온 이동 줄 → 좌표 수·체류 합계.
         val stays = currentStays()
-        val distanceKm = LocationPolicy.totalDistanceM(routePointList()) / 1000.0
+        val points = routePointList()
+        val head = if (
+            dayKey == LocationPolicy.dayKey(System.currentTimeMillis())
+        ) {
+            "오늘"
+        } else {
+            "그날"
+        }
         routeList.addView(
             cardText(
-                "이동 약 ${"%.1f".format(distanceKm)}km · 체류 ${stays.size}곳" +
-                    " · 기록 ${routePoints.size}건",
+                "$head 이동 약 " +
+                    "${LocationPolicy.kmText(LocationPolicy.totalDistanceM(points))}" +
+                    " · 방문 거점 ${stays.count { it.isPlace }}곳",
             ),
         )
-        var pinNumber = 0
-        val pinNumbers = stays.map { stay ->
-            if (stay.endMs - stay.startMs >= LocationPolicy.PIN_MIN_STAY_MS) {
-                ++pinNumber
-            } else {
-                0
-            }
+        LocationPolicy.sessionStats(points).forEach { stat ->
+            routeList.addView(
+                text(
+                    "${LocationPolicy.sessionLabel(stat.session)} · " +
+                        LocationPolicy.sessionText(stat),
+                    13f,
+                    color = tokens.muted,
+                ).withBottom(6),
+            )
         }
-        stays.indices.reversed().take(20).forEach { index ->
+        val keep = LocationPolicy.representativeStays(stays)
+        val sessions = LocationPolicy.sessionByStay(stays)
+        val showSessions = (sessions.maxOrNull() ?: 0) >= 1
+        val shown = stays.indices.filter { keep[it] }
+        shown.reversed().forEachIndexed { order, index ->
             val stay = stays[index]
-            val minutes = ((stay.endMs - stay.startMs) / 60_000L).coerceAtLeast(0L)
+            val number = LocationPolicy.representativeNumber(keep, index)
             val placeName = placeNameFor(stay.lat, stay.lng)
-            val pin = if (pinNumbers[index] > 0) "${pinNumbers[index]}. " else ""
             val selected = stay.startMs == selectedStayStartMs
+            val staySec = (stay.endMs - stay.startMs) / 1000L
+            val range = if (stay.endMs > stay.startMs) {
+                "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}"
+            } else {
+                formatTime(stay.startMs)
+            }
+            val sub = StringBuilder(range)
+            if (staySec > 0L) {
+                sub.append(" · ")
+                    .append(LocationPolicy.durationText(staySec))
+                    .append(" 체류")
+            } else if (stay.sampleCount > 1) {
+                sub.append(" · ${stay.sampleCount}회 확인")
+            }
+            sub.append(
+                " · 좌표 ${"%.5f".format(stay.lat)}, " +
+                    "%.5f".format(stay.lng),
+            )
+            if (showSessions) {
+                sub.append(
+                    " · ${LocationPolicy.sessionLabel(sessions[index])}",
+                )
+            }
+            if (selected) sub.append(" · 선택됨")
             val card = cardText(
-                "$pin${placeName ?: "체류"} " +
-                    "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}" +
-                    " · ${minutes}분 · 기록 ${stay.sampleCount}건" +
-                    if (selected) " · 선택됨" else "",
+                "$number. ${placeName ?: "체류"}\n$sub",
             )
             card.isClickable = true
             card.setOnClickListener {
@@ -796,52 +835,51 @@ class ParentLocationActivity : Activity() {
                 drawRoute()
             }
             routeList.addView(card)
-            if (index > 0) {
-                val prev = stays[index - 1]
+            // 들어온 이동: 보이는 앞 대표 거점에서 여기까지.
+            val prevIndex = shown.getOrNull(shown.size - 2 - order)
+            if (prevIndex != null) {
+                val prev = stays[prevIndex]
+                val modes = routePoints.filter {
+                    it.recordedAtMs > prev.endMs &&
+                        it.recordedAtMs < stay.startMs
+                }.map { it.mode }
+                val mode = LocationPolicy.dominantMode(modes, prev, stay)
+                val icon = when (mode) {
+                    "car" -> "🚗"
+                    "walk" -> "🚶"
+                    else -> "↔"
+                }
                 val moveM = LocationPolicy.distanceM(
                     prev.lat, prev.lng, stay.lat, stay.lng,
                 )
-                val moveMin = ((stay.startMs - prev.endMs) / 60_000L)
-                    .coerceAtLeast(0L)
-                val modes = routePoints.filter {
-                    it.recordedAtMs in prev.endMs..stay.startMs
-                }.map { it.mode }
-                val modeLabel = when {
-                    "car" in modes -> "차량"
-                    "walk" in modes -> "도보"
-                    else -> "이동"
+                val sessionPart = if (showSessions) {
+                    "${LocationPolicy.sessionLabel(sessions[index])} · "
+                } else {
+                    ""
                 }
                 routeList.addView(
                     text(
-                        "↑ $modeLabel 약 ${"%.1f".format(moveM / 1000.0)}km" +
-                            " · ${moveMin}분",
+                        "$sessionPart$icon 이동 " +
+                            "${LocationPolicy.kmText(moveM)} · " +
+                            "${formatTime(prev.endMs)}~" +
+                            formatTime(stay.startMs),
                         13f,
                         color = tokens.muted,
                     ).withBottom(8),
                 )
             }
         }
+        val stayTotalSec = stays.sumOf {
+            (it.endMs - it.startMs).coerceAtLeast(0L)
+        } / 1000L
         routeList.addView(
-            text("기록", 16f, bold = true).withBottom(6),
+            text(
+                "${routePoints.size}개 좌표 · 체류 " +
+                    LocationPolicy.durationText(stayTotalSec),
+                13f,
+                color = tokens.muted,
+            ),
         )
-        routePoints.asReversed().take(100).forEach { point ->
-            val source = if (point.source == "realtime") "실시간" else "자동"
-            val modeLabel = when (point.mode) {
-                "car" -> " · 차량"
-                "walk" -> " · 도보"
-                "stop" -> " · 정지"
-                else -> ""
-            }
-            routeList.addView(
-                cardText(
-                    "${formatTime(point.recordedAtMs)} · $source$modeLabel" +
-                        (point.accuracyM?.let { " · 정확도 약 ${it.toInt()}m" } ?: ""),
-                ),
-            )
-        }
-        if (routePoints.size > 100) {
-            routeList.addView(text("최근 100건만 목록으로 보여요.", 13f))
-        }
     }
 
     private fun drawRoute() {
@@ -892,17 +930,30 @@ class ParentLocationActivity : Activity() {
             }
         }
         val stays = currentStays()
-        var pinNumber = 0
-        stays.forEach { stay ->
-            if (stay.endMs - stay.startMs < LocationPolicy.PIN_MIN_STAY_MS) {
-                return@forEach
+        // RoutePath.pinFilter: representative stays that were
+        // stayed at 15m+, plus the selected one; the number is
+        // the representative number, same as the list.
+        val keep = LocationPolicy.representativeStays(stays)
+        stays.forEachIndexed { index, stay ->
+            val selected = stay.startMs == selectedStayStartMs
+            if (!keep[index] ||
+                (!selected &&
+                    stay.endMs - stay.startMs <
+                    LocationPolicy.PIN_MIN_STAY_MS)
+            ) {
+                return@forEachIndexed
             }
-            pinNumber += 1
-            val number = pinNumber
+            val number =
+                LocationPolicy.representativeNumber(keep, index)
             markers += Marker().apply {
                 position = LatLng(stay.lat, stay.lng)
                 captionText = "$number ${placeNameFor(stay.lat, stay.lng) ?: "체류"}" +
                     " ${formatTime(stay.startMs)}"
+                subCaptionText = if (stay.endMs > stay.startMs) {
+                    "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}"
+                } else {
+                    formatTime(stay.startMs)
+                }
                 this.map = map
             }
         }
