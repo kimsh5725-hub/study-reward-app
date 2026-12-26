@@ -518,7 +518,8 @@ object LocationPolicy {
             stayIndex > 0 &&
                 stay.endMs - stay.startMs >= STAY_SPLIT_MS &&
                 stay.endIndex < index
-        }        val raw = mutableListOf<DrawSegment>()
+        }
+        val raw = mutableListOf<DrawSegment>()
         var current = mutableListOf<RoutePoint>()
         var currentStart = -1
         var anchor: RoutePoint? = null
