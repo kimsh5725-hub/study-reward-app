@@ -76,6 +76,7 @@ import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.location.LocationConsent
 import com.kimsh5725.studyreward.location.ParentLocationActivity
+import com.kimsh5725.studyreward.location.ParentQuizAlerts
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -435,7 +436,14 @@ class MainActivity : Activity() {
     }
 
     private fun applyThemeForScreen() {
-        val parentRole = when (screen) {
+        // P0 (2026-12-26): a parent device must never fall into the
+        // child theme/menus from a shared screen; only an explicit
+        // child preview uses the child theme there.
+        val parentRole = if (previewChildId == null &&
+            deviceRole() == ROLE_PARENT
+        ) {
+            true
+        } else when (screen) {
             Screen.PARENT_HOME, Screen.PARENT_SUB -> true
             Screen.CHILD_HOME, Screen.QUIZ, Screen.RESULT, Screen.REWARD_GUIDE,
             Screen.PROFILE_SELECT, Screen.CHILD_PAIRING,
@@ -2935,7 +2943,7 @@ class MainActivity : Activity() {
                 item.addView(
                     compactButton("문항별 보기", heightDp = 44) {
                         goDeeper({ showChildStudyHistory(day, showAll) }) {
-                            showRecordDetail(record)
+                            showRecordDetail(record, parentMode = false)
                         }
                     },
                 )
@@ -2983,11 +2991,25 @@ class MainActivity : Activity() {
 
     /**
      * 문항별 상세 (v0.10.26): every question of one session in order —
-     * 처음/다시 답, 정답, 풀이, 풀이노트. Shared by child 이력 and
-     * parent 이력; [back] re-shows the list the parent came from.
+     * 처음/다시 답, 정답, 풀이, 풀이노트.
+     *
+     * P0 (2026-12-26 user): this screen is shared by child 이력 and
+     * parent 기록, but it used to stamp itself CHILD_HISTORY either
+     * way, so a parent opening it got the child bottom menu
+     * (문제풀기 included — the parent could actually solve problems
+     * as the child). [parentMode] keeps the parent's screen, theme
+     * and bottom menu; the two modes never mix.
+     *
+     * 전체/틀린 문항 tabs (2026-12-26 user): 틀린 문항 = first answer
+     * wrong (retry-correct included, same set as wrongQuestionIds).
      */
-    private fun showRecordDetail(record: StudyRecord) {
-        screen = Screen.CHILD_HISTORY
+    private fun showRecordDetail(
+        record: StudyRecord,
+        parentMode: Boolean,
+        wrongOnly: Boolean = false,
+    ) {
+        screen = if (parentMode) Screen.PARENT_SUB else Screen.CHILD_HISTORY
+        navTab = "history"
         stopSpeaking(); onHome = false
         val layout = screenLayout()
         val timeFormat = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
@@ -3002,9 +3024,30 @@ class MainActivity : Activity() {
             (record.firstAnswers.keys + record.wrongQuestionIds)
                 .distinct()
         }
+        fun isWrong(questionId: String): Boolean {
+            val question = byId[questionId] ?: return false
+            return questionId in record.wrongQuestionIds ||
+                !QuizSession.isCorrect(
+                    question, record.firstAnswers[questionId],
+                )
+        }
+        val visibleIds = orderedIds.filter { it in byId }
+        val wrongCount = visibleIds.count { isWrong(it) }
+        layout.addView(
+            underlineTabs(
+                listOf(
+                    "전체 ${visibleIds.size}",
+                    "틀린 문항 $wrongCount",
+                ),
+                if (wrongOnly) 1 else 0,
+            ) { index ->
+                showRecordDetail(record, parentMode, wrongOnly = index == 1)
+            },
+        )
         var shown = 0
         for ((index, questionId) in orderedIds.withIndex()) {
             val question = byId[questionId] ?: continue
+            if (wrongOnly && !isWrong(questionId)) continue
             shown++
             val first = record.firstAnswers[questionId]
             val retry = record.retryAnswers[questionId]
@@ -3074,8 +3117,12 @@ class MainActivity : Activity() {
         if (shown == 0) {
             layout.addView(
                 text(
-                    "이 기록은 문항별 정보가 없어요. " +
-                        "새로 푼 문제부터 문항별로 볼 수 있어요.",
+                    if (wrongOnly && visibleIds.isNotEmpty()) {
+                        "틀린 문항이 없어요. 완벽해요!"
+                    } else {
+                        "이 기록은 문항별 정보가 없어요. " +
+                            "새로 푼 문제부터 문항별로 볼 수 있어요."
+                    },
                     15f, COLOR_MUTED, center = true,
                 ),
             )
@@ -3436,6 +3483,22 @@ class MainActivity : Activity() {
         navTab = "home"
         RemainingTimeNotification.cancel(this)
         ensureParentRequestListener()
+        // 문제풀이 부모 알림 (2026-12-26): default on, off switch in
+        // 공통 설정. Starting from the parent home (foreground)
+        // satisfies the FGS start restrictions; the service then
+        // keeps listening with the app closed.
+        if (ParentQuizAlerts.enabled(this) &&
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                4107,
+            )
+        }
+        ParentQuizAlerts.startIfEnabled(this)
         autoSyncNow("parent-home")
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
@@ -4504,7 +4567,7 @@ class MainActivity : Activity() {
                                 goDeeper({
                                     showChildHistory(childId, day, showAll, filter)
                                 }) {
-                                    showRecordDetail(record)
+                                    showRecordDetail(record, parentMode = true)
                                 }
                             },
                         )
@@ -4887,6 +4950,48 @@ class MainActivity : Activity() {
             }
         })
         layout.addView(nameCard)
+
+        // ---- 알림 ----
+        layout.addView(
+            sectionLabelWithHelp(
+                "알림", "알림",
+                "자녀가 문제를 다 풀면 이 기기에 점수와 보상 시간 " +
+                    "알림이 와요. 알림 표시가 떠 있는 동안 받아요.\n\n" +
+                    "예시: 아이가 80점으로 마치면 '문제풀이 완료 · " +
+                    "보상 +20분' 알림이 와요. 장소 도착·출발 알림은 " +
+                    "위치 설정에서 따로 켜고 꺼요.",
+            ),
+        )
+        val alertCard = card()
+        val quizAlertSwitch = Switch(this).apply {
+            text = "문제풀이 알림 받기"; textSize = 17f
+            isChecked = ParentQuizAlerts.enabled(this@MainActivity)
+            contentDescription = "문제풀이 알림 받기"
+        }
+        quizAlertSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked && Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                    4107,
+                )
+            }
+            ParentQuizAlerts.setEnabled(this, checked)
+            Toast.makeText(
+                this,
+                if (checked) {
+                    "문제풀이 알림을 켰어요. 알림 표시가 떠 있는 동안 받아요."
+                } else {
+                    "문제풀이 알림을 껐어요."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        alertCard.addView(quizAlertSwitch)
+        layout.addView(alertCard)
 
         // ---- 모양 ----
         // Parent theme only; the child picks their own on the child
@@ -9406,8 +9511,16 @@ class MainActivity : Activity() {
             val iconRes: Int,
             val action: () -> Unit,
         )
-        val tabs: List<Tab> = when (screen) {
-            Screen.PARENT_HOME, Screen.PARENT_SUB -> {
+        // P0 (2026-12-26): child tabs (문제풀기 included) only ever
+        // render on a child device. A parent device that somehow
+        // lands on a child screen keeps the parent menu instead of
+        // silently switching modes.
+        val childScreen = screen == Screen.CHILD_HOME ||
+            screen == Screen.CHILD_HISTORY ||
+            screen == Screen.CHILD_SETTINGS
+        val tabs: List<Tab> = when {
+            screen == Screen.PARENT_HOME || screen == Screen.PARENT_SUB ||
+                (childScreen && deviceRole() == ROLE_PARENT) -> {
                 val childId = ParentHomeModel.correctedSelection(
                     familyAdmin().children.map { it.id },
                     prefs().getString(KEY_LAST_SELECTED_CHILD, null),
@@ -9440,8 +9553,7 @@ class MainActivity : Activity() {
                     },
                 )
             }
-            Screen.CHILD_HOME, Screen.CHILD_HISTORY,
-            Screen.CHILD_SETTINGS -> listOf(
+            childScreen -> listOf(
                 Tab("home", "홈", R.drawable.ic_dapulgo_home_tint) { showChildHome() },
                 Tab("study", "문제풀기", R.drawable.ic_dapulgo_study_tint) {
                     if (questions.isNotEmpty()) {

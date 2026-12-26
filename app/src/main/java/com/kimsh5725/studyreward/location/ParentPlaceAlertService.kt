@@ -16,7 +16,11 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.domain.FamilyAdminState
+import com.kimsh5725.studyreward.domain.RewardEntry
+import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.sync.FamilyAuth
+import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,41 +94,170 @@ object ParentPlaceAlerts {
     }
 
     fun stop(context: Context) {
+        // The service is shared with quiz alerts; only stop it when
+        // neither alert kind wants it running.
+        if (ParentQuizAlerts.enabled(context)) {
+            ParentQuizAlerts.startIfEnabled(context)
+            return
+        }
         context.stopService(
             Intent(context, ParentPlaceAlertService::class.java),
         )
     }
 }
 
+/**
+ * Parent quiz alerts (2026-12-26 user: 아이가 문제 풀면 부모한테
+ * 알림이 안 온다 — the feature did not exist; only place alerts and
+ * time requests notified). Same no-FCM pattern as place alerts: the
+ * shared foreground service listens for new ledger entries and
+ * notifies when a child finishes a quiz/challenge (a CREDIT entry
+ * with questions; parent bonus/penalty/spend entries never alert).
+ *
+ * Default ON (the user asked for the notification), with the off
+ * switch in 공통 설정. The watermark starts at first enable so old
+ * sessions never alert, and notified sessionIds dedupe restarts —
+ * sessions finished while the service was off alert once on the
+ * next start, exactly like place events.
+ */
+object ParentQuizAlerts {
+    private const val PREFS = "parent_quiz_alerts"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_WATERMARK_MS = "watermark_ms"
+    private const val KEY_NOTIFIED_IDS = "notified_ids"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun enabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ENABLED, true)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        val editor = prefs(context).edit().putBoolean(KEY_ENABLED, enabled)
+        if (enabled && !prefs(context).contains(KEY_WATERMARK_MS)) {
+            editor.putLong(KEY_WATERMARK_MS, System.currentTimeMillis())
+        }
+        editor.apply()
+        if (enabled) {
+            startIfEnabled(context)
+        } else if (!ParentPlaceAlerts.enabled(context)) {
+            context.stopService(
+                Intent(context, ParentPlaceAlertService::class.java),
+            )
+        } else {
+            // Place alerts keep the service; restart it so the quiz
+            // listener is dropped.
+            ParentPlaceAlerts.startIfEnabled(context)
+        }
+    }
+
+    fun watermarkMs(context: Context): Long {
+        val p = prefs(context)
+        if (!p.contains(KEY_WATERMARK_MS)) {
+            // First run with the default-on switch: alert from now
+            // on, not for every past session.
+            val now = System.currentTimeMillis()
+            p.edit().putLong(KEY_WATERMARK_MS, now).apply()
+            return now
+        }
+        return p.getLong(KEY_WATERMARK_MS, System.currentTimeMillis())
+    }
+
+    fun notifiedIds(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_NOTIFIED_IDS, emptySet())
+            ?: emptySet()
+
+    fun rememberNotified(
+        context: Context,
+        sessionId: String,
+        createdAtMs: Long,
+    ) {
+        val ids = (notifiedIds(context) + sessionId).toList()
+            .takeLast(100).toSet()
+        val watermark = maxOf(watermarkMs(context), createdAtMs)
+        prefs(context).edit()
+            .putStringSet(KEY_NOTIFIED_IDS, ids)
+            .putLong(KEY_WATERMARK_MS, watermark)
+            .apply()
+    }
+
+    /** A finished child quiz/challenge, not a parent grant/spend. */
+    fun isQuizEntry(entry: RewardEntry): Boolean =
+        entry.kind == RewardEntryKind.CREDIT &&
+            entry.totalQuestions > 0 &&
+            !entry.sessionId.startsWith("bonus-")
+
+    fun startIfEnabled(context: Context) {
+        if (!enabled(context)) return
+        if (!FamilyAuth.isParentSignedIn(context)) return
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ParentPlaceAlertService::class.java),
+            )
+        } catch (_: Exception) {
+            // Background FGS restrictions: opening the parent home
+            // (a foreground context) retries.
+        }
+    }
+}
+
 class ParentPlaceAlertService : Service() {
 
     private var eventsListener: ListenerRegistration? = null
+    private var quizListener: ListenerRegistration? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         startForegroundWithNotification()
-        if (!ParentPlaceAlerts.enabled(this) ||
+        refreshListeners()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A toggle flipped while the service was already running
+        // (place on/off, quiz on/off) arrives here, not onCreate:
+        // re-evaluate which listeners should exist.
+        refreshListeners()
+        return START_STICKY
+    }
+
+    private fun refreshListeners() {
+        val placeOn = ParentPlaceAlerts.enabled(this)
+        val quizOn = ParentQuizAlerts.enabled(this)
+        if ((!placeOn && !quizOn) ||
             !FamilyAuth.isParentSignedIn(this)
         ) {
             stopSelf()
             return
         }
-        // Listen from a little before the watermark; notified-id
-        // dedupe keeps restarts from re-alerting the same event.
-        val sinceMs = ParentPlaceAlerts.watermarkMs(this) - 60_000L
-        eventsListener = LocationSync.listenEventsSince(this, sinceMs) { events ->
-            events.forEach { event -> notifyEvent(event) }
+        if (placeOn && eventsListener == null) {
+            // Listen from a little before the watermark; notified-id
+            // dedupe keeps restarts from re-alerting the same event.
+            val sinceMs = ParentPlaceAlerts.watermarkMs(this) - 60_000L
+            eventsListener =
+                LocationSync.listenEventsSince(this, sinceMs) { events ->
+                    events.forEach { event -> notifyEvent(event) }
+                }
+        } else if (!placeOn) {
+            eventsListener?.remove(); eventsListener = null
         }
-        if (eventsListener == null) stopSelf()
+        if (quizOn && quizListener == null) {
+            val sinceMs = ParentQuizAlerts.watermarkMs(this) - 60_000L
+            quizListener =
+                FirebaseSync.listenLedgerSince(this, sinceMs) { entries ->
+                    entries.forEach { entry -> notifyQuiz(entry) }
+                }
+        } else if (!quizOn) {
+            quizListener?.remove(); quizListener = null
+        }
+        if (eventsListener == null && quizListener == null) stopSelf()
     }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
-        START_STICKY
 
     override fun onDestroy() {
         eventsListener?.remove(); eventsListener = null
+        quizListener?.remove(); quizListener = null
         super.onDestroy()
     }
 
@@ -187,6 +320,77 @@ class ParentPlaceAlertService : Service() {
         }
     }
 
+    private fun notifyQuiz(entry: RewardEntry) {
+        if (!ParentQuizAlerts.isQuizEntry(entry)) return
+        if (entry.sessionId in ParentQuizAlerts.notifiedIds(this)) return
+        // Only alert for sessions finished after the watermark was
+        // first set; the -60s listen slack is for clock skew, and
+        // dedupe covers the overlap.
+        ParentQuizAlerts.rememberNotified(
+            this, entry.sessionId, entry.createdAtMs,
+        )
+        val manager = getSystemService(NotificationManager::class.java)
+            ?: return
+        ensureQuizChannel(manager)
+        val childName = FamilyAdminState.deserialize(
+            getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString("family_admin_v1", null),
+        ).child(entry.childId)?.name ?: "아이"
+        val challenge = entry.sessionId.startsWith("challenge-")
+        val title = when {
+            challenge -> "$childName 도전문제 완료"
+            entry.practice -> "$childName 문제풀이 완료 (연습)"
+            else -> "$childName 문제풀이 완료"
+        }
+        val body = buildString {
+            append("${entry.score}점 · 처음 정답 ")
+            append("${entry.firstCorrect}/${entry.totalQuestions}개")
+            if (entry.retryCorrect > 0) {
+                append(" · 다시 풀어 ${entry.retryCorrect}개")
+            }
+            if (entry.creditedMinutes > 0) {
+                append(" · 보상 +${entry.creditedMinutes}분")
+            }
+        }
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                data = Uri.parse(
+                    "dapulgo://quiz-result/" + Uri.encode(entry.sessionId),
+                )
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, QUIZ_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_dapulgo_study_tint)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        try {
+            manager.notify(entry.sessionId, 0, notification)
+        } catch (_: SecurityException) {
+            // Notification permission off; the session still shows
+            // in the parent 기록 tab either way.
+        }
+    }
+
+    private fun ensureQuizChannel(manager: NotificationManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        manager.createNotificationChannel(
+            NotificationChannel(
+                QUIZ_CHANNEL_ID,
+                "문제풀이 알림",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "자녀가 문제를 다 풀면 점수와 보상 시간을 알려요."
+            },
+        )
+    }
+
     private fun ensureChannel(manager: NotificationManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         manager.createNotificationChannel(
@@ -222,8 +426,17 @@ class ParentPlaceAlertService : Service() {
         val notification: Notification =
             NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_dapulgo_location_tint)
-                .setContentTitle("다풀고 입출입 알림 받는 중")
-                .setContentText("자녀가 장소에 도착·출발하면 알려드려요.")
+                .setContentTitle("다풀고 부모 알림 받는 중")
+                .setContentText(
+                    when {
+                        ParentPlaceAlerts.enabled(this) &&
+                            ParentQuizAlerts.enabled(this) ->
+                            "자녀가 문제를 풀거나 장소에 도착·출발하면 알려드려요."
+                        ParentQuizAlerts.enabled(this) ->
+                            "자녀가 문제를 다 풀면 알려드려요."
+                        else -> "자녀가 장소에 도착·출발하면 알려드려요."
+                    },
+                )
                 .setContentIntent(openIntent)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -242,6 +455,7 @@ class ParentPlaceAlertService : Service() {
     companion object {
         private const val CHANNEL_ID = "place_alerts_listening"
         private const val ALERT_CHANNEL_ID = "place_alerts"
+        private const val QUIZ_CHANNEL_ID = "quiz_alerts"
         private const val NOTIFICATION_ID = 7102
     }
 }

@@ -553,6 +553,40 @@ object FirebaseSync {
     }
 
     /**
+     * Parent quiz alerts (2026-12-26 user: 아이가 문제 풀면 부모한테
+     * 알림): listen for ledger entries created at/after [sinceMs] so
+     * the parent alert service can notify on a child's finished
+     * quiz/challenge. Read-only — unlike [listenLedger] this never
+     * merges into the local ledger or wallet; the parent's normal
+     * auto-sync owns that. Caller dedupes by sessionId + watermark,
+     * so replays after a restart do not re-alert.
+     */
+    fun listenLedgerSince(
+        context: Context,
+        sinceMs: Long,
+        onEntries: (List<RewardEntry>) -> Unit,
+    ): ListenerRegistration? {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) return null
+        return FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("ledger")
+            .whereGreaterThanOrEqualTo("createdAtMs", sinceMs)
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .limit(100)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                // Newest 100, handed over oldest-first so alerts
+                // post in session order.
+                onEntries(
+                    snap.documents.mapNotNull { doc ->
+                        parseLedgerEntry(doc.id, doc.data ?: emptyMap())
+                    }.sortedBy { it.createdAtMs },
+                )
+            }
+    }
+
+    /**
      * Download 1-minute usage deltas for [dayKeys] (#5 P1-1). Until now
      * usageLedger was upload-only, so the parent phone's wallet never
      * saw the child's usage and "오늘 사용" stayed 0 forever. The parent

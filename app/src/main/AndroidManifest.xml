@@ -66,8 +66,9 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- Parent enter/exit alert listener (no FCM); parent turns
-             it on in the location tab, visible while running. -->
+        <!-- Parent alert listener (no FCM): place enter/exit (opt-in
+             in location settings) + child quiz completion (default
+             on, off switch in 공통 설정). Visible while running. -->
         <service
             android:name=".location.ParentPlaceAlertService"
             android:exported="false"
