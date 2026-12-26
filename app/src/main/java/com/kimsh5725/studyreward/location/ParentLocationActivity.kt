@@ -11,10 +11,15 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -24,8 +29,10 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.BuildConfig
+import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.domain.AppTheme
 import com.kimsh5725.studyreward.domain.LocationPolicy
+import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
 import com.naver.maps.geometry.LatLng
 import com.naver.maps.geometry.LatLngBounds
@@ -60,7 +67,15 @@ class ParentLocationActivity : Activity() {
                 .getString(AppTheme.storageKey(parentRole = true), null),
         ).tokens(childRole = false)
     }
-    private var mapPickerBox: LinearLayout? = null
+    private var mapFrame: FrameLayout? = null
+    private var mapHome: LinearLayout? = null
+    private var mapHomeIndex: Int = -1
+    private var mapFullscreen = false
+    private var fullscreenButton: Button? = null
+    private var shellFrame: FrameLayout? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var realtimeRequestedAtMs: Long = 0L
+    private var realtimeTimeout: Runnable? = null
     private var childId: String = ""
     private var childName: String = "자녀"
     private var deviceIds: List<String> = emptyList()
@@ -123,21 +138,25 @@ class ParentLocationActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        dayRow.addView(button("◀ 전날") { shiftDay(-1) }.weighted(1f))
-        dayView = text(dayKey, 16f, bold = true, center = true).apply {
+        // L12: 날짜 줄 버튼은 한 줄·같은 높이로 작게.
+        dayRow.addView(smallButton("◀ 전날") { shiftDay(-1) }.weighted(0.85f))
+        dayView = text(shortDay(dayKey), 15f, bold = true, center = true).apply {
             isClickable = true
+            setSingleLine(true)
+            contentDescription = "날짜 고르기"
             setOnClickListener { pickDay() }
         }
-        dayRow.addView(dayView.weighted(1.4f))
-        dayRow.addView(button("다음날 ▶") { shiftDay(1) }.weighted(1f))
-        dayRow.addView(button("오늘") {
+        dayRow.addView(dayView.weighted(0.9f))
+        dayRow.addView(smallButton("다음날 ▶") { shiftDay(1) }.weighted(0.85f))
+        dayRow.addView(smallButton("오늘") {
             dayKey = LocationPolicy.dayKey(System.currentTimeMillis())
             refreshRoute()
-        }.weighted(0.9f))
+        }.weighted(0.6f))
         // 동선형 레이아웃 (2026-12-26): 최상단 날짜 줄 오른쪽에
         // 실시간 위치 찾기 (내보내기 버튼 없음).
         dayRow.addView(
-            button("실시간 위치 찾기") { requestRealtime() }.weighted(1.3f),
+            smallButton("실시간 위치 찾기") { requestRealtime() }
+                .weighted(1.25f),
         )
         if (!settingsMode) root.addView(dayRow.withBottom(10))
 
@@ -168,9 +187,9 @@ class ParentLocationActivity : Activity() {
         if (settingsMode) root.addView(text("장소 · 입출입 알림", 18f, bold = true).withBottom(6))
         if (settingsMode) root.addView(
             text(
-                "자녀 마지막 위치로 집·학교·학원을 등록하거나, 아래 버튼으로 " +
-                    "지도를 열어 눌러서 고를 수 있어요. " +
-                    "등록하세요. 자녀별로 알림을 켠 장소만 도착·출발을 알려요.",
+                "'+ 장소 추가'를 누르면 팝업 지도가 열려요. 거기서 좌표를 " +
+                    "찍고 반경과 이름을 정해 등록하세요. 등록된 장소마다 " +
+                    "입문·출문 알림을 따로 켜고 끌 수 있어요.",
                 14f,
                 color = tokens.muted,
             ).withBottom(8),
@@ -218,67 +237,8 @@ class ParentLocationActivity : Activity() {
             visibility = if (settingsMode) View.VISIBLE else View.GONE
         }
         root.addView(placesBox.withBottom(8))
-        if (settingsMode) {
-            val pickerBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-            }
-            mapPickerBox = pickerBox
-            root.addView(
-                button("지도 열어 장소 위치 고르기") {
-                    if (mapView == null) {
-                        if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
-                            Toast.makeText(
-                                this,
-                                "지도 키가 이 빌드에 없어 지도를 열 수 없어요. " +
-                                    "자녀 마지막 위치로 등록해 주세요.",
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        } else {
-                            pickerBox.visibility = View.VISIBLE
-                            addMapView(pickerBox, null, alreadyStarted = true)
-                        }
-                    } else {
-                        pickerBox.visibility =
-                            if (pickerBox.visibility == View.VISIBLE) {
-                                View.GONE
-                            } else {
-                                View.VISIBLE
-                            }
-                    }
-                }.withBottom(8),
-            )
-            root.addView(pickerBox)
-        }
         if (settingsMode) root.addView(
-            button("지도에서 고른 곳에 장소 추가") {
-                val coord = pendingCoord
-                    ?: naverMap?.cameraPosition?.target
-                if (coord == null) {
-                    Toast.makeText(
-                        this,
-                        "지도를 눌러 장소 위치를 먼저 골라 주세요.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
-                    showPlaceDialog(null, coord.latitude, coord.longitude)
-                }
-            }.withBottom(8),
-        )
-        if (settingsMode) root.addView(
-            button("자녀 마지막 위치에 장소 추가") {
-                val latest = latestByDevice.values.filterNotNull()
-                    .maxByOrNull { it.recordedAtMs }
-                if (latest == null) {
-                    Toast.makeText(
-                        this,
-                        "아직 받은 자녀 위치가 없어요. 지금 위치를 먼저 요청해 주세요.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
-                    showPlaceDialog(null, latest.lat, latest.lng)
-                }
-            }.withBottom(14),
+            button("+ 장소 추가") { showPlaceAddPopup() }.withBottom(14),
         )
         // 입출입 기록은 기록 탭 위치 하위탭으로 옮겼다 (2026-12-26).
         // 위치 탭은 날짜 → 지도 → 위치 로그(세션)만 남긴다.
@@ -295,15 +255,23 @@ class ParentLocationActivity : Activity() {
         }
         root.addView(routeList)
 
-        val shell = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(tokens.bg)
         }
-        shell.addView(
+        column.addView(
             ScrollView(this).apply { addView(root) },
             LinearLayout.LayoutParams(-1, 0, 1f),
         )
-        shell.addView(bottomNavBar())
+        column.addView(bottomNavBar())
+        val shell = FrameLayout(this).apply {
+            setBackgroundColor(tokens.bg)
+            addView(
+                column,
+                FrameLayout.LayoutParams(-1, -1),
+            )
+        }
+        shellFrame = shell
         setContentView(shell)
 
         if (childId.isBlank() || deviceIds.isEmpty()) {
@@ -342,6 +310,7 @@ class ParentLocationActivity : Activity() {
     }
 
     override fun onDestroy() {
+        realtimeTimeout?.let { mainHandler.removeCallbacks(it) }
         listeners.forEach { it.remove() }
         listeners.clear()
         mapView?.onDestroy()
@@ -371,7 +340,19 @@ class ParentLocationActivity : Activity() {
                 deviceNames.getOrNull(index) ?: "자녀 기기 ${index + 1}",
                 16f,
             )
-            row.addView(label.weighted(1f))
+            val labelBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            labelBox.addView(label)
+            val versionLabel = text(
+                "설치 버전 확인 중…", 13f, color = tokens.muted,
+            )
+            labelBox.addView(versionLabel)
+            row.addView(labelBox.weighted(1f))
+            FirebaseSync.fetchDeviceAppInfo(this) { info ->
+                versionLabel.text = info[deviceId]
+                    ?: "설치 버전 정보 없음 (새 버전에서 알려요)"
+            }
             val toggle = Switch(this).apply {
                 setTextColor(tokens.ink)
                 isEnabled = false
@@ -413,15 +394,41 @@ class ParentLocationActivity : Activity() {
             }?.let { listeners += it }
             LocationSync.listenRequest(this, deviceId) { request ->
                 if (request == null) return@listenRequest
-                statusView.text = when (request.status) {
-                    "requested" -> "실시간 위치 요청 중… 자녀 기기 응답을 기다리고 있어요."
-                    "done" -> "실시간 위치를 받았어요. ${latestText()}"
-                    "failed" -> request.message.ifBlank {
-                        "자녀 기기가 응답하지 않았어요. ${latestText()}"
+                when (request.status) {
+                    "requested" -> {
+                        val elapsedSec = (
+                            (System.currentTimeMillis() -
+                                request.requestedAtMs) / 1000L
+                            ).coerceAtLeast(0L)
+                        if (elapsedSec >= 30L) {
+                            statusView.text =
+                                "실시간 위치 응답이 없어요 (${elapsedSec}초째). " +
+                                    "자녀 기기 수집·위치 권한·설치 버전을 " +
+                                    "확인해 주세요. ${latestText()}"
+                        } else {
+                            statusView.text =
+                                "실시간 위치 요청 중… (${elapsedSec}초째) " +
+                                    "자녀 기기 응답을 기다리고 있어요."
+                            armRealtimeTimeout(request.requestedAtMs)
+                        }
                     }
-                    else -> statusView.text
+                    "done" -> {
+                        realtimeTimeout?.let {
+                            mainHandler.removeCallbacks(it)
+                        }
+                        statusView.text =
+                            "실시간 위치를 받았어요. ${latestText()}"
+                        refreshRoute()
+                    }
+                    "failed" -> {
+                        realtimeTimeout?.let {
+                            mainHandler.removeCallbacks(it)
+                        }
+                        statusView.text = request.message.ifBlank {
+                            "자녀 기기가 응답하지 않았어요. ${latestText()}"
+                        }
+                    }
                 }
-                if (request.status == "done") refreshRoute()
             }?.let { listeners += it }
         }
     }
@@ -460,7 +467,7 @@ class ParentLocationActivity : Activity() {
         if (places.isEmpty()) {
             placesBox.addView(
                 text(
-                    "등록된 장소가 없어요. 아래 버튼으로 집·학교·학원을 추가하세요.",
+                    "등록된 장소가 없어요. '+ 장소 추가'로 집·학교·학원을 추가하세요.",
                     14f,
                     color = tokens.muted,
                 ).withBottom(4),
@@ -469,55 +476,90 @@ class ParentLocationActivity : Activity() {
         }
         places.forEach { place ->
             val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = rounded(tokens.card)
             }
-            val label = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            }
-            label.addView(text(place.name, 16f, bold = true))
-            label.addView(
+            row.addView(text(place.name, 16f, bold = true))
+            row.addView(
                 text(
-                    "반경 ${place.radiusM}m · $childName 알림 " +
-                        if (childId in place.alertChildIds) "켜짐" else "꺼짐",
+                    "반경 ${place.radiusM}m · $childName",
                     13f,
                     color = tokens.muted,
-                ),
+                ).withBottom(6),
             )
-            row.addView(label)
-            val toggle = Switch(this).apply {
-                setTextColor(tokens.ink)
-                isChecked = childId in place.alertChildIds
-                contentDescription = "${place.name} $childName 알림"
+            val buttons = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            toggle.setOnCheckedChangeListener { _, checked ->
-                val next = if (checked) {
-                    (place.alertChildIds + childId).distinct()
-                } else {
-                    place.alertChildIds - childId
-                }
-                toggle.isEnabled = false
-                LocationSync.savePlace(
-                    this, place.id, place.name, place.lat, place.lng,
-                    place.radiusM, next,
-                ) { result ->
-                    toggle.isEnabled = true
-                    if (!result.ok) {
-                        toggle.isChecked = !checked
-                        Toast.makeText(
-                            this, result.message, Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                }
-            }
-            row.addView(toggle)
-            row.addView(button("수정") {
-                showPlaceDialog(place, place.lat, place.lng)
-            })
+            buttons.addView(
+                alertToggleButton(
+                    place, enter = true,
+                    on = childId in place.alertEnterChildIds,
+                ).weighted(1f),
+            )
+            buttons.addView(
+                alertToggleButton(
+                    place, enter = false,
+                    on = childId in place.alertExitChildIds,
+                ).weighted(1f),
+            )
+            buttons.addView(
+                smallButton("수정") {
+                    showPlaceDialog(place, place.lat, place.lng)
+                }.weighted(0.6f),
+            )
+            row.addView(buttons)
             placesBox.addView(row.withBottom(8))
+        }
+    }
+
+    private fun alertToggleButton(
+        place: LocationSync.Place,
+        enter: Boolean,
+        on: Boolean,
+    ): Button {
+        val label = if (enter) "입문 알림" else "출문 알림"
+        return smallButton("$label ${if (on) "켜짐" else "꺼짐"}") {
+            val enterIds = if (enter) {
+                if (on) {
+                    place.alertEnterChildIds - childId
+                } else {
+                    (place.alertEnterChildIds + childId).distinct()
+                }
+            } else {
+                place.alertEnterChildIds
+            }
+            val exitIds = if (enter) {
+                place.alertExitChildIds
+            } else if (on) {
+                place.alertExitChildIds - childId
+            } else {
+                (place.alertExitChildIds + childId).distinct()
+            }
+            LocationSync.savePlace(
+                this, place.id, place.name, place.lat, place.lng,
+                place.radiusM,
+                (enterIds + exitIds).distinct(),
+                enterIds, exitIds,
+            ) { result ->
+                if (!result.ok) {
+                    Toast.makeText(
+                        this, result.message, Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }.apply {
+            contentDescription = "${place.name} $label"
+            if (!on) {
+                setTextColor(tokens.muted)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
+                    setColor(tokens.card)
+                    setStroke(dp(1), tokens.border)
+                }
+            }
         }
     }
 
@@ -606,6 +648,8 @@ class ParentLocationActivity : Activity() {
                 LocationSync.savePlace(
                     this, existing?.id, name, lat, lng,
                     radii[radiusIndex], alertChildIds,
+                    existing?.alertEnterChildIds ?: alertChildIds,
+                    existing?.alertExitChildIds ?: alertChildIds,
                 ) { result ->
                     Toast.makeText(
                         this, result.message, Toast.LENGTH_LONG,
@@ -633,12 +677,34 @@ class ParentLocationActivity : Activity() {
         dialog.show()
     }
 
+    private fun armRealtimeTimeout(requestedAtMs: Long) {
+        if (requestedAtMs <= 0L) return
+        if (realtimeRequestedAtMs == requestedAtMs &&
+            realtimeTimeout != null
+        ) {
+            return
+        }
+        realtimeRequestedAtMs = requestedAtMs
+        realtimeTimeout?.let { mainHandler.removeCallbacks(it) }
+        val delay = (requestedAtMs + 30_000L -
+            System.currentTimeMillis()).coerceAtLeast(0L)
+        val runnable = Runnable {
+            statusView.text =
+                "실시간 위치 응답이 없어요 (30초째). 자녀 기기 " +
+                    "수집·위치 권한·설치 버전을 확인해 주세요. " +
+                    latestText()
+        }
+        realtimeTimeout = runnable
+        mainHandler.postDelayed(runnable, delay)
+    }
+
     private fun requestRealtime() {
         if (deviceIds.isEmpty()) {
             Toast.makeText(this, "연결된 자녀 기기가 없어요.", Toast.LENGTH_LONG).show()
             return
         }
         statusView.text = "실시간 위치 요청 중… 자녀 기기 응답을 기다리고 있어요."
+        armRealtimeTimeout(System.currentTimeMillis())
         deviceIds.forEach { deviceId ->
             LocationSync.requestRealtime(this, deviceId) { result ->
                 if (!result.ok) {
@@ -678,9 +744,12 @@ class ParentLocationActivity : Activity() {
         }.show()
     }
 
+    private fun shortDay(key: String): String =
+        key.substringAfter("-", key).replace("-", "/")
+
     private fun refreshRoute() {
         cameraMoveRequested = true
-        dayView.text = dayKey
+        dayView.text = shortDay(dayKey)
         if (childId.isBlank()) return
         statusView.text = "$dayKey 경로를 불러오는 중…"
         LocationSync.fetchRoute(this, childId, dayKey) { points, error ->
@@ -951,55 +1020,312 @@ class ParentLocationActivity : Activity() {
         val map = MapView(this)
         mapView = map
         map.onCreate(state)
-        map.layoutParams = LinearLayout.LayoutParams(-1, dp(360)).apply {
-            bottomMargin = dp(12)
+        // L14: 지도 + 전체화면 버튼을 한 프레임으로 묶어
+        // 전체화면 때 프레임째 옮긴다.
+        val frame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(360)).apply {
+                bottomMargin = dp(12)
+            }
         }
-        container.addView(map)
+        frame.addView(
+            map,
+            FrameLayout.LayoutParams(-1, -1),
+        )
+        val fsButton = smallButton("⛶ 전체화면") {
+            toggleMapFullscreen()
+        }.apply {
+            layoutParams = FrameLayout.LayoutParams(-2, dp(40)).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(10)
+                rightMargin = dp(10)
+            }
+            contentDescription = "지도 전체화면"
+        }
+        fullscreenButton = fsButton
+        frame.addView(fsButton)
+        mapFrame = frame
+        container.addView(frame)
         if (alreadyStarted) {
             map.onStart()
             map.onResume()
         }
         map.getMapAsync { ready ->
             naverMap = ready
-            ready.uiSettings.isZoomControlEnabled = true
+            // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
+            ready.uiSettings.isZoomControlEnabled = false
             ready.setOnMapClickListener { _, coord ->
                 if (!settingsMode) return@setOnMapClickListener
                 pendingCoord = coord
-                Toast.makeText(
-                    this,
-                    "장소 위치를 골랐어요. 아래 '장소 추가'를 눌러 주세요.",
-                    Toast.LENGTH_SHORT,
-                ).show()
                 drawRoute()
             }
             drawRoute()
         }
     }
 
+    private fun toggleMapFullscreen() {
+        val frame = mapFrame ?: return
+        val shell = shellFrame ?: return
+        if (!mapFullscreen) {
+            val parent = frame.parent as? LinearLayout ?: return
+            mapHome = parent
+            mapHomeIndex = parent.indexOfChild(frame)
+            parent.removeView(frame)
+            frame.layoutParams = FrameLayout.LayoutParams(-1, -1)
+            shell.addView(frame)
+            frame.bringToFront()
+            mapFullscreen = true
+            fullscreenButton?.text = "✕ 닫기"
+        } else {
+            (frame.parent as? ViewGroup)?.removeView(frame)
+            frame.layoutParams =
+                LinearLayout.LayoutParams(-1, dp(360)).apply {
+                    bottomMargin = dp(12)
+                }
+            val home = mapHome
+            if (home != null) {
+                val index = mapHomeIndex.coerceIn(0, home.childCount)
+                home.addView(frame, index)
+            }
+            mapFullscreen = false
+            fullscreenButton?.text = "⛶ 전체화면"
+        }
+    }
+
+    /**
+     * L15: 장소 추가 팝업. 지도에서 좌표를 찍고 반경·이름을
+     * 정해 한 번에 등록한다. 자녀 마지막 위치로 찍는 길도
+     * 팝업 안에 둔다.
+     */
+    private fun showPlaceAddPopup() {
+        val radii = listOf(100, 150, 200, 300, 500)
+        var radiusIndex = radii.indexOf(
+            LocationPolicy.PLACE_RADIUS_DEFAULT_M,
+        ).coerceAtLeast(0)
+        var picked: LatLng? = null
+        var dialogMap: NaverMap? = null
+        var marker: Marker? = null
+        var circle: CircleOverlay? = null
+
+        val coordLabel = text(
+            "지도를 눌러 좌표를 찍어 주세요.", 14f, color = tokens.muted,
+        )
+        fun renderPicked() {
+            val coord = picked
+            coordLabel.text = if (coord == null) {
+                "지도를 눌러 좌표를 찍어 주세요."
+            } else {
+                "찍은 위치 %.5f, %.5f · 반경 %dm".format(
+                    coord.latitude, coord.longitude, radii[radiusIndex],
+                )
+            }
+            val map = dialogMap ?: return
+            marker?.map = null
+            circle?.map = null
+            if (coord != null) {
+                marker = Marker().apply {
+                    position = coord
+                    captionText = "새 장소"
+                    this.map = map
+                }
+                circle = CircleOverlay().apply {
+                    center = coord
+                    radius = radii[radiusIndex].toDouble()
+                    color = (tokens.primary and 0x00FFFFFF) or
+                        (40 shl 24)
+                    outlineWidth = dp(2)
+                    outlineColor = tokens.primary
+                    this.map = map
+                }
+            }
+        }
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(4))
+        }
+        var dialogMapView: MapView? = null
+        if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
+            box.addView(
+                text(
+                    "지도 키가 이 빌드에 없어 지도를 열 수 없어요. " +
+                        "아래 버튼으로 자녀 마지막 위치에 등록해 주세요.",
+                    14f, color = tokens.muted,
+                ).withBottom(8),
+            )
+        } else {
+            NaverMapSdk.getInstance(this).client =
+                NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
+            val map = MapView(this)
+            dialogMapView = map
+            map.onCreate(null)
+            box.addView(
+                map,
+                LinearLayout.LayoutParams(-1, dp(300)).apply {
+                    bottomMargin = dp(8)
+                },
+            )
+            map.onStart()
+            map.onResume()
+            map.getMapAsync { ready ->
+                dialogMap = ready
+                ready.uiSettings.isZoomControlEnabled = false
+                ready.setOnMapClickListener { _, coord ->
+                    picked = coord
+                    renderPicked()
+                }
+                val latest = latestByDevice.values.filterNotNull()
+                    .maxByOrNull { it.recordedAtMs }
+                if (latest != null) {
+                    ready.moveCamera(
+                        CameraUpdate.scrollAndZoomTo(
+                            LatLng(latest.lat, latest.lng), 15.0,
+                        ),
+                    )
+                }
+                renderPicked()
+            }
+        }
+        box.addView(coordLabel.withBottom(6))
+        box.addView(
+            smallButton("자녀 마지막 위치로 찍기") {
+                val latest = latestByDevice.values.filterNotNull()
+                    .maxByOrNull { it.recordedAtMs }
+                if (latest == null) {
+                    Toast.makeText(
+                        this,
+                        "아직 받은 자녀 위치가 없어요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    picked = LatLng(latest.lat, latest.lng)
+                    dialogMap?.moveCamera(
+                        CameraUpdate.scrollAndZoomTo(picked!!, 15.0),
+                    )
+                    renderPicked()
+                }
+            }.withBottom(8),
+        )
+        box.addView(text("반경", 14f, bold = true).withBottom(4))
+        val radiusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val radiusButtons = mutableListOf<Button>()
+        fun renderRadius() {
+            radiusButtons.forEachIndexed { index, btn ->
+                val selected = index == radiusIndex
+                btn.setTextColor(
+                    if (selected) tokens.primaryDark else tokens.muted,
+                )
+                btn.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
+                    setColor(
+                        if (selected) tokens.selectedBg else tokens.card,
+                    )
+                    setStroke(dp(1), tokens.border)
+                }
+            }
+        }
+        radii.forEachIndexed { index, radius ->
+            val btn = smallButton("${radius}m") {
+                radiusIndex = index
+                renderRadius()
+                renderPicked()
+            }.weighted(1f)
+            radiusButtons += btn
+            radiusRow.addView(btn)
+        }
+        renderRadius()
+        box.addView(radiusRow.withBottom(8))
+        val nameInput = EditText(this).apply {
+            setTextColor(tokens.ink)
+            setHintTextColor(tokens.muted)
+            hint = "장소 이름 (예: 집, 학교, 학원)"
+            setSingleLine(true)
+        }
+        box.addView(nameInput)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("장소 추가")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("등록", null)
+            .setNegativeButton("취소", null)
+            .create()
+        dialog.setOnDismissListener {
+            dialogMapView?.onPause()
+            dialogMapView?.onStop()
+            dialogMapView?.onDestroy()
+        }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            .setOnClickListener {
+                val coord = picked
+                val name = nameInput.text.toString().trim()
+                when {
+                    coord == null -> Toast.makeText(
+                        this, "지도를 눌러 좌표를 먼저 찍어 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    name.isBlank() -> Toast.makeText(
+                        this, "장소 이름을 입력해 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    else -> {
+                        val alertIds =
+                            listOf(childId).filter { it.isNotBlank() }
+                        LocationSync.savePlace(
+                            this, null, name,
+                            coord.latitude, coord.longitude,
+                            radii[radiusIndex], alertIds,
+                            alertIds, alertIds,
+                        ) { result ->
+                            Toast.makeText(
+                                this, result.message, Toast.LENGTH_LONG,
+                            ).show()
+                            if (result.ok) dialog.dismiss()
+                        }
+                    }
+                }
+            }
+    }
+
     /** #213: 하단 탭은 위치 화면에서도 항상 유지한다. */
     private fun bottomNavBar(): LinearLayout {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(tokens.card)
+            // L11: 카드 흰색이 아니라 테마 배경.
+            setBackgroundColor(tokens.bg)
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }
         val tabs = listOf(
-            "home" to "홈", "history" to "기록",
-            "location" to "위치", "settings" to "설정",
+            Triple("home", "홈", R.drawable.ic_dapulgo_home_tint),
+            Triple("history", "기록", R.drawable.ic_dapulgo_history_tint),
+            Triple("location", "위치", R.drawable.ic_dapulgo_location_tint),
+            Triple("settings", "설정", R.drawable.ic_dapulgo_settings_tint),
         )
         val active = if (settingsMode) "settings" else "location"
-        tabs.forEach { (key, label) ->
-            val cell = text(
-                label, 13f, bold = key == active, center = true,
-                color = if (key == active) {
-                    tokens.primaryDark
-                } else {
-                    tokens.muted
-                },
-            ).apply {
+        tabs.forEach { (key, label, iconRes) ->
+            val isActive = key == active
+            val tint = if (isActive) tokens.primaryDark else tokens.muted
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                background = if (isActive) {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(999).toFloat()
+                        setColor(tokens.selectedBg)
+                    }
+                } else {
+                    null
+                }
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                    .apply {
+                        leftMargin = dp(2)
+                        rightMargin = dp(2)
+                    }
                 isClickable = true
+                isFocusable = true
                 contentDescription = label
                 setOnClickListener {
                     when {
@@ -1018,6 +1344,19 @@ class ParentLocationActivity : Activity() {
                     }
                 }
             }
+            cell.addView(
+                ImageView(this).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(tint)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                    importantForAccessibility =
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+            )
+            cell.addView(
+                text(label, 12f, bold = isActive, center = true, color = tint),
+            )
             bar.addView(cell)
         }
         return bar
@@ -1106,6 +1445,16 @@ class ParentLocationActivity : Activity() {
                 setStroke(dp(1), tokens.border)
             }
             setOnClickListener { action() }
+        }
+
+    /** L12: 한 줄·같은 높이의 작은 버튼. */
+    private fun smallButton(label: String, action: () -> Unit): Button =
+        button(label, action).apply {
+            textSize = 13f
+            minHeight = dp(40)
+            setSingleLine(true)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            layoutParams = LinearLayout.LayoutParams(-2, dp(40))
         }
 
     private fun <T : View> T.withBottom(marginDp: Int): T = apply {

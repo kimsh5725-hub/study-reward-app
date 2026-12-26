@@ -1,6 +1,10 @@
 package com.kimsh5725.studyreward.sync
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -267,6 +271,29 @@ object FirebaseSync {
                 onDone(false)
                 return@ensureAnonymousAuth
             }
+            // L10: 설치 버전·위치 상태를 같이 올려 하위 호환성과
+            // 수집 조건을 부모가 서버에서 확인할 수 있게 한다.
+            val pkg = try {
+                context.packageManager
+                    .getPackageInfo(context.packageName, 0)
+            } catch (e: Exception) {
+                null
+            }
+            val fine = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            val background =
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                    ) == PackageManager.PERMISSION_GRANTED
+            val locationConsent = context.getSharedPreferences(
+                "location_consent", Context.MODE_PRIVATE,
+            ).getBoolean("local_enabled", false)
             FirebaseFirestore.getInstance()
                 .collection("families").document(fid)
                 .collection("devices").document(deviceId)
@@ -276,6 +303,24 @@ object FirebaseSync {
                         "lastHeartbeatAt" to FieldValue.serverTimestamp(),
                         "heartbeatReason" to reason.take(24),
                         "heartbeatIntervalMinutes" to intervalMinutes.toLong(),
+                        "appVersion" to (pkg?.versionName ?: "?").take(20),
+                        "versionCode" to if (pkg == null) {
+                            0L
+                        } else if (
+                            Build.VERSION.SDK_INT >=
+                            Build.VERSION_CODES.P
+                        ) {
+                            pkg.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pkg.versionCode.toLong()
+                        },
+                        "locationConsent" to locationConsent,
+                        "locationPermission" to when {
+                            (fine || coarse) && background -> "always"
+                            fine || coarse -> "foreground"
+                            else -> "none"
+                        },
                     ),
                 )
                 .addOnSuccessListener {
@@ -317,6 +362,53 @@ object FirebaseSync {
                 recordError(context, "하트비트 조회", e)
                 onDone(emptyMap())
             }
+    }
+
+    /** Parent side: installed version + location state per device. */
+    fun fetchDeviceAppInfo(
+        context: Context,
+        onDone: (Map<String, String>) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) {
+            onDone(emptyMap())
+            return
+        }
+        FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("devices").get()
+            .addOnSuccessListener { snap ->
+                onDone(
+                    snap.documents.mapNotNull { doc ->
+                        val version = doc.getString("appVersion")
+                            ?: return@mapNotNull null
+                        val code = doc.getLong("versionCode")
+                        val permission = when (
+                            doc.getString("locationPermission")
+                        ) {
+                            "always" -> "위치 항상 허용"
+                            "foreground" -> "위치 사용 중만 허용"
+                            "none" -> "위치 권한 없음"
+                            else -> null
+                        }
+                        val consent = when (
+                            doc.getBoolean("locationConsent")
+                        ) {
+                            true -> "공유 허용 켜짐"
+                            false -> "공유 허용 꺼짐"
+                            null -> null
+                        }
+                        val label = listOfNotNull(
+                            "설치 v$version" +
+                                (code?.let { " ($it)" } ?: ""),
+                            permission,
+                            consent,
+                        ).joinToString(" · ")
+                        doc.id to label
+                    }.toMap(),
+                )
+            }
+            .addOnFailureListener { onDone(emptyMap()) }
     }
 
     /**

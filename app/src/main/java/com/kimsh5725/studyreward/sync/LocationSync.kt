@@ -61,6 +61,10 @@ object LocationSync {
         val lng: Double,
         val radiusM: Int,
         val alertChildIds: List<String>,
+        // L16: 입문/출문 분리. 구버전 문서에는 없어서
+        // alertChildIds를 양쪽 기본값으로 쓴다.
+        val alertEnterChildIds: List<String> = alertChildIds,
+        val alertExitChildIds: List<String> = alertChildIds,
     )
 
     data class PlaceEvent(
@@ -289,6 +293,8 @@ object LocationSync {
         lng: Double,
         radiusM: Int,
         alertChildIds: List<String>,
+        alertEnterChildIds: List<String> = alertChildIds,
+        alertExitChildIds: List<String> = alertChildIds,
         onDone: (Result) -> Unit,
     ) {
         val ref = places(context)
@@ -315,7 +321,14 @@ object LocationSync {
                     LocationPolicy.PLACE_RADIUS_MIN_M,
                     LocationPolicy.PLACE_RADIUS_MAX_M,
                 ).toLong(),
-                "alertChildIds" to alertChildIds.distinct().take(10),
+                // alertChildIds는 구버전 자녀 앱용 합집합으로 유지.
+                "alertChildIds" to
+                    (alertEnterChildIds + alertExitChildIds)
+                        .distinct().take(10),
+                "alertEnterChildIds" to
+                    alertEnterChildIds.distinct().take(10),
+                "alertExitChildIds" to
+                    alertExitChildIds.distinct().take(10),
                 "updatedByUid" to uid,
                 "updatedAtMs" to System.currentTimeMillis(),
                 "updatedAt" to FieldValue.serverTimestamp(),
@@ -555,6 +568,12 @@ object LocationSync {
         @Suppress("UNCHECKED_CAST")
         val alertChildIds = (snap.get("alertChildIds") as? List<*>)
             ?.filterIsInstance<String>() ?: emptyList()
+        val alertEnterChildIds =
+            (snap.get("alertEnterChildIds") as? List<*>)
+                ?.filterIsInstance<String>() ?: alertChildIds
+        val alertExitChildIds =
+            (snap.get("alertExitChildIds") as? List<*>)
+                ?.filterIsInstance<String>() ?: alertChildIds
         return Place(
             id = snap.getString("placeId") ?: snap.id,
             name = snap.getString("name")?.takeIf { it.isNotBlank() }
@@ -568,6 +587,8 @@ object LocationSync {
                     LocationPolicy.PLACE_RADIUS_MAX_M,
                 ),
             alertChildIds = alertChildIds,
+            alertEnterChildIds = alertEnterChildIds,
+            alertExitChildIds = alertExitChildIds,
         )
     }
 

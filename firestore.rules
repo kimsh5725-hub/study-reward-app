@@ -230,7 +230,9 @@ service cloud.firestore {
                .hasOnly(['installedApps', 'installedAppsUpdatedAtMs',
                          'installedAppsUpdatedAt', 'lastHeartbeatAtMs',
                          'lastHeartbeatAt', 'heartbeatReason',
-                         'heartbeatIntervalMinutes'])
+                         'heartbeatIntervalMinutes', 'appVersion',
+                         'versionCode', 'locationConsent',
+                         'locationPermission'])
           && (!('installedApps' in request.resource.data)
             || (request.resource.data.installedApps is list
               && request.resource.data.installedApps.size() <= 300))
@@ -247,7 +249,21 @@ service cloud.firestore {
           && (!('heartbeatIntervalMinutes' in request.resource.data)
             || (request.resource.data.heartbeatIntervalMinutes is int
               && request.resource.data.heartbeatIntervalMinutes >= 5
-              && request.resource.data.heartbeatIntervalMinutes <= 1440));
+              && request.resource.data.heartbeatIntervalMinutes <= 1440))
+          // L10 (2026-12-26): installed version + location state for
+          // backward-compat checks. Optional so old builds (no
+          // fields) and new builds (fields) both pass.
+          && (!('appVersion' in request.resource.data)
+            || (request.resource.data.appVersion is string
+              && request.resource.data.appVersion.size() <= 20))
+          && (!('versionCode' in request.resource.data)
+            || (request.resource.data.versionCode is int
+              && request.resource.data.versionCode >= 0))
+          && (!('locationConsent' in request.resource.data)
+            || request.resource.data.locationConsent is bool)
+          && (!('locationPermission' in request.resource.data)
+            || request.resource.data.locationPermission
+               in ['always', 'foreground', 'none']);
         // #197: archived devices (left childless by archiving) may
         // be hard-deleted with their archived child.
         allow delete: if isParent(familyId)
@@ -607,7 +623,8 @@ service cloud.firestore {
         allow create, update: if isParent(familyId)
           && request.resource.data.keys().hasOnly(
                ['placeId', 'name', 'lat', 'lng', 'radiusM',
-                'alertChildIds', 'updatedByUid', 'updatedAtMs',
+                'alertChildIds', 'alertEnterChildIds',
+                'alertExitChildIds', 'updatedByUid', 'updatedAtMs',
                 'updatedAt'])
           && request.resource.data.placeId == placeId
           && request.resource.data.name is string
@@ -624,6 +641,12 @@ service cloud.firestore {
           && request.resource.data.radiusM <= 1000
           && request.resource.data.alertChildIds is list
           && request.resource.data.alertChildIds.size() <= 10
+          && (!('alertEnterChildIds' in request.resource.data)
+            || (request.resource.data.alertEnterChildIds is list
+              && request.resource.data.alertEnterChildIds.size() <= 10))
+          && (!('alertExitChildIds' in request.resource.data)
+            || (request.resource.data.alertExitChildIds is list
+              && request.resource.data.alertExitChildIds.size() <= 10))
           && request.resource.data.updatedByUid == request.auth.uid
           && request.resource.data.updatedAtMs is int
           && request.resource.data.updatedAtMs > 0

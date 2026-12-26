@@ -9401,7 +9401,8 @@ class MainActivity : Activity() {
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(COLOR_CARD)
+            // L11: 하단 탭 배경은 카드 흰색이 아니라 테마 배경.
+            setBackgroundColor(COLOR_BG)
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }
         for (tab in tabs) {
@@ -9410,7 +9411,17 @@ class MainActivity : Activity() {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                // L11: 선택 탭은 테마 selectedBg 알약으로.
+                background = if (active) {
+                    rounded(COLOR_SELECTED_BG, null, 999)
+                } else {
+                    null
+                }
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+                    .apply {
+                        leftMargin = dp(2)
+                        rightMargin = dp(2)
+                    }
                 isClickable = true
                 isFocusable = true
                 contentDescription = tab.label

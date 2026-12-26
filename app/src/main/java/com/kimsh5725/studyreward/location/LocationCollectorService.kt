@@ -187,6 +187,11 @@ class LocationCollectorService : Service(), LocationListener {
     private var placesListener: ListenerRegistration? = null
     private var places: List<LocationSync.Place> = emptyList()
     private var remoteEnabled = false
+    // L10: config 첫 스냅샷 전에는 remoteEnabled 기본값(false)으로
+    // 실시간 요청을 실패 처리하지 않고 보류한다.
+    private var configLoaded = false
+    private var pendingRequestAtMs: Long = 0L
+    private val timeouts = mutableSetOf<Runnable>()
     private var collecting = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -203,10 +208,24 @@ class LocationCollectorService : Service(), LocationListener {
             return
         }
         configListener = LocationSync.listenOwnConfig(this, deviceId) { enabled ->
+            val first = !configLoaded
+            configLoaded = true
             remoteEnabled = enabled
             if (enabled) {
                 startCollecting()
+                if (first && pendingRequestAtMs > 0L) {
+                    val at = pendingRequestAtMs
+                    pendingRequestAtMs = 0L
+                    answerRealtimeRequest(deviceId, at)
+                }
             } else {
+                if (first && pendingRequestAtMs > 0L) {
+                    pendingRequestAtMs = 0L
+                    LocationSync.markRequestDone(
+                        this, deviceId, ok = false,
+                        message = "위치 수집이 꺼져 있어요.",
+                    )
+                }
                 // Parent turned collection off: stop entirely so no
                 // silent foreground service lingers.
                 stopCollecting()
@@ -215,7 +234,12 @@ class LocationCollectorService : Service(), LocationListener {
         }
         requestListener = LocationSync.listenOwnRequest(this, deviceId) { request ->
             if (request.status == "requested") {
-                answerRealtimeRequest(deviceId, request.requestedAtMs)
+                if (!configLoaded) {
+                    // 보류: rememberRequest로 소비하지 않는다.
+                    pendingRequestAtMs = request.requestedAtMs
+                } else {
+                    answerRealtimeRequest(deviceId, request.requestedAtMs)
+                }
             }
         }
         // Stage 2: common places this device evaluates on each fix.
@@ -230,6 +254,10 @@ class LocationCollectorService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        // L10: 종료 뒤 20초 타이머가 maybeUpload를 돌리지 않게 해제.
+        timeouts.forEach { mainHandler.removeCallbacks(it) }
+        timeouts.clear()
+        mainHandler.removeCallbacksAndMessages(null)
         configListener?.remove(); configListener = null
         requestListener?.remove(); requestListener = null
         placesListener?.remove(); placesListener = null
@@ -387,6 +415,10 @@ class LocationCollectorService : Service(), LocationListener {
             fun finish(fix: Location?) {
                 if (answered) return
                 answered = true
+                timeouts.removeAll { runnable ->
+                    mainHandler.removeCallbacks(runnable)
+                    true
+                }
                 signals.forEach { it.cancel() }
                 val chosen = fix ?: lastKnown
                 if (chosen != null) {
@@ -396,6 +428,7 @@ class LocationCollectorService : Service(), LocationListener {
                 }
             }
             val timeout = Runnable { finish(null) }
+            timeouts += timeout
             mainHandler.postDelayed(timeout, 20_000L)
             val mainExecutor = Executor { runnable ->
                 mainHandler.post(runnable)
@@ -553,8 +586,10 @@ class LocationCollectorService : Service(), LocationListener {
             val distanceM = LocationPolicy.distanceM(
                 place.lat, place.lng, lat, lng,
             )
-            childIds.filter { it in place.alertChildIds }
-                .forEach { childId ->
+            childIds.filter {
+                it in place.alertEnterChildIds ||
+                    it in place.alertExitChildIds
+            }.forEach { childId ->
                     val wasInside =
                         LocationConsent.placeInside(this, place.id, childId)
                     if (wasInside == null) {
@@ -585,6 +620,14 @@ class LocationCollectorService : Service(), LocationListener {
                     LocationConsent.rememberPlaceState(
                         this, place.id, childId, nowInside, recordedAtMs,
                     )
+                    // L16: 상태는 항상 뒤집되, 알림은 방향별로 켠
+                    // 경우에만 올린다.
+                    val alertOn = if (nowInside) {
+                        childId in place.alertEnterChildIds
+                    } else {
+                        childId in place.alertExitChildIds
+                    }
+                    if (!alertOn) return@forEach
                     LocationSync.uploadPlaceEvent(
                         context = this,
                         deviceId = deviceId,
