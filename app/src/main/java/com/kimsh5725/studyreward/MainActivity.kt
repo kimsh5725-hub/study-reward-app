@@ -5497,7 +5497,6 @@ class MainActivity : Activity() {
         pairingWatchListener = registration
         return true
     }
-
     /**
      * The watch ended without an approval (v0.10.37 MEDIUM 3): take the
      * listener down, tell the child with a toast, and update the
@@ -7958,8 +7957,10 @@ class MainActivity : Activity() {
         )
         // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
         val autoSaveStatus = text(
-            "바꾸면 자동으로 저장돼요.", 13f, COLOR_MUTED,
-        ).withBottomMargin(8)
+            "", 13f, COLOR_MUTED,
+        ).withBottomMargin(8).apply {
+            visibility = View.GONE
+        }
         layout.addView(autoSaveStatus)
         var scheduleAutoSave: () -> Unit = {}
         layout.addView(
@@ -8077,6 +8078,7 @@ class MainActivity : Activity() {
                 autoSaveStatus.text = "아직 저장 안 됐어요: " +
                     carryErrors.joinToString(" ") { it.message }
                 autoSaveStatus.setTextColor(COLOR_DANGER)
+                autoSaveStatus.visibility = View.VISIBLE
                 return
             }
             val values = weekdayValues.map { it.coerceIn(0, 1439) }
@@ -8090,8 +8092,8 @@ class MainActivity : Activity() {
             if (current.baseMinutesByWeekday == values &&
                 current.carryoverConfig == carryover
             ) {
-                autoSaveStatus.text = "바꾸면 자동으로 저장돼요."
-                autoSaveStatus.setTextColor(COLOR_MUTED)
+                autoSaveStatus.text = ""
+                autoSaveStatus.visibility = View.GONE
                 return
             }
             saveFamilyAdmin(
@@ -8112,6 +8114,7 @@ class MainActivity : Activity() {
             }
             autoSaveStatus.text = "자동 저장됐어요. 이력 탭에서 확인할 수 있어요."
             autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
+            autoSaveStatus.visibility = View.VISIBLE
             WidgetUpdater.refreshAll(this)
         }
         val autoSaveHandler = Handler(Looper.getMainLooper())
@@ -8161,8 +8164,10 @@ class MainActivity : Activity() {
             draft?.get(key) ?: savedRewardValue(key, childId)
         // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
         val autoSaveStatus = text(
-            "바꾸면 자동으로 저장돼요.", 13f, COLOR_MUTED,
-        ).withBottomMargin(10)
+            "", 13f, COLOR_MUTED,
+        ).withBottomMargin(10).apply {
+            visibility = View.GONE
+        }
         layout.addView(autoSaveStatus)
         var scheduleAutoSave: () -> Unit = {}
         if (!rewardDraftDirty(childId, questionScope = false)) {
@@ -8533,6 +8538,7 @@ class MainActivity : Activity() {
                 autoSaveStatus.text = "아직 저장 안 됐어요: " +
                     errors.joinToString(" ") { it.message }
                 autoSaveStatus.setTextColor(COLOR_DANGER)
+                autoSaveStatus.visibility = View.VISIBLE
                 return
             }
             val changed = values.any { (key, value) ->
@@ -8540,8 +8546,8 @@ class MainActivity : Activity() {
                     savedRewardValue(key, childId) != value
             }
             if (!changed) {
-                autoSaveStatus.text = "바꾸면 자동으로 저장돼요."
-                autoSaveStatus.setTextColor(COLOR_MUTED)
+                autoSaveStatus.text = ""
+                autoSaveStatus.visibility = View.GONE
                 return
             }
             applyRewardValues(childId, values)
@@ -8560,6 +8566,7 @@ class MainActivity : Activity() {
             publishChildPolicy(childId)
             autoSaveStatus.text = "자동 저장됐어요. 다음 채점부터 적용돼요."
             autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
+            autoSaveStatus.visibility = View.VISIBLE
         }
         val autoSaveHandler = Handler(Looper.getMainLooper())
         var pendingAutoSave: Runnable? = null
@@ -8621,8 +8628,10 @@ class MainActivity : Activity() {
             draft?.get(key) ?: savedRewardValue(key, childId)
         // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
         val autoSaveStatus = text(
-            "바꾸면 자동으로 저장돼요.", 13f, COLOR_MUTED,
-        ).withBottomMargin(10)
+            "", 13f, COLOR_MUTED,
+        ).withBottomMargin(10).apply {
+            visibility = View.GONE
+        }
         layout.addView(autoSaveStatus)
         var scheduleAutoSave: () -> Unit = {}
         if (!rewardDraftDirty(childId, questionScope = true)) {
@@ -8742,6 +8751,7 @@ class MainActivity : Activity() {
                 autoSaveStatus.text = "아직 저장 안 됐어요: " +
                     errors.joinToString(" ") { it.message }
                 autoSaveStatus.setTextColor(COLOR_DANGER)
+                autoSaveStatus.visibility = View.VISIBLE
                 return
             }
             val changed = values.any { (key, value) ->
@@ -8749,8 +8759,8 @@ class MainActivity : Activity() {
                     savedRewardValue(key, childId) != value
             }
             if (!changed) {
-                autoSaveStatus.text = "바꾸면 자동으로 저장돼요."
-                autoSaveStatus.setTextColor(COLOR_MUTED)
+                autoSaveStatus.text = ""
+                autoSaveStatus.visibility = View.GONE
                 return
             }
             applyRewardValues(childId, values)
@@ -8769,6 +8779,7 @@ class MainActivity : Activity() {
             publishChildPolicy(childId)
             autoSaveStatus.text = "자동 저장됐어요. 다음 문제풀기부터 적용돼요."
             autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
+            autoSaveStatus.visibility = View.VISIBLE
         }
         val autoSaveHandler = Handler(Looper.getMainLooper())
         var pendingAutoSave: Runnable? = null

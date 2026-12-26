@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.78",
+            date = "2026-12-26",
+            items = listOf(
+                "[설정] 시간·보상·문항 설정에서 '바꾸면 자동으로 저장돼요.' 안내 문구를 없앴어요. 저장됐거나 저장할 수 없을 때만 상태줄이 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.77",
             date = "2026-12-26",
             items = listOf(
