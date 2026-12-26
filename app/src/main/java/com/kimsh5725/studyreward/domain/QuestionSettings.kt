@@ -172,9 +172,17 @@ data class QuestionPromptRules(
     val includeUnits: List<String> = emptyList(),
     /** "X 빼고"처럼 제외한 단원 키. */
     val excludeUnits: List<String> = emptyList(),
-    /** "쉬움"/"보통"/"어려움" → 가중치(1..4). 비어 있으면 선호 없음. */
+    /**
+     * "쉬움"/"보통"/"어려움" → 가중치(1..4). 비어 있으면 선호 없음.
+     * 0은 "선호 없음"이 아니라 부정("어렵지 않게"·"쉬운 건 빼고")으로 **하드 제외**된
+     * 난이도다([excludedDifficulties]).
+     */
     val difficultyWeights: Map<String, Int> = emptyMap(),
-    /** 유형 → 가중치. 비어 있으면 선호 없음. 0이면 "말고/빼고" 부정(사실상 제외). */
+    /**
+     * 유형 → 가중치. 비어 있으면 선호 없음.
+     * 0은 "선호 없음"이 아니라 부정("객관식 말고"·"빼고")으로 **하드 제외**된 유형이다
+     * ([excludedKinds]).
+     */
     val kindWeights: Map<QuestionKind, Int> = emptyMap(),
     /**
      * "서술형"(= 이 앱에서 말하는 생활 문장제, DESIGN 9.3) 선호 가중치.
@@ -185,6 +193,18 @@ data class QuestionPromptRules(
     /** 문제 문장·단원·태그에서 찾을 자유 키워드. */
     val keywords: List<String> = emptyList(),
 ) {
+    /**
+     * 부정 표현으로 하드 제외된 난이도 태그(가중치 0).
+     * [QuestionPicker]의 scope 필터에서 빼므로 보충·키워드 보너스 경로로도 되살아나지 않는다
+     * (2026-12-27 뮤즈 리뷰 MEDIUM: 가중치 0만으로는 보충·키워드 +50에서 되살아났음).
+     */
+    val excludedDifficulties: Set<String>
+        get() = difficultyWeights.filterValues { it <= 0 }.keys
+
+    /** 부정 표현으로 하드 제외된 유형(가중치 0). [excludedDifficulties]와 같은 원칙. */
+    val excludedKinds: Set<QuestionKind>
+        get() = kindWeights.filterValues { it <= 0 }.keys
+
     val isEmpty: Boolean
         get() = grade == null && semester == null &&
             includeUnits.isEmpty() && excludeUnits.isEmpty() &&
@@ -224,10 +244,11 @@ data class QuestionPromptRules(
             parts += "제외 " + excludeUnits.joinToString(", ") { key -> unitName(key, catalog) }
         }
         if (difficultyWeights.isNotEmpty()) {
-            val excluded = difficultyWeights.filterValues { it <= 0 }.keys
+            val excluded = excludedDifficulties
             val positive = difficultyWeights.filterValues { it > 0 }
+            // 부정으로 제외된 난이도는 가중치 조정이 아니라 출제 자체에서 빠지는 하드 제외다.
             if (excluded.isNotEmpty()) {
-                parts += "난이도 " + excluded.joinToString(", ") + " 제외"
+                parts += "난이도 " + excluded.joinToString(", ") + " 제외(출제 안 함)"
             }
             if (positive.isNotEmpty()) {
                 val uniform = positive.values.distinct().size == 1
@@ -240,10 +261,10 @@ data class QuestionPromptRules(
             }
         }
         if (kindWeights.isNotEmpty()) {
-            val excluded = kindWeights.filterValues { it <= 0 }.keys
+            val excluded = excludedKinds
             val preferred = kindWeights.filterValues { it > 0 }.keys
             if (excluded.isNotEmpty()) {
-                parts += "유형 " + excluded.joinToString(", ") { kindLabel(it) } + " 제외"
+                parts += "유형 " + excluded.joinToString(", ") { kindLabel(it) } + " 제외(출제 안 함)"
             }
             if (preferred.isNotEmpty()) {
                 parts += "유형 " + preferred.joinToString(", ") { kindLabel(it) } + " 선호"
@@ -287,7 +308,7 @@ data class QuestionPromptRules(
                     if (idx <= 0) return@mapNotNull null
                     val tag = PromptCodec.dec(entry.substring(0, idx))
                     val weight = entry.substring(idx + 1).toIntOrNull() ?: return@mapNotNull null
-                    // 0 = "말고/빼고" 부정으로 제외된 태그. 1..9 = 가중치.
+                    // 0 = "말고/빼고/않게" 부정으로 하드 제외된 태그(excludedDifficulties). 1..9 = 가중치.
                     tag to weight.coerceIn(0, 9)
                 }.toMap()
             val kinds = fields["kinds"].orEmpty().split("|")
@@ -298,6 +319,7 @@ data class QuestionPromptRules(
                         it.name == entry.substring(0, idx)
                     } ?: return@mapNotNull null
                     val weight = entry.substring(idx + 1).toIntOrNull() ?: return@mapNotNull null
+                    // 0 = 부정으로 하드 제외된 유형(excludedKinds). 1..9 = 가중치.
                     kind to weight.coerceIn(0, 9)
                 }.toMap()
             return QuestionPromptRules(
@@ -325,7 +347,8 @@ data class QuestionPromptRules(
  *
  * 뮤즈 리뷰 MEDIUM 1 반영(2026-12-27):
  * - 부정 표현("객관식 말고", "어렵지 않게", "쉬운 건 빼고")은 긍정 가중치로 세지 않는다.
- *   부정 대상은 가중치 0(제외)으로 낮춘다.
+ *   부정 대상은 가중치 0으로 두고 [QuestionPromptRules.excludedKinds]·
+ *   [QuestionPromptRules.excludedDifficulties]로 **하드 제외**한다(2026-12-27 뮤즈 MEDIUM).
  * - 학기는 문장 전체가 아니라 등장 위치 기준으로 단원마다 적용한다
  *   ("1학기 덧셈, 2학기 곱셈구구"에서 덧셈과 뺄셈은 1학기, 곱셈구구는 2학기).
  * - "서술형"은 이 앱에서는 생활 문장제(DESIGN 9.3)다. 단답형 선호로 매핑하지 않고
@@ -398,7 +421,8 @@ object QuestionPromptParser {
         "생활", "생활문장", "단위칸", "단위",
         "골고루", "섞어", "섞어서", "무작위", "랜덤", "다양", "다양하게", "전체", "모두",
         "위주", "위주로", "중심", "중심으로", "주로", "많이", "조금", "적게", "너무", "아주", "좀", "더",
-        "빼고", "빼", "제외", "말고", "없이", "그리고", "또는", "이나", "하고", "있는", "있는지", "없는",
+        "빼고", "빼", "제외", "말고", "없이", "아니라", "아니고", "아닌", "않게", "않고",
+        "않아", "않지", "않다", "싶지", "별로", "그리고", "또는", "이나", "하고", "있는", "있는지", "없는",
         "배운", "배우지", "않은", "아직", "알맞은", "맞는", "맞춰", "맞춤", "설정",
         "초", "초등", "1학기", "2학기", "1학년", "2학년", "3학년", "4학년", "5학년", "6학년",
         "이", "가", "은", "는", "을", "를", "의", "에", "에서", "부터", "까지", "와", "과", "도", "만",
@@ -494,8 +518,9 @@ object QuestionPromptParser {
         val difficultyWeights: Map<String, Int> = if (negatedDifficulties.isEmpty()) {
             baseDifficulty
         } else {
-            // "어렵지 않게"·"쉬운 건 빼고": 부정 대상은 가중치 0(제외)으로 낮추고,
-            // 긍정 언급이 없으면 나머지 둘을 가중치 2로 둠(부정 대상을 피하는 선호).
+            // "어렵지 않게"·"쉬운 건 빼고": 부정 대상은 가중치 0(하드 제외 —
+            // QuestionPromptRules.excludedDifficulties)으로 두고, 긍정 언급이 없으면
+            // 나머지 둘을 가중치 2로 둠(부정 대상을 피하는 선호).
             val weights = (if (baseDifficulty.isEmpty()) {
                 mapOf("쉬움" to 2, "보통" to 2, "어려움" to 2)
             } else {
@@ -510,7 +535,8 @@ object QuestionPromptParser {
         for ((kind, words) in KIND_WORDS) {
             val mention = mentions(text, words)
             when {
-                // "객관식 말고"처럼 부정이 붙으면 긍정보다 우선해 제외(0)로 둠.
+                // "객관식 말고"처럼 부정이 붙으면 긍정보다 우선해 하드 제외(가중치 0)로 둠.
+                // QuestionPicker가 kindWeights 0인 유형을 scope에서 아예 뺀다.
                 mention.negative -> {
                     kindWeights[kind] = 0
                     hasNegatedKind = true

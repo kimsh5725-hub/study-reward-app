@@ -256,6 +256,97 @@ class QuestionPickerTest {
     }
 
     @Test
+    fun `객관식 말고 단답형은 키워드가 맞는 객관식도 절대 뽑지 않는다`() {
+        val pool = listOf(
+            // 키워드 '받아올림'이 문장에 있어 점수만 보면 +50을 받을 객관식.
+            q("choiceCarry", kind = QuestionKind.CHOICE, prompt = "받아올림이 있는 47 + 35를 고르세요"),
+            q("short1", kind = QuestionKind.SHORT, prompt = "42 + 17을 계산해 보세요"),
+            q("short2", kind = QuestionKind.SHORT, prompt = "63 + 28을 계산해 보세요"),
+        )
+        val rules = QuestionPromptParser.parse("받아올림이 있는 문제, 객관식 말고 단답형", catalog)
+        assertEquals(setOf(QuestionKind.CHOICE), rules.excludedKinds)
+        assertEquals(listOf("받아올림"), rules.keywords)
+        // 1문항만 골라도 키워드 점수의 객관식이 아니라 단답형이 나온다.
+        val one = QuestionPicker.pick(
+            pool, 1,
+            QuestionPickerContext(rules = rules),
+            random = Random(201),
+        )
+        assertEquals(1, one.questions.size)
+        assertEquals(QuestionKind.SHORT, one.questions.single().kind)
+        // 요청(3)이 단답형 후보(2)보다 많아 보충이 일어나도 객관식은 되살아나지 않는다.
+        val result = QuestionPicker.pick(
+            pool, 3,
+            QuestionPickerContext(rules = rules),
+            random = Random(201),
+        )
+        assertEquals(setOf("short1", "short2"), result.questions.map { it.id }.toSet())
+        assertFalse(result.questions.any { it.kind == QuestionKind.CHOICE })
+        assertEquals(1, result.shortfallCount)
+        assertTrue(result.usedFallback)
+        assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
+    }
+
+    @Test
+    fun `어렵지 않게는 후보가 부족해도 어려움 난이도를 되살리지 않는다`() {
+        val pool = listOf(
+            q("easy1", tag = "쉬움", prompt = "받아올림이 있는 47 + 35"),
+            q("mid1", tag = "보통", prompt = "63 + 28"),
+            q("hard1", tag = "어려움", prompt = "받아올림이 있는 99 + 88"),
+            q("hard2", tag = "어려움", prompt = "받아올림이 있는 77 + 66"),
+        )
+        val rules = QuestionPromptParser.parse("받아올림이 있는 문제, 어렵지 않게", catalog)
+        assertEquals(setOf("어려움"), rules.excludedDifficulties)
+        assertTrue(rules.summary(catalog).contains("어려움 제외"))
+        // 키워드가 맞는 어려움 문항이 2개 있어도 보충·점수 경로로 들어오지 않는다.
+        val result = QuestionPicker.pick(
+            pool, 4,
+            QuestionPickerContext(rules = rules),
+            random = Random(202),
+        )
+        assertEquals(setOf("easy1", "mid1"), result.questions.map { it.id }.toSet())
+        assertFalse(result.questions.any { QuestionCatalog.difficultyTagOf(it) == "어려움" })
+        assertEquals(2, result.shortfallCount)
+        assertTrue(result.usedFallback)
+
+        // 어려움만 있는 풀에서는 다른 난이도로 넘어가지 않고 0문항.
+        val hardOnly = listOf(q("hardA", tag = "어려움"), q("hardB", tag = "어려움"))
+        val none = QuestionPicker.pick(
+            hardOnly, 2,
+            QuestionPickerContext(rules = rules),
+            random = Random(203),
+        )
+        assertTrue(none.questions.isEmpty())
+        assertTrue(none.usedFallback)
+        assertTrue(none.fallbackReasons.any { it.contains("제외한 난이도") })
+    }
+
+    @Test
+    fun `난이도 체크가 프롬프트 제외와 충돌하면 다른 난이도로 넘어가지 않고 0문항`() {
+        val pool = listOf(q("e1", tag = "쉬움"), q("h1", tag = "어려움"))
+        val rules = QuestionPromptParser.parse("어렵지 않게", catalog)
+        val result = QuestionPicker.pick(
+            pool, 2,
+            QuestionPickerContext(difficultyTags = setOf("어려움"), rules = rules),
+            random = Random(204),
+        )
+        assertTrue(result.questions.isEmpty())
+        assertTrue(result.usedFallback)
+        assertTrue(result.fallbackReasons.any { it.contains("난이도") })
+    }
+
+    @Test
+    fun `하드 규칙 판정은 제외된 유형과 난이도를 통과시키지 않는다`() {
+        val rules = QuestionPromptParser.parse("객관식 말고, 어렵지 않게", catalog)
+        val choiceEasy = q("c1", kind = QuestionKind.CHOICE, tag = "쉬움")
+        val shortHard = q("s1", kind = QuestionKind.SHORT, tag = "어려움")
+        val shortEasy = q("s2", kind = QuestionKind.SHORT, tag = "쉬움")
+        assertFalse(QuestionPicker.matchesHardRules(choiceEasy, rules))
+        assertFalse(QuestionPicker.matchesHardRules(shortHard, rules))
+        assertTrue(QuestionPicker.matchesHardRules(shortEasy, rules))
+    }
+
+    @Test
     fun `프롬프트 규칙 후보가 부족하면 체크 범위 안에서만 보충하고 수를 낱낱이 기록한다`() {
         val pool = listOf(
             q("a1", semester = 1, unit = "덧셈과 뺄셈"),

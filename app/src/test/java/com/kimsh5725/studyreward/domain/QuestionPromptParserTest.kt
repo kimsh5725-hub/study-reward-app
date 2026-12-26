@@ -125,37 +125,51 @@ class QuestionPromptParserTest {
     }
 
     @Test
-    fun `객관식 말고 단답형은 객관식을 제외하고 단답형을 선호한다`() {
+    fun `객관식 말고 단답형은 객관식을 하드 제외하고 단답형을 선호한다`() {
         val rules = QuestionPromptParser.parse("객관식 말고 단답형", catalog)
         assertEquals(0, rules.kindWeightOf(QuestionKind.CHOICE))
+        assertEquals(setOf(QuestionKind.CHOICE), rules.excludedKinds)
         assertEquals(3, rules.kindWeightOf(QuestionKind.SHORT))
-        assertTrue(rules.summary(catalog).contains("객관식"))
-        assertTrue(rules.summary(catalog).contains("제외"))
+        assertTrue(rules.summary(catalog).contains("객관식 제외"))
         assertTrue(rules.summary(catalog).contains("단답형 선호"))
         // 부정만 있는 문장
         val onlyChoice = QuestionPromptParser.parse("객관식 말고", catalog)
         assertEquals(0, onlyChoice.kindWeightOf(QuestionKind.CHOICE))
+        assertEquals(setOf(QuestionKind.CHOICE), onlyChoice.excludedKinds)
         assertEquals(1, onlyChoice.kindWeightOf(QuestionKind.SHORT))
+        assertTrue(onlyChoice.summary(catalog).contains("객관식 제외"))
     }
 
     @Test
-    fun `어렵지 않게는 어려움을 제외하고 긍정 가중치로 세지 않는다`() {
+    fun `어렵지 않게는 어려움을 하드 제외하고 긍정 가중치로 세지 않는다`() {
         val rules = QuestionPromptParser.parse("어렵지 않게", catalog)
         assertEquals(0, rules.difficultyWeightOf("어려움"))
+        assertEquals(setOf("어려움"), rules.excludedDifficulties)
         assertTrue(rules.difficultyWeightOf("쉬움") > 0)
         assertTrue(rules.difficultyWeightOf("보통") > 0)
-        assertTrue(rules.summary(catalog).contains("어려움"))
-        assertTrue(rules.summary(catalog).contains("제외"))
+        assertTrue(rules.summary(catalog).contains("어려움 제외"))
+        // 부정 표현("않게")은 키워드로 뽑히지 않는다.
+        assertFalse(rules.keywords.contains("않게"))
     }
 
     @Test
-    fun `쉬운 건 빼고는 쉬움을 제외한다`() {
+    fun `쉬운 건 빼고는 쉬움을 하드 제외한다`() {
         val rules = QuestionPromptParser.parse("쉬운 건 빼고", catalog)
         assertEquals(0, rules.difficultyWeightOf("쉬움"))
+        assertEquals(setOf("쉬움"), rules.excludedDifficulties)
         assertTrue(rules.difficultyWeightOf("보통") > 0)
         assertTrue(rules.difficultyWeightOf("어려움") > 0)
-        assertTrue(rules.summary(catalog).contains("쉬움"))
-        assertTrue(rules.summary(catalog).contains("제외"))
+        assertTrue(rules.summary(catalog).contains("쉬움 제외"))
+    }
+
+    @Test
+    fun `부정으로 제외한 유형과 난이도는 직렬화 왕복 뒤에도 하드 제외로 남는다`() {
+        val rules = QuestionPromptParser.parse("객관식 말고, 어렵지 않게", catalog)
+        val restored = QuestionPromptRules.deserialize(rules.serialize())
+        assertEquals(setOf(QuestionKind.CHOICE), restored.excludedKinds)
+        assertEquals(setOf("어려움"), restored.excludedDifficulties)
+        assertEquals(rules, restored)
+        assertEquals(rules.summary(catalog), restored.summary(catalog))
     }
 
     @Test

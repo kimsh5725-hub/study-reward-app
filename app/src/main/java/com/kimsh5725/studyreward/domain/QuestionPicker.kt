@@ -9,14 +9,20 @@ import kotlin.random.Random
  * - 신고된 문항([QuestionPickerContext.excludedIds])은 제외한다.
  * - 부모가 체크한 단원([QuestionPickerContext.checkedUnits]) 밖으로 나가지 않는다.
  * - 프롬프트가 제외한 단원([QuestionPromptRules.excludeUnits])은 다시 넣지 않는다.
+ * - 프롬프트가 부정("객관식 말고"·"어렵지 않게"·"빼고")으로 제외한 유형·난이도
+ *   ([QuestionPromptRules.excludedKinds]·[QuestionPromptRules.excludedDifficulties])는
+ *   다시 넣지 않는다. 가중치 0으로만 두면 보충이나 키워드 보너스(+50)로 되살아나기 때문에
+ *   [scope]에서 아예 빼는 하드 제외다(2026-12-27 뮤즈 리뷰 MEDIUM).
  * - 부모가 체크한 난이도([QuestionPickerContext.difficultyTags]) 밖으로 나가지 않는다.
  *
  * 선정 순서:
  * 1. 신고 문항 제외.
- * 2. 체크한 단원(비어 있으면 전체)과 프롬프트 제외 단원을 적용한 [scope]를 만든다.
+ * 2. 체크한 단원(비어 있으면 전체)과 프롬프트 제외 단원·제외 유형·제외 난이도를 적용한
+ *    [scope]를 만든다.
  * 3. 체크한 난이도(비어 있으면 전체)를 [scope] 안에서 적용한다.
- * 4. 프롬프트 규칙의 하드 조건(학년·학기·포함 단원)을 적용한다. 맞는 문항이 없으면
- *    [scope] 안에서만 포함 단원 → 학기 → 학년 순으로 완화하고 사유를 남긴다.
+ * 4. 프롬프트 규칙의 하드 조건(학년·학기·포함 단원, 제외 유형·난이도)을 적용한다.
+ *    맞는 문항이 없으면 [scope] 안에서만 포함 단원 → 학기 → 학년 순으로 완화하고
+ *    사유를 남긴다. 제외 유형·난이도는 완화하지 않는다.
  * 5. 점수(난이도 가중치 × 유형 가중치 + 문장제 가중치 + 키워드 일치) 순, 같은 점수면
  *    최근 푼 문제를 뒤로 미루고 무작위 셔플 순으로 고른다.
  * 6. 고른 수가 요청보다 적으면 **같은 [scope] 안에서만** 하드 규칙 밖 문항으로 보충한다.
@@ -105,6 +111,26 @@ object QuestionPicker {
             }
             scope = filtered
         }
+        // 2-1. 프롬프트가 부정("객관식 말고"·"어렵지 않게")으로 제외한 유형·난이도는
+        //      절대 기준 — scope에서 빼야 보충·키워드 보너스 경로로도 되살아나지 않는다.
+        if (rules.excludedKinds.isNotEmpty()) {
+            val filtered = scope.filter { it.kind !in rules.excludedKinds }
+            if (filtered.isEmpty()) {
+                reasons += "프롬프트에서 제외한 유형을 빼면 출제할 문항이 없어요"
+                return QuestionPickResult(emptyList(), true, reasons, 0, requested)
+            }
+            scope = filtered
+        }
+        if (rules.excludedDifficulties.isNotEmpty()) {
+            val filtered = scope.filter {
+                QuestionCatalog.difficultyTagOf(it) !in rules.excludedDifficulties
+            }
+            if (filtered.isEmpty()) {
+                reasons += "프롬프트에서 제외한 난이도를 빼면 출제할 문항이 없어요"
+                return QuestionPickResult(emptyList(), true, reasons, 0, requested)
+            }
+            scope = filtered
+        }
 
         // 3. 체크한 난이도는 scope 안에서만 — 체크 밖 난이도로 넘어가지 않는다.
         if (context.difficultyTags.isNotEmpty()) {
@@ -170,7 +196,10 @@ object QuestionPicker {
         )
     }
 
-    /** 프롬프트 규칙의 하드 조건(가중치·키워드는 제외)을 모두 만족하는가. */
+    /**
+     * 프롬프트 규칙의 하드 조건(가중치·키워드는 제외)을 모두 만족하는가.
+     * 부정으로 제외된 유형·난이도도 하드 조건이다(보충·완화로 되살아나지 않는다).
+     */
     fun matchesHardRules(q: Question, rules: QuestionPromptRules): Boolean {
         if (rules.grade != null && q.grade != rules.grade) return false
         if (rules.semester != null) {
@@ -180,6 +209,12 @@ object QuestionPicker {
         val key = QuestionCatalog.unitKeyOf(q)
         if (rules.includeUnits.isNotEmpty() && key !in rules.includeUnits) return false
         if (rules.excludeUnits.isNotEmpty() && key != null && key in rules.excludeUnits) return false
+        if (rules.excludedKinds.isNotEmpty() && q.kind in rules.excludedKinds) return false
+        if (rules.excludedDifficulties.isNotEmpty() &&
+            QuestionCatalog.difficultyTagOf(q) in rules.excludedDifficulties
+        ) {
+            return false
+        }
         return true
     }
 
@@ -237,7 +272,8 @@ object QuestionPicker {
         } else {
             0
         }
-        // 부정("말고/빼고")으로 제외된 난이도·유형은 가중치 0이라 선호 점수를 받지 못한다.
+        // 부정("말고/빼고/않게")으로 제외된 난이도·유형은 scope에서 이미 빠져 후보에 없다.
+        // (방어용: 혹시 후보로 들어오더라도 선호 점수를 주지 않는다.)
         val preference = if (diff <= 0 || kind <= 0) 0 else diff * kind + wordBonus
         val keywordHits = rules.keywords.count { keyword ->
             q.prompt.contains(keyword, ignoreCase = true) ||

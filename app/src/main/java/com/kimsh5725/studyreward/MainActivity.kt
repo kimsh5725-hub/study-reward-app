@@ -2622,12 +2622,17 @@ class MainActivity : Activity() {
         // 신고 문항은 절대 제외한다(전부 신고돼도 전체 풀로 되살리지 않음).
         val usable = questions.filterNot { it.id in reported }
         // 2026-12-27 뮤즈 리뷰 MEDIUM 2: 도전 문제에도 일반 문제와 같은 절대 기준을
-        // 일관되게 적용한다 — 체크한 단원·난이도 체크·프롬프트 excludeUnits.
+        // 일관되게 적용한다 — 체크한 단원·난이도 체크·프롬프트 excludeUnits와
+        // 부정으로 하드 제외된 유형·난이도(2026-12-27 뮤즈 MEDIUM: 가중치 0이 아니라 scope 제외).
         val settings = loadQuestionSettings(child.id)
         val scope = usable.filter { q ->
             val key = QuestionCatalog.unitKeyOf(q)
             (settings.checkedUnits.isEmpty() || key in settings.checkedUnits) &&
                 (settings.rules.excludeUnits.isEmpty() || key !in settings.rules.excludeUnits) &&
+                (settings.rules.excludedKinds.isEmpty() ||
+                    q.kind !in settings.rules.excludedKinds) &&
+                (settings.rules.excludedDifficulties.isEmpty() ||
+                    QuestionCatalog.difficultyTagOf(q) !in settings.rules.excludedDifficulties) &&
                 (settings.difficultyTags.isEmpty() ||
                     QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
         }
@@ -6689,13 +6694,18 @@ class MainActivity : Activity() {
         var picked = result.questions
         if (picked.isEmpty()) {
             // 문제팩이 비어 있는 등 예외 상황의 최후 안전망.
-            // 단 신고 문항·체크한 단원 밖·프롬프트 제외 단원은 여기서도 되살리지 않는다.
+            // 단 신고 문항·체크한 단원 밖·프롬프트 제외 단원·제외 유형·제외 난이도는
+            // 여기서도 되살리지 않는다(2026-12-27 뮤즈 리뷰 MEDIUM).
             val safePool = questions.filter { q ->
                 q.id !in reportedQuestionIds(activeChildId) &&
                     (settings.checkedUnits.isEmpty() ||
                         QuestionCatalog.unitKeyOf(q) in settings.checkedUnits) &&
                     (settings.rules.excludeUnits.isEmpty() ||
                         QuestionCatalog.unitKeyOf(q) !in settings.rules.excludeUnits) &&
+                    (settings.rules.excludedKinds.isEmpty() ||
+                        q.kind !in settings.rules.excludedKinds) &&
+                    (settings.rules.excludedDifficulties.isEmpty() ||
+                        QuestionCatalog.difficultyTagOf(q) !in settings.rules.excludedDifficulties) &&
                     (settings.difficultyTags.isEmpty() ||
                         QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
             }
