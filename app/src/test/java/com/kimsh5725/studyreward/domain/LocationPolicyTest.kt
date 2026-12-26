@@ -138,6 +138,34 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun staySegmentsMergeInsideSameRegisteredPlace() {
+        // 집 반경 150m 안에서 실내 GPS가 80m 넘게 튀어도 같은
+        // 체류로 이어져 체류 시간만 늘어난다 (새 세션 분리 없음).
+        val home = LocationPolicy.StayPlace(37.5, 127.0, 150)
+        val points = listOf(
+            Triple(37.4995, 127.0, 0L),
+            Triple(37.5009, 127.0, 40 * 60_000L),
+            Triple(37.4996, 127.0, 80 * 60_000L),
+        )
+        val merged = LocationPolicy.staySegments(points, listOf(home))
+        assertEquals(1, merged.size)
+        assertEquals(3, merged[0].sampleCount)
+        assertEquals(80 * 60_000L, merged[0].endMs - merged[0].startMs)
+        // 장소 정보가 없으면 기존 80m 기준대로 쪼개진다.
+        assertTrue(LocationPolicy.staySegments(points).size > 1)
+        // 다른 등록 장소로 옮기면 80m를 넘는 순간 새 체류다.
+        val school = LocationPolicy.StayPlace(37.5030, 127.0, 150)
+        val moved = LocationPolicy.staySegments(
+            listOf(
+                Triple(37.5000, 127.0, 0L),
+                Triple(37.5030, 127.0, 40 * 60_000L),
+            ),
+            listOf(home, school),
+        )
+        assertEquals(2, moved.size)
+    }
+
+    @Test
     fun placeFirstObservationSeedsWithoutAlert() {
         assertNull(
             LocationPolicy.placeTransition(null, 10.0, 150, 20.0, 0L, 1_000L),

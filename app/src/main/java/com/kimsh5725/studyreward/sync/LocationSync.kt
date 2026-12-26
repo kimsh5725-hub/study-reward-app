@@ -54,6 +54,10 @@ object LocationSync {
         val recordedAtMs: Long,
         val source: String,
         val mode: String,
+        // 자녀 기기 배터리 (2026-12-26 홈 기기 정보 카드).
+        // 위치와 함께 올라오며, 구버전 자녀 앱은 보내지 않는다.
+        val batteryLevel: Int? = null,
+        val batteryCharging: Boolean = false,
     )
 
     data class Place(
@@ -523,6 +527,8 @@ object LocationSync {
         source: String,
         mode: String = "stop",
         recordPoint: Boolean = true,
+        batteryLevel: Int? = null,
+        batteryCharging: Boolean = false,
         onDone: (Result) -> Unit = {},
     ) {
         val latest = latestDoc(context, deviceId)
@@ -549,6 +555,11 @@ object LocationSync {
         }
         val latestData = HashMap(base).apply {
             put("childIds", childIds)
+            // 배터리는 최신 상태에만 싣는다 (동선 점마다 쌓지 않음).
+            if (batteryLevel != null && batteryLevel in 0..100) {
+                put("batteryLevel", batteryLevel)
+                put("batteryCharging", batteryCharging)
+            }
         }
         latest.set(latestData)
             .addOnSuccessListener {
@@ -639,6 +650,9 @@ object LocationSync {
             recordedAtMs = snap.getLong("recordedAtMs") ?: 0L,
             source = snap.getString("source") ?: "",
             mode = snap.getString("mode") ?: "",
+            batteryLevel = snap.getLong("batteryLevel")?.toInt()
+                ?.takeIf { it in 0..100 },
+            batteryCharging = snap.getBoolean("batteryCharging") ?: false,
         )
     }
 

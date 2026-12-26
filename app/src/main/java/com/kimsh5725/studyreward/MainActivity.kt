@@ -202,11 +202,9 @@ class MainActivity : Activity() {
     private var parentPlaces: List<LocationSync.Place> = emptyList()
     private var parentPlacesListener:
         com.google.firebase.firestore.ListenerRegistration? = null
-    /** 홈 위치 주소 캐시: 좌표가 100m 이상 움직일 때만 재변환. */
-    private var homeAddressLat: Double? = null
-    private var homeAddressLng: Double? = null
-    private var homeAddressText: String? = null
-    private var homeAddressPendingKey: String? = null
+    /** 홈 기기 정보 주소 캐시: 약 100m 격자별 (기기 여러 대 대응). */
+    private val homeAddressCache = mutableMapOf<String, String>()
+    private val homeAddressPending = mutableSetOf<String>()
     /** 기록 탭 위치 하위탭: 입출입 이벤트 (2026-12-26 이동). */
     private var historyPlaceEvents: List<LocationSync.PlaceEvent> = emptyList()
     private var historyPlaceListener:
@@ -4146,66 +4144,89 @@ class MainActivity : Activity() {
         })
         cardBox.addView(historyBox)
 
-        // Box 3: 현재 위치 슬림 카드 (확정 시안). 2단계 장소 안에
-        // 있으면 장소 이름(집·학교 등)과 확인 시각을 함께 보여준다.
-        val locationCard = homeCard()
-        val locationRow = LinearLayout(this).apply {
+        // Box 3: {자녀} 기기 정보 카드 (2026-12-26 사용자 제안).
+        // 연결 기기마다 현재 위치(장소 안이면 장소명, 밖이면 동
+        // 단위 주소)와 배터리 잔량·충전 여부를 함께 보여준다.
+        // 앱별 사용시간·기기별 기본시간은 이 카드에 다음 단계로
+        // 붙인다 (총 기본시간을 기기별로 나눠 쓰는 구조 대비).
+        val deviceCard = homeCard()
+        val deviceHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val locationText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        locationText.addView(
-            text("현재 위치", 15f, COLOR_INK, bold = true)
-                .apply { maxLines = 1 },
-        )
-        val latestFix = linked.mapNotNull { parentLocationLatest[it.id] }
-            .maxByOrNull { it.recordedAtMs }
-        locationText.addView(
+        deviceHead.addView(
             text(
-                if (latestFix == null) {
-                    "아직 확인된 위치가 없어요"
-                } else {
-                    val sameDay = LocationPolicy.dayKey(
-                        latestFix.recordedAtMs,
-                    ) == LocationPolicy.dayKey(System.currentTimeMillis())
-                    val time = SimpleDateFormat(
-                        if (sameDay) "HH:mm" else "MM/dd HH:mm",
-                        Locale.KOREAN,
-                    ).format(Date(latestFix.recordedAtMs))
-                    val placeName = parentPlaces.firstOrNull { place ->
-                        LocationPolicy.distanceM(
-                            place.lat, place.lng,
-                            latestFix.lat, latestFix.lng,
-                        ) <= place.radiusM
-                    }?.name
-                    // 장소 안이면 장소명, 밖이면 동 단위 주소.
-                    // 주소는 비동기 변환이라 처음엔 '주소 확인 중'
-                    // 으로 두고 변환이 끝나면 홈을 다시 그린다.
-                    val where = placeName
-                        ?: homeAddressFor(latestFix.lat, latestFix.lng)
-                        ?: "주소 확인 중"
-                    "$where · $time 확인" + when (badgeHeartbeat) {
-                        HeartbeatStatus.NORMAL -> " (정상)"
-                        HeartbeatStatus.DELAYED -> " (확인 필요)"
-                        else -> ""
-                    }
-                },
-                13f, COLOR_MUTED,
-            ).apply { maxLines = 1 },
+                "${managed.name} 기기 정보", 15f, COLOR_INK, bold = true,
+            ).apply {
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
         )
-        locationRow.addView(locationText)
-        locationRow.addView(
+        deviceHead.addView(
             outlineButton("지도 보기 ›", 0xFF3182F6.toInt()) {
                 showParentLocation(managed.id)
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(dp(118), dp(44))
             },
         )
-        locationCard.addView(locationRow)
-        cardBox.addView(locationCard)
+        deviceCard.addView(deviceHead)
+        if (linked.isEmpty()) {
+            deviceCard.addView(
+                text(
+                    "연결된 기기가 없어요", 13f, COLOR_MUTED,
+                ).apply { maxLines = 1 },
+            )
+        }
+        linked.forEach { linkedDevice ->
+            val fix = parentLocationLatest[linkedDevice.id]
+            val line = if (fix == null) {
+                "${linkedDevice.name}\n" +
+                    "아직 확인된 위치·배터리가 없어요 " +
+                    "(자녀 앱 업데이트와 위치 수집을 확인해 주세요)"
+            } else {
+                val sameDay = LocationPolicy.dayKey(fix.recordedAtMs) ==
+                    LocationPolicy.dayKey(System.currentTimeMillis())
+                val time = SimpleDateFormat(
+                    if (sameDay) "HH:mm" else "MM/dd HH:mm",
+                    Locale.KOREAN,
+                ).format(Date(fix.recordedAtMs))
+                val placeName = parentPlaces.firstOrNull { place ->
+                    LocationPolicy.distanceM(
+                        place.lat, place.lng, fix.lat, fix.lng,
+                    ) <= place.radiusM
+                }?.name
+                // 장소 안이면 장소명, 밖이면 동 단위 주소. 주소는
+                // 비동기 변환이라 처음엔 '주소 확인 중'으로 두고
+                // 변환이 끝나면 홈을 다시 그린다.
+                val where = placeName
+                    ?: homeAddressFor(fix.lat, fix.lng)
+                    ?: "주소 확인 중"
+                val battery = fix.batteryLevel?.let { level ->
+                    "배터리 $level%" +
+                        if (fix.batteryCharging) " (충전 중)" else ""
+                } ?: "배터리 아직 없음"
+                "${linkedDevice.name}\n" +
+                    "위치 $where · $battery · $time 확인"
+            }
+            deviceCard.addView(
+                text(line, 13f, COLOR_MUTED).apply {
+                    maxLines = 2
+                    layoutParams = LinearLayout.LayoutParams(-1, -2)
+                        .apply { topMargin = dp(8) }
+                },
+            )
+        }
+        deviceCard.addView(
+            text(
+                "앱별 사용시간은 다음 단계에서 여기에 붙여요.",
+                12f, COLOR_MUTED,
+            ).apply {
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+                    .apply { topMargin = dp(8) }
+            },
+        )
+        cardBox.addView(deviceCard)
         layout.addView(cardBox)
         if (cardSlideFrom != 0) {
             val from = cardSlideFrom
@@ -10139,29 +10160,17 @@ class MainActivity : Activity() {
      * 변환 실패·미지원 기기에서는 null(카드에 '주소 확인 중').
      */
     private fun homeAddressFor(lat: Double, lng: Double): String? {
-        val cachedLat = homeAddressLat
-        val cachedLng = homeAddressLng
-        if (cachedLat != null && cachedLng != null &&
-            homeAddressText != null &&
-            LocationPolicy.distanceM(cachedLat, cachedLng, lat, lng) <= 100.0
-        ) {
-            return homeAddressText
-        }
-        val key = "%.4f,%.4f".format(Locale.US, lat, lng)
-        if (homeAddressPendingKey == key) return homeAddressText
-        homeAddressPendingKey = key
-        if (!Geocoder.isPresent()) {
-            homeAddressPendingKey = null
-            return homeAddressText
-        }
+        // 약 100m 격자 키: 기기가 여러 대여도 서로의 주소를
+        // 덮어쓰지 않고, 같은 동네에서는 재변환하지 않는다.
+        val key = "%.3f,%.3f".format(Locale.US, lat, lng)
+        homeAddressCache[key]?.let { return it }
+        if (key in homeAddressPending) return null
+        if (!Geocoder.isPresent()) return null
+        homeAddressPending += key
         val applyResult = { addresses: List<Address> ->
             val text = addresses.firstOrNull()?.let { shortAddress(it) }
-            if (text != null) {
-                homeAddressLat = lat
-                homeAddressLng = lng
-                homeAddressText = text
-            }
-            if (homeAddressPendingKey == key) homeAddressPendingKey = null
+            if (text != null) homeAddressCache[key] = text
+            homeAddressPending -= key
             if (text != null && screen == Screen.PARENT_HOME) {
                 showParentHome()
             }
@@ -10195,9 +10204,9 @@ class MainActivity : Activity() {
                 }.start()
             }
         } catch (e: Exception) {
-            homeAddressPendingKey = null
+            homeAddressPending -= key
         }
-        return homeAddressText
+        return null
     }
 
     /** 경기도 안양시 호계동 수준으로 축약한 주소. */
@@ -10241,9 +10250,7 @@ class MainActivity : Activity() {
                 LocationSync.listenLatest(this, id) { latest ->
                     val prev = parentLocationLatest[id]
                     parentLocationLatest = parentLocationLatest + (id to latest)
-                    if (prev?.recordedAtMs != latest?.recordedAtMs &&
-                        screen == Screen.PARENT_HOME
-                    ) {
+                    if (prev != latest && screen == Screen.PARENT_HOME) {
                         showParentHome()
                     }
                 }

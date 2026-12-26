@@ -425,13 +425,27 @@ class ParentPlaceAlertService : Service() {
     private fun startForegroundWithNotification() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // 상시 알림은 상태바 아이콘 없이 조용히 (2026-12-26
+            // 사용자: 부모 상태바에 이거 안 뜨게). 실제 입출입·
+            // 문제풀이 알림은 별도 HIGH 채널이라 그대로 온다.
+            // 기존 LOW 채널은 중요도를 코드로 낮출 수 없어 새
+            // MIN 채널을 쓰고 옛 채널은 지운다. MIN 알림은
+            // 상태바에 아이콘이 뜨지 않고 알림창 맨 아래에
+            // 접혀서만 보인다.
+            manager?.deleteNotificationChannel(LEGACY_CHANNEL_ID)
             manager?.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "입출입 알림 받기",
-                    NotificationManager.IMPORTANCE_LOW,
+                    "부모 알림 받는 중 (조용히)",
+                    NotificationManager.IMPORTANCE_MIN,
                 ).apply {
-                    description = "장소 입출입 알림을 받는 중일 때 보여요."
+                    description =
+                        "부모 알림을 받는 중 표시예요. 상태바에는 " +
+                            "뜨지 않고, 실제 도착·출발·문제풀이 " +
+                            "알림은 따로 와요. 이 카테고리를 꺼도 " +
+                            "실제 알림은 오지만 백그라운드 수신이 " +
+                            "끊길 수 있어요."
+                    setShowBadge(false)
                 },
             )
         }
@@ -457,7 +471,9 @@ class ParentPlaceAlertService : Service() {
                 )
                 .setContentIntent(openIntent)
                 .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setSilent(true)
+                .setShowWhen(false)
                 .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -471,7 +487,8 @@ class ParentPlaceAlertService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "place_alerts_listening"
+        private const val CHANNEL_ID = "parent_alerts_listening_min"
+        private const val LEGACY_CHANNEL_ID = "place_alerts_listening"
         private const val ALERT_CHANNEL_ID = "place_alerts"
         private const val QUIZ_CHANNEL_ID = "quiz_alerts"
         private const val NOTIFICATION_ID = 7102

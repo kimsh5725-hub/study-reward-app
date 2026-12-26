@@ -508,6 +508,9 @@ class ParentLocationActivity : Activity() {
         LocationSync.listenPlaces(this) { updated ->
             places = updated
             renderPlaces()
+            // 체류 병합·장소명이 등록 장소 기준이라, 장소가 늦게
+            // 도착해도 동선 목록까지 다시 그린다.
+            if (!settingsMode && routeLoaded) renderRouteList()
             drawRoute()
         }?.let { listeners += it }
         if (childId.isNotBlank()) {
@@ -784,10 +787,17 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /** Registered places as stay-merge areas (같은 집 병합). */
+    private fun stayPlaces(): List<LocationPolicy.StayPlace> =
+        places.map {
+            LocationPolicy.StayPlace(it.lat, it.lng, it.radiusM)
+        }
+
     /** All stays (RouteLog visits); list/pins filter from here. */
     private fun currentStays(): List<LocationPolicy.StaySegment> =
         LocationPolicy.staySegments(
             routePoints.map { Triple(it.lat, it.lng, it.recordedAtMs) },
+            stayPlaces(),
         )
 
     private fun routePointList(): List<LocationPolicy.RoutePoint> =
@@ -836,7 +846,7 @@ class ParentLocationActivity : Activity() {
                     " · 방문 거점 ${stays.count { it.isPlace }}곳",
             ),
         )
-        LocationPolicy.sessionStats(points).forEach { stat ->
+        LocationPolicy.sessionStats(points, stayPlaces()).forEach { stat ->
             routeList.addView(
                 text(
                     "${LocationPolicy.sessionLabel(stat.session)} · " +
@@ -974,7 +984,9 @@ class ParentLocationActivity : Activity() {
 
         // RoutePath: session colours, walk dashed, spikes removed,
         // stay interiors collapsed to the numbered pin (15분+).
-        val segments = LocationPolicy.drawSegments(routePointList())
+        val segments = LocationPolicy.drawSegments(
+            routePointList(), stayPlaces(),
+        )
         segments.forEach { segment ->
             routeLines += PolylineOverlay().apply {
                 setCoords(segment.points.map { LatLng(it.lat, it.lng) })
@@ -1081,6 +1093,23 @@ class ParentLocationActivity : Activity() {
             NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
         val map = MapView(this)
         mapView = map
+        // 작은 지도도 ScrollView 안이라, 핀치줌아웃 때 부모
+        // 스크롤이 두 번째 손가락 터치를 가로채 줌이 거의 안
+        // 됐다 (전체화면은 스크롤 밖이라 잘 됨, 2026-12-26
+        // 사용자 리포트). 장소 팝업 지도(L19)와 같은 방식으로
+        // 지도 위 터치는 부모가 가로채지 않게 막고, 이벤트는
+        // 그대로 지도에 넘긴다 (false 반환).
+        map.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_POINTER_DOWN,
+                MotionEvent.ACTION_MOVE ->
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
         map.onCreate(state)
         // L14: 지도 + 전체화면 버튼을 한 프레임으로 묶어
         // 전체화면 때 프레임째 옮긴다.

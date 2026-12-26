@@ -584,6 +584,8 @@ class LocationCollectorService : Service(), LocationListener {
             source = source,
             mode = mode.name.lowercase(),
             recordPoint = recordPoint,
+            batteryLevel = batteryLevelPercent(),
+            batteryCharging = isCharging(),
         ) { result ->
             if (result.ok && recordPoint) {
                 LocationConsent.rememberMode(this, mode)
@@ -596,6 +598,18 @@ class LocationCollectorService : Service(), LocationListener {
         }
     }
 
+
+    /** Battery percent for the parent-home device card. */
+    private fun batteryLevelPercent(): Int? {
+        val battery = registerReceiver(
+            null,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+        ) ?: return null
+        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return null
+        return (level * 100 / scale).coerceIn(0, 100)
+    }
 
     /** RouteRules charging branch: car + charging records 30s. */
     private fun isCharging(): Boolean {

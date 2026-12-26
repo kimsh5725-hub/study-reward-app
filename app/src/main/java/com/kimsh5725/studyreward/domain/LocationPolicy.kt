@@ -213,16 +213,44 @@ object LocationPolicy {
             get() = endMs - startMs >= MIN_PLACE_STAY_MS || sampleCount >= 2
     }
 
+    /** A registered place (집·학교·학원) for stay merging. */
+    data class StayPlace(
+        val lat: Double,
+        val lng: Double,
+        val radiusM: Int,
+    )
+
     /**
      * Group consecutive points into stays the RouteLog way: a
      * point merges into the current stay while it is within the
      * 80m radius of the stay centre, and the centre follows the
      * running average of merged points, regardless of the time
      * gap. Input must be time-sorted (lat, lng, recordedAtMs).
+     *
+     * Registered places override the fixed radius (2026-12-26
+     * user: 같은 집이면 새로운 세션으로 안 잡히고 체류 시간만
+     * 늘려줘): while the current stay and the new point are both
+     * inside the same registered place, indoor GPS jumping past
+     * 80m still extends the same stay instead of splitting it
+     * (and, after 30 minutes, splitting the session). The place
+     * identity is kept for the whole stay, so a centre that
+     * drifts toward the edge cannot lose it; a point inside a
+     * different place, or outside every place and past 80m,
+     * starts a new stay as before.
      */
     fun staySegments(
         points: List<Triple<Double, Double, Long>>,
+        places: List<StayPlace> = emptyList(),
     ): List<StaySegment> {
+        fun placeIndexFor(lat: Double, lng: Double): Int =
+            places.indices
+                .filter {
+                    distanceM(places[it].lat, places[it].lng, lat, lng) <=
+                        places[it].radiusM
+                }
+                .minByOrNull {
+                    distanceM(places[it].lat, places[it].lng, lat, lng)
+                } ?: -1
         val segments = mutableListOf<StaySegment>()
         var centreLat = 0.0
         var centreLng = 0.0
@@ -231,6 +259,7 @@ object LocationPolicy {
         var count = 0
         var startIndex = -1
         var endIndex = -1
+        var placeIndex = -1
         fun flush() {
             if (count == 0) return
             segments += StaySegment(
@@ -239,9 +268,20 @@ object LocationPolicy {
             )
         }
         points.forEachIndexed { index, point ->
+            val pointPlace = placeIndexFor(point.first, point.second)
+            val samePlace = count > 0 && pointPlace >= 0 &&
+                (pointPlace == placeIndex ||
+                    (placeIndex < 0 &&
+                        distanceM(
+                            places[pointPlace].lat,
+                            places[pointPlace].lng,
+                            centreLat, centreLng,
+                        ) <= places[pointPlace].radiusM))
             if (count == 0 ||
-                distanceM(centreLat, centreLng, point.first, point.second) >
-                STAY_RADIUS_M
+                (!samePlace &&
+                    distanceM(
+                        centreLat, centreLng, point.first, point.second,
+                    ) > STAY_RADIUS_M)
             ) {
                 flush()
                 centreLat = point.first
@@ -249,9 +289,11 @@ object LocationPolicy {
                 startMs = point.third
                 startIndex = index
                 count = 0
+                placeIndex = pointPlace
             } else {
                 centreLat = (centreLat * count + point.first) / (count + 1)
                 centreLng = (centreLng * count + point.second) / (count + 1)
+                if (placeIndex < 0) placeIndex = pointPlace
             }
             endMs = point.third
             endIndex = index
@@ -434,11 +476,15 @@ object LocationPolicy {
      * [MAX_GAP_MS] are not bridged, and sub-[JITTER_STEP_M] jitter
      * and sub-[TRAIL_MIN_M] stubs are dropped.
      */
-    fun drawSegments(points: List<RoutePoint>): List<DrawSegment> {
+    fun drawSegments(
+        points: List<RoutePoint>,
+        places: List<StayPlace> = emptyList(),
+    ): List<DrawSegment> {
         val pts = despike(points.sortedBy { it.recordedAtMs })
         if (pts.size < 2) return emptyList()
         val stays = staySegments(
             pts.map { Triple(it.lat, it.lng, it.recordedAtMs) },
+            places,
         )
         val inStay = BooleanArray(pts.size)
         stays.filter { it.isPlace }.forEach { stay ->
@@ -581,9 +627,12 @@ object LocationPolicy {
      * by mode, the RoutePath.sessionStat way. Segment time is
      * its first-to-last point span.
      */
-    fun sessionStats(points: List<RoutePoint>): List<SessionStat> {
+    fun sessionStats(
+        points: List<RoutePoint>,
+        places: List<StayPlace> = emptyList(),
+    ): List<SessionStat> {
         val bySession = sortedMapOf<Int, SessionStat>()
-        drawSegments(points).forEach { segment ->
+        drawSegments(points, places).forEach { segment ->
             var meters = 0.0
             for (i in 1 until segment.points.size) {
                 meters += distanceM(

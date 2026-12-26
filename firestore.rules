@@ -560,7 +560,8 @@ service cloud.firestore {
         allow create, update: if isBoundDevice(familyId, deviceId)
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'childIds', 'lat', 'lng', 'accuracyM',
-                'recordedAtMs', 'source', 'mode', 'authUid', 'updatedAt'])
+                'recordedAtMs', 'source', 'mode', 'authUid', 'updatedAt',
+                'batteryLevel', 'batteryCharging'])
           && request.resource.data.deviceId == deviceId
           && request.resource.data.childIds is list
           && request.resource.data.childIds.size() >= 1
@@ -579,6 +580,12 @@ service cloud.firestore {
           && request.resource.data.source in ['periodic', 'realtime']
           && request.resource.data.mode in ['stop', 'walk', 'car']
           && request.resource.data.authUid == request.auth.uid
+          && (!('batteryLevel' in request.resource.data)
+            || (request.resource.data.batteryLevel is int
+              && request.resource.data.batteryLevel >= 0
+              && request.resource.data.batteryLevel <= 100))
+          && (!('batteryCharging' in request.resource.data)
+            || request.resource.data.batteryCharging is bool)
           && request.resource.data.updatedAt == request.time;
         allow delete: if false;
       }
