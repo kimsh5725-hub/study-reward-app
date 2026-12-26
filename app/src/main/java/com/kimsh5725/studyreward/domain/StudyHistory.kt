@@ -35,6 +35,15 @@ data class StudyRecord(
     /** Active solving time of this session in seconds (v0.10.29).
      *  0 on records written before 소요시간 existed. */
     val durationSeconds: Long = 0L,
+    /** Questions a parent marked correct after the fact (v0.10.81).
+     *  The reward delta rides a separate ledger entry
+     *  (parent-correct-<sessionId>-<questionId>) so it syncs and is
+     *  idempotent; this list is the local display copy. */
+    val parentCorrectQuestionIds: List<String> = emptyList(),
+    /** Questions a parent reported as broken (v0.10.81); excluded
+     *  from later 출제. Synced via a parent-report-<questionId>
+     *  ledger marker entry. */
+    val reportedQuestionIds: List<String> = emptyList(),
 ) {
     init {
         require(sessionId.isNotBlank() && '|' !in sessionId && '\n' !in sessionId) { "bad sessionId" }
@@ -75,9 +84,44 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
         val known = records.map { it.sessionId }.toSet()
         val fresh = remote.filter { it.sessionId !in known }
             .distinctBy { it.sessionId }
-        if (fresh.isEmpty()) return this to 0
-        return copy(records = (records + fresh).sortedBy { it.createdAtMs }) to fresh.size
+        // Parent marks (정답 처리/신고) union in from either side so a
+        // mark made on the parent phone shows on the child phone too.
+        val remoteById = remote.associateBy { it.sessionId }
+        var marksChanged = 0
+        val upgraded = records.map { record ->
+            val other = remoteById[record.sessionId] ?: return@map record
+            val correct = (record.parentCorrectQuestionIds +
+                other.parentCorrectQuestionIds).distinct()
+            val reported = (record.reportedQuestionIds +
+                other.reportedQuestionIds).distinct()
+            if (correct == record.parentCorrectQuestionIds &&
+                reported == record.reportedQuestionIds
+            ) {
+                record
+            } else {
+                marksChanged += 1
+                record.copy(
+                    parentCorrectQuestionIds = correct,
+                    reportedQuestionIds = reported,
+                )
+            }
+        }
+        if (fresh.isEmpty() && marksChanged == 0) return this to 0
+        return copy(
+            records = (upgraded + fresh).sortedBy { it.createdAtMs },
+        ) to (fresh.size + marksChanged)
     }
+
+    /** Replace one record in place (parent 정답 처리/신고, v0.10.81). */
+    fun replace(record: StudyRecord): StudyHistory =
+        copy(records = records.map {
+            if (it.sessionId == record.sessionId) record else it
+        })
+
+    /** Every question id a parent reported for [childId]. */
+    fun reportedQuestionIds(childId: String): Set<String> =
+        records.filter { it.childId == childId }
+            .flatMap { it.reportedQuestionIds }.toSet()
 
     /** Drop every record for one child (#197 real delete, local side). */
     fun withoutChild(childId: String): StudyHistory =
@@ -121,6 +165,8 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
             r.questionIds.joinToString(","),
             encodeAnswers(r.noteStrokes),
             r.durationSeconds,
+            r.parentCorrectQuestionIds.joinToString(","),
+            r.reportedQuestionIds.joinToString(","),
         ).joinToString("|")
     }
 
@@ -147,7 +193,10 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
                 val p = line.split("|")
                 // 15 fields: pre-v0.10.26 (no question order/notes).
                 // 17 fields: pre-v0.10.29 (no duration).
-                if (p.size != 15 && p.size != 17 && p.size != 18) {
+                // 20 fields: v0.10.81 parent marks appended.
+                if (p.size != 15 && p.size != 17 && p.size != 18 && p.size != 19 &&
+                    p.size != 20
+                ) {
                     return@mapNotNull null
                 }
                 try {
@@ -171,10 +220,20 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
                         } else {
                             emptyMap()
                         },
-                        durationSeconds = if (p.size == 18) {
+                        durationSeconds = if (p.size >= 18) {
                             p[17].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                         } else {
                             0L
+                        },
+                        parentCorrectQuestionIds = if (p.size >= 19) {
+                            p[18].split(",").filter { it.isNotBlank() }
+                        } else {
+                            emptyList()
+                        },
+                        reportedQuestionIds = if (p.size == 20) {
+                            p[19].split(",").filter { it.isNotBlank() }
+                        } else {
+                            emptyList()
                         },
                     )
                 } catch (e: Exception) {

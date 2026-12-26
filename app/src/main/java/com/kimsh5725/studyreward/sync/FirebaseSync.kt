@@ -743,6 +743,8 @@ object FirebaseSync {
             questionIds = ids("questionIds"),
             noteStrokes = decodeSyncAnswers(data["noteStrokes"] as? String),
             durationSeconds = num("durationSeconds").coerceAtLeast(0L),
+            parentCorrectQuestionIds = ids("parentCorrectQuestionIds"),
+            reportedQuestionIds = ids("reportedQuestionIds"),
         )
     } catch (e: Exception) {
         null

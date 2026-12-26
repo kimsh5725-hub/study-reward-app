@@ -148,6 +148,10 @@ object SyncPlan {
                     "perfectBonusMinutes" to record.perfectBonusMinutes.toLong(),
                     "perfectBonusWon" to record.perfectBonusWon.toLong(),
                     "durationSeconds" to record.durationSeconds,
+                    "parentCorrectQuestionIds" to
+                        record.parentCorrectQuestionIds.joinToString(","),
+                    "reportedQuestionIds" to
+                        record.reportedQuestionIds.joinToString(","),
                 ),
             )
         }

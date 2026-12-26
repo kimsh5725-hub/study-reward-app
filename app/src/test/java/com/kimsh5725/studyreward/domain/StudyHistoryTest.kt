@@ -28,7 +28,9 @@ class StudyHistoryTest {
 
     @Test
     fun legacyRecordWithoutDurationStillLoads() {
+        // Strip duration + the two v0.10.81 parent-mark fields.
         val raw = StudyHistory().add(record("s1")).serialize()
+            .substringBeforeLast("|").substringBeforeLast("|")
             .substringBeforeLast("|")
         val restored = StudyHistory.deserialize(raw)
         assertEquals(1, restored.records.size)
@@ -43,6 +45,27 @@ class StudyHistoryTest {
         assertEquals(2, history.records.size)
         assertEquals(1, history.today("child-a", "2026-12-23").size)
         assertEquals(0, history.today("child-b", "2026-12-23").size)
+    }
+
+    @Test
+    fun parentMarksRoundTripAndMergeByUnion() {
+        val marked = record("s1").copy(
+            parentCorrectQuestionIds = listOf("q2"),
+            reportedQuestionIds = listOf("q4"),
+        )
+        val restored = StudyHistory.deserialize(
+            StudyHistory().add(marked).serialize(),
+        )
+        assertEquals(listOf("q2"), restored.records[0].parentCorrectQuestionIds)
+        assertEquals(listOf("q4"), restored.records[0].reportedQuestionIds)
+        assertEquals(setOf("q4"), restored.reportedQuestionIds("child-a"))
+        // A mark that only exists remotely unions into the local copy.
+        val (merged, changed) = StudyHistory().add(record("s1"))
+            .mergedWith(listOf(marked))
+        assertEquals(1, changed)
+        assertEquals(
+            listOf("q2"), merged.records[0].parentCorrectQuestionIds,
+        )
     }
 
     @Test

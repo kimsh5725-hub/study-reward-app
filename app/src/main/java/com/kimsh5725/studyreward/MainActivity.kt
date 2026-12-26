@@ -2610,9 +2610,12 @@ class MainActivity : Activity() {
             showResult(); return
         }
         val targetLevel = DailyChallengeSettings().challengeLevel(child.level, 5)
-        val pool = questions.filter { it.level == targetLevel }
-            .ifEmpty { questions.filter { it.level >= targetLevel } }
+        val reported = reportedQuestionIds(child.id)
+        val usable = questions.filterNot { it.id in reported }
             .ifEmpty { questions }
+        val pool = usable.filter { it.level == targetLevel }
+            .ifEmpty { usable.filter { it.level >= targetLevel } }
+            .ifEmpty { usable }
         val question = QuestionSelection.pick(
             pool, 1,
             loadStudyHistory().recentQuestionIds(child.id),
@@ -3007,6 +3010,7 @@ class MainActivity : Activity() {
         record: StudyRecord,
         parentMode: Boolean,
         wrongOnly: Boolean = false,
+        pageIndex: Int = 0,
     ) {
         screen = if (parentMode) Screen.PARENT_SUB else Screen.CHILD_HISTORY
         navTab = "history"
@@ -3024,7 +3028,28 @@ class MainActivity : Activity() {
             (record.firstAnswers.keys + record.wrongQuestionIds)
                 .distinct()
         }
+        // Parent marks (v0.10.81): the record's local copy plus the
+        // ledger marker entries, which are what actually syncs
+        // between the parent and child phones (studyHistory docs
+        // are create-only). Either source marks the question.
+        val ledger = loadRewardLedger()
+        val correctPrefix = "parent-correct-${record.sessionId}-"
+        val parentCorrectIds = record.parentCorrectQuestionIds.toSet() +
+            ledger.entries
+                .filter {
+                    it.childId == record.childId &&
+                        it.sessionId.startsWith(correctPrefix)
+                }
+                .map { it.sessionId.removePrefix(correctPrefix) }
+        val reportedIds = record.reportedQuestionIds.toSet() +
+            ledger.entries
+                .filter {
+                    it.childId == record.childId &&
+                        it.sessionId.startsWith("parent-report-")
+                }
+                .map { it.sessionId.removePrefix("parent-report-") }
         fun isWrong(questionId: String): Boolean {
+            if (questionId in parentCorrectIds) return false
             val question = byId[questionId] ?: return false
             return questionId in record.wrongQuestionIds ||
                 !QuizSession.isCorrect(
@@ -3044,77 +3069,13 @@ class MainActivity : Activity() {
                 showRecordDetail(record, parentMode, wrongOnly = index == 1)
             },
         )
-        var shown = 0
-        for ((index, questionId) in orderedIds.withIndex()) {
-            val question = byId[questionId] ?: continue
-            if (wrongOnly && !isWrong(questionId)) continue
-            shown++
-            val first = record.firstAnswers[questionId]
-            val retry = record.retryAnswers[questionId]
-            val status = when {
-                QuizSession.isCorrect(question, first) -> "처음에 정답 "
-                QuizSession.isCorrect(question, retry) -> "다시 풀어 정답 "
-                else -> "틀림 "
-            }
-            val item = card()
-            item.addView(
-                text(
-                    "${index + 1}. $status · 난이도 ${question.difficulty}",
-                    14f, COLOR_MUTED, bold = true,
-                ).withBottomMargin(4),
-            )
-            item.addView(
-                text(question.prompt, 18f, COLOR_INK, bold = true)
-                    .withBottomMargin(8),
-            )
-            if (first != null) {
-                item.addView(
-                    text(
-                        "처음 답: ${formatAnswer(question, first)}",
-                        16f, COLOR_MUTED,
-                    ).withBottomMargin(4),
-                )
-            }
-            if (retry != null) {
-                item.addView(
-                    text(
-                        "다시 푼 답: ${formatAnswer(question, retry)}",
-                        16f, COLOR_MUTED,
-                    ).withBottomMargin(4),
-                )
-            }
-            item.addView(
-                text(
-                    "정답: ${formatAnswer(question, question.answer)}",
-                    17f, COLOR_SUCCESS, bold = true,
-                ).withBottomMargin(8),
-            )
-            for (step in question.solutionSteps) {
-                item.addView(text("· $step", 15f, COLOR_MUTED))
-            }
-            val note = record.noteStrokes[questionId]
-            if (!note.isNullOrBlank()) {
-                item.addView(
-                    text("풀이노트", 14f, COLOR_MUTED, bold = true)
-                        .withBottomMargin(4),
-                )
-                item.addView(
-                    SolutionNoteView(this, note, readOnly = true) {}
-                        .apply {
-                            val noteHeightDp = (220 *
-                                (SolutionNote.maxY(note).coerceAtLeast(1000) / 1000f))
-                                .toInt().coerceIn(220, 520)
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT,
-                                dp(noteHeightDp),
-                            )
-                            background = rounded(COLOR_CARD, COLOR_BORDER, 16)
-                        },
-                )
-            }
-            layout.addView(item)
+        // One question at a time (2026-12-26 user): the whole
+        // session used to render on one scrolling page. Prev/next
+        // buttons page through the current tab's questions.
+        val filtered = orderedIds.withIndex().filter { (_, questionId) ->
+            questionId in byId && (!wrongOnly || isWrong(questionId))
         }
-        if (shown == 0) {
+        if (filtered.isEmpty()) {
             layout.addView(
                 text(
                     if (wrongOnly && visibleIds.isNotEmpty()) {
@@ -3126,9 +3087,329 @@ class MainActivity : Activity() {
                     15f, COLOR_MUTED, center = true,
                 ),
             )
+            setContentView(screenWithBottom(layout, null))
+            return
+        }
+        val page = pageIndex.coerceIn(0, filtered.size - 1)
+        val (index, questionId) = filtered[page]
+        val question = byId.getValue(questionId)
+        val first = record.firstAnswers[questionId]
+        val retry = record.retryAnswers[questionId]
+        val status = when {
+            questionId in parentCorrectIds -> "부모 정답 처리 "
+            QuizSession.isCorrect(question, first) -> "처음에 정답 "
+            QuizSession.isCorrect(question, retry) -> "다시 풀어 정답 "
+            else -> "틀림 "
+        }
+        val item = card()
+        item.addView(
+            text(
+                "${index + 1}. $status · 난이도 ${question.difficulty}" +
+                    if (questionId in reportedIds) " · 신고됨" else "",
+                14f, COLOR_MUTED, bold = true,
+            ).withBottomMargin(4),
+        )
+        item.addView(
+            text(question.prompt, 18f, COLOR_INK, bold = true)
+                .withBottomMargin(8),
+        )
+        if (first != null) {
+            item.addView(
+                text(
+                    "처음 답: ${formatAnswer(question, first)}",
+                    16f, COLOR_MUTED,
+                ).withBottomMargin(4),
+            )
+        }
+        if (retry != null) {
+            item.addView(
+                text(
+                    "다시 푼 답: ${formatAnswer(question, retry)}",
+                    16f, COLOR_MUTED,
+                ).withBottomMargin(4),
+            )
+        }
+        item.addView(
+            text(
+                "정답: ${formatAnswer(question, question.answer)}",
+                17f, COLOR_SUCCESS, bold = true,
+            ).withBottomMargin(8),
+        )
+        for (step in question.solutionSteps) {
+            item.addView(text("· $step", 15f, COLOR_MUTED))
+        }
+        val note = record.noteStrokes[questionId]
+        if (!note.isNullOrBlank()) {
+            item.addView(
+                text("풀이노트", 14f, COLOR_MUTED, bold = true)
+                    .withBottomMargin(4),
+            )
+            item.addView(
+                SolutionNoteView(this, note, readOnly = true) {}
+                    .apply {
+                        val noteHeightDp = (220 *
+                            (SolutionNote.maxY(note).coerceAtLeast(1000) / 1000f))
+                            .toInt().coerceIn(220, 520)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            dp(noteHeightDp),
+                        )
+                        background = rounded(COLOR_CARD, COLOR_BORDER, 16)
+                    },
+            )
+        }
+        layout.addView(item)
+        // Parent-only actions (v0.10.81): 정답 처리 for a wrong
+        // question, 문제 신고 to drop it from later 출제. The child
+        // screen never shows these.
+        if (parentMode) {
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(4)
+                    bottomMargin = dp(12)
+                }
+            }
+            if (isWrong(questionId)) {
+                actions.addView(
+                    secondaryButton("정답 처리") {
+                        parentMarkCorrect(record, question, wrongOnly, page)
+                    }.apply {
+                        layoutParams =
+                            LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                                rightMargin = dp(8)
+                            }
+                    },
+                )
+            }
+            if (questionId !in reportedIds) {
+                actions.addView(
+                    secondaryButton("문제 신고") {
+                        parentReportQuestion(record, question, wrongOnly, page)
+                    }.apply {
+                        layoutParams =
+                            LinearLayout.LayoutParams(0, dp(48), 1f)
+                    },
+                )
+            }
+            if (actions.childCount > 0) layout.addView(actions)
+        }
+        if (filtered.size > 1) {
+            val nav = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+            }
+            nav.addView(
+                secondaryButton("◀ 이전 문제") {
+                    showRecordDetail(record, parentMode, wrongOnly, page - 1)
+                }.apply {
+                    layoutParams =
+                        LinearLayout.LayoutParams(0, dp(52), 1f)
+                    isEnabled = page > 0
+                    alpha = if (page > 0) 1f else 0.4f
+                },
+            )
+            nav.addView(
+                text(
+                    "${page + 1} / ${filtered.size}",
+                    16f, COLOR_MUTED, bold = true, center = true,
+                ).apply {
+                    layoutParams =
+                        LinearLayout.LayoutParams(dp(84), -2)
+                },
+            )
+            nav.addView(
+                primaryButton("다음 문제 ▶") {
+                    showRecordDetail(record, parentMode, wrongOnly, page + 1)
+                }.apply {
+                    layoutParams =
+                        LinearLayout.LayoutParams(0, dp(52), 1f)
+                    isEnabled = page < filtered.size - 1
+                    alpha = if (page < filtered.size - 1) 1f else 0.4f
+                },
+            )
+            layout.addView(nav)
         }
         setContentView(screenWithBottom(layout, null))
     }
+
+    /**
+     * 부모 정답 처리 (v0.10.81): a wrong question the parent judges
+     * correct (bad grading, ambiguous prompt). Score/counts are
+     * recomputed as if it were first-pass correct, and only the
+     * reward delta is credited, under the idempotent ledger id
+     * parent-correct-<sessionId>-<questionId> so a double tap or a
+     * second parent phone can never credit twice. The delta lands
+     * on today so the time is usable now.
+     */
+    private fun parentMarkCorrect(
+        record: StudyRecord,
+        question: Question,
+        wrongOnly: Boolean,
+        page: Int,
+    ) {
+        val entryId = "parent-correct-${record.sessionId}-${question.id}"
+        if (loadRewardLedger().entries.any { it.sessionId == entryId }) {
+            Toast.makeText(this, "이미 정답 처리된 문항이에요.", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle("정답 처리할까요?")
+            .setMessage(
+                "이 문항을 맞힌 것으로 바꿔요. 점수가 오르고, " +
+                    "보상 시간 차액이 있으면 오늘 시간에 더해져요.",
+            )
+            .setNegativeButton("취소", null)
+            .setPositiveButton("정답 처리") { _, _ ->
+                val wasRetryCorrect = QuizSession.isCorrect(
+                    question, record.retryAnswers[question.id],
+                )
+                val newFirst = (record.firstCorrect + 1)
+                    .coerceAtMost(record.totalQuestions.coerceAtLeast(1))
+                val newRetry = if (wasRetryCorrect) {
+                    (record.retryCorrect - 1).coerceAtLeast(0)
+                } else {
+                    record.retryCorrect
+                }
+                val share = if (record.totalQuestions > 0) {
+                    100.0 / record.totalQuestions
+                } else {
+                    0.0
+                }
+                val newScore = kotlin.math.round(
+                    newFirst * share + newRetry * share * 0.5,
+                ).toInt().coerceIn(0, 100)
+                val ledgerBefore = loadRewardLedger()
+                val alreadyBefore = (
+                    ledgerBefore.creditedOn(record.childId, record.dayKey) -
+                        record.creditedMinutes
+                    ).coerceAtLeast(0)
+                val delta = (
+                    loadRewardSettings(record.childId).breakdown(
+                        score = newScore,
+                        alreadyEarnedTodayMinutes = alreadyBefore,
+                        firstCorrect = newFirst,
+                        totalQuestions = record.totalQuestions,
+                    ).totalMinutes - record.creditedMinutes
+                    ).coerceAtLeast(0)
+                val outcome = ledgerBefore.credit(
+                    sessionId = entryId,
+                    childId = record.childId,
+                    computedMinutes = delta,
+                    score = newScore,
+                    totalQuestions = 0,
+                    firstCorrect = 0,
+                    retryCorrect = 0,
+                    practice = false,
+                    createdAtMs = System.currentTimeMillis(),
+                    dayKey = todayKey(),
+                )
+                if (outcome is RewardLedger.CreditResult.Credited) {
+                    saveRewardLedger(outcome.ledger)
+                }
+                val granted = outcome.entry.creditedMinutes
+                val updated = record.copy(
+                    score = newScore,
+                    firstCorrect = newFirst,
+                    retryCorrect = newRetry,
+                    creditedMinutes = record.creditedMinutes + granted,
+                    wrongQuestionIds =
+                        record.wrongQuestionIds - question.id,
+                    parentCorrectQuestionIds =
+                        (record.parentCorrectQuestionIds + question.id)
+                            .distinct(),
+                )
+                saveStudyHistory(loadStudyHistory().replace(updated))
+                lastAutoSyncMs = 0L
+                autoSyncNow("parent-correct")
+                Toast.makeText(
+                    this,
+                    if (granted > 0) {
+                        "정답 처리했어요. 보상 +${granted}분"
+                    } else {
+                        "정답 처리했어요."
+                    },
+                    Toast.LENGTH_SHORT,
+                ).show()
+                showRecordDetail(updated, parentMode = true, wrongOnly, page)
+            }
+            .show()
+    }
+
+    /**
+     * 부모 문제 신고 (v0.10.81): mark a broken/ambiguous question so
+     * it drops out of later 출제 (startQuiz/startChallenge filter
+     * reported ids). The marker is a 0-minute ledger entry
+     * (parent-report-<questionId>) because that is the channel
+     * that syncs to the child phone; idempotent by entry id.
+     */
+    private fun parentReportQuestion(
+        record: StudyRecord,
+        question: Question,
+        wrongOnly: Boolean,
+        page: Int,
+    ) {
+        val entryId = "parent-report-${question.id}"
+        if (loadRewardLedger().entries.any {
+                it.sessionId == entryId && it.childId == record.childId
+            }
+        ) {
+            Toast.makeText(this, "이미 신고된 문제예요.", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle("문제를 신고할까요?")
+            .setMessage(
+                "신고한 문제는 이후 출제에서 빠져요. " +
+                    "문제팩 수정 대상으로 남습니다.",
+            )
+            .setNegativeButton("취소", null)
+            .setPositiveButton("신고") { _, _ ->
+                val outcome = loadRewardLedger().credit(
+                    sessionId = entryId,
+                    childId = record.childId,
+                    computedMinutes = 0,
+                    score = 0,
+                    totalQuestions = 0,
+                    firstCorrect = 0,
+                    retryCorrect = 0,
+                    practice = false,
+                    createdAtMs = System.currentTimeMillis(),
+                    dayKey = todayKey(),
+                )
+                if (outcome is RewardLedger.CreditResult.Credited) {
+                    saveRewardLedger(outcome.ledger)
+                }
+                val granted = outcome.entry.creditedMinutes
+                val updated = record.copy(
+                    reportedQuestionIds =
+                        (record.reportedQuestionIds + question.id)
+                            .distinct(),
+                )
+                saveStudyHistory(loadStudyHistory().replace(updated))
+                lastAutoSyncMs = 0L
+                autoSyncNow("parent-report")
+                Toast.makeText(
+                    this, "신고했어요. 이후 출제에서 빠져요.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                showRecordDetail(updated, parentMode = true, wrongOnly, page)
+            }
+            .show()
+    }
+
+    /** Question ids a parent reported for [childId] (v0.10.81). */
+    private fun reportedQuestionIds(childId: String): Set<String> =
+        loadStudyHistory().reportedQuestionIds(childId) +
+            loadRewardLedger().entries
+                .filter {
+                    it.childId == childId &&
+                        it.sessionId.startsWith("parent-report-")
+                }
+                .map { it.sessionId.removePrefix("parent-report-") }
 
     private fun loadStudyHistory(): StudyHistory =
         StudyHistory.deserialize(prefs().getString(KEY_STUDY_HISTORY, null))
@@ -4492,6 +4773,10 @@ class MainActivity : Activity() {
                         Triple("06:00 정산", COLOR_SELECTED_BG, COLOR_PRIMARY_DARK)
                     entry.sessionId.startsWith("bonus-") ->
                         Triple("부모 보너스", COLOR_ACCENT_BG, COLOR_ACCENT_INK)
+                    entry.sessionId.startsWith("parent-correct-") ->
+                        Triple("부모 정답 처리", COLOR_MINT_BG, COLOR_MINT)
+                    entry.sessionId.startsWith("parent-report-") ->
+                        Triple("문제 신고", COLOR_TRACK, COLOR_MUTED)
                     entry.practice ->
                         Triple("연습(미지급)", COLOR_TRACK, COLOR_MUTED)
                     entry.kind == RewardEntryKind.SPEND ->
@@ -6285,8 +6570,11 @@ class MainActivity : Activity() {
     private fun startQuiz() {
         // 최근 문제 회피: 방금 푼 문제는 뒤로 밀어 새 문제가
         // 먼저 나오게 한다 (2026-12-26).
+        val reported = reportedQuestionIds(activeChildId)
+        val pool = questions.filterNot { it.id in reported }
+            .ifEmpty { questions }
         val picked = QuestionSelection.pick(
-            questions,
+            pool,
             childPrefInt(KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN)
                 .coerceIn(1, 30),
             loadStudyHistory().recentQuestionIds(activeChildId),
