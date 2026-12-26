@@ -8,6 +8,39 @@ import org.junit.Test
 
 class LocationPolicyTest {
     @Test
+    fun familyPlaceAlertsEveryLinkedChild() {
+        val linked = listOf("child-a", "child-b")
+        // 가족 장소: saved with one child, still covers both (and a
+        // child added later) while the direction is on.
+        assertEquals(
+            linked,
+            LocationPolicy.placeAlertChildIds(
+                familyPlace = true,
+                alertChildIds = listOf("child-a"),
+                linkedChildIds = linked,
+            ),
+        )
+        // Direction turned off (empty list) alerts nobody.
+        assertEquals(
+            emptyList<String>(),
+            LocationPolicy.placeAlertChildIds(
+                familyPlace = true,
+                alertChildIds = emptyList(),
+                linkedChildIds = linked,
+            ),
+        )
+        // Plain place: only the listed child.
+        assertEquals(
+            listOf("child-b"),
+            LocationPolicy.placeAlertChildIds(
+                familyPlace = false,
+                alertChildIds = listOf("child-b"),
+                linkedChildIds = linked,
+            ),
+        )
+    }
+
+    @Test
     fun modeThresholdsFollowDaltoRouteRules() {
         assertEquals(LocationPolicy.Mode.STOP, LocationPolicy.modeForSpeedKmh(null))
         assertEquals(LocationPolicy.Mode.STOP, LocationPolicy.modeForSpeedKmh(1.9))

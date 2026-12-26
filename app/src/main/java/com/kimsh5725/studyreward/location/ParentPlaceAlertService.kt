@@ -30,7 +30,10 @@ import java.util.Locale
  * Parent enter/exit alerts without FCM (위치 2단계): a visible
  * foreground service listens for locationEvents newer than the
  * last notified watermark and posts a notification per event.
- * The parent turns it on in the location tab; the persistent
+ * Default ON since 2026-12-26 (가족 장소): a place one parent
+ * adds must alert both parents together, so the other parent no
+ * longer has to find and flip a per-device switch first — the
+ * location-settings switch is now an opt-out. The persistent
  * notification makes the listening state obvious, and turning it
  * off stops it immediately. Events recorded while it is off are
  * still in the location tab's 입출입 기록 list, and the watermark
@@ -46,7 +49,7 @@ object ParentPlaceAlerts {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun enabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, false)
+        prefs(context).getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         val editor = prefs(context).edit().putBoolean(KEY_ENABLED, enabled)
@@ -58,8 +61,17 @@ object ParentPlaceAlerts {
         if (enabled) startIfEnabled(context) else stop(context)
     }
 
-    fun watermarkMs(context: Context): Long =
-        prefs(context).getLong(KEY_WATERMARK_MS, System.currentTimeMillis())
+    fun watermarkMs(context: Context): Long {
+        val p = prefs(context)
+        if (!p.contains(KEY_WATERMARK_MS)) {
+            // First run with the default-on switch: alert from now
+            // on, not for every past event (same as quiz alerts).
+            val now = System.currentTimeMillis()
+            p.edit().putLong(KEY_WATERMARK_MS, now).apply()
+            return now
+        }
+        return p.getLong(KEY_WATERMARK_MS, System.currentTimeMillis())
+    }
 
     fun notifiedIds(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_NOTIFIED_IDS, emptySet())
@@ -283,15 +295,21 @@ class ParentPlaceAlertService : Service() {
         val time = SimpleDateFormat("HH:mm", Locale.KOREAN)
             .format(Date(event.recordedAtMs))
         val arrived = event.type == "enter"
+        // 가족 장소는 자녀가 여럿이라 누구인지 함께 알린다.
+        val childName = FamilyAdminState.deserialize(
+            getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString("family_admin_v1", null),
+        ).child(event.childId)?.name
         val title = if (arrived) {
             "${event.placeName} 도착"
         } else {
             "${event.placeName} 출발"
         }
+        val who = childName?.let { "${it}이(가) " } ?: ""
         val body = if (arrived) {
-            "${time}에 ${event.placeName}에 도착했어요."
+            "${time}에 ${who}${event.placeName}에 도착했어요."
         } else {
-            "${time}에 ${event.placeName}에서 출발했어요."
+            "${time}에 ${who}${event.placeName}에서 출발했어요."
         }
         // Tag/data keyed by the event id itself: hashCode() as the
         // notification id / request code could collide and let one

@@ -76,6 +76,7 @@ import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.location.LocationConsent
 import com.kimsh5725.studyreward.location.ParentLocationActivity
+import com.kimsh5725.studyreward.location.ParentPlaceAlerts
 import com.kimsh5725.studyreward.location.ParentQuizAlerts
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -3780,6 +3781,10 @@ class MainActivity : Activity() {
             )
         }
         ParentQuizAlerts.startIfEnabled(this)
+        // 입출입 알림도 기본 켜짐 (2026-12-26 가족 장소): 한 부모가
+        // 추가한 가족 장소를 다른 부모도 같이 받도록 부모 홈
+        // 진입에서 함께 시작한다.
+        ParentPlaceAlerts.startIfEnabled(this)
         autoSyncNow("parent-home")
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
@@ -5012,6 +5017,14 @@ class MainActivity : Activity() {
                 .putExtra(
                     ParentLocationActivity.EXTRA_DEVICE_NAMES,
                     linked.map { it.name }.toTypedArray(),
+                )
+                .putExtra(
+                    ParentLocationActivity.EXTRA_ALL_CHILD_IDS,
+                    family.children.map { it.id }.toTypedArray(),
+                )
+                .putExtra(
+                    ParentLocationActivity.EXTRA_ALL_CHILD_NAMES,
+                    family.children.map { it.name }.toTypedArray(),
                 )
                 .putExtra(
                     ParentLocationActivity.EXTRA_SETTINGS_MODE, settingsMode,

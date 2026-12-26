@@ -720,6 +720,26 @@ object LocationPolicy {
         return transition
     }
 
+    /**
+     * Which linked children a place direction alerts (2026-12-26
+     * 가족 장소): a family place applies to every child linked to
+     * the device — including a child added after the place was
+     * saved — as long as that direction is on at all (non-empty
+     * [alertChildIds]); turning the direction off in the list
+     * empties the list, so nobody alerts. A plain place alerts
+     * only its listed children.
+     */
+    fun placeAlertChildIds(
+        familyPlace: Boolean,
+        alertChildIds: List<String>,
+        linkedChildIds: List<String>,
+    ): List<String> = if (familyPlace) {
+        if (alertChildIds.isEmpty()) emptyList()
+        else linkedChildIds.distinct()
+    } else {
+        linkedChildIds.filter { it in alertChildIds }
+    }
+
     /** Seeded inside/outside for a first observation (no alert). */
     fun placeInside(distanceToPlaceM: Double, radiusM: Int): Boolean =
         distanceToPlaceM <=

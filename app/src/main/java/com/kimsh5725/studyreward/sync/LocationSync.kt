@@ -18,7 +18,9 @@ import java.util.UUID
  *   locationLatest/{deviceId}   newest fix per device
  *   locationPoints/{pointId}    dated route points, one per linked child
  *   locationPlaces/{placeId}    common places (집·학교·학원), parent CRUD;
- *                               alertChildIds = children alerted per place
+ *                               alertChildIds = children alerted per place;
+ *                               familyPlace = every child together and
+ *                               both parents alerted (2026-12-26)
  *   locationEvents/{eventId}    enter/exit events written by the child
  *                               device, read by parents for alerts
  *
@@ -65,6 +67,10 @@ object LocationSync {
         // alertChildIds를 양쪽 기본값으로 쓴다.
         val alertEnterChildIds: List<String> = alertChildIds,
         val alertExitChildIds: List<String> = alertChildIds,
+        // 가족 장소 (2026-12-26): added for every child together;
+        // enter/exit lists hold all children while the direction
+        // is on, empty while off. Old documents have no field.
+        val familyPlace: Boolean = false,
     )
 
     data class PlaceEvent(
@@ -75,6 +81,7 @@ object LocationSync {
         val placeName: String,
         val type: String,
         val recordedAtMs: Long,
+        val familyPlace: Boolean = false,
     )
 
     data class RequestState(
@@ -295,6 +302,7 @@ object LocationSync {
         alertChildIds: List<String>,
         alertEnterChildIds: List<String> = alertChildIds,
         alertExitChildIds: List<String> = alertChildIds,
+        familyPlace: Boolean = false,
         onDone: (Result) -> Unit,
     ) {
         val ref = places(context)
@@ -329,6 +337,7 @@ object LocationSync {
                     alertEnterChildIds.distinct().take(10),
                 "alertExitChildIds" to
                     alertExitChildIds.distinct().take(10),
+                "familyPlace" to familyPlace,
                 "updatedByUid" to uid,
                 "updatedAtMs" to System.currentTimeMillis(),
                 "updatedAt" to FieldValue.serverTimestamp(),
@@ -427,6 +436,7 @@ object LocationSync {
             "placeId" to place.id,
             "placeName" to place.name.take(30),
             "type" to type,
+            "familyPlace" to place.familyPlace,
             "lat" to lat,
             "lng" to lng,
             "recordedAtMs" to recordedAtMs,
@@ -594,6 +604,7 @@ object LocationSync {
             alertChildIds = alertChildIds,
             alertEnterChildIds = alertEnterChildIds,
             alertExitChildIds = alertExitChildIds,
+            familyPlace = snap.getBoolean("familyPlace") ?: false,
         )
     }
 
@@ -608,6 +619,7 @@ object LocationSync {
             placeName = snap.getString("placeName") ?: "",
             type = type,
             recordedAtMs = snap.getLong("recordedAtMs") ?: 0L,
+            familyPlace = snap.getBoolean("familyPlace") ?: false,
         )
     }
 

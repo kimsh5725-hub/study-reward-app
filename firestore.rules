@@ -624,8 +624,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(
                ['placeId', 'name', 'lat', 'lng', 'radiusM',
                 'alertChildIds', 'alertEnterChildIds',
-                'alertExitChildIds', 'updatedByUid', 'updatedAtMs',
-                'updatedAt'])
+                'alertExitChildIds', 'familyPlace', 'updatedByUid',
+                'updatedAtMs', 'updatedAt'])
           && request.resource.data.placeId == placeId
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 1
@@ -647,6 +647,8 @@ service cloud.firestore {
           && (!('alertExitChildIds' in request.resource.data)
             || (request.resource.data.alertExitChildIds is list
               && request.resource.data.alertExitChildIds.size() <= 10))
+          && (!('familyPlace' in request.resource.data)
+            || request.resource.data.familyPlace is bool)
           && request.resource.data.updatedByUid == request.auth.uid
           && request.resource.data.updatedAtMs is int
           && request.resource.data.updatedAtMs > 0
@@ -666,8 +668,8 @@ service cloud.firestore {
                request.resource.data.childId)
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'childId', 'placeId', 'placeName', 'type',
-                'lat', 'lng', 'accuracyM', 'recordedAtMs', 'authUid',
-                'uploadedAt'])
+                'familyPlace', 'lat', 'lng', 'accuracyM',
+                'recordedAtMs', 'authUid', 'uploadedAt'])
           && request.resource.data.placeId is string
           && request.resource.data.placeId.size() >= 1
           && request.resource.data.placeId.size() <= 128
@@ -675,6 +677,8 @@ service cloud.firestore {
           && request.resource.data.placeName.size() >= 1
           && request.resource.data.placeName.size() <= 30
           && request.resource.data.type in ['enter', 'exit']
+          && (!('familyPlace' in request.resource.data)
+            || request.resource.data.familyPlace is bool)
           && request.resource.data.lat is number
           && request.resource.data.lat >= -90
           && request.resource.data.lat <= 90

@@ -83,6 +83,10 @@ class ParentLocationActivity : Activity() {
     private var realtimeTimeout: Runnable? = null
     private var childId: String = ""
     private var childName: String = "자녀"
+    // 가족 장소 (2026-12-26): every child, so a family place can
+    // be added for all of them together from any child's screen.
+    private var allChildIds: List<String> = emptyList()
+    private var allChildNames: List<String> = emptyList()
     private var deviceIds: List<String> = emptyList()
     private var deviceNames: List<String> = emptyList()
     private var dayKey: String = LocationPolicy.dayKey(System.currentTimeMillis())
@@ -127,6 +131,12 @@ class ParentLocationActivity : Activity() {
         childName = intent.getStringExtra(EXTRA_CHILD_NAME) ?: "자녀"
         deviceIds = intent.getStringArrayExtra(EXTRA_DEVICE_IDS)?.toList().orEmpty()
         deviceNames = intent.getStringArrayExtra(EXTRA_DEVICE_NAMES)?.toList().orEmpty()
+        allChildIds = intent.getStringArrayExtra(EXTRA_ALL_CHILD_IDS)
+            ?.toList()?.filter { it.isNotBlank() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf(childId).filter { it.isNotBlank() }
+        allChildNames = intent.getStringArrayExtra(EXTRA_ALL_CHILD_NAMES)
+            ?.toList().orEmpty()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -226,8 +236,10 @@ class ParentLocationActivity : Activity() {
         if (settingsMode) root.addView(
             text(
                 "'+ 장소 추가'를 누르면 팝업 지도가 열려요. 거기서 좌표를 " +
-                    "찍고 반경과 이름을 정해 등록하세요. 등록된 장소마다 " +
-                    "입문·출문 알림을 따로 켜고 끌 수 있어요.",
+                    "찍고 반경과 이름을 정해 등록하세요. '가족 장소'로 " +
+                    "등록하면 모든 자녀에게 함께 추가되고 부모 모두 " +
+                    "알림을 받아요. 등록된 장소마다 입문·출문 알림을 " +
+                    "따로 켜고 끌 수 있어요.",
                 14f,
                 color = tokens.muted,
             ).withBottom(8),
@@ -239,7 +251,10 @@ class ParentLocationActivity : Activity() {
             background = rounded(tokens.card)
         }
         alertRow.addView(
-            text("이 기기에서 입출입 알림 받기", 16f).weighted(1f),
+            text(
+                "입출입 알림 받기 (부모 모두 기본 켜짐)",
+                16f,
+            ).weighted(1f),
         )
         val alertToggle = Switch(this).apply {
             themeSwitch(this)
@@ -526,7 +541,12 @@ class ParentLocationActivity : Activity() {
             row.addView(text(place.name, 16f, bold = true))
             row.addView(
                 text(
-                    "반경 ${place.radiusM}m · $childName",
+                    if (place.familyPlace) {
+                        "반경 ${place.radiusM}m · 가족 장소 · " +
+                            "모든 자녀 · 부모 모두 알림"
+                    } else {
+                        "반경 ${place.radiusM}m · $childName"
+                    },
                     13f,
                     color = tokens.muted,
                 ).withBottom(6),
@@ -538,13 +558,21 @@ class ParentLocationActivity : Activity() {
             buttons.addView(
                 alertToggleButton(
                     place, enter = true,
-                    on = childId in place.alertEnterChildIds,
+                    on = if (place.familyPlace) {
+                        place.alertEnterChildIds.isNotEmpty()
+                    } else {
+                        childId in place.alertEnterChildIds
+                    },
                 ).weighted(1f),
             )
             buttons.addView(
                 alertToggleButton(
                     place, enter = false,
-                    on = childId in place.alertExitChildIds,
+                    on = if (place.familyPlace) {
+                        place.alertExitChildIds.isNotEmpty()
+                    } else {
+                        childId in place.alertExitChildIds
+                    },
                 ).weighted(1f),
             )
             buttons.addView(
@@ -564,27 +592,34 @@ class ParentLocationActivity : Activity() {
     ): Button {
         val label = if (enter) "입문 알림" else "출문 알림"
         return smallButton("$label ${if (on) "켜짐" else "꺼짐"}") {
+            // 가족 장소는 방향 토글이 모든 자녀에게 함께 적용된다:
+            // 켜면 전 자녀, 끄면 빈 목록(아무도 알림 없음).
             val enterIds = if (enter) {
-                if (on) {
-                    place.alertEnterChildIds - childId
-                } else {
-                    (place.alertEnterChildIds + childId).distinct()
+                when {
+                    place.familyPlace && on -> emptyList()
+                    place.familyPlace -> allChildIds
+                    on -> place.alertEnterChildIds - childId
+                    else -> (place.alertEnterChildIds + childId).distinct()
                 }
             } else {
                 place.alertEnterChildIds
             }
             val exitIds = if (enter) {
                 place.alertExitChildIds
-            } else if (on) {
-                place.alertExitChildIds - childId
             } else {
-                (place.alertExitChildIds + childId).distinct()
+                when {
+                    place.familyPlace && on -> emptyList()
+                    place.familyPlace -> allChildIds
+                    on -> place.alertExitChildIds - childId
+                    else -> (place.alertExitChildIds + childId).distinct()
+                }
             }
             LocationSync.savePlace(
                 this, place.id, place.name, place.lat, place.lng,
                 place.radiusM,
                 (enterIds + exitIds).distinct(),
                 enterIds, exitIds,
+                familyPlace = place.familyPlace,
             ) { result ->
                 if (!result.ok) {
                     Toast.makeText(
@@ -1428,7 +1463,41 @@ class ParentLocationActivity : Activity() {
             themeInput(this)
             setText(existing?.name ?: "")
         }
-        box.addView(nameInput)
+        box.addView(nameInput.withBottom(8))
+        // 가족 장소 (2026-12-26): 켜면 모든 자녀에게 함께
+        // 추가되고 부모 모두 알림을 받는다. 끄면 지금 보고 있는
+        // 자녀만 대상이다.
+        val familyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(tokens.card)
+        }
+        val familyLabel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        familyLabel.addView(text("가족 장소", 16f, bold = true))
+        familyLabel.addView(
+            text(
+                if (allChildNames.size > 1) {
+                    "모든 자녀(${allChildNames.joinToString(", ")})에게 " +
+                        "함께 추가 · 부모 모두 알림"
+                } else {
+                    "모든 자녀에게 함께 추가 · 부모 모두 알림"
+                },
+                13f,
+                color = tokens.muted,
+            ),
+        )
+        familyRow.addView(familyLabel.weighted(1f))
+        val familyToggle = Switch(this).apply {
+            themeSwitch(this)
+            setTextColor(tokens.ink)
+            isChecked = existing?.familyPlace ?: false
+            contentDescription = "가족 장소"
+        }
+        familyRow.addView(familyToggle)
+        box.addView(familyRow)
 
         val builder = AlertDialog.Builder(this)
             .setTitle(if (existing == null) "장소 추가" else "장소 수정")
@@ -1476,15 +1545,41 @@ class ParentLocationActivity : Activity() {
                         Toast.LENGTH_LONG,
                     ).show()
                     else -> {
-                        // 수정이면 기존 알림 대상을 그대로 유지한다.
-                        val alertIds = existing?.alertChildIds
-                            ?: listOf(childId).filter { it.isNotBlank() }
+                        val familyPlace = familyToggle.isChecked
+                        // 가족 장소: 모든 자녀를 함께 넣는다. 방향이
+                        // 꺼져 있던 수정이면 꺼진 상태(빈 목록)는
+                        // 그대로 둔다. 일반 장소 수정은 기존 대상 유지.
+                        val enterIds = when {
+                            familyPlace &&
+                                existing?.familyPlace == true &&
+                                existing.alertEnterChildIds.isEmpty() ->
+                                emptyList()
+                            familyPlace -> allChildIds
+                            existing != null &&
+                                !existing.familyPlace ->
+                                existing.alertEnterChildIds
+                            else ->
+                                listOf(childId).filter { it.isNotBlank() }
+                        }
+                        val exitIds = when {
+                            familyPlace &&
+                                existing?.familyPlace == true &&
+                                existing.alertExitChildIds.isEmpty() ->
+                                emptyList()
+                            familyPlace -> allChildIds
+                            existing != null &&
+                                !existing.familyPlace ->
+                                existing.alertExitChildIds
+                            else ->
+                                listOf(childId).filter { it.isNotBlank() }
+                        }
                         LocationSync.savePlace(
                             this, existing?.id, name,
                             coord.latitude, coord.longitude,
-                            radii[radiusIndex], alertIds,
-                            existing?.alertEnterChildIds ?: alertIds,
-                            existing?.alertExitChildIds ?: alertIds,
+                            radii[radiusIndex],
+                            (enterIds + exitIds).distinct(),
+                            enterIds, exitIds,
+                            familyPlace = familyPlace,
                         ) { result ->
                             Toast.makeText(
                                 this, result.message, Toast.LENGTH_LONG,
@@ -1868,6 +1963,8 @@ class ParentLocationActivity : Activity() {
         const val EXTRA_CHILD_NAME = "child_name"
         const val EXTRA_DEVICE_IDS = "device_ids"
         const val EXTRA_DEVICE_NAMES = "device_names"
+        const val EXTRA_ALL_CHILD_IDS = "all_child_ids"
+        const val EXTRA_ALL_CHILD_NAMES = "all_child_names"
         const val EXTRA_SETTINGS_MODE = "settings_mode"
         const val EXTRA_OPEN_PARENT_TAB = "open_parent_tab"
     }

@@ -633,9 +633,16 @@ class LocationCollectorService : Service(), LocationListener {
             val distanceM = LocationPolicy.distanceM(
                 place.lat, place.lng, lat, lng,
             )
+            // 가족 장소는 연결된 모든 자녀를 함께 본다 (방향이
+            // 꺼진 경우만 제외 — LocationPolicy.placeAlertChildIds).
+            val enterIds = LocationPolicy.placeAlertChildIds(
+                place.familyPlace, place.alertEnterChildIds, childIds,
+            )
+            val exitIds = LocationPolicy.placeAlertChildIds(
+                place.familyPlace, place.alertExitChildIds, childIds,
+            )
             childIds.filter {
-                it in place.alertEnterChildIds ||
-                    it in place.alertExitChildIds
+                it in enterIds || it in exitIds
             }.forEach { childId ->
                     val wasInside =
                         LocationConsent.placeInside(this, place.id, childId)
@@ -670,9 +677,9 @@ class LocationCollectorService : Service(), LocationListener {
                     // L16: 상태는 항상 뒤집되, 알림은 방향별로 켠
                     // 경우에만 올린다.
                     val alertOn = if (nowInside) {
-                        childId in place.alertEnterChildIds
+                        childId in enterIds
                     } else {
-                        childId in place.alertExitChildIds
+                        childId in exitIds
                     }
                     if (!alertOn) return@forEach
                     LocationSync.uploadPlaceEvent(
