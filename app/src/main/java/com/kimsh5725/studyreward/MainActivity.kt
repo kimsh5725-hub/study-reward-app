@@ -431,6 +431,7 @@ class MainActivity : Activity() {
         currentTheme = themeFor(parentRole)
         currentChildRole = !parentRole
         window.statusBarColor = COLOR_BG
+        window.navigationBarColor = COLOR_BG
     }
 
     private fun applyThemeForScreen() {
@@ -442,11 +443,11 @@ class MainActivity : Activity() {
             Screen.ROLE_SELECT -> deviceRole() != ROLE_CHILD
         }
         applyTheme(parentRole)
-        window.statusBarColor = when (screen) {
-            Screen.PARENT_HOME -> 0xFFF4F7FB.toInt()
-            Screen.CHILD_HOME -> 0xFFFFF7F1.toInt()
-            else -> COLOR_BG
-        }
+        // 홈 뒷배경도 테마 배경을 따른다 (2026-12-26 사용자 재요청:
+        // 부모 홈 F4F7FB·자녀 홈 FFF7F1 하드코딩이라 테마를 바꿔도
+        // 홈만 옛 색으로 남았다). 상태바·하단 시스템 바도 같은 색.
+        window.statusBarColor = COLOR_BG
+        window.navigationBarColor = COLOR_BG
     }
 
     /** Theme picker; saves only this role's key, then re-renders. */
@@ -800,11 +801,23 @@ class MainActivity : Activity() {
                     familyAdmin().children.map { it.id },
                     prefs().getString(KEY_LAST_SELECTED_CHILD, null),
                 )
+            // 내부 키는 표시 라벨과 분리해 유지한다 (S2: 기본->시간
+            // 라벨 변경이 복귀 경로를 깨지 않게). 위치 설정 상단 탭에서
+            // 넘어오는 설정 분류 키를 추가하고, 모르는 값은 홈으로
+            // fallback 한다 (구버전 extra 호환).
             when (openTab) {
                 "history" -> if (targetChild != null) {
                     showChildHistory(targetChild)
                 } else showParentHome()
-                "settings" -> showParentSettingsHub(targetChild)
+                "settings", "settings_time" ->
+                    showParentSettingsHub(targetChild)
+                "settings_questions" -> if (targetChild != null) {
+                    showParentQuestions(targetChild)
+                } else showParentSettingsHub(targetChild)
+                "settings_reward" -> if (targetChild != null) {
+                    showParent(targetChild)
+                } else showParentSettingsHub(targetChild)
+                "settings_common" -> showCommonSettings(targetChild)
                 else -> showParentHome()
             }
             return true
@@ -4636,8 +4649,12 @@ class MainActivity : Activity() {
         } else {
             family.devices.filter { !it.revoked && child.id in it.childIds }
         }
+        // 위치탭·설정-위치탭은 별도 Activity라 다른 탭(같은 화면
+        // 교체)과 달리 슬라이드 전환이 보였다 (2026-12-26 사용자
+        // 영상). 진입·복귀 모두 애니메이션을 끄고 즉시 바꾼다.
         startActivity(
             Intent(this, ParentLocationActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra(ParentLocationActivity.EXTRA_CHILD_ID, child?.id ?: "")
                 .putExtra(ParentLocationActivity.EXTRA_CHILD_NAME, child?.name ?: "자녀")
                 .putExtra(
@@ -4652,6 +4669,31 @@ class MainActivity : Activity() {
                     ParentLocationActivity.EXTRA_SETTINGS_MODE, settingsMode,
                 ),
         )
+        suppressActivityTransition(close = false)
+    }
+
+    /**
+     * Activity 전환 애니메이션 끄기. FLAG_ACTIVITY_NO_ANIMATION만으로는
+     * 기기/API에 따라 닫힐 때 애니메이션이 남을 수 있어, 시작·종료
+     * 양쪽에서 명시적으로 0으로 막는다 (제미나이 보탬 2026-12-26).
+     * API 34+는 overrideActivityTransition, 그 아래는
+     * overridePendingTransition.
+     */
+    private fun suppressActivityTransition(close: Boolean) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(
+                if (close) {
+                    Activity.OVERRIDE_TRANSITION_CLOSE
+                } else {
+                    Activity.OVERRIDE_TRANSITION_OPEN
+                },
+                0,
+                0,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 
     private fun showCommonSettings(childId: String? = null) {
@@ -9469,11 +9511,8 @@ class MainActivity : Activity() {
         bottom: View?,
         sticky: View? = null,
     ): LinearLayout {
-        val homeBg = when (screen) {
-            Screen.PARENT_HOME -> 0xFFF4F7FB.toInt()
-            Screen.CHILD_HOME -> 0xFFFFF7F1.toInt()
-            else -> COLOR_BG
-        }
+        // 홈 포함 모든 화면 뒷배경은 선택한 테마 배경 (위 주석 참조).
+        val homeBg = COLOR_BG
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(homeBg)

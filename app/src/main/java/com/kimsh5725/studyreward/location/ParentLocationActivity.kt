@@ -7,9 +7,11 @@ import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -110,7 +112,14 @@ class ParentLocationActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settingsMode = intent.getBooleanExtra(EXTRA_SETTINGS_MODE, false)
+        // 상태바·하단 시스템 바까지 테마 배경으로 (하단 탭 바와
+        // 이어져 보이게, 2026-12-26 하단 버튼 테마 미적용 지적).
         window.statusBarColor = tokens.bg
+        window.navigationBarColor = tokens.bg
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         childId = intent.getStringExtra(EXTRA_CHILD_ID).orEmpty()
         childName = intent.getStringExtra(EXTRA_CHILD_NAME) ?: "자녀"
         deviceIds = intent.getStringArrayExtra(EXTRA_DEVICE_IDS)?.toList().orEmpty()
@@ -133,6 +142,10 @@ class ParentLocationActivity : Activity() {
                 color = tokens.muted,
             ).withBottom(12),
         )
+        // 설정-위치도 다른 설정 분류처럼 상단 탭(시간-문항-보상-
+        // 위치-공통)을 둔다. 예전에는 이 화면에만 상단 탭이 없어
+        // 다른 분류로 바로 넘어갈 수 없었다 (S2 대조에서 확인).
+        if (settingsMode) root.addView(settingsTopTabs())
 
         val dayRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -205,6 +218,7 @@ class ParentLocationActivity : Activity() {
             text("이 기기에서 입출입 알림 받기", 16f).weighted(1f),
         )
         val alertToggle = Switch(this).apply {
+            themeSwitch(this)
             setTextColor(tokens.ink)
             isChecked = ParentPlaceAlerts.enabled(this@ParentLocationActivity)
             contentDescription = "입출입 알림 받기"
@@ -355,6 +369,7 @@ class ParentLocationActivity : Activity() {
                     ?: "설치 버전 정보 없음 (새 버전에서 알려요)"
             }
             val toggle = Switch(this).apply {
+                themeSwitch(this)
                 setTextColor(tokens.ink)
                 isEnabled = false
                 contentDescription = "${label.text} 위치 수집"
@@ -598,17 +613,15 @@ class ParentLocationActivity : Activity() {
             existing?.radiusM ?: LocationPolicy.PLACE_RADIUS_DEFAULT_M,
         ).coerceAtLeast(0)
         val nameInput = EditText(this).apply {
-            setTextColor(tokens.ink)
-            setHintTextColor(tokens.muted)
-            hint = "장소 이름 (예: 집, 학교, 학원)"
+            themeInput(this)
             setText(existing?.name ?: "")
-            setSingleLine(true)
         }
         val radiusGroup = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
         }
         radii.forEachIndexed { index, radius ->
             radiusGroup.addView(RadioButton(this).apply {
+                buttonTintList = ColorStateList.valueOf(tokens.primaryDark)
                 setTextColor(tokens.ink)
                 id = index + 1
                 text = "반경 ${radius}m"
@@ -673,9 +686,10 @@ class ParentLocationActivity : Activity() {
                     }
                     .setNegativeButton("취소", null)
                     .show()
+                    .also { themeDialogButtons(it) }
             }
         }
-        dialog.show()
+        dialog.show().also { themeDialogButtons(it) }
     }
 
     private fun armRealtimeTimeout(requestedAtMs: Long) {
@@ -742,7 +756,10 @@ class ParentLocationActivity : Activity() {
             cal.get(Calendar.DAY_OF_MONTH),
         ).apply {
             datePicker.maxDate = System.currentTimeMillis()
-        }.show()
+        }.also { picker ->
+            picker.show()
+            themeDialogButtons(picker)
+        }
     }
 
     private fun shortDay(key: String): String =
@@ -1253,10 +1270,7 @@ class ParentLocationActivity : Activity() {
         renderRadius()
         box.addView(radiusRow.withBottom(8))
         val nameInput = EditText(this).apply {
-            setTextColor(tokens.ink)
-            setHintTextColor(tokens.muted)
-            hint = "장소 이름 (예: 집, 학교, 학원)"
-            setSingleLine(true)
+            themeInput(this)
         }
         box.addView(nameInput)
 
@@ -1272,6 +1286,7 @@ class ParentLocationActivity : Activity() {
             dialogMapView?.onDestroy()
         }
         dialog.show()
+        themeDialogButtons(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             .setOnClickListener {
                 val coord = picked
@@ -1351,9 +1366,14 @@ class ParentLocationActivity : Activity() {
                                     this@ParentLocationActivity,
                                     ParentLocationActivity::class.java,
                                 ).putExtras(intent)
-                                    .putExtra(EXTRA_SETTINGS_MODE, false),
+                                    .putExtra(EXTRA_SETTINGS_MODE, false)
+                                    .addFlags(
+                                        Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                                    ),
                             )
+                            suppressActivityTransition(close = false)
                             finish()
+                            suppressActivityTransition(close = true)
                         }
                         else -> openMainTab(key)
                     }
@@ -1386,11 +1406,141 @@ class ParentLocationActivity : Activity() {
             putExtra(EXTRA_CHILD_ID, childId)
             addFlags(
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION,
             )
         }
         startActivity(main)
+        suppressActivityTransition(close = false)
         finish()
+        suppressActivityTransition(close = true)
+    }
+
+    // 뒤로가기로 메인에 돌아갈 때도 슬라이드 없이 즉시 바뀐다.
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        finish()
+        suppressActivityTransition(close = true)
+    }
+
+    /**
+     * Activity 전환 애니메이션 끄기 (MainActivity와 같은 방식):
+     * FLAG_ACTIVITY_NO_ANIMATION만으로는 닫힐 때 남을 수 있어
+     * 시작·종료 양쪽에서 0으로 막는다.
+     */
+    private fun suppressActivityTransition(close: Boolean) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(
+                if (close) {
+                    Activity.OVERRIDE_TRANSITION_CLOSE
+                } else {
+                    Activity.OVERRIDE_TRANSITION_OPEN
+                },
+                0,
+                0,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    /**
+     * 설정 상단 탭 시간-문항-보상-위치-공통 (MainActivity
+     * underlineTabs와 같은 모양). 위치가 선택 상태이고, 나머지는
+     * open_parent_tab 내부 키로 메인에 넘긴다 (라벨과 분리, S2).
+     */
+    private fun settingsTopTabs(): LinearLayout {
+        val tabs = listOf(
+            "시간" to "settings_time",
+            "문항" to "settings_questions",
+            "보상" to "settings_reward",
+            "위치" to null,
+            "공통" to "settings_common",
+        )
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(12)
+            }
+            tabs.forEach { (label, key) ->
+                val selected = key == null
+                addView(LinearLayout(this@ParentLocationActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = label
+                    setOnClickListener {
+                        if (key != null) openMainTab(key)
+                    }
+                    addView(
+                        text(
+                            label, 15f, bold = selected, center = true,
+                            color = if (selected) {
+                                tokens.primaryDark
+                            } else {
+                                tokens.muted
+                            },
+                        ).apply {
+                            maxLines = 1
+                            setPadding(dp(2), dp(8), dp(2), dp(6))
+                        },
+                    )
+                    addView(View(this@ParentLocationActivity).apply {
+                        setBackgroundColor(
+                            if (selected) tokens.primary else tokens.border,
+                        )
+                        layoutParams = LinearLayout.LayoutParams(
+                            -1, if (selected) dp(3) else dp(1),
+                        )
+                    })
+                })
+            }
+        }
+    }
+
+    // ---- 기본 위젯 테마 ----
+    // styles.xml colorAccent가 주황으로 고정돼 있어, 손대지 않은
+    // 스위치·라디오·다이얼로그 버튼은 선택한 테마와 무관하게
+    // 주황으로 보였다 (설정-위치 하단/기본 버튼 테마 미적용).
+    private fun themeSwitch(switch: Switch) {
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(),
+        )
+        switch.thumbTintList = ColorStateList(
+            states,
+            intArrayOf(tokens.primaryDark, tokens.card),
+        )
+        switch.trackTintList = ColorStateList(
+            states,
+            intArrayOf(tokens.primary, tokens.border),
+        )
+    }
+
+    private fun themeInput(input: EditText) {
+        input.setTextColor(tokens.ink)
+        input.setHintTextColor(tokens.muted)
+        input.hint = "장소 이름 (예: 집, 학교, 학원)"
+        input.setSingleLine(true)
+        input.setPadding(dp(12), dp(10), dp(12), dp(10))
+        input.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(12).toFloat()
+            setColor(tokens.bg)
+            setStroke(dp(1), tokens.border)
+        }
+    }
+
+    private fun themeDialogButtons(dialog: AlertDialog) {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            ?.setTextColor(tokens.primaryDark)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            ?.setTextColor(tokens.muted)
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            ?.setTextColor(tokens.danger)
     }
 
     private fun formatTime(ms: Long): String {
