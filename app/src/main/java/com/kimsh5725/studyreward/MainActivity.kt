@@ -275,6 +275,19 @@ class MainActivity : Activity() {
     private var rewardDraftValues: Map<String, String>? = null
     private var rewardDraftCapture: (() -> Unit)? = null
 
+    /** S1 자동 저장: 입력이 바뀔 때마다 [action]을 부른다. */
+    private fun EditText.afterTextChanged(action: () -> Unit) {
+        addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(e: Editable?) = action()
+            override fun beforeTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int,
+            ) {}
+            override fun onTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int,
+            ) {}
+        })
+    }
+
     private fun captureRewardDraft() {
         val capture = rewardDraftCapture ?: return
         rewardDraftCapture = null
@@ -4589,16 +4602,16 @@ class MainActivity : Activity() {
      */
 
     /**
-     * #206 설정 허브: 5분류 기본·보상·문항·위치·공통. 기본은 요일별
-     * 시간·이월(showChildPolicy), 보상은 보상 방식·값(showParent),
+     * #206 설정 허브: 5분류 시간·문항·보상·위치·공통 (S2 순서).
+     * 시간은 요일별 기본 시간·이월(showChildPolicy), 보상은 보상 방식·값(showParent),
      * 문항은 문제 수·도전 문제·출처 태그 전용 화면
      * (showParentQuestions, v0.10.55 분리). 위치는 수집 기능이 아직
      * 없어 준비 중 화면을 정직하게 보여준다. 공통은 기존 공통 설정.
      */
     private fun showParentSettingsHub(childId: String?) {
         // 상단 탭 방식 (2026-12-25): no list hub; 설정 opens on the
-        // 기본 tab and the tab bar on each category screen switches
-        // straight between 기본·보상·문항·위치·공통.
+        // 시간 tab and the tab bar on each category screen switches
+        // straight between 시간·문항·보상·위치·공통 (S2).
         if (childId != null) {
             showChildPolicy(childId)
         } else {
@@ -7896,11 +7909,17 @@ class MainActivity : Activity() {
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
         layout.addView(subHeader("설정"))
-        layout.addView(settingsTabs(childId, "기본"))
+        layout.addView(settingsTabs(childId, "시간"))
         layout.addView(
             text("${child.name} 기준으로 바꿔요.", 13f, COLOR_MUTED)
-                .withBottomMargin(8),
+                .withBottomMargin(4),
         )
+        // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
+        val autoSaveStatus = text(
+            "바꾸면 자동으로 저장돼요.", 13f, COLOR_MUTED,
+        ).withBottomMargin(8)
+        layout.addView(autoSaveStatus)
+        var scheduleAutoSave: () -> Unit = {}
         layout.addView(
             sectionLabelWithHelp(
                 "요일별 기본 시간 (분)", "요일별 기본 시간",
@@ -7951,6 +7970,7 @@ class MainActivity : Activity() {
                 weekdayMinutesSheet("${days[index]}요일", weekdayValues[index]) { picked ->
                     weekdayValues[index] = picked
                     weekdayValueViews[index].text = "${picked}분 ›"
+                    scheduleAutoSave()
                 }
             }
             form.addView(row)
@@ -8002,31 +8022,36 @@ class MainActivity : Activity() {
             policyDraftRatio = ratioInput.text.toString()
             policyDraftMinScore = minScoreInput.text.toString()
         }
-        layout.addView(primaryButton("기본 설정 저장") {
-            // #184: carryover required values while it is on.
+        // S1 자동 저장: 검증에 걸리면 저장하지 않고 상태줄에 알린다.
+        // 값이 저장된 값과 같으면 이력·정책 버전을 건드리지 않는다.
+        fun autoSavePolicy() {
+            val current = familyAdmin().child(childId) ?: return
             val carryErrors = RewardSettingsValidation.validateCarryover(
                 enabled = carrySwitch.isChecked,
                 ratioPercent = ratioInput.text.toString(),
                 minScorePercent = minScoreInput.text.toString(),
             )
             if (carryErrors.isNotEmpty()) {
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("필수값을 입력해 주세요")
-                    .setMessage(
-                        carryErrors.joinToString("\n") { "· ${it.message}" },
-                    )
-                    .setPositiveButton("확인", null)
-                    .show()
-                return@primaryButton
+                autoSaveStatus.text = "아직 저장 안 됐어요: " +
+                    carryErrors.joinToString(" ") { it.message }
+                autoSaveStatus.setTextColor(COLOR_DANGER)
+                return
             }
             val values = weekdayValues.map { it.coerceIn(0, 1439) }
             val carryover = CarryoverConfig(
                 enabled = carrySwitch.isChecked,
                 ratioPercent = ratioInput.text.toString().toIntOrNull()
-                    ?.coerceIn(0, 100) ?: child.carryoverConfig.ratioPercent,
+                    ?.coerceIn(0, 100) ?: current.carryoverConfig.ratioPercent,
                 minScorePercent = minScoreInput.text.toString().trim()
                     .toIntOrNull()?.coerceIn(0, 100),
             )
+            if (current.baseMinutesByWeekday == values &&
+                current.carryoverConfig == carryover
+            ) {
+                autoSaveStatus.text = "바꾸면 자동으로 저장돼요."
+                autoSaveStatus.setTextColor(COLOR_MUTED)
+                return
+            }
             saveFamilyAdmin(
                 familyAdmin().updateChildPolicy(
                     childId, values,
@@ -8043,15 +8068,23 @@ class MainActivity : Activity() {
                 policyDraftRatio = null
                 policyDraftMinScore = null
             }
-            policyDraftCapture = null
-            Toast.makeText(
-                this,
-                "저장했어요. 이력 탭에서 확인할 수 있어요.",
-                Toast.LENGTH_SHORT,
-            ).show()
+            autoSaveStatus.text = "자동 저장됐어요. 이력 탭에서 확인할 수 있어요."
+            autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
             WidgetUpdater.refreshAll(this)
-            showChildPolicy(childId)
-        }.withBottomMargin(12))
+        }
+        val autoSaveHandler = Handler(Looper.getMainLooper())
+        var pendingAutoSave: Runnable? = null
+        scheduleAutoSave = {
+            pendingAutoSave?.let { autoSaveHandler.removeCallbacks(it) }
+            val runnable = Runnable { autoSavePolicy() }
+            pendingAutoSave = runnable
+            autoSaveHandler.postDelayed(runnable, 700)
+        }
+        carrySwitch.setOnCheckedChangeListener { _, _ -> scheduleAutoSave() }
+        ratioInput.afterTextChanged { scheduleAutoSave() }
+        minScoreInput.afterTextChanged { scheduleAutoSave() }
+        // 옛 버전에서 저장 안 하고 나간 초안이 있으면 들어온 김에 저장한다.
+        if (draftForChild) scheduleAutoSave()
         // 변경 이력은 보상 화면에 두지 않는다 (2026-12-24 사용자):
         // 정책 변경·지급 기록은 이력 탭 타임라인에서 다 본다.
         setContentView(screenWithBottom(layout, null))
@@ -8084,15 +8117,13 @@ class MainActivity : Activity() {
         }
         fun initial(key: String): String =
             draft?.get(key) ?: savedRewardValue(key, childId)
-        if (rewardDraftDirty(childId, questionScope = false)) {
-            layout.addView(
-                text(
-                    "저장하지 않은 변경이 있어요. 아래 '보상 설정 저장'을 " +
-                        "눌러야 적용돼요.",
-                    14f, COLOR_DANGER, bold = true,
-                ).withBottomMargin(10),
-            )
-        } else {
+        // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
+        val autoSaveStatus = text(
+            "바꾸면 자동으로 저장돼요.", 13f, COLOR_MUTED,
+        ).withBottomMargin(10)
+        layout.addView(autoSaveStatus)
+        var scheduleAutoSave: () -> Unit = {}
+        if (!rewardDraftDirty(childId, questionScope = false)) {
             // 문항 필드 오류는 문항 화면에서 고치므로 여기서는 빼고
             // 보여준다 (v0.10.55 문항 화면 분리).
             val savedErrors = RewardSettingsValidation.validate(
@@ -8375,6 +8406,7 @@ class MainActivity : Activity() {
         allowanceSwitch.setOnCheckedChangeListener { _, checked ->
             allowanceOn = checked
             renderTabs(allowanceSelected)
+            scheduleAutoSave()
         }
         val allowanceWonPerPoint = labeledInput(
             allowanceCard, "용돈 1점당 원 (예: 10)",
@@ -8445,11 +8477,10 @@ class MainActivity : Activity() {
         rewardDraftCapture = {
             mergeRewardDraft(childId, currentValues(), questionScope = false)
         }
-        val save = primaryButton("보상 설정 저장") {
+        // S1 자동 저장: 검증에 걸리면(빈 값·부분 입력) 저장하지 않고
+        // 상태줄에 알린다. 초안은 그대로 남아 탭을 오가도 이어진다.
+        fun autoSaveReward() {
             val values = currentValues()
-            // #184: required values per option; nothing is saved,
-            // recorded or published while any is missing.
-            // 문항 필드 오류는 문항 화면 소관이라 보상 저장을 막지 않는다.
             val errors = RewardSettingsValidation.validate(
                 validationInput(values),
             ).filter {
@@ -8457,77 +8488,63 @@ class MainActivity : Activity() {
                     it.field != RewardSettingsValidation.Field.CHALLENGE_BONUS
             }
             if (errors.isNotEmpty()) {
-                val first = errors.first()
-                renderTabs(
-                    first.field in setOf(
-                        RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT,
-                        RewardSettingsValidation.Field.ALLOWANCE_CAP,
-                    ),
-                )
-                val focus = when (first.field) {
-                    RewardSettingsValidation.Field.MINUTES_PER_POINT ->
-                        minutesPerPoint
-                    RewardSettingsValidation.Field.THRESHOLD_SCORE ->
-                        thresholdScore
-                    RewardSettingsValidation.Field.THRESHOLD_MINUTES ->
-                        thresholdMinutes
-                    RewardSettingsValidation.Field.SCORE_BANDS -> scoreBands
-                    RewardSettingsValidation.Field.CAP_MINUTES -> capMinutes
-                    RewardSettingsValidation.Field.CAP_MINUTES_PER_DAY ->
-                        dailyCapMinutes
-                    RewardSettingsValidation.Field.ALLOWANCE_WON_PER_POINT ->
-                        allowanceWonPerPoint
-                    RewardSettingsValidation.Field.ALLOWANCE_CAP ->
-                        allowanceCap
-                    // 문항 필드는 이 화면에 없다. 아래 안내로
-                    // 설정 > 문항에서 고치게 한다.
-                    RewardSettingsValidation.Field.CHALLENGE_BONUS,
-                    RewardSettingsValidation.Field.QUESTIONS_PER_RUN ->
-                        perfectMinutes
-                    else -> perfectMinutes
-                }
-                focus.error = first.message
-                focus.requestFocus()
-                val questionHint = if (errors.any {
-                        it.field ==
-                            RewardSettingsValidation.Field.QUESTIONS_PER_RUN ||
-                            it.field ==
-                            RewardSettingsValidation.Field.CHALLENGE_BONUS
-                    }
-                ) {
-                    "\n문항 관련 값은 설정 > 문항에서 고쳐 주세요."
-                } else {
-                    ""
-                }
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("필수값을 입력해 주세요")
-                    .setMessage(
-                        errors.joinToString("\n") { "· ${it.message}" } +
-                            questionHint,
-                    )
-                    .setPositiveButton("확인", null)
-                    .show()
-                return@primaryButton
+                autoSaveStatus.text = "아직 저장 안 됐어요: " +
+                    errors.joinToString(" ") { it.message }
+                autoSaveStatus.setTextColor(COLOR_DANGER)
+                return
+            }
+            val changed = values.any { (key, value) ->
+                key !in questionDraftKeys &&
+                    savedRewardValue(key, childId) != value
+            }
+            if (!changed) {
+                autoSaveStatus.text = "바꾸면 자동으로 저장돼요."
+                autoSaveStatus.setTextColor(COLOR_MUTED)
+                return
             }
             applyRewardValues(childId, values)
-            // Saved: 보상 초안만 지우고 문항 초안은 남긴다.
             clearRewardDraftScope(questionScope = false)
             rewardDraftCapture = {
                 mergeRewardDraft(childId, currentValues(), questionScope = false)
             }
-            // 보상 방식·값 변경도 이력 탭에서 확인할 수 있게 남긴다.
             saveFamilyAdmin(
                 familyAdmin().recordHistory(
                     childId = childId,
-                    summary = "보상 방식·값 설정 저장",
+                    summary = "보상 방식·값 설정 자동 저장",
                     updatedBy = familyAdmin().parentName,
                     nowMs = System.currentTimeMillis(),
                 ),
             )
             publishChildPolicy(childId)
-            Toast.makeText(this, "저장했어요. 다음 채점부터 적용돼요.", Toast.LENGTH_SHORT).show()
+            autoSaveStatus.text = "자동 저장됐어요. 다음 채점부터 적용돼요."
+            autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
         }
-        setContentView(screenWithBottom(layout, save))
+        val autoSaveHandler = Handler(Looper.getMainLooper())
+        var pendingAutoSave: Runnable? = null
+        scheduleAutoSave = {
+            pendingAutoSave?.let { autoSaveHandler.removeCallbacks(it) }
+            val runnable = Runnable { autoSaveReward() }
+            pendingAutoSave = runnable
+            autoSaveHandler.postDelayed(runnable, 700)
+        }
+        listOf(
+            minutesPerPoint, thresholdScore, thresholdMinutes, scoreBands,
+            capMinutes, dailyCapMinutes, perfectMinutes,
+            allowanceWonPerPoint, allowanceCap, perfectWon,
+        ).forEach { input -> input.afterTextChanged { scheduleAutoSave() } }
+        perfectSwitch.setOnCheckedChangeListener { _, _ -> scheduleAutoSave() }
+        perfectCapExemptSwitch.setOnCheckedChangeListener { _, _ ->
+            scheduleAutoSave()
+        }
+        modeGroup.setOnCheckedChangeListener { _, _ ->
+            renderModeInputs()
+            scheduleAutoSave()
+        }
+        // 옛 버전에서 저장 안 하고 나간 초안이 있으면 들어온 김에 저장한다.
+        if (rewardDraftDirty(childId, questionScope = false)) {
+            scheduleAutoSave()
+        }
+        setContentView(screenWithBottom(layout, null))
     }
 
     /**
@@ -8560,15 +8577,13 @@ class MainActivity : Activity() {
         }
         fun initial(key: String): String =
             draft?.get(key) ?: savedRewardValue(key, childId)
-        if (rewardDraftDirty(childId, questionScope = true)) {
-            layout.addView(
-                text(
-                    "저장하지 않은 변경이 있어요. 아래 '문항 설정 저장'을 " +
-                        "눌러야 적용돼요.",
-                    14f, COLOR_DANGER, bold = true,
-                ).withBottomMargin(10),
-            )
-        } else {
+        // S1: 저장 버튼 없이 바꾸면 자동 저장한다.
+        val autoSaveStatus = text(
+            "바꾸면 자동으로 저장돼요.", 13f, COLOR_MUTED,
+        ).withBottomMargin(10)
+        layout.addView(autoSaveStatus)
+        var scheduleAutoSave: () -> Unit = {}
+        if (!rewardDraftDirty(childId, questionScope = true)) {
             // 보상 필드 오류는 보상 화면에서 고치므로 여기서는
             // 문항 필드 오류만 보여준다.
             val savedErrors = RewardSettingsValidation.validate(
@@ -8672,9 +8687,9 @@ class MainActivity : Activity() {
         rewardDraftCapture = {
             mergeRewardDraft(childId, currentValues(), questionScope = true)
         }
-        val save = primaryButton("문항 설정 저장") {
+        // S1 자동 저장 (보상 화면과 같은 규칙).
+        fun autoSaveQuestions() {
             val values = currentValues()
-            // 보상 필드 오류는 보상 화면 소관이라 문항 저장을 막지 않는다.
             val errors = RewardSettingsValidation.validate(
                 validationInput(values),
             ).filter {
@@ -8682,38 +8697,19 @@ class MainActivity : Activity() {
                     it.field == RewardSettingsValidation.Field.CHALLENGE_BONUS
             }
             if (errors.isNotEmpty()) {
-                val first = errors.first()
-                val focus = when (first.field) {
-                    RewardSettingsValidation.Field.QUESTIONS_PER_RUN ->
-                        questionsPerRun
-                    RewardSettingsValidation.Field.CHALLENGE_BONUS ->
-                        challengeBonus
-                    else -> null
-                }
-                if (focus != null) {
-                    focus.error = first.message
-                    focus.requestFocus()
-                }
-                val rewardHint = if (errors.any {
-                        it.field !=
-                            RewardSettingsValidation.Field.QUESTIONS_PER_RUN &&
-                            it.field !=
-                            RewardSettingsValidation.Field.CHALLENGE_BONUS
-                    }
-                ) {
-                    "\n보상 관련 값은 설정 > 보상에서 고쳐 주세요."
-                } else {
-                    ""
-                }
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("필수값을 입력해 주세요")
-                    .setMessage(
-                        errors.joinToString("\n") { "· ${it.message}" } +
-                            rewardHint,
-                    )
-                    .setPositiveButton("확인", null)
-                    .show()
-                return@primaryButton
+                autoSaveStatus.text = "아직 저장 안 됐어요: " +
+                    errors.joinToString(" ") { it.message }
+                autoSaveStatus.setTextColor(COLOR_DANGER)
+                return
+            }
+            val changed = values.any { (key, value) ->
+                key in questionDraftKeys &&
+                    savedRewardValue(key, childId) != value
+            }
+            if (!changed) {
+                autoSaveStatus.text = "바꾸면 자동으로 저장돼요."
+                autoSaveStatus.setTextColor(COLOR_MUTED)
+                return
             }
             applyRewardValues(childId, values)
             clearRewardDraftScope(questionScope = true)
@@ -8723,18 +8719,32 @@ class MainActivity : Activity() {
             saveFamilyAdmin(
                 familyAdmin().recordHistory(
                     childId = childId,
-                    summary = "문항 설정 저장",
+                    summary = "문항 설정 자동 저장",
                     updatedBy = familyAdmin().parentName,
                     nowMs = System.currentTimeMillis(),
                 ),
             )
             publishChildPolicy(childId)
-            Toast.makeText(
-                this, "저장했어요. 다음 문제풀기부터 적용돼요.",
-                Toast.LENGTH_SHORT,
-            ).show()
+            autoSaveStatus.text = "자동 저장됐어요. 다음 문제풀기부터 적용돼요."
+            autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
         }
-        setContentView(screenWithBottom(layout, save))
+        val autoSaveHandler = Handler(Looper.getMainLooper())
+        var pendingAutoSave: Runnable? = null
+        scheduleAutoSave = {
+            pendingAutoSave?.let { autoSaveHandler.removeCallbacks(it) }
+            val runnable = Runnable { autoSaveQuestions() }
+            pendingAutoSave = runnable
+            autoSaveHandler.postDelayed(runnable, 700)
+        }
+        questionsPerRun.afterTextChanged { scheduleAutoSave() }
+        challengeBonus.afterTextChanged { scheduleAutoSave() }
+        challengeSwitch.setOnCheckedChangeListener { _, _ ->
+            scheduleAutoSave()
+        }
+        if (rewardDraftDirty(childId, questionScope = true)) {
+            scheduleAutoSave()
+        }
+        setContentView(screenWithBottom(layout, null))
     }
 
     // ---------- reward ledger ----------
@@ -9972,12 +9982,12 @@ class MainActivity : Activity() {
         }
 
     /**
-     * 설정 상단 탭 기본·보상·문항·위치·공통 (2026-12-25 user pick):
+     * 설정 상단 탭 시간·문항·보상·위치·공통 (S2, 2026-12-26 user):
      * the tab bar lives on every category screen and switching goes
      * straight to that category, so no list hub in between.
      */
     private fun settingsTabs(childId: String?, selected: String): View {
-        val labels = listOf("기본", "보상", "문항", "위치", "공통")
+        val labels = listOf("시간", "문항", "보상", "위치", "공통")
         return underlineTabs(labels, labels.indexOf(selected)) { index ->
             captureRewardDraft()
             policyDraftCapture?.invoke()
@@ -9989,11 +9999,11 @@ class MainActivity : Activity() {
                 addChildAfterRestore()
             }
             when (labels[index]) {
-                "기본" -> if (childId != null) showChildPolicy(childId)
-                    else needChild()
-                "보상" -> if (childId != null) showParent(childId)
+                "시간" -> if (childId != null) showChildPolicy(childId)
                     else needChild()
                 "문항" -> if (childId != null) showParentQuestions(childId)
+                    else needChild()
+                "보상" -> if (childId != null) showParent(childId)
                     else needChild()
                 "위치" -> showParentLocation(childId, settingsMode = true)
                 else -> showCommonSettings(childId)

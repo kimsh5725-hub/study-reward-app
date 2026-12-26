@@ -152,12 +152,8 @@ class ParentLocationActivity : Activity() {
             dayKey = LocationPolicy.dayKey(System.currentTimeMillis())
             refreshRoute()
         }.weighted(0.6f))
-        // 동선형 레이아웃 (2026-12-26): 최상단 날짜 줄 오른쪽에
-        // 실시간 위치 찾기 (내보내기 버튼 없음).
-        dayRow.addView(
-            smallButton("실시간 위치 찾기") { requestRealtime() }
-                .weighted(1.25f),
-        )
+        // L17: 실시간 위치 찾기는 날짜 줄이 아니라 지도 위 플로팅
+        // 버튼으로 옮겼다 (addMapView).
         if (!settingsMode) root.addView(dayRow.withBottom(10))
 
         statusView = text("위치를 불러오는 중…", 15f).withBottom(10)
@@ -171,6 +167,11 @@ class ParentLocationActivity : Activity() {
                         "지도 키가 이 빌드에 들어 있지 않아 지도를 표시할 수 없어요. " +
                             "아래 목록과 실시간 요청은 그대로 쓸 수 있어요.",
                     ),
+                )
+                // 지도가 없으면 플로팅 버튼을 얹을 곳이 없어 여기에 둔다.
+                root.addView(
+                    smallButton("◎ 실시간 위치 찾기") { requestRealtime() }
+                        .withBottom(10),
                 )
             } else {
                 addMapView(root, savedInstanceState, alreadyStarted = false)
@@ -1043,6 +1044,20 @@ class ParentLocationActivity : Activity() {
         }
         fullscreenButton = fsButton
         frame.addView(fsButton)
+        // L17: 지도 위에는 실시간 위치 찾기와 전체화면만 둔다.
+        if (!settingsMode) {
+            val realtimeButton = smallButton("◎ 실시간 위치 찾기") {
+                requestRealtime()
+            }.apply {
+                layoutParams = FrameLayout.LayoutParams(-2, dp(40)).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    topMargin = dp(10)
+                    leftMargin = dp(10)
+                }
+                contentDescription = "실시간 위치 찾기"
+            }
+            frame.addView(realtimeButton)
+        }
         mapFrame = frame
         container.addView(frame)
         if (alreadyStarted) {
