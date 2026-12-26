@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.84",
+            date = "2026-12-26",
+            items = listOf(
+                "[위치] 장소 등록·수정 팝업에서 입문 알림·출문 알림·가족 장소를 각각 ON/OFF로 골라요. 장소 표에는 스위치 대신 현재 설정만 ON(초록)/OFF(빨강)로 심플하게 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.83",
             date = "2026-12-26",
             items = listOf(
