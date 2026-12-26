@@ -525,7 +525,10 @@ object LocationPolicy {
         var anchor: RoutePoint? = null
         fun flush() {
             if (current.size >= 2) {
-                val mode = current.firstOrNull {
+                // Last move mode: a mode-change segment starts
+                // with the shared point of the previous mode, so
+                // the first move mode would mislabel it.
+                val mode = current.lastOrNull {
                     it.mode == "walk" || it.mode == "car"
                 }?.mode ?: "car"
                 raw += DrawSegment(sessionAt(currentStart), mode, current)
