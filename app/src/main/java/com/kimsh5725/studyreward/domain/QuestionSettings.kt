@@ -2,6 +2,7 @@ package com.kimsh5725.studyreward.domain
 
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 /**
  * 문항 설정 본체 (2026-12-26 합의 → 2026-12-27 구현):
@@ -12,7 +13,8 @@ import java.net.URLEncoder
  *   남아 있어 unitCode만으로는 단원을 구분할 수 없기 때문이다.
  * - 난이도(쉬움/보통/어려움)는 체크한 태그만 출제하고, 아무것도 체크하지 않으면 전체.
  * - 단원도 아무것도 체크하지 않으면 "전체 단원"으로 간주해 기존 동작(전체 풀)을 유지한다.
- * - 체크한 단원이 팩에 없으면 선정 로직이 안전하게 전체 풀로 폴백한다.
+ * - 단원·난이도 체크는 절대 기준이다(2026-12-27 뮤즈 리뷰 HIGH 2): 체크한 범위 안의
+ *   문항이 요청 수보다 적으면 체크 밖으로 넘어가지 않고 가능한 만큼만 적게 출제한다.
  *
  * #203 — 자녀별 출제 프롬프트:
  * - 부모가 자유 문장으로 쓴 프롬프트를 [QuestionPromptParser]가 결정론적으로
@@ -59,6 +61,21 @@ object QuestionCatalog {
                 else -> "어려움"
             }
         }
+
+    /**
+     * "서술형"(= 생활 문장으로 상황을 제시하는 문장형 문제, DESIGN 9.3) 판별.
+     *
+     * 문제팩에는 문장제 전용 태그가 없다. 그래서 실제 필드로 판별한다:
+     * - `source_type=ai_inspired`는 팩 검증 리포트(docs/pack-math-g2-1000-report.md)가
+     *   "생활 문장제"로 분류하는 출처 유형이다(`QuestionSource.AI_INSPIRED`).
+     * - `source_note`에 "문장제"·"생활" 같은 문장형 표기가 있으면 문장제로 본다.
+     * (단순 계산식 template 문항은 제외된다. 단위칸 입력 여부는 유형 선호로 따로 읽는다.)
+     */
+    fun isWordProblem(q: Question): Boolean {
+        if (q.source == QuestionSource.AI_INSPIRED) return true
+        val note = q.sourceNote.orEmpty()
+        return note.contains("문장제") || note.contains("문장형") || note.contains("생활")
+    }
 
     /**
      * 초2 수학 1,000문제 팩 기준 단원 씨앗(13개 단원, 길이 재기는 1·2학기 각각).
@@ -157,8 +174,14 @@ data class QuestionPromptRules(
     val excludeUnits: List<String> = emptyList(),
     /** "쉬움"/"보통"/"어려움" → 가중치(1..4). 비어 있으면 선호 없음. */
     val difficultyWeights: Map<String, Int> = emptyMap(),
-    /** 유형 → 가중치. 비어 있으면 선호 없음. */
+    /** 유형 → 가중치. 비어 있으면 선호 없음. 0이면 "말고/빼고" 부정(사실상 제외). */
     val kindWeights: Map<QuestionKind, Int> = emptyMap(),
+    /**
+     * "서술형"(= 이 앱에서 말하는 생활 문장제, DESIGN 9.3) 선호 가중치.
+     * 0이면 선호 없음. 문제팩에 문장제 전용 태그가 없어 [QuestionCatalog.isWordProblem]
+     * (source_type=ai_inspired · source_note의 "문장제" 표기)을 기준으로 점수를 준다.
+     */
+    val wordProblemWeight: Int = 0,
     /** 문제 문장·단원·태그에서 찾을 자유 키워드. */
     val keywords: List<String> = emptyList(),
 ) {
@@ -166,7 +189,7 @@ data class QuestionPromptRules(
         get() = grade == null && semester == null &&
             includeUnits.isEmpty() && excludeUnits.isEmpty() &&
             difficultyWeights.isEmpty() && kindWeights.isEmpty() &&
-            keywords.isEmpty()
+            wordProblemWeight == 0 && keywords.isEmpty()
 
     fun difficultyWeightOf(tag: String): Int = difficultyWeights[tag] ?: 1
 
@@ -183,6 +206,7 @@ data class QuestionPromptRules(
         "kinds=" + kindWeights.entries.joinToString("|") {
             "${it.key.name}:${it.value}"
         },
+        "word=$wordProblemWeight",
         "keywords=${keywords.joinToString("|") { PromptCodec.enc(it) }}",
     ).joinToString("\n")
 
@@ -200,16 +224,33 @@ data class QuestionPromptRules(
             parts += "제외 " + excludeUnits.joinToString(", ") { key -> unitName(key, catalog) }
         }
         if (difficultyWeights.isNotEmpty()) {
-            val uniform = difficultyWeights.values.distinct().size == 1
-            parts += if (uniform) {
-                "난이도 전체"
-            } else {
-                val top = difficultyWeights.entries.maxByOrNull { it.value }?.key
-                "난이도 ${top ?: "?"} 위주"
+            val excluded = difficultyWeights.filterValues { it <= 0 }.keys
+            val positive = difficultyWeights.filterValues { it > 0 }
+            if (excluded.isNotEmpty()) {
+                parts += "난이도 " + excluded.joinToString(", ") + " 제외"
+            }
+            if (positive.isNotEmpty()) {
+                val uniform = positive.values.distinct().size == 1
+                if (uniform && excluded.isEmpty()) {
+                    parts += "난이도 전체"
+                } else if (!uniform) {
+                    val top = positive.entries.maxByOrNull { it.value }?.key
+                    parts += "난이도 ${top ?: "?"} 위주"
+                }
             }
         }
         if (kindWeights.isNotEmpty()) {
-            parts += "유형 " + kindWeights.keys.joinToString(", ") { kindLabel(it) } + " 선호"
+            val excluded = kindWeights.filterValues { it <= 0 }.keys
+            val preferred = kindWeights.filterValues { it > 0 }.keys
+            if (excluded.isNotEmpty()) {
+                parts += "유형 " + excluded.joinToString(", ") { kindLabel(it) } + " 제외"
+            }
+            if (preferred.isNotEmpty()) {
+                parts += "유형 " + preferred.joinToString(", ") { kindLabel(it) } + " 선호"
+            }
+        }
+        if (wordProblemWeight > 0) {
+            parts += "문장제(서술형) 선호"
         }
         if (keywords.isNotEmpty()) {
             parts += "키워드 " + keywords.joinToString(", ")
@@ -246,7 +287,8 @@ data class QuestionPromptRules(
                     if (idx <= 0) return@mapNotNull null
                     val tag = PromptCodec.dec(entry.substring(0, idx))
                     val weight = entry.substring(idx + 1).toIntOrNull() ?: return@mapNotNull null
-                    tag to weight.coerceIn(1, 9)
+                    // 0 = "말고/빼고" 부정으로 제외된 태그. 1..9 = 가중치.
+                    tag to weight.coerceIn(0, 9)
                 }.toMap()
             val kinds = fields["kinds"].orEmpty().split("|")
                 .mapNotNull { entry ->
@@ -256,7 +298,7 @@ data class QuestionPromptRules(
                         it.name == entry.substring(0, idx)
                     } ?: return@mapNotNull null
                     val weight = entry.substring(idx + 1).toIntOrNull() ?: return@mapNotNull null
-                    kind to weight.coerceIn(1, 9)
+                    kind to weight.coerceIn(0, 9)
                 }.toMap()
             return QuestionPromptRules(
                 grade = fields["grade"]?.toIntOrNull()?.takeIf { it in 1..6 },
@@ -265,6 +307,7 @@ data class QuestionPromptRules(
                 excludeUnits = list("exclude"),
                 difficultyWeights = diffs,
                 kindWeights = kinds,
+                wordProblemWeight = fields["word"]?.toIntOrNull()?.coerceIn(0, 9) ?: 0,
                 keywords = list("keywords"),
             )
         }
@@ -277,8 +320,16 @@ data class QuestionPromptRules(
  * 같은 문장은 언제나 같은 규칙이 된다(난수·시각·네트워크 없음).
  * 학년("초2", "2학년"), 학기("1학기"), 단원 이름/별칭("덧셈", "구구단", "도형" …),
  * 제외("곱셈구구 빼고"), 난이도("쉬운", "어려운", "보통", "골고루"),
- * 유형("객관식", "단답형", "단위칸"), 나머지 자유 키워드("받아올림", "문장제" …)를 읽는다.
+ * 유형("객관식", "단답형", "단위칸"), 문장제("서술형"), 나머지 자유 키워드("받아올림" …)를 읽는다.
  * 단원 이름은 가장 긴 별칭부터 소비해 "곱셈구구"가 "곱셈"으로 중복 매칭되지 않는다.
+ *
+ * 뮤즈 리뷰 MEDIUM 1 반영(2026-12-27):
+ * - 부정 표현("객관식 말고", "어렵지 않게", "쉬운 건 빼고")은 긍정 가중치로 세지 않는다.
+ *   부정 대상은 가중치 0(제외)으로 낮춘다.
+ * - 학기는 문장 전체가 아니라 등장 위치 기준으로 단원마다 적용한다
+ *   ("1학기 덧셈, 2학기 곱셈구구"에서 덧셈과 뺄셈은 1학기, 곱셈구구는 2학기).
+ * - "서술형"은 이 앱에서는 생활 문장제(DESIGN 9.3)다. 단답형 선호로 매핑하지 않고
+ *   [QuestionPromptRules.wordProblemWeight]로 따로 담는다.
  */
 object QuestionPromptParser {
 
@@ -287,19 +338,38 @@ object QuestionPromptParser {
     )
     private val SEMESTER_REGEX = Regex("([12])\\s*학기")
 
-    private val EASY_WORDS = listOf("쉬움", "쉬운", "쉽게", "낮은 난이도", "기본 난이도", "하위")
-    private val HARD_WORDS = listOf("어려움", "어려운", "어렵게", "고난도", "높은 난이도", "심화", "상위")
+    // "어렵지 않게"·"쉽지 않아"처럼 부정어와 붙는 어간까지 포함한다(뮤즈 리뷰 MEDIUM 1).
+    private val EASY_WORDS = listOf(
+        "쉬움", "쉬운", "쉽게", "쉽지", "쉽고", "쉬워", "낮은 난이도", "기본 난이도", "하위",
+    )
+    private val HARD_WORDS = listOf(
+        "어려움", "어려운", "어렵게", "어렵지", "어렵고", "어려워", "고난도", "높은 난이도",
+        "심화", "상위",
+    )
     private val MEDIUM_WORDS = listOf("보통", "중간 난이도", "중간")
     private val UNIFORM_WORDS = listOf("골고루", "섞어", "섞어서", "다양하게", "다양", "무작위", "랜덤")
 
     private val KIND_WORDS: Map<QuestionKind, List<String>> = mapOf(
         QuestionKind.CHOICE to listOf("객관식", "선택형", "4지선다", "보기형"),
-        QuestionKind.SHORT to listOf("주관식", "단답형", "단답", "직접 입력", "직접입력", "입력형", "서술형"),
+        QuestionKind.SHORT to listOf("주관식", "단답형", "단답", "직접 입력", "직접입력", "입력형"),
         QuestionKind.UNIT_SPLIT to listOf("단위 칸", "단위칸", "단위 입력", "단위입력", "단위형", "칸 채우기"),
     )
 
-    private val EXCLUDE_AFTER = Regex(
-        "^\\s*(?:은|는|이|가|을|를|도|과|와)?\\s*(?:빼고|빼|제외|말고|없이|안\\s*나오게|안\\s*나와|안\\s*내|안\\s*넣)",
+    /**
+     * "서술형"은 답을 길게 쓰는 문제가 아니라 생활 문장으로 상황을 제시하는 문장형 문제다
+     * (DESIGN 9.3 — 사용자가 말한 "서술형"). 문제팩에는 문장제 전용 태그가 없으므로
+     * [QuestionCatalog.isWordProblem]이 실제 필드(source_type=ai_inspired, source_note의
+     * "문장제" 표기)로 판별한 문항에 가중치를 준다. 단답형(QuestionKind.SHORT) 선호가 아니다.
+     */
+    private val WORD_PROBLEM_WORDS = listOf("서술형", "문장형", "문장제", "생활 문장", "생활문장")
+
+    // 단어 뒤(조사·지/건/것/문제 같은 3글자 이하 꼬리 포함)에 붙는 부정 표현.
+    // "곱셈구구 빼고", "객관식 말고", "어렵지 않게", "쉬운 건 빼고"를 모두 잡는다.
+    private val NEGATION_AFTER = Regex(
+        "^\\s*(?:[가-힣]{1,3}\\s*)?" +
+            "(?:은|는|이|가|을|를|도|과|와|지|한)?\\s*" +
+            "(?:빼고|빼|제외|말고|없이|아니라|아니고|아닌|아녀|않게|않은|않고|않아|않지|않다|않" +
+            "|싶지|싫|별로|안\\s*(?:돼|좋|써|해|나오게|나와|내|넣))",
     )
 
     /** 초2 수학 팩 13개 단원의 대표 별칭. 카탈로그의 다른 단원은 이름에서 별칭을 만든다. */
@@ -324,7 +394,8 @@ object QuestionPromptParser {
         "문제", "문항", "출제", "해줘", "해주세요", "해요", "좋아", "좋아요", "아이", "자녀", "우리",
         "학년", "학기", "단원", "난이도", "유형", "종류", "수준", "범위", "느낌", "정도",
         "쉬운", "쉬움", "쉽게", "어려운", "어려움", "어렵게", "보통", "중간", "고난도", "심화",
-        "객관식", "주관식", "단답형", "단답", "선택형", "입력형", "서술형", "단위칸", "단위",
+        "객관식", "주관식", "단답형", "단답", "선택형", "입력형", "서술형", "문장형", "문장제",
+        "생활", "생활문장", "단위칸", "단위",
         "골고루", "섞어", "섞어서", "무작위", "랜덤", "다양", "다양하게", "전체", "모두",
         "위주", "위주로", "중심", "중심으로", "주로", "많이", "조금", "적게", "너무", "아주", "좀", "더",
         "빼고", "빼", "제외", "말고", "없이", "그리고", "또는", "이나", "하고", "있는", "있는지", "없는",
@@ -346,7 +417,17 @@ object QuestionPromptParser {
         val gradeMatch = GRADE_REGEX.find(text)
         val grade = (gradeMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: gradeMatch?.groupValues?.getOrNull(2)?.toIntOrNull())
-        val semester = SEMESTER_REGEX.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        // 학기는 문장 전체에 고정하지 않고 등장 위치 기준으로 단원마다 적용한다.
+        // "1학기 덧셈, 2학기 곱셈구구"처럼 절마다 학기가 바뀔 때 2학기 단원이 탈락하지 않는다.
+        val semesterMentions = SEMESTER_REGEX.findAll(text)
+            .map { it.range.first to it.groupValues[1].toInt() }
+            .toList()
+        val mentionedSemesters = semesterMentions.map { it.second }.distinct()
+        // 문장 전체에 한 학기만 언급됐으면 그 학기를 하드 조건(semester)으로 둠;
+        // 여러 학기가 섞이면 semester는 null이고 포함 단원 키(학기 포함)가 범위를 정한다.
+        val semester = mentionedSemesters.singleOrNull()
+        fun semesterAt(position: Int): Int? =
+            semesterMentions.lastOrNull { it.first <= position }?.second
 
         val unitCatalog = catalog.ifEmpty { QuestionCatalog.GRADE2_SEED_UNITS }
         val include = linkedSetOf<String>()
@@ -373,16 +454,17 @@ object QuestionPromptParser {
                 from = end
                 val span = idx until end
                 if (consumedSpans.any { it.first <= span.last && span.first <= it.last }) continue
-                // "1학기"가 명시되면 그 학기의 단원만 매칭한다(길이 재기처럼 학기별로 다른 단원 구분).
-                val matchedUnits = if (semester != null) {
-                    units.filter { it.semester == semester }
+                // 이 위치에 가장 가깝게 앞서 나온 1·2학기 언급으로 그 단원의 학기를 스코핑한다.
+                // 학기 언급이 없으면 학기별 동명 단원(길이 재기)은 둘 다 매칭한다.
+                val localSemester = semesterAt(idx)
+                val matchedUnits = if (localSemester != null) {
+                    units.filter { it.semester == localSemester }
                 } else {
                     units
                 }
                 if (matchedUnits.isEmpty()) continue
                 consumedSpans += span
-                val after = text.substring(end, minOf(text.length, end + 14))
-                if (EXCLUDE_AFTER.containsMatchIn(after)) {
+                if (isNegatedAfter(text, end)) {
                     matchedUnits.forEach { exclude += it.key }
                 } else {
                     matchedUnits.forEach { include += it.key }
@@ -392,25 +474,57 @@ object QuestionPromptParser {
         // 같은 단원이 포함·제외 양쪽에 걸리면 제외를 우선한다.
         exclude.forEach { include.remove(it) }
 
-        val hasEasy = containsAny(text, EASY_WORDS)
-        val hasHard = containsAny(text, HARD_WORDS)
-        val hasMedium = containsAny(text, MEDIUM_WORDS)
+        val easyMention = mentions(text, EASY_WORDS)
+        val hardMention = mentions(text, HARD_WORDS)
+        val mediumMention = mentions(text, MEDIUM_WORDS)
         val hasUniform = containsAny(text, UNIFORM_WORDS)
-        val difficultyWeights: Map<String, Int> = when {
-            hasUniform || (hasEasy && hasHard) ->
+        val baseDifficulty: Map<String, Int> = when {
+            hasUniform || (easyMention.positive && hardMention.positive) ->
                 mapOf("쉬움" to 1, "보통" to 1, "어려움" to 1)
-            hasEasy -> mapOf("쉬움" to 4, "보통" to 2, "어려움" to 1)
-            hasHard -> mapOf("쉬움" to 1, "보통" to 2, "어려움" to 4)
-            hasMedium -> mapOf("쉬움" to 1, "보통" to 4, "어려움" to 1)
+            easyMention.positive -> mapOf("쉬움" to 4, "보통" to 2, "어려움" to 1)
+            hardMention.positive -> mapOf("쉬움" to 1, "보통" to 2, "어려움" to 4)
+            mediumMention.positive -> mapOf("쉬움" to 1, "보통" to 4, "어려움" to 1)
             else -> emptyMap()
+        }
+        val negatedDifficulties = buildSet {
+            if (easyMention.negative) add("쉬움")
+            if (hardMention.negative) add("어려움")
+            if (mediumMention.negative) add("보통")
+        }
+        val difficultyWeights: Map<String, Int> = if (negatedDifficulties.isEmpty()) {
+            baseDifficulty
+        } else {
+            // "어렵지 않게"·"쉬운 건 빼고": 부정 대상은 가중치 0(제외)으로 낮추고,
+            // 긍정 언급이 없으면 나머지 둘을 가중치 2로 둠(부정 대상을 피하는 선호).
+            val weights = (if (baseDifficulty.isEmpty()) {
+                mapOf("쉬움" to 2, "보통" to 2, "어려움" to 2)
+            } else {
+                baseDifficulty
+            }).toMutableMap()
+            negatedDifficulties.forEach { weights[it] = 0 }
+            weights
         }
 
         val kindWeights = linkedMapOf<QuestionKind, Int>()
+        var hasNegatedKind = false
         for ((kind, words) in KIND_WORDS) {
-            if (containsAny(text, words)) kindWeights[kind] = 3
+            val mention = mentions(text, words)
+            when {
+                // "객관식 말고"처럼 부정이 붙으면 긍정보다 우선해 제외(0)로 둠.
+                mention.negative -> {
+                    kindWeights[kind] = 0
+                    hasNegatedKind = true
+                }
+                mention.positive -> kindWeights[kind] = 3
+            }
         }
-        // 세 유형을 다 언급했으면 선호 없음(골고루).
-        val effectiveKindWeights = if (kindWeights.size >= 3) emptyMap() else kindWeights
+        // 세 유형을 다 긍정 언급했으면 선호 없음(골고루). 부정이 섞이면 그대로 둠.
+        val effectiveKindWeights =
+            if (!hasNegatedKind && kindWeights.values.count { it > 0 } >= 3) emptyMap() else kindWeights
+
+        // "서술형" = 생활 문장제 선호(단답형 선호가 아님 — DESIGN 9.3, QuestionCatalog.isWordProblem).
+        val wordProblemMention = mentions(text, WORD_PROBLEM_WORDS)
+        val wordProblemWeight = if (wordProblemMention.positive && !wordProblemMention.negative) 3 else 0
 
         // 키워드: 매칭된 단원 별칭 구간을 지운 문장에서 남은 토막 중 의미 있는 것만.
         val stripped = buildString {
@@ -441,6 +555,7 @@ object QuestionPromptParser {
             excludeUnits = exclude.toList(),
             difficultyWeights = difficultyWeights,
             kindWeights = effectiveKindWeights,
+            wordProblemWeight = wordProblemWeight,
             keywords = keywords,
         )
     }
@@ -467,6 +582,32 @@ object QuestionPromptParser {
     private fun containsAny(text: String, words: List<String>): Boolean =
         words.any { text.contains(it, ignoreCase = true) }
 
+    private data class Mention(val positive: Boolean, val negative: Boolean)
+
+    /** 단어의 모든 등장을 부정어("말고/빼고/않게" 등)와 함께 분류한다. */
+    private fun mentions(text: String, words: List<String>): Mention {
+        var positive = false
+        var negative = false
+        for (word in words) {
+            if (word.isEmpty()) continue
+            var from = 0
+            while (from <= text.length - word.length) {
+                val idx = text.indexOf(word, from, ignoreCase = true)
+                if (idx < 0) break
+                val end = idx + word.length
+                from = end
+                if (isNegatedAfter(text, end)) negative = true else positive = true
+            }
+        }
+        return Mention(positive, negative)
+    }
+
+    /** 단어 바로 뒤(짧은 꼬리 포함)에 부정 표현이 붙었는지. */
+    private fun isNegatedAfter(text: String, end: Int): Boolean {
+        val after = text.substring(end, minOf(text.length, end + 12))
+        return NEGATION_AFTER.containsMatchIn(after)
+    }
+
     /** "받아올림이" → "받아올림"처럼 붙은 조사를 떼어 키워드가 문제 문장과 맞게 한다. */
     private fun stripTrailingParticle(token: String): String {
         if (token.length < 3) return token
@@ -489,8 +630,20 @@ data class QuestionSettings(
     val promptStatus: QuestionPromptStatus = QuestionPromptStatus.NONE,
     val promptSavedAtMs: Long = 0L,
     val promptAppliedAtMs: Long = 0L,
-    /** 프롬프트 규칙에 맞는 문항 수. 규칙이 비어 있으면 -1, 아직 평가 전이면 -1. */
+    /** 프롬프트 규칙에 맞는(하드 조건을 만족한 strict 후보) 문항 수. 규칙이 비어 있으면 -1, 아직 평가 전이면 -1. */
     val promptMatchedCount: Int = -1,
+    /**
+     * 마지막 출제에서 규칙 완화·폴백(또는 체크 범위 부족으로 적게 출제)을 썼는지.
+     * 뮤즈 리뷰 MEDIUM 2: strict 후보 수만으로 "규칙 적용 중"이라고 과장하지 않기 위해
+     * 실제 출제 결과를 함께 저장한다.
+     */
+    val promptFallbackUsed: Boolean = false,
+    /** 이번 출제에서 하드 규칙 밖(완화·폴백)에서 고른 문항 수. */
+    val promptFallbackCount: Int = 0,
+    /** 이번 출제에 요청한 문항 수. */
+    val promptRequestedCount: Int = 0,
+    /** 이번 출제에서 실제로 고른 문항 수(체크 범위가 작으면 요청보다 적을 수 있음). */
+    val promptServedCount: Int = 0,
 ) {
     val hasPrompt: Boolean get() = prompt.isNotBlank()
 
@@ -500,10 +653,29 @@ data class QuestionSettings(
         QuestionPromptStatus.PENDING ->
             "반영 대기 · 다음 문제풀기부터 새 프롬프트 규칙이 적용돼요."
         QuestionPromptStatus.APPLIED -> when {
-            promptMatchedCount > 0 ->
+            promptMatchedCount > 0 && !promptFallbackUsed ->
                 "반영 완료 · 규칙 적용 중 (맞는 문항 ${promptMatchedCount}개)"
-            promptMatchedCount == 0 ->
-                "반영 완료 · 규칙에 맞는 문항이 없어 폴백으로 출제돼요"
+            promptMatchedCount > 0 -> {
+                val strictServed = (promptServedCount - promptFallbackCount).coerceAtLeast(0)
+                val shortfall = (promptRequestedCount - promptServedCount).coerceAtLeast(0)
+                val sb = StringBuilder("반영 완료 · 규칙에 맞는 문항 ${promptMatchedCount}개")
+                sb.append(" · 이번 출제 규칙대로 ${strictServed}문항")
+                if (promptFallbackCount > 0) {
+                    sb.append(", 완화·폴백 ${promptFallbackCount}문항")
+                }
+                if (shortfall > 0) {
+                    sb.append(", 체크 범위 부족으로 ${shortfall}문항 적게 출제")
+                }
+                sb.toString()
+            }
+            promptMatchedCount == 0 -> {
+                val served = if (promptRequestedCount > 0) {
+                    " (요청 ${promptRequestedCount}문항 중 ${promptServedCount}문항 출제)"
+                } else {
+                    ""
+                }
+                "반영 완료 · 규칙에 맞는 문항이 없어 폴백으로 출제돼요$served"
+            }
             else ->
                 "반영 완료 · 해석된 규칙이 없어 출제 조건에는 쓰이지 않아요"
         }
@@ -519,6 +691,10 @@ data class QuestionSettings(
         "savedAtMs=$promptSavedAtMs",
         "appliedAtMs=$promptAppliedAtMs",
         "matchedCount=$promptMatchedCount",
+        "fallbackUsed=$promptFallbackUsed",
+        "fallbackCount=$promptFallbackCount",
+        "requestedCount=$promptRequestedCount",
+        "servedCount=$promptServedCount",
     ).joinToString("\n")
 
     companion object {
@@ -543,6 +719,109 @@ data class QuestionSettings(
                 promptSavedAtMs = fields["savedAtMs"]?.toLongOrNull() ?: 0L,
                 promptAppliedAtMs = fields["appliedAtMs"]?.toLongOrNull() ?: 0L,
                 promptMatchedCount = fields["matchedCount"]?.toIntOrNull() ?: -1,
+                promptFallbackUsed = fields["fallbackUsed"]?.toBooleanStrictOrNull() ?: false,
+                promptFallbackCount = fields["fallbackCount"]?.toIntOrNull() ?: 0,
+                promptRequestedCount = fields["requestedCount"]?.toIntOrNull() ?: 0,
+                promptServedCount = fields["servedCount"]?.toIntOrNull() ?: 0,
+            )
+        }
+    }
+}
+
+/**
+ * 프롬프트 본문의 결정론적 해시(16자리 hex).
+ * 자녀 기기가 기록하는 `question_settings_applied`와 부모 화면이 보고 있는
+ * 프롬프트가 같은 프롬프트인지 비교하는 데 쓴다(뮤즈 리뷰 HIGH 1).
+ */
+object QuestionPromptHash {
+    fun of(prompt: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(prompt.trim().toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
+ * 자녀 기기가 Firestore에 남기는 "이 프롬프트를 실제 출제에 적용했다" 기록.
+ *
+ * 뮤즈 리뷰 HIGH 1: 종전에는 자녀 기기가 `publishChildPolicy`로 APPLIED를 올리려 했지만
+ * FamilyAuth의 부모 전용 가드에 막혀 부모 기기에 도달하지 못했다.
+ * `firestore.rules` 변경 없이, 자녀 기기가 이미 write할 수 있고 가족 구성원이 읽을 수 있는
+ * `families/{fid}/attempts/{id}` 문서에 `question_settings_applied` 맵으로 기록하고
+ * 부모 기기가 이를 읽어 로컬 PENDING 상태에 병합한다.
+ */
+data class QuestionAppliedMarker(
+    val childId: String,
+    val promptHash: String,
+    val appliedAtMs: Long,
+    val matchedCount: Int,
+    val fallbackUsed: Boolean,
+    val fallbackCount: Int,
+    val requestedCount: Int,
+    val servedCount: Int,
+    val summary: String,
+) {
+    /** `attempts` 문서 안 `question_settings_applied` 맵 필드. */
+    fun toMap(): Map<String, Any> = mapOf(
+        "promptHash" to promptHash,
+        "appliedAt" to appliedAtMs,
+        "matchedCount" to matchedCount.toLong(),
+        "fallbackUsed" to fallbackUsed,
+        "fallbackCount" to fallbackCount.toLong(),
+        "requestedCount" to requestedCount.toLong(),
+        "servedCount" to servedCount.toLong(),
+        "summary" to summary.take(200),
+    )
+
+    fun serialize(): String = listOf(
+        "child=${PromptCodec.enc(childId)}",
+        "hash=$promptHash",
+        "appliedAt=$appliedAtMs",
+        "matched=$matchedCount",
+        "fallback=$fallbackUsed",
+        "fallbackCount=$fallbackCount",
+        "requested=$requestedCount",
+        "served=$servedCount",
+        "summary=${PromptCodec.enc(summary)}",
+    ).joinToString("\n")
+
+    companion object {
+        fun fromMap(childId: String, raw: Any?): QuestionAppliedMarker? {
+            val map = raw as? Map<*, *> ?: return null
+            val hash = (map["promptHash"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+            fun num(key: String): Long = (map[key] as? Number)?.toLong() ?: 0L
+            return QuestionAppliedMarker(
+                childId = childId,
+                promptHash = hash,
+                appliedAtMs = num("appliedAt"),
+                matchedCount = num("matchedCount").toInt(),
+                fallbackUsed = map["fallbackUsed"] as? Boolean ?: false,
+                fallbackCount = num("fallbackCount").toInt(),
+                requestedCount = num("requestedCount").toInt(),
+                servedCount = num("servedCount").toInt(),
+                summary = (map["summary"] as? String).orEmpty(),
+            )
+        }
+
+        fun deserialize(raw: String?): QuestionAppliedMarker? {
+            if (raw.isNullOrBlank()) return null
+            val fields = raw.split("\n").mapNotNull { line ->
+                val idx = line.indexOf('=')
+                if (idx <= 0) null else line.substring(0, idx) to line.substring(idx + 1)
+            }.toMap()
+            val childId = PromptCodec.dec(fields["child"].orEmpty())
+            val hash = fields["hash"].orEmpty()
+            if (childId.isBlank() || hash.isBlank()) return null
+            return QuestionAppliedMarker(
+                childId = childId,
+                promptHash = hash,
+                appliedAtMs = fields["appliedAt"]?.toLongOrNull() ?: 0L,
+                matchedCount = fields["matched"]?.toIntOrNull() ?: -1,
+                fallbackUsed = fields["fallback"]?.toBooleanStrictOrNull() ?: false,
+                fallbackCount = fields["fallbackCount"]?.toIntOrNull() ?: 0,
+                requestedCount = fields["requested"]?.toIntOrNull() ?: 0,
+                servedCount = fields["served"]?.toIntOrNull() ?: 0,
+                summary = PromptCodec.dec(fields["summary"].orEmpty()),
             )
         }
     }
@@ -555,12 +834,17 @@ object QuestionSettingsComposer {
      * 프롬프트 문장이 바뀌면 결정론적으로 다시 해석해 규칙을 저장하고
      * 상태를 "반영 대기"로 둔다. 빈 문장이면 규칙·상태를 비운다.
      * 같은 문장이면 기존 규칙·상태를 그대로 둔다.
+     *
+     * [appliedMarker]가 있고 새 문장의 해시가 이미 적용된 해시와 같으면(예: 되돌렸거나
+     * 부모의 자동저장이 같은 프롬프트를 다시 올리는 경우) 다시 PENDING으로 덮지 않고
+     * 이전 APPLIED 결과를 유지한다.
      */
     fun withPrompt(
         current: QuestionSettings,
         newPrompt: String,
         catalog: List<QuestionUnitInfo>,
         nowMs: Long,
+        appliedMarker: QuestionAppliedMarker? = null,
     ): QuestionSettings {
         val trimmed = newPrompt.trim()
         if (trimmed == current.prompt) return current
@@ -572,32 +856,131 @@ object QuestionSettingsComposer {
                 promptSavedAtMs = nowMs,
                 promptAppliedAtMs = 0L,
                 promptMatchedCount = -1,
+                promptFallbackUsed = false,
+                promptFallbackCount = 0,
+                promptRequestedCount = 0,
+                promptServedCount = 0,
             )
         }
-        return current.copy(
+        val rules = QuestionPromptParser.parse(trimmed, catalog)
+        val pending = current.copy(
             prompt = trimmed,
-            rules = QuestionPromptParser.parse(trimmed, catalog),
+            rules = rules,
             promptStatus = QuestionPromptStatus.PENDING,
             promptSavedAtMs = nowMs,
             promptAppliedAtMs = 0L,
             promptMatchedCount = -1,
+            promptFallbackUsed = false,
+            promptFallbackCount = 0,
+            promptRequestedCount = 0,
+            promptServedCount = 0,
         )
+        return mergeRemoteApplied(pending, appliedMarker)
     }
 
     /**
      * 출제 선정이 프롬프트 규칙을 문제팩에 적용했을 때 호출한다.
      * "반영 대기" 상태일 때만 "반영 완료"로 바꾸고, 규칙이 비어 있으면 matchedCount를 -1로 둔다.
+     * strict 후보 수([result.ruleMatchedCount])와 함께, 실제 출제에서 규칙 완화·폴백을
+     * 썼는지와 몇 문항을 썼는지도 저장해 상태 문구가 과장되지 않게 한다(MEDIUM 2).
      */
     fun markApplied(
         current: QuestionSettings,
-        matchedCount: Int,
+        result: QuestionPickResult,
         nowMs: Long,
     ): QuestionSettings {
         if (current.promptStatus != QuestionPromptStatus.PENDING) return current
+        val hasRules = !current.rules.isEmpty
         return current.copy(
             promptStatus = QuestionPromptStatus.APPLIED,
             promptAppliedAtMs = nowMs,
-            promptMatchedCount = if (current.rules.isEmpty) -1 else matchedCount.coerceAtLeast(0),
+            promptMatchedCount = if (hasRules) result.ruleMatchedCount.coerceAtLeast(0) else -1,
+            promptFallbackUsed = hasRules && result.usedFallback,
+            promptFallbackCount = if (hasRules) result.fallbackPickedCount.coerceAtLeast(0) else 0,
+            promptRequestedCount = result.requestedCount.coerceAtLeast(0),
+            promptServedCount = result.questions.size,
+        )
+    }
+
+    /**
+     * 자녀 기기가 기록한 `question_settings_applied`를 부모 쪽 로컬 설정에 병합한다.
+     * 프롬프트 해시가 같고 아직 PENDING(또는 더 오래된 APPLIED)일 때만 APPLIED로 올린다.
+     * 체크 단원·난이도·프롬프트 문장은 로컬 값을 그대로 둔다.
+     */
+    fun mergeRemoteApplied(
+        current: QuestionSettings,
+        marker: QuestionAppliedMarker?,
+    ): QuestionSettings {
+        if (marker == null || current.prompt.isBlank()) return current
+        if (QuestionPromptHash.of(current.prompt) != marker.promptHash) return current
+        val hasRules = !current.rules.isEmpty
+        val applied = current.copy(
+            promptStatus = QuestionPromptStatus.APPLIED,
+            promptAppliedAtMs = maxOf(current.promptAppliedAtMs, marker.appliedAtMs),
+            promptMatchedCount = if (hasRules) marker.matchedCount.coerceAtLeast(0) else -1,
+            promptFallbackUsed = marker.fallbackUsed,
+            promptFallbackCount = marker.fallbackCount.coerceAtLeast(0),
+            promptRequestedCount = marker.requestedCount.coerceAtLeast(0),
+            promptServedCount = marker.servedCount.coerceAtLeast(0),
+        )
+        return when {
+            current.promptStatus == QuestionPromptStatus.PENDING -> applied
+            current.promptStatus == QuestionPromptStatus.APPLIED &&
+                marker.appliedAtMs > current.promptAppliedAtMs -> applied
+            else -> current
+        }
+    }
+
+    /**
+     * Firestore `rewardSettings.question_settings`로 내려온 설정을 로컬에 반영할 때
+     * (자녀 기기·다른 부모 기기 공통) 반영 상태를 합친다.
+     * 같은 프롬프트인데 원격이 PENDING이면 이미 APPLIED인 로컬 상태를 되돌리지 않는다
+     * (부모 자동저장이 같은 question_settings를 다시 올려도 자녀 로컬이 PENDING으로
+     * 되덮이지 않게 — 뮤즈 리뷰 HIGH 1).
+     */
+    fun mergeIncomingPolicy(
+        local: QuestionSettings,
+        remote: QuestionSettings,
+    ): QuestionSettings {
+        val samePrompt = remote.prompt == local.prompt && remote.prompt.isNotBlank()
+        if (!samePrompt) return remote
+        if (local.promptStatus == QuestionPromptStatus.APPLIED &&
+            (remote.promptStatus == QuestionPromptStatus.PENDING ||
+                (remote.promptStatus == QuestionPromptStatus.APPLIED &&
+                    remote.promptAppliedAtMs < local.promptAppliedAtMs))
+        ) {
+            return remote.copy(
+                promptStatus = QuestionPromptStatus.APPLIED,
+                promptAppliedAtMs = maxOf(local.promptAppliedAtMs, remote.promptAppliedAtMs),
+                promptMatchedCount = local.promptMatchedCount,
+                promptFallbackUsed = local.promptFallbackUsed,
+                promptFallbackCount = local.promptFallbackCount,
+                promptRequestedCount = local.promptRequestedCount,
+                promptServedCount = local.promptServedCount,
+            )
+        }
+        return remote
+    }
+
+    /** APPLIED 상태를 자녀가 기록할 마커로 바꾼다. APPLIED가 아니면 null. */
+    fun appliedMarker(
+        settings: QuestionSettings,
+        childId: String,
+        catalog: List<QuestionUnitInfo> = emptyList(),
+    ): QuestionAppliedMarker? {
+        if (settings.prompt.isBlank() || settings.promptStatus != QuestionPromptStatus.APPLIED) {
+            return null
+        }
+        return QuestionAppliedMarker(
+            childId = childId,
+            promptHash = QuestionPromptHash.of(settings.prompt),
+            appliedAtMs = settings.promptAppliedAtMs,
+            matchedCount = settings.promptMatchedCount,
+            fallbackUsed = settings.promptFallbackUsed,
+            fallbackCount = settings.promptFallbackCount,
+            requestedCount = settings.promptRequestedCount,
+            servedCount = settings.promptServedCount,
+            summary = settings.rules.summary(catalog).take(200),
         )
     }
 }

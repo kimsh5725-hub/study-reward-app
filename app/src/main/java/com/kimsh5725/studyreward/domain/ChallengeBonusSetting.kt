@@ -27,25 +27,4 @@ object ChallengeBonusSetting {
     /** 실제 지급에 쓰이는 보너스 분. 도전 문제가 꺼져 있으면 0. */
     fun effectiveBonusMinutes(challengeEnabled: Boolean, bonusMinutes: Int): Int =
         if (challengeEnabled) bonusMinutes.coerceAtLeast(0) else 0
-
-    /** 행에 보여 줄 값 표시. 꺼져 있으면 "꺼짐 ›", 켜져 있으면 "30분 ›". */
-    fun valueLabel(
-        challengeEnabled: Boolean,
-        bonusMinutes: Int,
-        suffix: String = "분",
-    ): String = if (challengeEnabled) "${bonusMinutes.coerceAtLeast(0)}$suffix ›" else "$VALUE_OFF_LABEL ›"
-
-    /**
-     * 도전 문제가 켜져 있을 때만 보너스 시간(> 0)을 필수로 검증한다.
-     * 꺼져 있으면 입력이 비활성화된 상태이므로 값이 비어도 오류로 보지 않는다.
-     */
-    fun validationMessage(challengeEnabled: Boolean, bonusText: String): String? {
-        if (!challengeEnabled) return null
-        val minutes = bonusText.trim().toIntOrNull()
-        return if (minutes == null || minutes <= 0) {
-            "도전 문제를 켰으면 도전 성공 보너스 시간을 0보다 크게 입력해야 해요."
-        } else {
-            null
-        }
-    }
 }

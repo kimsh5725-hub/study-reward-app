@@ -2619,20 +2619,30 @@ class MainActivity : Activity() {
         }
         val targetLevel = DailyChallengeSettings().challengeLevel(child.level, 5)
         val reported = reportedQuestionIds(child.id)
+        // 신고 문항은 절대 제외한다(전부 신고돼도 전체 풀로 되살리지 않음).
         val usable = questions.filterNot { it.id in reported }
-            .ifEmpty { questions }
-        // 단원 체크는 도전 문제에도 적용한다(체크한 단원 밖으로 확장하지 않음).
-        // 체크한 단원에 도전 난이도 문항이 없으면 전체 풀로 안전하게 폴백한다.
+        // 2026-12-27 뮤즈 리뷰 MEDIUM 2: 도전 문제에도 일반 문제와 같은 절대 기준을
+        // 일관되게 적용한다 — 체크한 단원·난이도 체크·프롬프트 excludeUnits.
         val settings = loadQuestionSettings(child.id)
-        val unitEligible = if (settings.checkedUnits.isNotEmpty()) {
-            usable.filter { QuestionCatalog.unitKeyOf(it) in settings.checkedUnits }
-                .ifEmpty { usable }
-        } else {
-            usable
+        val scope = usable.filter { q ->
+            val key = QuestionCatalog.unitKeyOf(q)
+            (settings.checkedUnits.isEmpty() || key in settings.checkedUnits) &&
+                (settings.rules.excludeUnits.isEmpty() || key !in settings.rules.excludeUnits) &&
+                (settings.difficultyTags.isEmpty() ||
+                    QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
         }
-        val pool = unitEligible.filter { it.level == targetLevel }
-            .ifEmpty { unitEligible.filter { it.level >= targetLevel } }
-            .ifEmpty { unitEligible }
+        if (scope.isEmpty()) {
+            Toast.makeText(
+                this,
+                "체크한 문항 범위에 도전 문제로 낼 문제가 없어요. 문항 탭에서 범위를 확인해 주세요.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        // 목표 난이도(+2단계) 우선, 없으면 그 이상, 그래도 없으면 같은 범위 안에서 고른다.
+        val pool = scope.filter { it.level == targetLevel }
+            .ifEmpty { scope.filter { it.level >= targetLevel } }
+            .ifEmpty { scope }
         val question = QuestionSelection.pick(
             pool, 1,
             loadStudyHistory().recentQuestionIds(child.id),
@@ -2789,6 +2799,10 @@ class MainActivity : Activity() {
             val succeeded = QuizSession.isCorrect(question, answer)
             recordChallengeAttempt(child.id, if (succeeded) "success" else "fail")
             var bonus = 0
+            // 도전 문제가 꺼져 있으면 실제 지급은 0분(ChallengeBonusSetting.effectiveBonusMinutes).
+            val effectiveChallengeBonus = ChallengeBonusSetting.effectiveBonusMinutes(
+                challengeEnabled(child.id), challengeBonusMinutes(child.id),
+            )
             // 도전문제도 이력에 남긴다 (성공/실패 모두, 2026-12-24).
             // sessionId는 보너스 원장과 같아 부모 이력 문항별 보기가
             // 그대로 연결된다.
@@ -2804,7 +2818,7 @@ class MainActivity : Activity() {
                         firstCorrect = if (succeeded) 1 else 0,
                         retryCorrect = 0,
                         creditedMinutes =
-                            if (succeeded) challengeBonusMinutes(child.id) else 0,
+                            if (succeeded) effectiveChallengeBonus else 0,
                         allowanceWon = 0,
                         perfectBonusMinutes = 0,
                         perfectBonusWon = 0,
@@ -2828,7 +2842,7 @@ class MainActivity : Activity() {
                 ),
             )
             if (succeeded) {
-                bonus = challengeBonusMinutes(child.id)
+                bonus = effectiveChallengeBonus
                 if (bonus > 0) {
                     val outcome = loadRewardLedger().credit(
                         sessionId = "challenge-${child.id}-${todayKey()}",
@@ -4379,7 +4393,7 @@ class MainActivity : Activity() {
         // parallel (v0.10.34): chaining the downloads inside the
         // upload callback meant one slow/failed upload also blocked
         // receiving a parent bonus on the child device.
-        var branchesLeft = 6
+        var branchesLeft = 7
         fun branchDone() {
             branchesLeft -= 1
             if (branchesLeft > 0) return
@@ -4486,6 +4500,21 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            branchDone()
+        }
+        // 뮤즈 리뷰 HIGH 1: 자녀 기기가 attempts에 남긴 question_settings_applied 마커를
+        // 부모 기기가 읽어 로컬 PENDING 질문 상태를 APPLIED로 병합한다.
+        if (FamilyAuth.isParentSignedIn(this)) {
+            FamilyAuth.fetchQuestionApplied(this) { changed ->
+                if (changed > 0) {
+                    when (screen) {
+                        Screen.PARENT_HOME -> showParentHome()
+                        else -> Unit
+                    }
+                }
+                branchDone()
+            }
+        } else {
             branchDone()
         }
     }
@@ -6660,17 +6689,50 @@ class MainActivity : Activity() {
         var picked = result.questions
         if (picked.isEmpty()) {
             // 문제팩이 비어 있는 등 예외 상황의 최후 안전망.
-            picked = QuestionSelection.pick(questions, questionCount, emptyList())
+            // 단 신고 문항·체크한 단원 밖·프롬프트 제외 단원은 여기서도 되살리지 않는다.
+            val safePool = questions.filter { q ->
+                q.id !in reportedQuestionIds(activeChildId) &&
+                    (settings.checkedUnits.isEmpty() ||
+                        QuestionCatalog.unitKeyOf(q) in settings.checkedUnits) &&
+                    (settings.rules.excludeUnits.isEmpty() ||
+                        QuestionCatalog.unitKeyOf(q) !in settings.rules.excludeUnits) &&
+                    (settings.difficultyTags.isEmpty() ||
+                        QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
+            }
+            picked = QuestionSelection.pick(safePool, questionCount, emptyList())
+        }
+        if (picked.isEmpty()) {
+            // 체크한 범위에 낼 문항이 하나도 없다 — 범위 밖으로 넘어가지 않고 안내만 한다.
+            val reason = result.fallbackReasons.firstOrNull()
+                ?: "체크한 문항 범위에 출제할 문제가 없어요."
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+            return
         }
         // 프롬프트가 "반영 대기"였다면 이번 출제에 규칙을 문제팩에 적용했으므로
-        // "반영 완료"로 바꿔 다른 부모 기기에도 상태를 알린다.
+        // "반영 완료"로 바꿔 부모 기기에도 상태를 알린다(뮤즈 리뷰 HIGH 1).
         if (settings.promptStatus == QuestionPromptStatus.PENDING) {
             val applied = QuestionSettingsComposer.markApplied(
-                settings, result.ruleMatchedCount, System.currentTimeMillis(),
+                settings, result.copy(questions = picked), System.currentTimeMillis(),
             )
             if (applied != settings) {
                 saveQuestionSettings(activeChildId, applied)
-                publishChildPolicy(activeChildId)
+                if (FamilyAuth.isParentSignedIn(this)) {
+                    publishChildPolicy(activeChildId)
+                } else {
+                    // 자녀 기기는 children 문서를 쓸 수 없다(부모 전용 가드). 대신 이미
+                    // write 권한이 있는 attempts/{id}에 question_settings_applied를 남긴다.
+                    FamilyAuth.publishQuestionApplied(this, activeChildId, applied)
+                }
+            }
+        } else if (settings.promptStatus == QuestionPromptStatus.APPLIED &&
+            !FamilyAuth.isParentSignedIn(this)
+        ) {
+            // 이전에 마커 기록이 네트워크 문제로 실패했다면 다음 출제 때 다시 올린다.
+            val hash = QuestionPromptHash.of(settings.prompt)
+            if (settings.prompt.isNotBlank() &&
+                !FamilyAuth.isQuestionAppliedSynced(this, activeChildId, hash)
+            ) {
+                FamilyAuth.publishQuestionApplied(this, activeChildId, settings)
             }
         }
         sessionId = UUID.randomUUID().toString()
@@ -9153,12 +9215,21 @@ class MainActivity : Activity() {
         layout.addView(autoSaveStatus)
         var scheduleAutoSave: () -> Unit = {}
 
-        val savedSettings = QuestionSettings.deserialize(
+        val rawSavedSettings = QuestionSettings.deserialize(
             savedRewardValue(KEY_QUESTION_SETTINGS, childId),
         )
+        // 뮤즈 리뷰 HIGH 1: 자녀 기기가 이미 적용(APPLIED)했던 같은 프롬프트면
+        // 로컬에 병합해 부모 화면이 "반영 대기"로 되돌아가지 않게 한다.
+        val savedSettings = QuestionSettingsComposer.mergeRemoteApplied(
+            rawSavedSettings, FamilyAuth.cachedAppliedMarker(this, childId),
+        )
+        if (savedSettings != rawSavedSettings) saveQuestionSettings(childId, savedSettings)
         val draftSettingsRaw = draft?.get(KEY_QUESTION_SETTINGS)
         val initSettings = if (draftSettingsRaw != null) {
-            QuestionSettings.deserialize(draftSettingsRaw)
+            QuestionSettingsComposer.mergeRemoteApplied(
+                QuestionSettings.deserialize(draftSettingsRaw),
+                FamilyAuth.cachedAppliedMarker(this, childId),
+            )
         } else {
             savedSettings
         }
@@ -9218,7 +9289,9 @@ class MainActivity : Activity() {
             sectionLabelWithHelp(
                 "배운 단원", "배운 단원",
                 "부모가 체크한 단원에서만 출제돼요. 아직 배우지 않은 단원은 체크를 풀어 주세요.\n\n" +
-                    "아무것도 체크하지 않으면 전체 단원에서 출제돼요. 단원 오른쪽 '샘플 보기'를 누르면 " +
+                    "아무것도 체크하지 않으면 전체 단원에서 출제돼요. 체크한 범위의 문제가 풀 문제 수보다 " +
+                    "적으면 체크하지 않은 단원으로 넘어가지 않고 있는 만큼만 출제해요. " +
+                    "단원 오른쪽 '샘플 보기'를 누르면 " +
                     "그 단원의 실제 문제를 보고, '정답 보기'를 눌러 정답과 풀이를 확인할 수 있어요.",
             ),
         )
@@ -9253,7 +9326,12 @@ class MainActivity : Activity() {
             val noUnitMatch = checkedUnits.isNotEmpty() &&
                 questions.isNotEmpty() &&
                 questions.none { QuestionCatalog.unitKeyOf(it) in checkedUnits }
-            val note = if (noUnitMatch) " · 체크한 단원 문항이 없어 전체 풀에서 출제" else ""
+            val note = when {
+                noUnitMatch -> " · 체크한 단원에 문항이 없어 출제할 수 없어요"
+                filtered.isEmpty() && questions.isNotEmpty() ->
+                    " · 이 범위에 문항이 없어 출제할 수 없어요"
+                else -> ""
+            }
             unitSummaryView.text =
                 "출제 범위 · $unitText · $diffText · 지금 조건 ${filtered.size}문항$note"
         }
@@ -9447,6 +9525,8 @@ class MainActivity : Activity() {
                 "난이도", "난이도",
                 "체크한 난이도의 문제만 출제돼요. 아무것도 체크하지 않으면 전체 난이도에서 출제돼요.\n\n" +
                     "쉬움은 1~2단계, 보통은 3단계, 어려움은 4~5단계 문제예요. " +
+                    "체크한 단원·난이도 안의 문제가 풀 문제 수보다 적으면 다른 난이도로 넘어가지 않고 " +
+                    "있는 만큼만 출제해요. " +
                     "단원 샘플을 열어 두면 난이도를 바꿀 때마다 샘플이 바로 바뀌어요.",
             ),
         )
@@ -9553,8 +9633,13 @@ class MainActivity : Activity() {
             if (promptText != lastSavedSettings.prompt) {
                 next = QuestionSettingsComposer.withPrompt(
                     next, promptText, catalog, System.currentTimeMillis(),
+                    appliedMarker = FamilyAuth.cachedAppliedMarker(this@MainActivity, childId),
                 )
             }
+            // 같은 promptHash가 이미 적용된 상태면 자동저장이 다시 PENDING으로 덮지 않는다.
+            next = QuestionSettingsComposer.mergeRemoteApplied(
+                next, FamilyAuth.cachedAppliedMarker(this@MainActivity, childId),
+            )
             return next
         }
 
@@ -9637,6 +9722,18 @@ class MainActivity : Activity() {
         updatePromptPreview()
         if (rewardDraftDirty(childId, questionScope = true)) {
             scheduleAutoSave()
+        }
+        // 화면을 열면 자녀 기기의 question_settings_applied 마커를 바로 확인해
+        // 부모 화면 상태를 갱신한다(뮤즈 리뷰 HIGH 1).
+        if (FamilyAuth.isParentSignedIn(this)) {
+            FamilyAuth.fetchQuestionApplied(this) {
+                val cached = FamilyAuth.cachedAppliedMarker(this, childId)
+                val latest = QuestionSettingsComposer.mergeRemoteApplied(lastSavedSettings, cached)
+                if (latest != lastSavedSettings && latest.prompt == lastSavedSettings.prompt) {
+                    lastSavedSettings = latest
+                    if (screen == Screen.PARENT_SUB) updatePromptPreview()
+                }
+            }
         }
 
         // Source tags are parent-only and long (one row per question), so

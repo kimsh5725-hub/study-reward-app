@@ -123,4 +123,63 @@ class QuestionPromptParserTest {
         assertNull(rules.grade)
         assertNull(rules.semester)
     }
+
+    @Test
+    fun `객관식 말고 단답형은 객관식을 제외하고 단답형을 선호한다`() {
+        val rules = QuestionPromptParser.parse("객관식 말고 단답형", catalog)
+        assertEquals(0, rules.kindWeightOf(QuestionKind.CHOICE))
+        assertEquals(3, rules.kindWeightOf(QuestionKind.SHORT))
+        assertTrue(rules.summary(catalog).contains("객관식"))
+        assertTrue(rules.summary(catalog).contains("제외"))
+        assertTrue(rules.summary(catalog).contains("단답형 선호"))
+        // 부정만 있는 문장
+        val onlyChoice = QuestionPromptParser.parse("객관식 말고", catalog)
+        assertEquals(0, onlyChoice.kindWeightOf(QuestionKind.CHOICE))
+        assertEquals(1, onlyChoice.kindWeightOf(QuestionKind.SHORT))
+    }
+
+    @Test
+    fun `어렵지 않게는 어려움을 제외하고 긍정 가중치로 세지 않는다`() {
+        val rules = QuestionPromptParser.parse("어렵지 않게", catalog)
+        assertEquals(0, rules.difficultyWeightOf("어려움"))
+        assertTrue(rules.difficultyWeightOf("쉬움") > 0)
+        assertTrue(rules.difficultyWeightOf("보통") > 0)
+        assertTrue(rules.summary(catalog).contains("어려움"))
+        assertTrue(rules.summary(catalog).contains("제외"))
+    }
+
+    @Test
+    fun `쉬운 건 빼고는 쉬움을 제외한다`() {
+        val rules = QuestionPromptParser.parse("쉬운 건 빼고", catalog)
+        assertEquals(0, rules.difficultyWeightOf("쉬움"))
+        assertTrue(rules.difficultyWeightOf("보통") > 0)
+        assertTrue(rules.difficultyWeightOf("어려움") > 0)
+        assertTrue(rules.summary(catalog).contains("쉬움"))
+        assertTrue(rules.summary(catalog).contains("제외"))
+    }
+
+    @Test
+    fun `절마다 학기가 바뀌면 단원마다 그 절의 학기를 적용한다`() {
+        val rules = QuestionPromptParser.parse("1학기 덧셈, 2학기 곱셈구구", catalog)
+        assertEquals(
+            setOf(key(1, "덧셈과 뺄셈"), key(2, "곱셈구구")),
+            rules.includeUnits.toSet(),
+        )
+        assertTrue(rules.excludeUnits.isEmpty())
+        // 학기가 섞였으므로 전체 학기 하드 조건은 두지 않는다(포함 단원 키가 학기를 포함).
+        assertNull(rules.semester)
+    }
+
+    @Test
+    fun `서술형은 단답형 선호가 아니라 문장제 선호로 읽는다`() {
+        val rules = QuestionPromptParser.parse("서술형 문제 위주로", catalog)
+        assertEquals(3, rules.wordProblemWeight)
+        assertTrue(rules.kindWeights.isEmpty())
+        assertEquals(1, rules.kindWeightOf(QuestionKind.SHORT))
+        assertEquals(1, rules.kindWeightOf(QuestionKind.CHOICE))
+        assertTrue(rules.summary(catalog).contains("문장제(서술형) 선호"))
+
+        val negated = QuestionPromptParser.parse("서술형 말고", catalog)
+        assertEquals(0, negated.wordProblemWeight)
+    }
 }

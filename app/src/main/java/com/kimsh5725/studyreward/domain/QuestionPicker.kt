@@ -3,20 +3,24 @@ package com.kimsh5725.studyreward.domain
 import kotlin.random.Random
 
 /**
- * 문항 설정 + #203 프롬프트 규칙을 반영한 출제 선정 (2026-12-27).
+ * 문항 설정 + #203 프롬프트 규칙을 반영한 출제 선정 (2026-12-27, 뮤즈 리뷰 HIGH 2 반영).
  *
- * 선정 순서(하드 조건 → 소프트 선호):
- * 1. 신고된 문항([QuestionPickerContext.excludedIds]) 제외.
- * 2. 부모가 체크한 단원([QuestionPickerContext.checkedUnits])만. 단원 체크는
- *    절대 기준이라 프롬프트가 언급한 단원이 체크 밖으로 확장되지 않는다.
- *    체크한 단원에 문항이 하나도 없으면 안전하게 전체 풀에서 고른다(폴백).
- * 3. 부모가 체크한 난이도만(비어 있으면 전체). 맞는 문항이 없으면 폴백.
- * 4. 프롬프트 규칙의 하드 조건(학년·학기·포함 단원·제외 단원)을 적용한다.
- *    조건에 맞는 문항이 없으면 포함 단원 → 학기 → 학년 순으로 풀어 주고,
- *    그 사실을 [QuestionPickResult.fallbackReasons]에 남긴다.
- * 5. 후보를 점수(난이도 가중치 × 유형 가중치 + 키워드 일치 보너스) 순으로,
- *    같은 점수면 최근 푼 문제를 뒤로 미루고(최신일수록 더 뒤) 무작위 셔플 순으로 정렬해 고른다.
- * 6. 후보가 요청 수보다 적으면 모자란 만큼 전체 풀에서 안전하게 보충한다.
+ * 절대 기준(어떤 경우에도 넘지 않는다 — 보충·폴백으로도 되살아나지 않는다):
+ * - 신고된 문항([QuestionPickerContext.excludedIds])은 제외한다.
+ * - 부모가 체크한 단원([QuestionPickerContext.checkedUnits]) 밖으로 나가지 않는다.
+ * - 프롬프트가 제외한 단원([QuestionPromptRules.excludeUnits])은 다시 넣지 않는다.
+ * - 부모가 체크한 난이도([QuestionPickerContext.difficultyTags]) 밖으로 나가지 않는다.
+ *
+ * 선정 순서:
+ * 1. 신고 문항 제외.
+ * 2. 체크한 단원(비어 있으면 전체)과 프롬프트 제외 단원을 적용한 [scope]를 만든다.
+ * 3. 체크한 난이도(비어 있으면 전체)를 [scope] 안에서 적용한다.
+ * 4. 프롬프트 규칙의 하드 조건(학년·학기·포함 단원)을 적용한다. 맞는 문항이 없으면
+ *    [scope] 안에서만 포함 단원 → 학기 → 학년 순으로 완화하고 사유를 남긴다.
+ * 5. 점수(난이도 가중치 × 유형 가중치 + 문장제 가중치 + 키워드 일치) 순, 같은 점수면
+ *    최근 푼 문제를 뒤로 미루고 무작위 셔플 순으로 고른다.
+ * 6. 고른 수가 요청보다 적으면 **같은 [scope] 안에서만** 하드 규칙 밖 문항으로 보충한다.
+ *    그래도 부족하면 체크 범위를 벗어나지 않고 가능한 만큼만 적게 출제하고 사유를 남긴다.
  *
  * 선정 결과는 모두 문제팩에 고정된 문항 ID(예: `math-g2-1000-0001`, `math-g2-01-001`)를
  * 그대로 돌려준다. 앱이 실행 중에 새 문항을 만들지 않는다(새 문제팩은 배치 생성·검산 후 고정 ID로 올린다).
@@ -34,12 +38,21 @@ data class QuestionPickerContext(
 
 data class QuestionPickResult(
     val questions: List<Question>,
-    /** 폴백(단원·난이도·프롬프트 조건 완화, 또는 후보 부족 보충)을 썼는지. */
+    /** 폴백(프롬프트 조건 완화·보충, 또는 체크 범위 부족으로 적게 출제)을 썼는지. */
     val usedFallback: Boolean,
     val fallbackReasons: List<String>,
     /** 프롬프트 규칙에 맞는(=폴백 없이 규칙을 만족한) 문항 수. 규칙이 비었으면 0. */
     val ruleMatchedCount: Int,
-)
+    /** 요청한 문항 수. */
+    val requestedCount: Int = questions.size,
+    /** 실제로 고른 문항 중 프롬프트 하드 규칙을 만족한 문항 수. 규칙이 비었으면 0. */
+    val strictPickedCount: Int = 0,
+    /** 실제로 고른 문항 중 하드 규칙 밖(규칙 완화·폴백)에서 보충한 문항 수. */
+    val fallbackPickedCount: Int = 0,
+) {
+    /** 체크 범위에 문항이 부족해 요청보다 적게 출제한 수. */
+    val shortfallCount: Int get() = (requestedCount - questions.size).coerceAtLeast(0)
+}
 
 object QuestionPicker {
 
@@ -50,76 +63,110 @@ object QuestionPicker {
         recentIds: List<String> = emptyList(),
         random: Random = Random.Default,
     ): QuestionPickResult {
-        if (pool.isEmpty() || count <= 0) {
-            return QuestionPickResult(emptyList(), false, emptyList(), 0)
+        val requested = count.coerceAtLeast(0)
+        if (pool.isEmpty() || requested == 0) {
+            return QuestionPickResult(
+                questions = emptyList(),
+                usedFallback = false,
+                fallbackReasons = emptyList(),
+                ruleMatchedCount = 0,
+                requestedCount = requested,
+            )
         }
         val reasons = mutableListOf<String>()
+        val rules = context.rules
 
-        // 1. 신고된 문항 제외. 전부 신고돼 있으면 예전처럼 전체 풀을 쓴다.
-        val basePool = pool.filterNot { it.id in context.excludedIds }.ifEmpty { pool }
+        // 1. 신고된 문항은 절대 기준 — 전부 신고됐어도 전체 풀에서 되살리지 않는다.
+        val allowed = pool.filterNot { it.id in context.excludedIds }
+        if (allowed.isEmpty()) {
+            reasons += "신고된 문항을 빼면 출제할 문항이 없어요"
+            return QuestionPickResult(emptyList(), true, reasons, 0, requested)
+        }
 
-        // 2. 단원 체크(절대 기준) — 체크한 단원에 문항이 없을 때만 전체로 폴백.
-        var eligible = basePool
+        // 2. 체크한 단원(절대 기준) + 프롬프트 excludeUnits(절대 제외) → scope.
+        var scope = allowed
         if (context.checkedUnits.isNotEmpty()) {
-            val filtered = basePool.filter {
+            val filtered = scope.filter {
                 QuestionCatalog.unitKeyOf(it) in context.checkedUnits
             }
-            if (filtered.isNotEmpty()) {
-                eligible = filtered
-            } else {
-                reasons += "체크한 단원에 맞는 문항이 없어 전체 풀에서 골라요"
+            if (filtered.isEmpty()) {
+                reasons += "체크한 단원에 맞는 문항이 없어요 (체크한 단원 밖으로는 출제하지 않아요)"
+                return QuestionPickResult(emptyList(), true, reasons, 0, requested)
             }
+            scope = filtered
+        }
+        if (rules.excludeUnits.isNotEmpty()) {
+            val filtered = scope.filter {
+                QuestionCatalog.unitKeyOf(it) !in rules.excludeUnits
+            }
+            if (filtered.isEmpty()) {
+                reasons += "프롬프트에서 제외한 단원을 빼면 출제할 문항이 없어요"
+                return QuestionPickResult(emptyList(), true, reasons, 0, requested)
+            }
+            scope = filtered
         }
 
-        // 3. 난이도 체크 — 맞는 문항이 없으면 전체 난이도로 폴백.
+        // 3. 체크한 난이도는 scope 안에서만 — 체크 밖 난이도로 넘어가지 않는다.
         if (context.difficultyTags.isNotEmpty()) {
-            val filtered = eligible.filter {
+            val filtered = scope.filter {
                 QuestionCatalog.difficultyTagOf(it) in context.difficultyTags
             }
-            if (filtered.isNotEmpty()) {
-                eligible = filtered
-            } else {
-                reasons += "체크한 난이도에 맞는 문항이 없어 전체 난이도에서 골라요"
+            if (filtered.isEmpty()) {
+                reasons += "체크한 난이도에 맞는 문항이 없어요 (체크한 난이도 밖으로는 출제하지 않아요)"
+                return QuestionPickResult(emptyList(), true, reasons, 0, requested)
+            }
+            scope = filtered
+        }
+
+        // 4. 프롬프트 하드 조건(학년·학기·포함 단원). 없으면 scope 안에서만 완화한다.
+        val strictMatches: List<Question>? = if (rules.isEmpty) {
+            null
+        } else {
+            scope.filter { matchesHardRules(it, rules) }
+        }
+        val ruleMatchedCount = strictMatches?.size ?: 0
+        val primaryPool: List<Question> = when {
+            strictMatches == null -> scope
+            strictMatches.isNotEmpty() -> strictMatches
+            else -> {
+                reasons += "프롬프트 규칙에 맞는 문항이 없어 체크 범위 안에서 규칙을 완화했어요"
+                relaxPromptFilters(scope, rules)
             }
         }
 
-        // 4. 프롬프트 규칙 하드 조건.
-        val rules = context.rules
-        var scoredPool = eligible
-        var ruleMatchedCount = 0
-        if (!rules.isEmpty) {
-            val strict = eligible.filter { matchesHardRules(it, rules) }
-            ruleMatchedCount = strict.size
-            scoredPool = when {
-                strict.isNotEmpty() -> strict
-                else -> {
-                    reasons += "프롬프트 규칙에 맞는 문항이 없어 전체 풀에서 골라요"
-                    relaxPromptFilters(eligible, rules)
+        // 5. 점수·최근 회피 순으로 고른다.
+        val picked = mutableListOf<Question>()
+        picked += orderByPreference(primaryPool, rules, recentIds, random)
+            .take(requested.coerceAtMost(primaryPool.size))
+
+        // 6. 모자라면 같은 scope 안에서만 보충한다. 체크 범위·제외·신고 문항은 절대 넘지 않는다.
+        if (picked.size < requested) {
+            val pickedIds = picked.map { it.id }.toSet()
+            val rest = scope.filterNot { it.id in pickedIds }
+            if (rest.isNotEmpty()) {
+                val fill = orderByPreference(rest, rules, recentIds, random)
+                    .take(requested - picked.size)
+                if (fill.isNotEmpty()) {
+                    picked += fill
+                    reasons += "프롬프트 조건에 맞는 문항이 부족해 체크 범위 안에서 ${fill.size}문항을 보충했어요"
                 }
             }
         }
-
-        // 5. 점수·최근 회피 순으로 정렬해 고른다.
-        val ordered = orderByPreference(scoredPool, rules, recentIds, random)
-        val picked = ordered.take(count.coerceAtMost(ordered.size)).toMutableList()
-
-        // 6. 후보가 모자라면 전체 풀에서 안전하게 보충한다.
-        if (picked.size < count) {
-            val pickedIds = picked.map { it.id }.toSet()
-            val rest = basePool.filterNot { it.id in pickedIds }
-            if (rest.isNotEmpty()) {
-                val fill = orderByPreference(rest, rules, recentIds, random)
-                    .take(count - picked.size)
-                picked += fill
-                reasons += "후보가 부족해 전체 풀에서 ${fill.size}문항을 보충했어요"
-            }
+        if (picked.size < requested) {
+            reasons += "체크한 범위 안 문항이 ${picked.size}개뿐이라 ${requested - picked.size}문항 적게 출제해요"
         }
+
+        val strictPickedCount = if (rules.isEmpty) 0 else picked.count { matchesHardRules(it, rules) }
+        val fallbackPickedCount = if (rules.isEmpty) 0 else picked.size - strictPickedCount
 
         return QuestionPickResult(
             questions = picked,
             usedFallback = reasons.isNotEmpty(),
             fallbackReasons = reasons,
             ruleMatchedCount = ruleMatchedCount,
+            requestedCount = requested,
+            strictPickedCount = strictPickedCount,
+            fallbackPickedCount = fallbackPickedCount,
         )
     }
 
@@ -136,7 +183,11 @@ object QuestionPicker {
         return true
     }
 
-    /** 포함 단원 → 학기 → 학년 순으로 하나씩 풀어 본다. 제외 단원은 마지막까지 유지한다. */
+    /**
+     * 포함 단원 → 학기 → 학년 순으로 하나씩 풀어 본다.
+     * [eligible]은 이미 체크한 단원·난이도와 excludeUnits를 적용한 범위라서
+     * 여기서 완화해도 그 절대 기준 밖으로 나가지 않는다.
+     */
     private fun relaxPromptFilters(
         eligible: List<Question>,
         rules: QuestionPromptRules,
@@ -145,10 +196,6 @@ object QuestionPicker {
             rules.copy(includeUnits = emptyList()),
             rules.copy(includeUnits = emptyList(), semester = null),
             rules.copy(includeUnits = emptyList(), semester = null, grade = null),
-            rules.copy(
-                includeUnits = emptyList(), semester = null, grade = null,
-                excludeUnits = emptyList(),
-            ),
         )
         for (step in steps) {
             val candidate = if (step.isEmpty) eligible else eligible.filter {
@@ -178,17 +225,26 @@ object QuestionPicker {
         )
     }
 
-    /** 난이도 가중치 × 유형 가중치 + 키워드 일치 보너스. 규칙이 없으면 모두 0. */
+    /** 난이도 가중치 × 유형 가중치 + 문장제 가중치 + 키워드 일치 보너스. 규칙이 없으면 모두 0. */
     fun scoreOf(q: Question, rules: QuestionPromptRules): Int {
         if (rules.isEmpty) return 0
         val diff = rules.difficultyWeightOf(QuestionCatalog.difficultyTagOf(q))
         val kind = rules.kindWeightOf(q.kind)
+        val wordBonus = if (rules.wordProblemWeight > 0 &&
+            QuestionCatalog.isWordProblem(q)
+        ) {
+            rules.wordProblemWeight
+        } else {
+            0
+        }
+        // 부정("말고/빼고")으로 제외된 난이도·유형은 가중치 0이라 선호 점수를 받지 못한다.
+        val preference = if (diff <= 0 || kind <= 0) 0 else diff * kind + wordBonus
         val keywordHits = rules.keywords.count { keyword ->
             q.prompt.contains(keyword, ignoreCase = true) ||
                 q.unit.contains(keyword, ignoreCase = true) ||
                 q.tags.any { it.contains(keyword, ignoreCase = true) } ||
                 (q.sourceNote?.contains(keyword, ignoreCase = true) == true)
         }
-        return diff * kind * 10 + keywordHits * 50
+        return preference * 10 + keywordHits * 50
     }
 }

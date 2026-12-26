@@ -98,7 +98,7 @@ class QuestionPackIntegrationTest {
     }
 
     @Test
-    fun `체크한 단원이 팩에 없으면 전체 풀로 폴백한다`() {
+    fun `체크한 단원이 팩에 없으면 체크 밖으로 넘어가지 않고 0문항`() {
         val questions = loadBundledQuestions()
         val result = QuestionPicker.pick(
             pool = questions,
@@ -108,9 +108,29 @@ class QuestionPackIntegrationTest {
             ),
             random = Random(20261227),
         )
-        assertEquals(5, result.questions.size)
+        assertTrue(result.questions.isEmpty())
         assertTrue(result.usedFallback)
         assertTrue(result.fallbackReasons.any { it.contains("체크한 단원") })
+    }
+
+    @Test
+    fun `체크한 단원 안 문항이 요청보다 적으면 체크 밖으로 나가지 않고 적게 출제한다`() {
+        val questions = loadBundledQuestions()
+        // 나눗셈 기초는 번들 팩에 30문항이다.
+        val result = QuestionPicker.pick(
+            pool = questions,
+            count = 40,
+            context = QuestionPickerContext(
+                checkedUnits = setOf(QuestionCatalog.unitKey(2, 2, "나눗셈 기초")),
+            ),
+            random = Random(20261227),
+        )
+        assertEquals(30, result.questions.size)
+        assertEquals(40, result.requestedCount)
+        assertEquals(10, result.shortfallCount)
+        assertTrue(result.questions.all { it.unit == "나눗셈 기초" && it.semester == 2 })
+        assertTrue(result.usedFallback)
+        assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
     }
 
     @Test
@@ -152,10 +172,36 @@ class QuestionPackIntegrationTest {
         assertTrue(result.questions.all { it.unit == "곱셈구구" && it.semester == 2 })
 
         val applied = QuestionSettingsComposer.markApplied(
-            saved, result.ruleMatchedCount, nowMs = 200L,
+            saved, result, nowMs = 200L,
         )
         assertEquals(QuestionPromptStatus.APPLIED, applied.promptStatus)
         assertTrue(applied.promptMatchedCount > 0)
         assertTrue(applied.promptStatusLabel()!!.contains("반영 완료"))
+        assertEquals(5, applied.promptServedCount)
+        assertEquals(5, applied.promptRequestedCount)
+        assertTrue(applied.promptStatusLabel()!!.contains("규칙 적용 중"))
+    }
+
+    @Test
+    fun `체크한 단원과 프롬프트 규칙이 겹쳐도 체크 범위 안에서만 고르고 부족하면 적게 출제한다`() {
+        val questions = loadBundledQuestions()
+        val catalog = QuestionCatalog.fromQuestions(questions)
+        val rules = QuestionPromptParser.parse("2학기 곱셈구구 위주로", catalog)
+        // 곱셈구구는 번들 팩에 132문항뿐 — 200문항을 요청해도 체크 밖은 쓰지 않는다.
+        val result = QuestionPicker.pick(
+            pool = questions,
+            count = 200,
+            context = QuestionPickerContext(
+                checkedUnits = setOf(QuestionCatalog.unitKey(2, 2, "곱셈구구")),
+                rules = rules,
+            ),
+            random = Random(20261227),
+        )
+        assertEquals(132, result.questions.size)
+        assertEquals(132, result.ruleMatchedCount)
+        assertEquals(68, result.shortfallCount)
+        assertTrue(result.questions.all { it.semester == 2 && it.unit == "곱셈구구" })
+        assertTrue(result.usedFallback)
+        assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
     }
 }

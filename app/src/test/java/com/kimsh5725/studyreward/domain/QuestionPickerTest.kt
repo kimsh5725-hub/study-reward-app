@@ -84,27 +84,29 @@ class QuestionPickerTest {
     }
 
     @Test
-    fun `체크한 단원에 문항이 없으면 전체 풀로 폴백한다`() {
+    fun `체크한 단원에 문항이 없으면 체크 밖으로 넘어가지 않고 0문항을 돌려준다`() {
         val pool = listOf(q("a1"), q("a2"), q("b1", unit = "곱셈구구", semester = 2))
         val result = QuestionPicker.pick(
             pool, 3,
             QuestionPickerContext(checkedUnits = setOf(key(1, "없는 단원"))),
             random = Random(3),
         )
-        assertEquals(3, result.questions.size)
+        assertTrue(result.questions.isEmpty())
+        assertEquals(3, result.requestedCount)
+        assertEquals(3, result.shortfallCount)
         assertTrue(result.usedFallback)
         assertTrue(result.fallbackReasons.any { it.contains("체크한 단원") })
     }
 
     @Test
-    fun `체크한 난이도에 문항이 없으면 전체 난이도로 폴백한다`() {
+    fun `체크한 난이도에 문항이 없으면 다른 난이도로 넘어가지 않고 0문항`() {
         val pool = listOf(q("a1", tag = "쉬움"), q("a2", tag = "보통"))
         val result = QuestionPicker.pick(
             pool, 2,
             QuestionPickerContext(difficultyTags = setOf("어려움")),
             random = Random(4),
         )
-        assertEquals(2, result.questions.size)
+        assertTrue(result.questions.isEmpty())
         assertTrue(result.usedFallback)
         assertTrue(result.fallbackReasons.any { it.contains("난이도") })
     }
@@ -198,7 +200,7 @@ class QuestionPickerTest {
     }
 
     @Test
-    fun `후보가 부족하면 전체 풀에서 모자란 만큼 보충한다`() {
+    fun `후보가 부족하면 체크 밖으로 넘어가지 않고 가능한 만큼만 적게 출제한다`() {
         val pool = listOf(
             q("a1"), q("a2"),
             q("b1", unit = "곱셈구구", semester = 2),
@@ -210,11 +212,99 @@ class QuestionPickerTest {
             QuestionPickerContext(checkedUnits = setOf(key(1, "덧셈과 뺄셈"))),
             random = Random(10),
         )
-        assertEquals(4, result.questions.size)
-        assertEquals(4, result.questions.map { it.id }.distinct().size)
-        assertEquals(setOf("a1", "a2"), result.questions.take(2).map { it.id }.toSet())
+        assertEquals(setOf("a1", "a2"), result.questions.map { it.id }.toSet())
+        assertEquals(4, result.requestedCount)
+        assertEquals(2, result.shortfallCount)
         assertTrue(result.usedFallback)
-        assertTrue(result.fallbackReasons.any { it.contains("보충") })
+        assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
+        assertFalse(result.questions.any { it.unit == "곱셈구구" })
+    }
+
+    @Test
+    fun `난이도 체크 범위가 부족해도 체크 밖 난이도로 보충하지 않는다`() {
+        val pool = listOf(
+            q("e1", tag = "쉬움"), q("e2", tag = "쉬움"),
+            q("m1", tag = "보통"), q("h1", tag = "어려움"),
+        )
+        val result = QuestionPicker.pick(
+            pool, 3,
+            QuestionPickerContext(difficultyTags = setOf("쉬움")),
+            random = Random(101),
+        )
+        assertEquals(setOf("e1", "e2"), result.questions.map { it.id }.toSet())
+        assertEquals(1, result.shortfallCount)
+        assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
+    }
+
+    @Test
+    fun `프롬프트 excludeUnits는 보충으로도 되살아나지 않는다`() {
+        val pool = listOf(
+            q("a1"), q("a2"),
+            q("b1", unit = "곱셈구구", semester = 2),
+            q("b2", unit = "곱셈구구", semester = 2),
+        )
+        val rules = QuestionPromptParser.parse("곱셈구구 빼고", catalog)
+        val result = QuestionPicker.pick(
+            pool, 5,
+            QuestionPickerContext(rules = rules),
+            random = Random(102),
+        )
+        assertEquals(setOf("a1", "a2"), result.questions.map { it.id }.toSet())
+        assertFalse(result.questions.any { it.unit == "곱셈구구" })
+        assertTrue(result.usedFallback)
+        assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
+    }
+
+    @Test
+    fun `프롬프트 규칙 후보가 부족하면 체크 범위 안에서만 보충하고 수를 낱낱이 기록한다`() {
+        val pool = listOf(
+            q("a1", semester = 1, unit = "덧셈과 뺄셈"),
+            q("a2", semester = 1, unit = "덧셈과 뺄셈"),
+            q("c1", semester = 1, unit = "곱셈"),
+        )
+        val rules = QuestionPromptParser.parse("1학기 덧셈과 뺄셈 위주로", catalog)
+        val result = QuestionPicker.pick(
+            pool, 3,
+            QuestionPickerContext(rules = rules),
+            random = Random(103),
+        )
+        assertEquals(3, result.questions.size)
+        assertEquals(2, result.ruleMatchedCount)
+        assertEquals(2, result.strictPickedCount)
+        assertEquals(1, result.fallbackPickedCount)
+        assertEquals(0, result.shortfallCount)
+        assertTrue(result.usedFallback)
+        assertEquals("c1", result.questions.last().id)
+    }
+
+    @Test
+    fun `모든 문항이 신고돼도 전체 풀에서 되살리지 않는다`() {
+        val pool = listOf(q("a1"), q("a2"), q("a3"))
+        val result = QuestionPicker.pick(
+            pool, 2,
+            QuestionPickerContext(excludedIds = setOf("a1", "a2", "a3")),
+            random = Random(104),
+        )
+        assertTrue(result.questions.isEmpty())
+        assertTrue(result.usedFallback)
+        assertTrue(result.fallbackReasons.any { it.contains("신고") })
+    }
+
+    @Test
+    fun `서술형 선호는 생활 문장제 문항을 먼저 고른다`() {
+        val wordProblem = q(
+            "w1", kind = QuestionKind.SHORT, prompt = "주차장에 자동차가 12대 있었습니다. 5대가 나갔습니다. 남은 자동차는 몇 대일까요?",
+        ).copy(source = QuestionSource.AI_INSPIRED, sourceNote = "생활 문장제")
+        val plain = q("p1", kind = QuestionKind.SHORT, prompt = "12 - 5를 계산하세요.")
+        val rules = QuestionPromptParser.parse("서술형 위주로", catalog)
+        val result = QuestionPicker.pick(
+            listOf(wordProblem, plain), 1,
+            QuestionPickerContext(rules = rules),
+            random = Random(105),
+        )
+        assertEquals(listOf("w1"), result.questions.map { it.id })
+        assertTrue(QuestionCatalog.isWordProblem(wordProblem))
+        assertFalse(QuestionCatalog.isWordProblem(plain))
     }
 
     @Test
