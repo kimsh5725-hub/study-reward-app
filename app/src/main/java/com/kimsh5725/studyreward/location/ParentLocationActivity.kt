@@ -11,6 +11,8 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.location.Address
+import android.location.Geocoder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +20,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -74,6 +77,7 @@ class ParentLocationActivity : Activity() {
     private var mapHomeIndex: Int = -1
     private var mapFullscreen = false
     private var fullscreenButton: Button? = null
+    private var mapButtonsRow: LinearLayout? = null
     private var shellFrame: FrameLayout? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var realtimeRequestedAtMs: Long = 0L
@@ -1049,32 +1053,33 @@ class ParentLocationActivity : Activity() {
             map,
             FrameLayout.LayoutParams(-1, -1),
         )
-        val fsButton = smallButton("⛶ 전체화면") {
-            toggleMapFullscreen()
-        }.apply {
-            layoutParams = FrameLayout.LayoutParams(-2, dp(40)).apply {
+        // 지도 위 버튼은 글자 없이 아이콘만, 둘 다 우측 상단에
+        // 나란히 둔다 (2026-12-26 v0.10.74 리포트: 텍스트 버튼이
+        // 길고, 실시간 버튼만 왼쪽에 있어 시선이 갈렸다).
+        val buttonsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = FrameLayout.LayoutParams(-2, -2).apply {
                 gravity = Gravity.TOP or Gravity.END
                 topMargin = dp(10)
                 rightMargin = dp(10)
             }
-            contentDescription = "지도 전체화면"
         }
-        fullscreenButton = fsButton
-        frame.addView(fsButton)
         // L17: 지도 위에는 실시간 위치 찾기와 전체화면만 둔다.
         if (!settingsMode) {
-            val realtimeButton = smallButton("◎ 실시간 위치 찾기") {
-                requestRealtime()
-            }.apply {
-                layoutParams = FrameLayout.LayoutParams(-2, dp(40)).apply {
-                    gravity = Gravity.TOP or Gravity.START
-                    topMargin = dp(10)
-                    leftMargin = dp(10)
-                }
-                contentDescription = "실시간 위치 찾기"
-            }
-            frame.addView(realtimeButton)
+            buttonsRow.addView(
+                mapIconButton("◎", "실시간 위치 찾기") {
+                    requestRealtime()
+                },
+            )
         }
+        val fsButton = mapIconButton("⛶", "지도 전체화면") {
+            toggleMapFullscreen()
+        }
+        fullscreenButton = fsButton
+        buttonsRow.addView(fsButton)
+        mapButtonsRow = buttonsRow
+        frame.addView(buttonsRow)
         mapFrame = frame
         container.addView(frame)
         if (alreadyStarted) {
@@ -1106,7 +1111,20 @@ class ParentLocationActivity : Activity() {
             shell.addView(frame)
             frame.bringToFront()
             mapFullscreen = true
-            fullscreenButton?.text = "✕ 닫기"
+            fullscreenButton?.apply {
+                text = "✕"
+                contentDescription = "지도 전체화면 닫기"
+                tooltipText = "지도 전체화면 닫기"
+            }
+            // 전체화면 프레임은 상태바 뒤까지 차오르므로, 버튼 줄을
+            // 상태바 높이만큼 내려 상단바와 겹치지 않게 한다
+            // (v0.10.74 리포트: 클릭이 상단바랑 겹침).
+            mapButtonsRow?.let { row ->
+                (row.layoutParams as? FrameLayout.LayoutParams)?.let {
+                    it.topMargin = statusBarHeightPx() + dp(10)
+                    row.layoutParams = it
+                }
+            }
         } else {
             (frame.parent as? ViewGroup)?.removeView(frame)
             frame.layoutParams =
@@ -1119,7 +1137,17 @@ class ParentLocationActivity : Activity() {
                 home.addView(frame, index)
             }
             mapFullscreen = false
-            fullscreenButton?.text = "⛶ 전체화면"
+            fullscreenButton?.apply {
+                text = "⛶"
+                contentDescription = "지도 전체화면"
+                tooltipText = "지도 전체화면"
+            }
+            mapButtonsRow?.let { row ->
+                (row.layoutParams as? FrameLayout.LayoutParams)?.let {
+                    it.topMargin = dp(10)
+                    row.layoutParams = it
+                }
+            }
         }
     }
 
@@ -1175,6 +1203,115 @@ class ParentLocationActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(4))
         }
+        // 주소·장소 검색을 팝업 맨 위에 둔다. 자녀 위치가 아직
+        // 없으면 지도가 서울 기본 위치에서 시작해, 원하는 곳까지
+        // 손으로 끌고 가야 했다 (2026-12-26 리포트). 기기 내장
+        // 지오코더를 쓰므로 별도 키·서버가 필요 없다.
+        val searchInput = EditText(this).apply {
+            themeInput(this)
+            hint = "주소·장소 검색 (예: ○○초등학교, ○○로 123)"
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        lateinit var searchButton: Button
+        fun applySearchResults(results: List<Address>) {
+            searchButton.isEnabled = true
+            searchButton.text = "검색"
+            if (isFinishing || isDestroyed) return
+            fun choose(address: Address) {
+                picked = LatLng(address.latitude, address.longitude)
+                dialogMap?.moveCamera(
+                    CameraUpdate.scrollAndZoomTo(picked!!, 16.0),
+                )
+                renderPicked()
+            }
+            when {
+                results.isEmpty() -> Toast.makeText(
+                    this,
+                    "검색 결과가 없어요. 주소나 장소명을 " +
+                        "더 자세히 입력해 주세요.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                results.size == 1 -> choose(results[0])
+                else -> {
+                    val labels = results.map { address ->
+                        address.getAddressLine(0)
+                            ?: address.featureName
+                            ?: "%.5f, %.5f".format(
+                                address.latitude, address.longitude,
+                            )
+                    }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("검색 결과")
+                        .setItems(labels) { _, which ->
+                            choose(results[which])
+                        }
+                        .setNegativeButton("취소", null)
+                        .show()
+                        .also { themeDialogButtons(it) }
+                }
+            }
+        }
+        fun runAddressSearch() {
+            val query = searchInput.text.toString().trim()
+            if (query.isBlank()) {
+                Toast.makeText(
+                    this, "검색할 주소나 장소명을 입력해 주세요.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                return
+            }
+            if (!Geocoder.isPresent()) {
+                Toast.makeText(
+                    this,
+                    "이 기기에서는 주소 검색을 쓸 수 없어요. " +
+                        "지도를 눌러 좌표를 찍어 주세요.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                return
+            }
+            searchButton.isEnabled = false
+            searchButton.text = "검색 중…"
+            val geocoder = Geocoder(this, Locale.KOREA)
+            if (Build.VERSION.SDK_INT >= 33) {
+                geocoder.getFromLocationName(
+                    query, 5,
+                    object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) {
+                            runOnUiThread { applySearchResults(addresses) }
+                        }
+                        override fun onError(errorMessage: String?) {
+                            runOnUiThread { applySearchResults(emptyList()) }
+                        }
+                    },
+                )
+            } else {
+                Thread {
+                    val results = try {
+                        @Suppress("DEPRECATION")
+                        geocoder.getFromLocationName(query, 5).orEmpty()
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    runOnUiThread { applySearchResults(results) }
+                }.start()
+            }
+        }
+        searchButton = smallButton("검색") { runAddressSearch() }
+        searchInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                runAddressSearch()
+                true
+            } else {
+                false
+            }
+        }
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        searchRow.addView(searchInput.weighted(1f))
+        searchRow.addView(searchButton)
+        box.addView(searchRow.withBottom(8))
         var dialogMapView: MapView? = null
         if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
             box.addView(
@@ -1207,11 +1344,15 @@ class ParentLocationActivity : Activity() {
                 }
                 val latest = latestByDevice.values.filterNotNull()
                     .maxByOrNull { it.recordedAtMs }
-                if (latest != null) {
+                val start = when {
+                    latest != null -> LatLng(latest.lat, latest.lng)
+                    places.isNotEmpty() ->
+                        LatLng(places[0].lat, places[0].lng)
+                    else -> null
+                }
+                if (start != null) {
                     ready.moveCamera(
-                        CameraUpdate.scrollAndZoomTo(
-                            LatLng(latest.lat, latest.lng), 15.0,
-                        ),
+                        CameraUpdate.scrollAndZoomTo(start, 15.0),
                     )
                 }
                 renderPicked()
@@ -1611,6 +1752,29 @@ class ParentLocationActivity : Activity() {
             }
             setOnClickListener { action() }
         }
+
+    /** 지도 위 아이콘 전용 버튼. 뜻은 설명·툴팁으로 남긴다. */
+    private fun mapIconButton(
+        glyph: String,
+        description: String,
+        action: () -> Unit,
+    ): Button = smallButton(glyph, action).apply {
+        textSize = 20f
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, 0)
+        contentDescription = description
+        tooltipText = description
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            leftMargin = dp(8)
+        }
+    }
+
+    private fun statusBarHeightPx(): Int {
+        val id = resources.getIdentifier(
+            "status_bar_height", "dimen", "android",
+        )
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
 
     /** L12: 한 줄·같은 높이의 작은 버튼. */
     private fun smallButton(label: String, action: () -> Unit): Button =
