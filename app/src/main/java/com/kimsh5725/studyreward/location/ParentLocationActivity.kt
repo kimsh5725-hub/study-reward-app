@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -23,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.BuildConfig
+import com.kimsh5725.studyreward.domain.AppTheme
 import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.sync.LocationSync
 import com.naver.maps.geometry.LatLng
@@ -48,6 +50,17 @@ import java.util.Locale
 class ParentLocationActivity : Activity() {
 
     private var settingsMode: Boolean = false
+
+    // Parent theme tokens (same stored choice MainActivity uses);
+    // this screen used to hard-code cream/blue, so a parent who
+    // picked TOSS/KIDS saw the location tab ignore their theme.
+    private val tokens: AppTheme.Tokens by lazy {
+        AppTheme.parse(
+            getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString(AppTheme.storageKey(parentRole = true), null),
+        ).tokens(childRole = false)
+    }
+    private var mapPickerBox: LinearLayout? = null
     private var childId: String = ""
     private var childName: String = "자녀"
     private var deviceIds: List<String> = emptyList()
@@ -82,6 +95,7 @@ class ParentLocationActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settingsMode = intent.getBooleanExtra(EXTRA_SETTINGS_MODE, false)
+        window.statusBarColor = tokens.bg
         childId = intent.getStringExtra(EXTRA_CHILD_ID).orEmpty()
         childName = intent.getStringExtra(EXTRA_CHILD_NAME) ?: "자녀"
         deviceIds = intent.getStringArrayExtra(EXTRA_DEVICE_IDS)?.toList().orEmpty()
@@ -90,7 +104,7 @@ class ParentLocationActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(24))
-            setBackgroundColor(Color.rgb(255, 248, 240))
+            setBackgroundColor(tokens.bg)
         }
         root.addView(text(if (settingsMode) "위치 설정" else "위치", 26f, bold = true))
         root.addView(
@@ -101,43 +115,20 @@ class ParentLocationActivity : Activity() {
                     "$childName 위치 경로예요. 수집·장소 설정은 설정 탭의 위치 설정에서 바꿔요."
                 },
                 14f,
-                color = Color.rgb(107, 114, 128),
+                color = tokens.muted,
             ).withBottom(12),
         )
 
-        if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
-            root.addView(
-                cardText(
-                    "지도 키가 이 빌드에 들어 있지 않아 지도를 표시할 수 없어요. " +
-                        "아래 목록과 실시간 요청은 그대로 쓸 수 있어요.",
-                ),
-            )
-        } else {
-            // #213 지도 401: 구형 CLIENT_ID 메타데이터는 deprecated
-            // 경로라 인증이 거부된다. NCP_KEY_ID + setClient 이중 적용.
-            NaverMapSdk.getInstance(this).client =
-                NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
-            val map = MapView(this)
-            mapView = map
-            map.onCreate(savedInstanceState)
-            map.layoutParams = LinearLayout.LayoutParams(-1, dp(360)).apply {
-                bottomMargin = dp(12)
-            }
-            root.addView(map)
-            map.getMapAsync { ready ->
-                naverMap = ready
-                ready.uiSettings.isZoomControlEnabled = true
-                ready.setOnMapClickListener { _, coord ->
-                    if (!settingsMode) return@setOnMapClickListener
-                    pendingCoord = coord
-                    Toast.makeText(
-                        this,
-                        "장소 위치를 골랐어요. 아래 '장소 추가'를 눌러 주세요.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    drawRoute()
-                }
-                drawRoute()
+        if (!settingsMode) {
+            if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
+                root.addView(
+                    cardText(
+                        "지도 키가 이 빌드에 들어 있지 않아 지도를 표시할 수 없어요. " +
+                            "아래 목록과 실시간 요청은 그대로 쓸 수 있어요.",
+                    ),
+                )
+            } else {
+                addMapView(root, savedInstanceState, alreadyStarted = false)
             }
         }
 
@@ -175,17 +166,18 @@ class ParentLocationActivity : Activity() {
         if (settingsMode) root.addView(text("장소 · 입출입 알림", 18f, bold = true).withBottom(6))
         if (settingsMode) root.addView(
             text(
-                "지도를 눌러 위치를 고르거나 자녀 마지막 위치로 집·학교·학원을 " +
+                "자녀 마지막 위치로 집·학교·학원을 등록하거나, 아래 버튼으로 " +
+                    "지도를 열어 눌러서 고를 수 있어요. " +
                     "등록하세요. 자녀별로 알림을 켠 장소만 도착·출발을 알려요.",
                 14f,
-                color = Color.rgb(107, 114, 128),
+                color = tokens.muted,
             ).withBottom(8),
         )
         val alertRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(Color.WHITE)
+            background = rounded(tokens.card)
         }
         alertRow.addView(
             text("이 기기에서 입출입 알림 받기", 16f).weighted(1f),
@@ -223,6 +215,38 @@ class ParentLocationActivity : Activity() {
             visibility = if (settingsMode) View.VISIBLE else View.GONE
         }
         root.addView(placesBox.withBottom(8))
+        if (settingsMode) {
+            val pickerBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            mapPickerBox = pickerBox
+            root.addView(
+                button("지도 열어 장소 위치 고르기") {
+                    if (mapView == null) {
+                        if (BuildConfig.NAVER_MAP_KEY_ID.isBlank()) {
+                            Toast.makeText(
+                                this,
+                                "지도 키가 이 빌드에 없어 지도를 열 수 없어요. " +
+                                    "자녀 마지막 위치로 등록해 주세요.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            pickerBox.visibility = View.VISIBLE
+                            addMapView(pickerBox, null, alreadyStarted = true)
+                        }
+                    } else {
+                        pickerBox.visibility =
+                            if (pickerBox.visibility == View.VISIBLE) {
+                                View.GONE
+                            } else {
+                                View.VISIBLE
+                            }
+                    }
+                }.withBottom(8),
+            )
+            root.addView(pickerBox)
+        }
         if (settingsMode) root.addView(
             button("지도에서 고른 곳에 장소 추가") {
                 val coord = pendingCoord
@@ -269,7 +293,7 @@ class ParentLocationActivity : Activity() {
 
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(255, 248, 240))
+            setBackgroundColor(tokens.bg)
         }
         shell.addView(
             ScrollView(this).apply { addView(root) },
@@ -337,7 +361,7 @@ class ParentLocationActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = rounded(Color.WHITE)
+                background = rounded(tokens.card)
             }
             val label = text(
                 deviceNames.getOrNull(index) ?: "자녀 기기 ${index + 1}",
@@ -433,7 +457,7 @@ class ParentLocationActivity : Activity() {
                 text(
                     "등록된 장소가 없어요. 아래 버튼으로 집·학교·학원을 추가하세요.",
                     14f,
-                    color = Color.rgb(107, 114, 128),
+                    color = tokens.muted,
                 ).withBottom(4),
             )
             return
@@ -443,7 +467,7 @@ class ParentLocationActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = rounded(Color.WHITE)
+                background = rounded(tokens.card)
             }
             val label = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -455,7 +479,7 @@ class ParentLocationActivity : Activity() {
                     "반경 ${place.radiusM}m · $childName 알림 " +
                         if (childId in place.alertChildIds) "켜짐" else "꺼짐",
                     13f,
-                    color = Color.rgb(107, 114, 128),
+                    color = tokens.muted,
                 ),
             )
             row.addView(label)
@@ -499,7 +523,7 @@ class ParentLocationActivity : Activity() {
                 text(
                     "아직 입출입 기록이 없어요. 장소 알림을 켜면 도착·출발이 여기 쌓여요.",
                     14f,
-                    color = Color.rgb(107, 114, 128),
+                    color = tokens.muted,
                 ),
             )
             return
@@ -550,7 +574,7 @@ class ParentLocationActivity : Activity() {
                 text(
                     "반경이 클수록 일찍 알려요. 학교·학원은 150~200m를 권해요.",
                     13f,
-                    color = Color.rgb(107, 114, 128),
+                    color = tokens.muted,
                 ).withBottom(4),
             )
             addView(radiusGroup)
@@ -694,7 +718,7 @@ class ParentLocationActivity : Activity() {
                     "이 날짜에는 기록이 없어요. 수집을 켜고 자녀 기기에서 " +
                         "위치 권한을 허용하면 경로가 쌓여요.",
                     14f,
-                    color = Color.rgb(107, 114, 128),
+                    color = tokens.muted,
                 ),
             )
             return
@@ -761,7 +785,7 @@ class ParentLocationActivity : Activity() {
                         "↑ $modeLabel 약 ${"%.1f".format(moveM / 1000.0)}km" +
                             " · ${moveMin}분",
                         13f,
-                        color = Color.rgb(107, 114, 128),
+                        color = tokens.muted,
                     ).withBottom(8),
                 )
             }
@@ -900,11 +924,54 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /**
+     * Creates the Naver map inside [container]. Location mode calls
+     * this up front; settings mode only when the parent explicitly
+     * opens the place picker, so the settings screen itself carries
+     * no map (2026-12-26 user report).
+     */
+    private fun addMapView(
+        container: LinearLayout,
+        state: Bundle?,
+        alreadyStarted: Boolean,
+    ) {
+        // #213 지도 401: 구형 CLIENT_ID 메타데이터는 deprecated
+        // 경로라 인증이 거부된다. NCP_KEY_ID + setClient 이중 적용.
+        NaverMapSdk.getInstance(this).client =
+            NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
+        val map = MapView(this)
+        mapView = map
+        map.onCreate(state)
+        map.layoutParams = LinearLayout.LayoutParams(-1, dp(360)).apply {
+            bottomMargin = dp(12)
+        }
+        container.addView(map)
+        if (alreadyStarted) {
+            map.onStart()
+            map.onResume()
+        }
+        map.getMapAsync { ready ->
+            naverMap = ready
+            ready.uiSettings.isZoomControlEnabled = true
+            ready.setOnMapClickListener { _, coord ->
+                if (!settingsMode) return@setOnMapClickListener
+                pendingCoord = coord
+                Toast.makeText(
+                    this,
+                    "장소 위치를 골랐어요. 아래 '장소 추가'를 눌러 주세요.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                drawRoute()
+            }
+            drawRoute()
+        }
+    }
+
     /** #213: 하단 탭은 위치 화면에서도 항상 유지한다. */
     private fun bottomNavBar(): LinearLayout {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(tokens.card)
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }
         val tabs = listOf(
@@ -916,9 +983,9 @@ class ParentLocationActivity : Activity() {
             val cell = text(
                 label, 13f, bold = key == active, center = true,
                 color = if (key == active) {
-                    Color.rgb(25, 90, 180)
+                    tokens.primaryDark
                 } else {
-                    Color.rgb(107, 114, 128)
+                    tokens.muted
                 },
             ).apply {
                 gravity = Gravity.CENTER
@@ -935,17 +1002,6 @@ class ParentLocationActivity : Activity() {
                                     ParentLocationActivity::class.java,
                                 ).putExtras(intent)
                                     .putExtra(EXTRA_SETTINGS_MODE, false),
-                            )
-                            finish()
-                        }
-                        key == "settings" && !settingsMode -> {
-                            // 위치 탭에서 설정으로: 설정탭 위치 설정으로 연다.
-                            startActivity(
-                                Intent(
-                                    this@ParentLocationActivity,
-                                    ParentLocationActivity::class.java,
-                                ).putExtras(intent)
-                                    .putExtra(EXTRA_SETTINGS_MODE, true),
                             )
                             finish()
                         }
@@ -991,7 +1047,7 @@ class ParentLocationActivity : Activity() {
     private fun rounded(color: Int): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
+            cornerRadius = dp(tokens.cardRadiusDp).toFloat()
             setColor(color)
         }
 
@@ -1000,7 +1056,7 @@ class ParentLocationActivity : Activity() {
         size: Float,
         bold: Boolean = false,
         center: Boolean = false,
-        color: Int = Color.rgb(31, 41, 55),
+        color: Int = tokens.ink,
     ): TextView = TextView(this).apply {
         text = value
         textSize = size
@@ -1012,7 +1068,7 @@ class ParentLocationActivity : Activity() {
     private fun cardText(value: String): TextView =
         text(value, 15f).apply {
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(Color.WHITE)
+            background = rounded(tokens.card)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(8)
             }
@@ -1023,6 +1079,12 @@ class ParentLocationActivity : Activity() {
             text = label
             textSize = 15f
             minHeight = dp(48)
+            setTextColor(tokens.ink)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
+                setColor(tokens.selectedBg)
+            }
             setOnClickListener { action() }
         }
 
