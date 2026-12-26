@@ -309,6 +309,104 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun drawSegmentsDrawThroughShortStayCluster() {
+        val min = 60_000L
+        // Car, a 2-minute creeping cluster (traffic light / slow
+        // traffic: three stop samples inside the 80m stay radius),
+        // then car again. The cluster is far below the 15-minute
+        // pin rule, so it must stay in the line; folding it out
+        // left a pin-less gap mid-road (2026-12-26 user report).
+        val points = listOf(
+            rp(37.4980, 127.0000, 0L, "car"),
+            rp(37.4990, 127.0000, 1 * min, "car"),
+            rp(37.5000, 127.0000, 2 * min, "stop"),
+            rp(37.5004, 127.0000, 3 * min, "stop"),
+            rp(37.5008, 127.0000, 4 * min, "stop"),
+            rp(37.5020, 127.0000, 5 * min, "car"),
+            rp(37.5030, 127.0000, 6 * min, "car"),
+        )
+        val segments = LocationPolicy.drawSegments(points)
+        assertEquals(1, segments.size)
+        assertEquals("car", segments[0].mode)
+        assertEquals(points, segments[0].points)
+        // Briefly passing through a registered place merges the
+        // samples into one stay, but under 15 minutes it still
+        // draws through instead of collapsing to a pin.
+        val place = LocationPolicy.StayPlace(37.5004, 127.0000, 500)
+        val throughPlace =
+            LocationPolicy.drawSegments(points, listOf(place))
+        assertEquals(1, throughPlace.size)
+        assertEquals(points, throughPlace[0].points)
+    }
+
+    @Test
+    fun drawSegmentsMeetAtModeChangeBeyondBridgeMax() {
+        val min = 60_000L
+        // Walk, then a car point 400m past the last walk point:
+        // consecutive recorded points, so the solid line starts
+        // at the shared walk point instead of leaving a gap.
+        val points = listOf(
+            rp(37.5000, 127.0000, 0L, "walk"),
+            rp(37.5010, 127.0000, 2 * min, "walk"),
+            rp(37.5046, 127.0000, 4 * min, "car"),
+            rp(37.5060, 127.0000, 5 * min, "car"),
+        )
+        val segments = LocationPolicy.drawSegments(points)
+        assertEquals(2, segments.size)
+        assertEquals("walk", segments[0].mode)
+        assertEquals("car", segments[1].mode)
+        assertEquals(points[1], segments[0].points.last())
+        assertEquals(points[1], segments[1].points.first())
+    }
+
+    @Test
+    fun drawSegmentsLongStayMeetsAtPinCentre() {
+        val min = 60_000L
+        // A 20-minute stay earns a pin: its interior collapses,
+        // and both lines meet at the stay centre (the pin), not
+        // at the first/last interior samples either side of it.
+        val points = listOf(
+            rp(37.4980, 127.0000, 0L, "car"),
+            rp(37.4990, 127.0000, 1 * min, "car"),
+            rp(37.5000, 127.0000, 2 * min, "stop"),
+            rp(37.5002, 127.0000, 12 * min, "stop"),
+            rp(37.5004, 127.0000, 22 * min, "stop"),
+            rp(37.5020, 127.0000, 23 * min, "car"),
+            rp(37.5030, 127.0000, 24 * min, "car"),
+        )
+        val segments = LocationPolicy.drawSegments(points)
+        assertEquals(2, segments.size)
+        assertEquals(37.5002, segments[0].points.last().lat, 1e-9)
+        assertEquals(37.5002, segments[1].points.first().lat, 1e-9)
+        assertTrue(
+            segments.all { segment ->
+                segment.points.none {
+                    it.lat == 37.5000 || it.lat == 37.5004
+                }
+            },
+        )
+        // A recording gap before the stay is still not bridged:
+        // the incoming line ends at its last recorded point.
+        val gapped = listOf(
+            rp(37.4980, 127.0000, 0L, "car"),
+            rp(37.4990, 127.0000, 1 * min, "car"),
+            rp(37.5000, 127.0000, 62 * min, "stop"),
+            rp(37.5002, 127.0000, 72 * min, "stop"),
+            rp(37.5004, 127.0000, 82 * min, "stop"),
+            rp(37.5020, 127.0000, 83 * min, "car"),
+            rp(37.5030, 127.0000, 84 * min, "car"),
+        )
+        val gappedSegments = LocationPolicy.drawSegments(gapped)
+        assertEquals(2, gappedSegments.size)
+        assertEquals(
+            gapped[1], gappedSegments[0].points.last(),
+        )
+        assertEquals(
+            37.5002, gappedSegments[1].points.first().lat, 1e-9,
+        )
+    }
+
+    @Test
     fun resolveModeDerivesSpeedAndFarCar() {
         // No GPS speed: 500m in 2 minutes is a car.
         assertEquals(

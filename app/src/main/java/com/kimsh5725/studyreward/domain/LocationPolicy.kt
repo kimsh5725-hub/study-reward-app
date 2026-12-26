@@ -66,6 +66,10 @@ object LocationPolicy {
     const val STAY_SPLIT_MS = 30 * 60 * 1000L
     const val JITTER_STEP_M = 8.0
     const val TRAIL_MIN_M = 25.0
+    // RoutePath.BRIDGE_MAX_M, kept for parity with 동선: it caps
+    // bridging two already-drawn segments there. Here consecutive
+    // recorded points always meet at a mode change (see
+    // drawSegments), so this no longer caps that join.
     const val BRIDGE_MAX_M = 250.0
     const val MAX_GAP_MS = 45 * 60 * 1000L
     const val SPIKE_MIN_LEG_M = 40.0
@@ -469,10 +473,19 @@ object LocationPolicy {
     }
 
     /**
-     * RoutePath drawn segments over the day's points: stay interiors
-     * collapse to their pin (the line only touches the stay edge),
-     * sessions split after a 30-minute stay, walk and non-walk never
-     * share a segment (walk is dashed), recording gaps over
+     * RoutePath drawn segments over the day's points: only a stay
+     * long enough to earn a pin ([PIN_MIN_STAY_MS]) collapses, and
+     * the lines on both sides meet at the pin centre like
+     * RoutePath's visit-centre segments; a shorter cluster (a
+     * traffic light, slow traffic, briefly passing through a
+     * registered place) is drawn through, because collapsing it
+     * left a pin-less gap in the middle of the road
+     * (2026-12-26 user report). Sessions split after a 30-minute
+     * stay, walk and non-walk never share a segment (walk is
+     * dashed) but consecutive points still meet at the mode
+     * change however far apart they are — a same-mode leg of that
+     * length is drawn, so refusing only the mode-change leg was
+     * the other half of the gap. Recording gaps over
      * [MAX_GAP_MS] are not bridged, and sub-[JITTER_STEP_M] jitter
      * and sub-[TRAIL_MIN_M] stubs are dropped.
      */
@@ -486,9 +499,17 @@ object LocationPolicy {
             pts.map { Triple(it.lat, it.lng, it.recordedAtMs) },
             places,
         )
-        val inStay = BooleanArray(pts.size)
-        stays.filter { it.isPlace }.forEach { stay ->
-            for (i in stay.startIndex..stay.endIndex) inStay[i] = true
+        // Only pin-length stays collapse. StaySegment.isPlace
+        // (1 minute or 2 samples) is the 방문 거점 count, not the
+        // pin rule; using it here folded every brief slow cluster
+        // out of the line and left the gap the user reported.
+        val collapsedStayByIndex = mutableMapOf<Int, StaySegment>()
+        stays.filter {
+            it.endMs - it.startMs >= PIN_MIN_STAY_MS
+        }.forEach { stay ->
+            for (i in stay.startIndex..stay.endIndex) {
+                collapsedStayByIndex[i] = stay
+            }
         }
         // RoutePath.sessionByVisit: the first stay never splits,
         // a later 30m+ stay ends its session.
@@ -497,8 +518,7 @@ object LocationPolicy {
             stayIndex > 0 &&
                 stay.endMs - stay.startMs >= STAY_SPLIT_MS &&
                 stay.endIndex < index
-        }
-        val raw = mutableListOf<DrawSegment>()
+        }        val raw = mutableListOf<DrawSegment>()
         var current = mutableListOf<RoutePoint>()
         var currentStart = -1
         var anchor: RoutePoint? = null
@@ -513,12 +533,29 @@ object LocationPolicy {
             currentStart = -1
         }
         pts.forEachIndexed { index, point ->
-            if (inStay[index]) {
-                if (current.isNotEmpty()) {
-                    current += point
+            val collapsed = collapsedStayByIndex[index]
+            if (collapsed != null) {
+                if (index == collapsed.startIndex &&
+                    current.isNotEmpty()
+                ) {
+                    // Meet the pin centre, unless the stay itself
+                    // starts after a recording gap: that gap stays
+                    // unbridged like any other.
+                    val prev = current.last()
+                    if (point.recordedAtMs - prev.recordedAtMs <=
+                        MAX_GAP_MS
+                    ) {
+                        current += RoutePoint(
+                            collapsed.lat, collapsed.lng,
+                            collapsed.startMs, "stop",
+                        )
+                    }
                     flush()
                 }
-                anchor = point
+                anchor = RoutePoint(
+                    collapsed.lat, collapsed.lng,
+                    collapsed.endMs, "stop",
+                )
                 return@forEachIndexed
             }
             val prev = current.lastOrNull()
@@ -536,12 +573,11 @@ object LocationPolicy {
                 if (gap > MAX_GAP_MS || modeBreak) {
                     flush()
                     // Bridge a mode change from the shared point so
-                    // the two lines meet; never bridge a long gap.
-                    if (gap <= MAX_GAP_MS &&
-                        distanceM(
-                            prev.lat, prev.lng, point.lat, point.lng,
-                        ) <= BRIDGE_MAX_M
-                    ) {
+                    // the two lines meet, however far the leg is:
+                    // these are consecutive recorded points, and a
+                    // same-mode leg this long is drawn as-is.
+                    // Never bridge a long recording gap.
+                    if (gap <= MAX_GAP_MS) {
                         current += prev
                         currentStart = index - 1
                     }
