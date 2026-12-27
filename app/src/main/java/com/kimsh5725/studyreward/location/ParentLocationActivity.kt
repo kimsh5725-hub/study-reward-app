@@ -40,6 +40,7 @@ import com.kimsh5725.studyreward.domain.AppTheme
 import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
+import com.kimsh5725.studyreward.ui.applyThemeWindowBackground
 import com.naver.maps.geometry.LatLng
 import com.naver.maps.geometry.LatLngBounds
 import com.naver.maps.map.CameraUpdate
@@ -137,8 +138,9 @@ class ParentLocationActivity : Activity() {
         settingsMode = intent.getBooleanExtra(EXTRA_SETTINGS_MODE, false)
         // 상태바·하단 시스템 바까지 테마 배경으로 (하단 탭 바와
         // 이어져 보이게, 2026-12-26 하단 버튼 테마 미적용 지적).
-        window.statusBarColor = tokens.bg
-        window.navigationBarColor = tokens.bg
+        // edge-to-edge에서는 window 배경까지 칠해야 상단바 뒤가
+        // 테마 색으로 바뀐다 (2026-12-27).
+        applyThemeWindowBackground(tokens.bg)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
@@ -165,7 +167,7 @@ class ParentLocationActivity : Activity() {
             // 헤더 높이를 써야 탭 줄이 위아래로 틀어지지 않는다.
             setPadding(
                 dp(16),
-                statusBarHeightPx() + dp(if (settingsMode) 14 else 16),
+                statusBarHeightPx() + dp(14),
                 dp(16), dp(24),
             )
             setBackgroundColor(tokens.bg)
@@ -186,7 +188,11 @@ class ParentLocationActivity : Activity() {
                 ).withBottom(12),
             )
         } else {
-            root.addView(text("위치", 26f, bold = true))
+            // 기록·설정 탭과 같은 가운데 타이틀 (2026-12-27:
+            // 위치만 왼쪽 큰 제목이라 달라 보였고, 문구도
+            // '나은이 위치'로 맞춰 달라는 요청). 뒤로가기 ‹는
+            // 하단 탭이 있는 최상위 화면이라 두지 않는다.
+            root.addView(locationHeader())
             root.addView(
                 text(
                     "$childName 위치 경로예요. 수집·장소 설정은 " +
@@ -2403,6 +2409,28 @@ class ParentLocationActivity : Activity() {
      * underlineTabs와 같은 모양). 위치가 선택 상태이고, 나머지는
      * open_parent_tab 내부 키로 메인에 넘긴다 (라벨과 분리, S2).
      */
+    /** 기록 탭 subHeader와 같은 모양·높이의 위치 타이틀. */
+    private fun locationHeader(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(12)
+            }
+            addView(View(this@ParentLocationActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            })
+            addView(
+                text("$childName 위치", 18f, bold = true, center = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    maxLines = 1
+                },
+            )
+            addView(View(this@ParentLocationActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            })
+        }
+
     /** MainActivity subHeader와 같은 모양·높이의 설정 헤더 (L20). */
     private fun settingsHeader(): LinearLayout =
         LinearLayout(this).apply {
@@ -2411,16 +2439,11 @@ class ParentLocationActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(12)
             }
-            addView(
-                text("‹", 30f, bold = true, center = true).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-                    gravity = Gravity.CENTER
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "이전 페이지로 돌아가기"
-                    setOnClickListener { onBackPressed() }
-                },
-            )
+            // 최상위 탭 화면이라 뒤로가기 ‹ 없이 가운데 타이틀만
+            // (2026-12-27). 여백은 타이틀 가운데 정렬용.
+            addView(View(this@ParentLocationActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            })
             addView(
                 text("설정", 18f, bold = true, center = true).apply {
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)

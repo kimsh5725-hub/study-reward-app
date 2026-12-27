@@ -75,6 +75,7 @@ import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.sync.LocationSync
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.ui.applySystemBarInsets
+import com.kimsh5725.studyreward.ui.applyThemeWindowBackground
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.location.LocationConsent
 import com.kimsh5725.studyreward.location.ParentLocationActivity
@@ -449,8 +450,7 @@ class MainActivity : Activity() {
     private fun applyTheme(parentRole: Boolean) {
         currentTheme = themeFor(parentRole)
         currentChildRole = !parentRole
-        window.statusBarColor = COLOR_BG
-        window.navigationBarColor = COLOR_BG
+        applyThemeWindowBackground(COLOR_BG)
     }
 
     private fun applyThemeForScreen() {
@@ -469,11 +469,6 @@ class MainActivity : Activity() {
             Screen.ROLE_SELECT -> deviceRole() != ROLE_CHILD
         }
         applyTheme(parentRole)
-        // 홈 뒷배경도 테마 배경을 따른다 (2026-12-26 사용자 재요청:
-        // 부모 홈 F4F7FB·자녀 홈 FFF7F1 하드코딩이라 테마를 바꿔도
-        // 홈만 옛 색으로 남았다). 상태바·하단 시스템 바도 같은 색.
-        window.statusBarColor = COLOR_BG
-        window.navigationBarColor = COLOR_BG
     }
 
     /** Theme picker; saves only this role's key, then re-renders. */
@@ -900,7 +895,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() = handleBack()
 
     /** System Back and the on-screen ‹ header share this path. */
-    private fun handleBack() {
+    internal fun handleBack() {
         captureRewardDraft()
         val shared = familyAdmin().devices.any {
             it.isShared && activeChildId in it.childIds
@@ -2423,7 +2418,7 @@ class MainActivity : Activity() {
         screen = Screen.CHILD_SETTINGS
         stopSpeaking(); onHome = false
         val layout = screenLayout()
-        layout.addView(subHeader("설정"))
+        layout.addView(subHeader("설정", showBack = false))
         val themeCard = card()
         settingsRow(
             themeCard, "테마 바꾸기",
@@ -4125,7 +4120,7 @@ class MainActivity : Activity() {
         if (breakdown.carriedSec > 0) {
             info.addView(
                 text(
-                    "지난번 남은 ${minuteLabel(breakdown.carriedSec)} 포함",
+                    "지난번 남은 ${minuteLabel(breakdown.carriedSec, ceil = true)} 포함",
                     13f, COLOR_MUTED,
                 ).apply { maxLines = 1 }.withBottomMargin(8),
             )
@@ -4828,7 +4823,7 @@ class MainActivity : Activity() {
         val family = familyAdmin()
         val child = family.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
-        layout.addView(subHeader("${child.name} 기록"))
+        layout.addView(subHeader("${child.name} 기록", showBack = false))
         val day = selectedDay ?: todayKey()
         val activeFilter = if (filter == RecordFilter.BONUS_PENALTY ||
             filter == RecordFilter.USAGE ||
@@ -5260,7 +5255,7 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val state = familyAdmin()
         val layout = screenLayout()
-        layout.addView(subHeader("설정"))
+        layout.addView(subHeader("설정", showBack = false))
         layout.addView(
             settingsTabs(
                 childId ?: ParentHomeModel.correctedSelection(
@@ -8705,7 +8700,7 @@ class MainActivity : Activity() {
         val state = familyAdmin()
         val child = state.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
-        layout.addView(subHeader("설정"))
+        layout.addView(subHeader("설정", showBack = false))
         layout.addView(settingsTabs(childId, "시간"))
         layout.addView(
             text("${child.name} 기준으로 바꿔요.", 13f, COLOR_MUTED)
@@ -8900,7 +8895,7 @@ class MainActivity : Activity() {
         val layout = screenLayout()
 
         val childName = familyAdmin().child(childId)?.name
-        layout.addView(subHeader("설정"))
+        layout.addView(subHeader("설정", showBack = false))
         layout.addView(settingsTabs(childId, "보상"))
         if (childName != null) {
             layout.addView(
@@ -9385,7 +9380,7 @@ class MainActivity : Activity() {
         onHome = false
         val layout = screenLayout()
         val childName = familyAdmin().child(childId)?.name
-        layout.addView(subHeader("설정"))
+        layout.addView(subHeader("설정", showBack = false))
         layout.addView(settingsTabs(childId, "문항"))
         if (childName != null) {
             layout.addView(
@@ -9997,7 +9992,6 @@ class MainActivity : Activity() {
 
         setContentView(screenWithBottom(layout, null))
     }
-
     // ---------- reward ledger ----------
 
     /** Reward day rolls over at 06:00 (RewardLedgerConfig.resetHour). */
@@ -10497,7 +10491,6 @@ class MainActivity : Activity() {
             .setNegativeButton("취소", null)
             .show()
     }
-
     // ---------- view helpers ----------
     // Shared view builders: MainActivityViews.kt (split 2026-12-27).
 
@@ -10509,35 +10502,6 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
     }
-
-    /** ‹ + centred title header for detail screens (mockup 구성). */
-    private fun subHeader(title: String): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(12)
-            }
-            addView(
-                text("‹", 30f, COLOR_INK, bold = true, center = true).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-                    gravity = Gravity.CENTER
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "이전 페이지로 돌아가기"
-                    setOnClickListener { handleBack() }
-                },
-            )
-            addView(
-                text(title, 18f, COLOR_INK, bold = true, center = true).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    maxLines = 1
-                },
-            )
-            addView(View(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-            })
-        }
 
     /**
      * Fixed bottom tab bar (mockup 구성). Parent: 홈/기록/위치/설정

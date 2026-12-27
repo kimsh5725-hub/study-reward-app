@@ -3,7 +3,8 @@
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#E8873A</item>
         <item name="android:colorControlActivated">#E8873A</item>
-        <item name="android:windowBackground">#FFF6EB</item>
+        <!-- 첫 프레임용 중립색. 실제 테마 배경은 코드에서 창 배경까지 칠한다. -->
+        <item name="android:windowBackground">#FFFFFF</item>
     </style>
     <style name="DapulgoDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#E8873A</item>

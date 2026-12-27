@@ -497,7 +497,6 @@ internal fun MainActivity.secondaryButton(label: String, onClick: () -> Unit): B
         layoutParams = LinearLayout.LayoutParams(-1, dp(40))
         setOnClickListener { onClick() }
     }
-
 /** Compact chip button for P02 boxes / C03 (36-44dp, touch-safe). */
 internal fun MainActivity.compactButton(
     label: String,
@@ -620,3 +619,41 @@ internal fun MainActivity.labeledInput(
     parent.addView(input.withBottomMargin(if (last) 0 else 10))
     return input
 }
+
+/** Centred title; tab screens pass showBack=false (2026-12-27). */
+internal fun MainActivity.subHeader(
+    title: String,
+    showBack: Boolean = true,
+): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(12)
+        }
+        if (showBack) {
+            addView(
+                text("‹", 30f, MainActivity.COLOR_INK, bold = true, center = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "이전 페이지로 돌아가기"
+                    setOnClickListener { handleBack() }
+                },
+            )
+        } else {
+            addView(View(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            })
+        }
+        addView(
+            text(title, 18f, MainActivity.COLOR_INK, bold = true, center = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                maxLines = 1
+            },
+        )
+        addView(View(this@MainActivity).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        })
+    }
