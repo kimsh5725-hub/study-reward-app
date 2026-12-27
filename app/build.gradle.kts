@@ -40,8 +40,8 @@ android {
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 108
-        versionName = "0.10.98"
+        versionCode = 109
+        versionName = "0.10.99"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI
@@ -63,6 +63,17 @@ android {
         release {
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
+    // APK download size (2026-12-27 user choice, option 1): compress
+    // native .so libraries inside the APK instead of storing them
+    // uncompressed for direct mmap. The Naver Map SDK .so dominates
+    // the APK, so this shrinks the download; the libraries are
+    // extracted at install time instead (slightly more device
+    // storage, same runtime behaviour).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
     buildFeatures {
