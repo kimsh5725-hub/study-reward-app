@@ -12,6 +12,7 @@ class BonusSourcesTest {
         kind: RewardEntryKind = RewardEntryKind.CREDIT,
         dayKey: String = "2026-12-27",
         penaltyLedgerSec: Int = 0,
+        penaltyBaseSec: Int = 0,
     ) = RewardEntry(
         sessionId = sessionId,
         childId = "child-1",
@@ -26,6 +27,7 @@ class BonusSourcesTest {
         dayKey = dayKey,
         kind = kind,
         penaltyLedgerSec = penaltyLedgerSec,
+        penaltyBaseSec = penaltyBaseSec,
     )
 
     @Test
@@ -79,6 +81,27 @@ class BonusSourcesTest {
             entry(
                 "pen-1", 5, 2_000L, RewardEntryKind.PENALTY,
                 penaltyLedgerSec = 300,
+            ),
+        )
+        assertEquals(
+            listOf(15, 0, 0, 0),
+            BonusSources.remainingBySource(entries, "child-1"),
+        )
+    }
+
+    @Test
+    fun breakdownPenaltyConsumesOnlyLedgerMinutes() {
+        // 제미나이 리뷰 대조 (2026-12-28): breakdown PENALTY의
+        // creditedMinutes는 총 벌점이 아니라 원장 몫
+        // (ceil(penaltyLedgerSec/60))만이다 — RewardLedger
+        // .penaltyBreakdown이 그렇게 만들고 balanceMinutes도
+        // 같은 값을 뺀다. 기본시간 몫(penaltyBaseSec)이 섞여도
+        // 출처 큐는 원장 몫만큼만 줄어야 한다.
+        val entries = listOf(
+            entry("quiz-1", 20, 1_000L),
+            entry(
+                "pen-1", 5, 2_000L, RewardEntryKind.PENALTY,
+                penaltyLedgerSec = 300, penaltyBaseSec = 1_800,
             ),
         )
         assertEquals(

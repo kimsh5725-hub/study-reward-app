@@ -20,8 +20,19 @@ import org.json.JSONObject
  */
 object LessonCatalog {
 
+    /**
+     * 과목 구분 (#248): 지금은 수학만 있지만, 영어 레슨이 들어와도
+     * ID 접두·제목 하드코딩 없이 과목별로 묶을 수 있게 둔다.
+     * [idPrefix]는 레슨 ID의 과목 접두(g2s2 = 2학년 2학기 수학),
+     * [label]은 화면 표시명이다.
+     */
+    enum class Subject(val idPrefix: String, val label: String) {
+        MATH("g2s2", "2학년 2학기 수학"),
+    }
+
     data class Lesson(
         val id: String,
+        val subject: Subject = Subject.MATH,
         val unit: Int,
         val part: Int,
         val title: String,
@@ -30,6 +41,7 @@ object LessonCatalog {
     )
 
     data class Unit(
+        val subject: Subject = Subject.MATH,
         val number: Int,
         val title: String,
         val lessons: List<Lesson>,

@@ -497,8 +497,7 @@ class LocationCollectorService : Service(), LocationListener {
             }
         } else if (lastKnown != null) {
             maybeUpload(lastKnown, source, force, onDone)
-        } else {
-            onDone(false, "지금 위치를 찾지 못했어요.")
+        } else {            onDone(false, "지금 위치를 찾지 못했어요.")
         }
     }
 
@@ -729,7 +728,7 @@ class LocationCollectorService : Service(), LocationListener {
                 NotificationChannel(
                     CHANNEL_ID,
                     "위치 공유",
-                    NotificationManager.IMPORTANCE_LOW,
+                    NotificationManager.IMPORTANCE_MIN,
                 ).apply {
                     description = "부모가 켠 위치 수집이 동작 중일 때 보여요."
                 },
@@ -747,7 +746,8 @@ class LocationCollectorService : Service(), LocationListener {
             .setContentText("부모가 켠 위치 수집이 동작 중이에요.")
             .setContentIntent(openIntent)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -761,7 +761,11 @@ class LocationCollectorService : Service(), LocationListener {
     }
 
     companion object {
-        private const val CHANNEL_ID = "location_sharing"
+        // #251: IMPORTANCE_MIN needs a fresh channel id — Android
+        // locks a channel's importance after first creation, so
+        // reusing "location_sharing" would keep the old LOW level
+        // on already-installed phones.
+        private const val CHANNEL_ID = "location_sharing_min"
         private const val NOTIFICATION_ID = 7101
     }
 }

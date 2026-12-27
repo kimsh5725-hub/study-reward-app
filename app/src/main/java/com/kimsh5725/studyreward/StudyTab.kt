@@ -76,7 +76,8 @@ internal fun MainActivity.showStudyTab() {
     layout.addView(subHeader("공부하기"))
     layout.addView(
         text(
-            "2학년 2학기 수학 · 완료 ${completed.size}/${allLessons.size}편\n" +
+            "${LessonCatalog.Subject.MATH.label} · 완료 " +
+                "${completed.size}/${allLessons.size}편\n" +
                 "앞 레슨을 끝까지 보면 다음 레슨이 열려요. " +
                 "중간에 나가면 보상이 없어요.",
             15f, MainActivity.COLOR_MUTED,
@@ -498,7 +499,6 @@ internal fun MainActivity.todayStudyCard(childId: String, ledger: RewardLedger):
         )
     }
     card.addView(banner)
-
     // 평면 3열: 오늘 | 최근 | 틀린 문제
     val wrongCount = history.todayWrongCount(childId, todayKey())
     card.addView(

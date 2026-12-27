@@ -19,6 +19,18 @@ class LessonCatalogTest {
     }
 
     @Test
+    fun everyLessonCarriesItsSubject() {
+        // #248: 영어 확장 시 과목 접두·표시명을 한곳에서 바꾼다.
+        assertTrue(
+            LessonCatalog.lessons.all {
+                it.subject == LessonCatalog.Subject.MATH &&
+                    it.id.startsWith(it.subject.idPrefix + "_")
+            },
+        )
+        assertEquals("2학년 2학기 수학", LessonCatalog.Subject.MATH.label)
+    }
+
+    @Test
     fun unlockFollowsWholeOrderAcrossUnits() {
         val lessons = LessonCatalog.lessons
         assertTrue(LessonCatalog.isUnlocked(lessons[0], emptySet()))
