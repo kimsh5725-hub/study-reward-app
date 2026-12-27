@@ -6962,7 +6962,7 @@ class MainActivity : Activity() {
         prefs().edit().remove(draftKey(childId)).apply()
     }
 
-    private fun saveQuizDraft() {
+    internal fun saveQuizDraft() {
         val current = session ?: return
         if (previewChildId != null || queue.isEmpty()) return
         val draft = QuizDraft(

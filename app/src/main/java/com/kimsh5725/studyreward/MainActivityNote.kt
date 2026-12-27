@@ -2,6 +2,7 @@ package com.kimsh5725.studyreward
 
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
