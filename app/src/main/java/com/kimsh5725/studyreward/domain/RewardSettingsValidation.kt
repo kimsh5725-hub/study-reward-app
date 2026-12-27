@@ -27,6 +27,10 @@ data class RewardSettingsInput(
     val perfectBonusEnabled: Boolean = false,
     val perfectBonusMinutes: String = "",
     val perfectBonusWon: String = "",
+    val studyCompletionMinutes: String = "",
+    val studyProblemMinutes: String = "",
+    val studyCompletionWon: String = "",
+    val studyProblemWon: String = "",
 )
 
 data class RewardSettingError(val field: String, val message: String)
@@ -46,6 +50,7 @@ object RewardSettingsValidation {
         const val CHALLENGE_BONUS = "challengeBonus"
         const val QUESTIONS_PER_RUN = "questionsPerRun"
         const val PERFECT_BONUS = "perfectBonus"
+        const val STUDY_BONUS = "studyBonus"
         const val CARRY_RATIO = "carryRatio"
         const val CARRY_MIN_SCORE = "carryMinScore"
     }
@@ -142,6 +147,22 @@ object RewardSettingsValidation {
                         "하나는 0보다 커야 해요.",
                 )
             }
+        }
+        // 공부 보너스: 비우거나 0이면 꺼짐. 음수·숫자 아닌 값만 막는다.
+        val studyBonusValues = listOf(
+            input.studyCompletionMinutes, input.studyProblemMinutes,
+            input.studyCompletionWon, input.studyProblemWon,
+        )
+        if (studyBonusValues.any {
+                val text = it.trim()
+                text.isNotEmpty() && (text.toIntOrNull() ?: -1) < 0
+            }
+        ) {
+            errors += RewardSettingError(
+                Field.STUDY_BONUS,
+                "공부 보너스는 0 이상으로 입력해 주세요. " +
+                    "0이면 그 보너스는 지급되지 않아요.",
+            )
         }
         return errors
     }

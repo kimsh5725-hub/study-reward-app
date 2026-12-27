@@ -53,8 +53,11 @@ data class ParentRewardSettings(
         val baseMinutes: Int,
         val perfectBonusMinutes: Int,
         val perfectAchieved: Boolean,
+        /** 공부 문제 보너스 중 상한 안에서 실제 지급되는 분. */
+        val studyProblemMinutes: Int = 0,
     ) {
-        val totalMinutes: Int get() = baseMinutes + perfectBonusMinutes
+        val totalMinutes: Int
+            get() = baseMinutes + perfectBonusMinutes + studyProblemMinutes
     }
 
     /** First attempt all correct; retry fixes never earn the bonus. */
@@ -71,31 +74,54 @@ data class ParentRewardSettings(
         alreadyEarnedTodayMinutes: Int = 0,
         firstCorrect: Int = 0,
         totalQuestions: Int = 0,
+        studyProblemMinutes: Int = 0,
     ): Breakdown {
         val achieved = perfectAchieved(firstCorrect, totalQuestions)
         val bonus = if (achieved) perfectBonusMinutes else 0
+        val problemBonus = studyProblemMinutes.coerceAtLeast(0)
         val base = earnedMinutes(score, alreadyEarnedTodayMinutes)
-        if (bonus == 0 || perfectBonusCapExempt) {
+        // 공부 문제 보너스는 반복 풀이로 무한히 쌓이지 않게 항상
+        // 1회·하루 상한 안에서 지급한다. 스페셜 보너스만 부모가
+        // 상한 초과 지급을 켰을 때 상한 위에 얹힌다.
+        val insideCap = problemBonus +
+            if (perfectBonusCapExempt) 0 else bonus
+        if (insideCap == 0) {
             return Breakdown(base, bonus, achieved)
         }
         val cappedTotal = earnedMinutes(
-            score, alreadyEarnedTodayMinutes, extraMinutes = bonus,
+            score, alreadyEarnedTodayMinutes, extraMinutes = insideCap,
         )
+        val basePart = minOf(base, cappedTotal)
+        val remaining = (cappedTotal - basePart).coerceAtLeast(0)
+        val perfectPart = if (perfectBonusCapExempt) {
+            bonus
+        } else {
+            minOf(bonus, remaining)
+        }
+        val problemPart = if (perfectBonusCapExempt) {
+            remaining
+        } else {
+            (remaining - perfectPart).coerceAtLeast(0)
+        }
         return Breakdown(
-            baseMinutes = minOf(base, cappedTotal),
-            perfectBonusMinutes = (cappedTotal - minOf(base, cappedTotal))
-                .coerceAtLeast(0),
+            baseMinutes = basePart,
+            perfectBonusMinutes = perfectPart,
             perfectAchieved = achieved,
+            studyProblemMinutes = minOf(problemBonus, problemPart),
         )
     }
 
     /** (0, largest) minutes one attempt can earn today: 0점 is 0분 (user 2026-12-25). */
-    fun expectedRangeMinutes(alreadyEarnedTodayMinutes: Int = 0): Pair<Int, Int> {
+    fun expectedRangeMinutes(
+        alreadyEarnedTodayMinutes: Int = 0,
+        studyProblemMinutes: Int = 0,
+    ): Pair<Int, Int> {
         val values = (0..100).map { earnedMinutes(it, alreadyEarnedTodayMinutes) }
         val perfect = breakdown(
             score = 100,
             alreadyEarnedTodayMinutes = alreadyEarnedTodayMinutes,
             firstCorrect = 1, totalQuestions = 1,
+            studyProblemMinutes = studyProblemMinutes,
         ).totalMinutes
         val max = maxOf(values.maxOrNull() ?: 0, perfect)
         return 0 to max
@@ -105,7 +131,10 @@ data class ParentRewardSettings(
      * One-line reward summary for the child home (v0.10.32). Uses the
      * live parent-set numbers, so a settings change shows at once.
      */
-    fun policySummary(alreadyEarnedTodayMinutes: Int = 0): String {
+    fun policySummary(
+        alreadyEarnedTodayMinutes: Int = 0,
+        studyProblemMinutes: Int = 0,
+    ): String {
         // The perfect bonus defaults on, so an unset base mode still
         // has a positive range max; judge "unset" by the mode itself.
         val configured = when (mode) {
@@ -116,8 +145,12 @@ data class ParentRewardSettings(
             RewardCalculator.RewardMode.SCORE_BANDS ->
                 scoreBands.any { it.minutes > 0 }
         }
-        if (!configured) return "보상 규칙이 아직 설정되지 않았어요"
-        val (min, max) = expectedRangeMinutes(alreadyEarnedTodayMinutes)
+        if (!configured && studyProblemMinutes <= 0) {
+            return "보상 규칙이 아직 설정되지 않았어요"
+        }
+        val (min, max) = expectedRangeMinutes(
+            alreadyEarnedTodayMinutes, studyProblemMinutes,
+        )
         return when {
             max <= 0 -> "보상 규칙이 아직 설정되지 않았어요"
             min == max -> "다 풀면 +${max}분 받아요"
@@ -133,6 +166,7 @@ data class ParentRewardSettings(
     fun policyLines(
         questionsPerRun: Int,
         alreadyEarnedTodayMinutes: Int = 0,
+        studyBonus: StudyBonusSettings = StudyBonusSettings(),
     ): List<String> {
         val lines = mutableListOf<String>()
         lines.add("문제 ${questionsPerRun}개를 풀어요.")
@@ -189,6 +223,19 @@ data class ParentRewardSettings(
             }
             lines.add(
                 "처음에 전부 맞히면 스페셜 +${perfectBonusMinutes}분${won}을 더 받아요.",
+            )
+        }
+        if (studyBonus.problemMinutes > 0) {
+            lines.add(
+                공부 문제 보너스로 점수를 받아 제출할 때마다 " +
+                    "+${studyBonus.problemMinutes}분이 더 붙어요.",
+            )
+        }
+        if (studyBonus.completionMinutes > 0) {
+            lines.add(
+                "공부하기를 끝까지 마치면 공부 완료 보상 " +
+                    "+${studyBonus.completionMinutes}분을 받아요. " +
+                    "같은 공부는 처음 마칠 때만 받아요.",
             )
         }
         lines.add("틀린 문제는 다시 풀어 맞히면 절반 점수로 인정돼요.")

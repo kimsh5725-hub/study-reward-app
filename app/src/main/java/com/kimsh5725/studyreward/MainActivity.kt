@@ -388,6 +388,9 @@ class MainActivity : Activity() {
                 childPrefInt(key, childId, QUESTIONS_PER_RUN).toString()
             KEY_PERFECT_MINUTES -> childPrefInt(key, childId, 10).toString()
             KEY_PERFECT_WON -> childPrefInt(key, childId, 0).toString()
+            KEY_STUDY_COMPLETION_MINUTES, KEY_STUDY_PROBLEM_MINUTES,
+            KEY_STUDY_COMPLETION_WON, KEY_STUDY_PROBLEM_WON ->
+                childPrefInt(key, childId, 0).toString()
             KEY_CHALLENGE_BONUS_MINUTES ->
                 challengeBonusMinutes(childId).toString()
             KEY_QUESTION_SETTINGS -> QuestionSettings.deserialize(
@@ -432,7 +435,7 @@ class MainActivity : Activity() {
     ): String? = prefs().getString(childKey(base, childId), null)
         ?: prefs().getString(base, default)
 
-    private fun childPrefInt(base: String, childId: String, default: Int): Int {
+    internal fun childPrefInt(base: String, childId: String, default: Int): Int {
         val prefs = prefs()
         val key = childKey(base, childId)
         return if (prefs.contains(key)) prefs.getInt(key, default)
@@ -497,8 +500,7 @@ class MainActivity : Activity() {
                     .putString(AppTheme.storageKey(parentRole), picked.name)
                     .apply()
                 applyTheme(parentRole)
-                Toast.makeText(
-                    this, "${picked.label} 테마로 바꿨어요.", Toast.LENGTH_SHORT,
+                Toast.makeText(                    this, "${picked.label} 테마로 바꿨어요.", Toast.LENGTH_SHORT,
                 ).show()
                 rerender()
             }
@@ -997,8 +999,7 @@ class MainActivity : Activity() {
                         this,
                         "이미 최신 버전이에요 (v${AppUpdater.currentVersionName(this)}).",
                         Toast.LENGTH_LONG,
-                    ).show()
-                    if (openNotesOnNoUpdate) showReleaseNotes()
+                    ).show()                    if (openNotesOnNoUpdate) showReleaseNotes()
                 }
                 is AppUpdater.CheckResult.Failed -> if (manual) {
                     Toast.makeText(
@@ -1017,6 +1018,7 @@ class MainActivity : Activity() {
         deletionProtectionAtPause = deletionProtectionOn()
         // Backgrounding mid-quiz keeps a draft to resume from.
         if (screen == Screen.QUIZ) saveQuizDraft()
+        if (screen == Screen.CHILD_LESSON) stopSpeaking()
         // Pairing watcher is foreground-only (battery): remember the
         // waiting screen's code to re-arm on resume, then drop the
         // Firestore listener (v0.10.36). Nothing is remembered when the
@@ -1497,8 +1499,7 @@ class MainActivity : Activity() {
                 " 자녀 기기의 부모 설정은 PIN을 눌러야 열려요.",
             )
         }
-        for (line in lines) {
-            guide.addView(text(line, 15f, COLOR_INK).withBottomMargin(10))
+        for (line in lines) {            guide.addView(text(line, 15f, COLOR_INK).withBottomMargin(10))
         }
         layout.addView(guide)
         layout.addView(sectionLabel("필요한 권한 켜기"))
@@ -1997,8 +1998,7 @@ class MainActivity : Activity() {
         val gateCard = card()
         gateCard.addView(
             text(
-                "⚠️ 시간 차감·잠금 권한(접근성)이 꺼져 있어요",
-                17f, COLOR_DANGER, bold = true,
+                "⚠️ 시간 차감·잠금 권한(접근성)이 꺼져 있어요",                17f, COLOR_DANGER, bold = true,
             ).withBottomMargin(8),
         )
         gateCard.addView(
@@ -2497,7 +2497,6 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-
     /**
      * 기록 날짜 줄 (2026-12-25 개편): 배경 없이 가운데
      * ‹ 2026-12-25 ›, 우측 작은 전체기간 텍스트 버튼.
@@ -2946,7 +2945,7 @@ class MainActivity : Activity() {
             showChildStudyHistory(picked, all)
         })
         val records = loadStudyHistory().records
-            .filter { it.childId == child.id && (showAll || it.dayKey == day) }
+            .filter { it.childId == child.id && it.totalQuestions > 0 && (showAll || it.dayKey == day) }
             .sortedByDescending { it.createdAtMs }
             .take(50)
         if (records.isEmpty()) {
@@ -2997,8 +2996,7 @@ class MainActivity : Activity() {
                                 ""
                             }) +
                             (record.durationText?.let { " · 소요 $it" }
-                                ?: ""),
-                        14f, COLOR_MUTED,
+                                ?: ""),                        14f, COLOR_MUTED,
                     ).withBottomMargin(6),
                 )
                 if (record.wrongQuestionIds.isEmpty() && !isChallenge) {
@@ -3473,14 +3471,14 @@ class MainActivity : Activity() {
                 }
                 .map { it.sessionId.removePrefix("parent-report-") }
 
-    private fun loadStudyHistory(): StudyHistory =
+    internal fun loadStudyHistory(): StudyHistory =
         StudyHistory.deserialize(prefs().getString(KEY_STUDY_HISTORY, null))
 
-    private fun saveStudyHistory(history: StudyHistory) {
+    internal fun saveStudyHistory(history: StudyHistory) {
         prefs().edit().putString(KEY_STUDY_HISTORY, history.serialize()).apply()
     }
 
-    private fun loadAllowanceSettings(
+    internal fun loadAllowanceSettings(
         childId: String = activeChildId,
     ): AllowanceSettings {
         val prefs = prefs()
@@ -3494,96 +3492,14 @@ class MainActivity : Activity() {
         )
     }
 
-    /**
-     * 자녀 홈 "오늘의 공부" 카드 (v0.10.5): 풀기 전 기대 보상 범위,
-     * 오늘 이력, 틀린 문제 보기. 기록은 로컬 저장이라 재시작 후에도
-     * 남는다. 부모 미리보기에서는 버튼 없이 보기만 한다.
-     */
-    private fun todayStudyCard(childId: String, ledger: RewardLedger): LinearLayout {
-        val card = homeCard()
-        val history = loadStudyHistory()
-        val today = history.today(childId, todayKey())
-        card.addView(
-            text("오늘의 공부", 19f, COLOR_INK, bold = true)
-                .withBottomMargin(10),
-        )
-
-        // 연초록 요약 배너 1장 (확정 시안): 기대 보상 + 만점 스페셜/
-        // 용돈 잔액을 중복 없이 최대 2줄로.
-        val settings = loadRewardSettings(childId)
-        val earnedToday = ledger.creditedOn(childId, todayKey())
-        val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
-        val banner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(COLOR_MINT_BG, null, 16)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(12)
-            }
-        }
-        banner.addView(
-            text(
-                when {
-                    maxMin <= 0 -> "보상 규칙이 아직 설정되지 않았어요"
-                    minMin == maxMin -> "다 풀면 +${maxMin}분"
-                    else -> "다 풀면 최대 +${maxMin}분"
-                },
-                17f, COLOR_MINT, bold = true,
-            ).apply { maxLines = 1 },
-        )
-        val subParts = mutableListOf<String>()
-        if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
-            subParts += "만점 스페셜 +${settings.perfectBonusMinutes}분"
-        }
-        val allowance = loadAllowanceSettings(childId)
-        if (allowance.enabled) {
-            val balance = history.allowanceBalanceWon(childId)
-            if (balance > 0) subParts += "용돈 잔액 ${"%,d".format(balance)}원"
-        }
-        if (subParts.isNotEmpty()) {
-            banner.addView(
-                text(subParts.joinToString(" · "), 13f, COLOR_MUTED)
-                    .apply { maxLines = 1 },
-            )
-        }
-        card.addView(banner)
-
-        // 평면 3열: 오늘 | 최근 | 틀린 문제
-        val wrongCount = history.todayWrongCount(childId, todayKey())
-        card.addView(
-            infoColumns(
-                listOf(
-                    "오늘" to "${today.size}회",
-                    "최근" to (today.lastOrNull()?.let { "${it.score}점" } ?: "-"),
-                    "틀린 문제" to "${wrongCount}개",
-                ),
-            ),
-        )
-
-        // 구분선 아래 최근 기록 2줄
-        if (today.isNotEmpty()) {
-            card.addView(
-                View(this).apply {
-                    setBackgroundColor(COLOR_BORDER)
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
-                        topMargin = dp(2)
-                        bottomMargin = dp(8)
-                    }
-                },
-            )
-            val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
-            today.takeLast(2).reversed().forEach { record ->
-                card.addView(
-                    text(
-                        "${timeFormat.format(Date(record.createdAtMs))} · " +
-                            "${record.score}점 · +${record.creditedMinutes}분",
-                        14f, COLOR_MUTED,
-                    ).apply { maxLines = 1 }.withBottomMargin(4),
-                )
-            }
-        }
-        return card
-    }
+    internal fun loadStudyBonusSettings(
+        childId: String = activeChildId,
+    ): StudyBonusSettings = StudyBonusSettings(
+        completionMinutes = childPrefInt(KEY_STUDY_COMPLETION_MINUTES, childId, 0).coerceAtLeast(0),
+        problemMinutes = childPrefInt(KEY_STUDY_PROBLEM_MINUTES, childId, 0).coerceAtLeast(0),
+        completionWon = childPrefInt(KEY_STUDY_COMPLETION_WON, childId, 0).coerceAtLeast(0),
+        problemWon = childPrefInt(KEY_STUDY_PROBLEM_WON, childId, 0).coerceAtLeast(0),
+    )
 
     /** 오늘 틀린 문제만 모아 문제·내 답·정답·풀이를 보여준다. */
     private fun showTodayWrong(childId: String) {
@@ -3997,8 +3913,7 @@ class MainActivity : Activity() {
         val badgeLast = listOfNotNull(remoteLast, localLast).maxOrNull()
         val badgeHeartbeat = if (badgeLast != null) {
             Heartbeat.status(
-                HeartbeatConfig(GuardState.heartbeatIntervalMinutes(this)),
-                badgeLast,
+                HeartbeatConfig(GuardState.heartbeatIntervalMinutes(this)),                badgeLast,
                 System.currentTimeMillis(),
             )
         } else {
@@ -4497,8 +4412,7 @@ class MainActivity : Activity() {
                 GuardState.heartbeatIntervalMinutes(this),
             )
             GuardState.heartbeat(this, now)
-        }
-        val snap = UsageMeter.snapshot(this)
+        }        val snap = UsageMeter.snapshot(this)
         val docs = SyncPlan.pendingDocuments(
             familyId = fid,
             ledger = snap.ledger,
@@ -4980,6 +4894,8 @@ class MainActivity : Activity() {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.createdAtMs))
                 val (kind, pillFill, pillInk) = when {
+                    entry.sessionId.startsWith("lesson-") ->
+                        Triple("공부 완료", COLOR_MINT_BG, COLOR_MINT)
                     entry.sessionId.startsWith("challenge-") ->
                         Triple(" 도전문제", COLOR_ACCENT_BG, COLOR_ACCENT_INK)
                     entry.sessionId.startsWith("settle-") ->
@@ -4997,8 +4913,7 @@ class MainActivity : Activity() {
                     entry.kind == RewardEntryKind.PENALTY ->
                         Triple("벌점", COLOR_PINK_BG, COLOR_DANGER)
                     entry.totalQuestions > 0 && entry.score == 0 &&
-                        entry.creditedMinutes == 0 ->
-                        Triple("0점 · 보상 없음", COLOR_TRACK, COLOR_MUTED)
+                        entry.creditedMinutes == 0 ->                        Triple("0점 · 보상 없음", COLOR_TRACK, COLOR_MUTED)
                     else -> Triple("문제풀이 보상", COLOR_MINT_BG, COLOR_MINT)
                 }
                 val amount = when {
@@ -5159,7 +5074,7 @@ class MainActivity : Activity() {
         addView(helpIcon(helpTitle, helpBody))
     }
 
-    private fun sectionLabelWithHelp(
+    internal fun sectionLabelWithHelp(
         title: String,
         helpTitle: String,
         helpBody: String,
@@ -5498,7 +5413,6 @@ class MainActivity : Activity() {
         }
         alertCard.addView(quizAlertSwitch)
         layout.addView(alertCard)
-
         // ---- 모양 ----
         // Parent theme only; the child picks their own on the child
         // home (no PIN), stored under a separate local key.
@@ -5997,8 +5911,7 @@ class MainActivity : Activity() {
                             ),
                             devices = state.devices.map { device ->
                                 device.copy(
-                                    childIds = device.childIds.map {
-                                        if (it == local.id) profile.id else it
+                                    childIds = device.childIds.map {                                        if (it == local.id) profile.id else it
                                     },
                                 )
                             },
@@ -6497,8 +6410,7 @@ class MainActivity : Activity() {
                 val existingDevice = usableDevices.firstOrNull { it.id == selectedDeviceId }
                 val device = if (existingDevice != null) {
                     val updated = existingDevice.copy(
-                        childIds = childIds,
-                        pairingCode = null, pairingExpiresAtMs = 0L,
+                        childIds = childIds,                        pairingCode = null, pairingExpiresAtMs = 0L,
                         pairedAtMs = System.currentTimeMillis(),
                     )
                     current = current.copy(
@@ -6702,11 +6614,12 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val child = activeChild()
         val settings = loadRewardSettings(child.id)
+        val studyBonus = loadStudyBonusSettings(child.id)
         val earnedToday = loadRewardLedger().creditedOn(child.id, todayKey())
         val perRun = childPrefInt(
             KEY_QUESTIONS_PER_RUN, child.id, QUESTIONS_PER_RUN,
         ).coerceIn(1, 30)
-        val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday)
+        val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday, studyBonus.problemMinutes)
 
         val layout = screenLayout()
         layout.addView(subHeader("문제 풀기 전에"))
@@ -6739,7 +6652,7 @@ class MainActivity : Activity() {
         )
         hero.addView(
             text(
-                settings.policySummary(earnedToday),
+                settings.policySummary(earnedToday, studyBonus.problemMinutes),
                 15f, COLOR_MUTED, center = true,
             ),
         )
@@ -6751,7 +6664,7 @@ class MainActivity : Activity() {
         policyCard.addView(
             text(" 보상 규칙", 18f, COLOR_INK, bold = true).withBottomMargin(10),
         )
-        for (line in settings.policyLines(perRun, earnedToday)) {
+        for (line in settings.policyLines(perRun, earnedToday, studyBonus)) {
             policyCard.addView(
                 text("· $line", 16f, COLOR_INK)
                     .apply { setLineSpacing(0f, 1.35f) }
@@ -6768,6 +6681,7 @@ class MainActivity : Activity() {
                     0
                 },
                 perfectBonusCapExempt = settings.perfectBonusCapExempt,
+                studyProblemWon = studyBonus.problemWon,
             )
             if (maxWon > 0) {
                 policyCard.addView(
@@ -6997,8 +6911,7 @@ class MainActivity : Activity() {
         sticky.addView(segmentedProgress(queueIndex + 1, queue.size).withBottomMargin(10))
 
         // Prompt card: unit chip + big prompt + read-aloud inside.
-        val promptCard = card().apply { setPadding(dp(20), dp(18), dp(20), dp(16)) }
-        val promptHead = LinearLayout(this).apply {
+        val promptCard = card().apply { setPadding(dp(20), dp(18), dp(20), dp(16)) }        val promptHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -7382,6 +7295,7 @@ class MainActivity : Activity() {
         val current = session ?: return
         val result = current.result()
         val settings = loadRewardSettings()
+        val studyBonus = loadStudyBonusSettings()
         val rewardEligible = current.questions.all { it.isRewardEligible }
         val ledgerBefore = loadRewardLedger()
         val breakdown = if (rewardEligible) {
@@ -7390,6 +7304,7 @@ class MainActivity : Activity() {
                 alreadyEarnedTodayMinutes = ledgerBefore.creditedOn(activeChildId, todayKey()),
                 firstCorrect = result.firstCorrect,
                 totalQuestions = result.total,
+                studyProblemMinutes = if (result.score > 0) studyBonus.problemMinutes else 0,
             )
         } else {
             ParentRewardSettings.Breakdown(0, 0, perfectAchieved = false)
@@ -7403,6 +7318,7 @@ class MainActivity : Activity() {
                 alreadyAccruedTodayWon = historyBefore.allowanceAccruedOn(activeChildId, todayKey()),
                 perfectBonusWon = if (breakdown.perfectAchieved) settings.perfectBonusWon else 0,
                 perfectBonusCapExempt = settings.perfectBonusCapExempt,
+                studyProblemWon = if (result.score > 0) studyBonus.problemWon else 0,
             )
         } else {
             0
@@ -7497,8 +7413,7 @@ class MainActivity : Activity() {
         hero.addView(
             text(encouragement, 24f, COLOR_INK, bold = true, center = true),
         )
-        hero.addView(
-            text("${result.score}점", 64f, COLOR_PRIMARY_DARK, bold = true, center = true)
+        hero.addView(            text("${result.score}점", 64f, COLOR_PRIMARY_DARK, bold = true, center = true)
                 .withBottomMargin(10),
         )
         hero.addView(
@@ -7559,6 +7474,12 @@ class MainActivity : Activity() {
             rewardCard.addView(text(
                 " 100점 스페셜 보너스 +${breakdown.perfectBonusMinutes}분! " +
                     "처음에 전부 맞혔어요 (기본 ${breakdown.baseMinutes}분 + 스페셜)",
+                16f, COLOR_ACCENT_INK, bold = true, center = true,
+            ))
+        }
+        if (breakdown.studyProblemMinutes > 0) {
+            rewardCard.addView(text(
+                " 공부 문제 보너스 +${breakdown.studyProblemMinutes}분 포함이에요",
                 16f, COLOR_ACCENT_INK, bold = true, center = true,
             ))
         }
@@ -7997,8 +7918,7 @@ class MainActivity : Activity() {
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val layout = screenLayout()
-        layout.addView(subHeader("중복·보관 자녀 정리"))
-        layout.addView(
+        layout.addView(subHeader("중복·보관 자녀 정리"))        layout.addView(
             text(
                 "서버에 등록된 자녀 전체예요. 기기 연결이 없거나 같은 " +
                     "이름이 겹치는 자녀는 정리 후보로 표시해요. 자동으로 " +
@@ -8497,8 +8417,7 @@ class MainActivity : Activity() {
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(4), dp(6), dp(4), dp(6))
                     }
-                    row.addView(
-                        text(app.label, 16f, COLOR_INK).apply {
+                    row.addView(                        text(app.label, 16f, COLOR_INK).apply {
                             maxLines = 1
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                         },
@@ -8997,8 +8916,7 @@ class MainActivity : Activity() {
             timeBox.visibility = if (showAllowance) View.GONE else View.VISIBLE
             allowanceBox.visibility = if (showAllowance) View.VISIBLE else View.GONE
             if (pillTabs) {
-                timeTab.background = ripple(
-                    if (showAllowance) COLOR_SELECTED_BG else COLOR_PRIMARY,
+                timeTab.background = ripple(                    if (showAllowance) COLOR_SELECTED_BG else COLOR_PRIMARY,
                     null, 10,
                 )
                 timeTab.setTextColor(
@@ -9231,6 +9149,10 @@ class MainActivity : Activity() {
             disabledText = ChallengeBonusSetting.VALUE_OFF_LABEL,
         )
         timeBox.addView(challengeBonusCard)
+        val studyBonusTime = addStudyBonusSection(
+            timeBox, won = false,
+            initial(KEY_STUDY_COMPLETION_MINUTES), initial(KEY_STUDY_PROBLEM_MINUTES),
+        )
 
         allowanceBox.addView(
             sectionLabelWithHelp(
@@ -9276,6 +9198,10 @@ class MainActivity : Activity() {
             suffix = "원", last = true,
         )
         allowanceBox.addView(bonusWonCard)
+        val studyBonusWon = addStudyBonusSection(
+            allowanceBox, won = true,
+            initial(KEY_STUDY_COMPLETION_WON), initial(KEY_STUDY_PROBLEM_WON),
+        )
 
         // 문제 수·도전 문제·출처 태그는 문항 전용 화면
         // (showParentQuestions)으로 분리했다 (v0.10.55). 보상 화면
@@ -9311,6 +9237,10 @@ class MainActivity : Activity() {
                 KEY_ALLOWANCE_CAP to allowanceCap.text.toString().trim(),
                 KEY_CHALLENGE_BONUS_MINUTES to
                     challengeBonus.text.toString().trim(),
+                KEY_STUDY_COMPLETION_MINUTES to studyBonusTime.first.text.toString().trim(),
+                KEY_STUDY_PROBLEM_MINUTES to studyBonusTime.second.text.toString().trim(),
+                KEY_STUDY_COMPLETION_WON to studyBonusWon.first.text.toString().trim(),
+                KEY_STUDY_PROBLEM_WON to studyBonusWon.second.text.toString().trim(),
             )
         }
         rewardDraftCapture = {
@@ -9372,6 +9302,8 @@ class MainActivity : Activity() {
             minutesPerPoint, thresholdScore, thresholdMinutes, scoreBands,
             capMinutes, dailyCapMinutes, perfectMinutes,
             allowanceWonPerPoint, allowanceCap, perfectWon, challengeBonus,
+            studyBonusTime.first, studyBonusTime.second,
+            studyBonusWon.first, studyBonusWon.second,
         ).forEach { input -> input.afterTextChanged { scheduleAutoSave() } }
         perfectSwitch.setOnCheckedChangeListener { _, _ -> scheduleAutoSave() }
         perfectCapExemptSwitch.setOnCheckedChangeListener { _, _ ->
@@ -9497,8 +9429,7 @@ class MainActivity : Activity() {
                     "단원 오른쪽 '샘플 보기'를 누르면 " +
                     "그 단원의 실제 문제를 보고, '정답 보기'를 눌러 정답과 풀이를 확인할 수 있어요.",
             ),
-        )
-        val unitSummaryView = text("", 13f, COLOR_MUTED).withBottomMargin(6)
+        )        val unitSummaryView = text("", 13f, COLOR_MUTED).withBottomMargin(6)
         layout.addView(unitSummaryView)
         val unitCard = card()
         val unitChecks = mutableMapOf<String, CheckBox>()
@@ -9997,8 +9928,7 @@ class MainActivity : Activity() {
             )
         }
         val toggle = secondaryButton("출처 목록 펼치기") {}
-        toggle.setOnClickListener {
-            val show = sourceList.visibility != View.VISIBLE
+        toggle.setOnClickListener {            val show = sourceList.visibility != View.VISIBLE
             sourceList.visibility = if (show) View.VISIBLE else View.GONE
             toggle.text = if (show) "출처 목록 접기" else "출처 목록 펼치기"
         }
@@ -10030,6 +9960,8 @@ class MainActivity : Activity() {
             KEY_ALLOWANCE_ENABLED, KEY_ALLOWANCE_WON_PER_POINT,
             KEY_ALLOWANCE_CAP, KEY_CHALLENGE_ENABLED,
             KEY_CHALLENGE_BONUS_MINUTES, KEY_QUESTION_SETTINGS,
+            KEY_STUDY_COMPLETION_MINUTES, KEY_STUDY_PROBLEM_MINUTES,
+            KEY_STUDY_COMPLETION_WON, KEY_STUDY_PROBLEM_WON,
         ).associateWith { savedRewardValue(it, childId) }
 
     /** 자녀별 문항 설정(단원/난이도/프롬프트/해석 규칙/반영 상태). */
@@ -10076,6 +10008,10 @@ class MainActivity : Activity() {
                 values[KEY_PERFECT_ENABLED]?.toBoolean() ?: false,
             perfectBonusMinutes = values[KEY_PERFECT_MINUTES] ?: "",
             perfectBonusWon = values[KEY_PERFECT_WON] ?: "",
+            studyCompletionMinutes = values[KEY_STUDY_COMPLETION_MINUTES] ?: "",
+            studyProblemMinutes = values[KEY_STUDY_PROBLEM_MINUTES] ?: "",
+            studyCompletionWon = values[KEY_STUDY_COMPLETION_WON] ?: "",
+            studyProblemWon = values[KEY_STUDY_PROBLEM_WON] ?: "",
         )
     }
 
@@ -10119,6 +10055,10 @@ class MainActivity : Activity() {
         str(KEY_ALLOWANCE_CAP)
         flag(KEY_CHALLENGE_ENABLED)
         int(KEY_CHALLENGE_BONUS_MINUTES, 0..600, 30)
+        int(KEY_STUDY_COMPLETION_MINUTES, 0..600, 0)
+        int(KEY_STUDY_PROBLEM_MINUTES, 0..600, 0)
+        int(KEY_STUDY_COMPLETION_WON, 0..100000, 0)
+        int(KEY_STUDY_PROBLEM_WON, 0..100000, 0)
         str(KEY_QUESTION_SETTINGS)
         editor.apply()
     }
@@ -10160,6 +10100,10 @@ class MainActivity : Activity() {
                 (values[KEY_CHALLENGE_ENABLED]?.toBoolean() ?: true),
             "challenge_bonus_minutes" to
                 longOf(KEY_CHALLENGE_BONUS_MINUTES, 30L),
+            "study_completion_minutes" to longOf(KEY_STUDY_COMPLETION_MINUTES, 0L),
+            "study_problem_minutes" to longOf(KEY_STUDY_PROBLEM_MINUTES, 0L),
+            "study_completion_won" to longOf(KEY_STUDY_COMPLETION_WON, 0L),
+            "study_problem_won" to longOf(KEY_STUDY_PROBLEM_WON, 0L),
             // 문항 설정 본체·#203 프롬프트 직렬화 문자열(다른 부모·자녀 기기 동기화).
             "question_settings" to (values[KEY_QUESTION_SETTINGS] ?: ""),
         )
@@ -10497,8 +10441,7 @@ class MainActivity : Activity() {
                     "서버의 가족 데이터는 지워지지 않아요. 다시 로그인할 때 " +
                     "계정을 고를 수 있어요. 이 기기가 자녀 기기로도 연결돼 " +
                     "있다면 페어링 승인을 다시 받아야 해요.",
-            )
-            .setPositiveButton("로그아웃") { _, _ ->
+            )            .setPositiveButton("로그아웃") { _, _ ->
                 FamilyAuth.signOutParent(this) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     onDone()
@@ -10527,7 +10470,6 @@ class MainActivity : Activity() {
      * Hidden in quiz/result/onboarding and during parent preview.
      */
     private fun bottomNav(): LinearLayout? {
-        if (previewChildId != null) return null
         // v0.10.38: vector icons, not glyph characters — 보상·설정·
         // 문제풀기 glyphs were missing from the source and rendered
         // as blank space above the label.
@@ -10546,8 +10488,9 @@ class MainActivity : Activity() {
             screen == Screen.CHILD_SETTINGS ||
             screen == Screen.CHILD_STUDY
         val tabs: List<Tab> = when {
-            screen == Screen.PARENT_HOME || screen == Screen.PARENT_SUB ||
-                (childScreen && deviceRole() == ROLE_PARENT) -> {
+            previewChildId == null && (screen == Screen.PARENT_HOME ||
+                screen == Screen.PARENT_SUB ||
+                (childScreen && deviceRole() == ROLE_PARENT)) -> {
                 val childId = ParentHomeModel.correctedSelection(
                     familyAdmin().children.map { it.id },
                     prefs().getString(KEY_LAST_SELECTED_CHILD, null),
@@ -10997,8 +10940,7 @@ class MainActivity : Activity() {
         val slider = SeekBar(this).apply {
             max = 24
             progress = value.coerceAtMost(240) / 10
-            progressTintList = ColorStateList.valueOf(COLOR_PRIMARY)
-            thumbTintList = ColorStateList.valueOf(COLOR_PRIMARY)
+            progressTintList = ColorStateList.valueOf(COLOR_PRIMARY)            thumbTintList = ColorStateList.valueOf(COLOR_PRIMARY)
             progressBackgroundTintList = ColorStateList.valueOf(COLOR_TRACK)
         }
         val presetButtons = mutableListOf<Pair<Int, Button>>()
@@ -11147,7 +11089,7 @@ class MainActivity : Activity() {
      * input was, so tab switches and unsaved edits behave the
      * same. Cancelling the sheet keeps the old value.
      */
-    private fun presetRowInput(
+    internal fun presetRowInput(
         parent: LinearLayout, label: String, value: String,
         presets: List<Int>, step: Int = 5, min: Int = 0, max: Int = 600,
         suffix: String = "", allowOff: Boolean = false, last: Boolean = false,
@@ -11497,8 +11439,7 @@ class MainActivity : Activity() {
             listOf("4", "5", "6"),
             listOf("7", "8", "9"),
             listOf(".", "0", "⌫"),
-        )
-        for (rowKeys in rows) {
+        )        for (rowKeys in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -11601,6 +11542,10 @@ class MainActivity : Activity() {
         private const val KEY_ALLOWANCE_CAP = "allowance_cap_per_attempt"
         private const val KEY_CHALLENGE_ENABLED = "challenge_enabled"
         private const val KEY_CHALLENGE_BONUS_MINUTES = "challenge_bonus_minutes"
+        private const val KEY_STUDY_COMPLETION_MINUTES = "study_completion_minutes"
+        private const val KEY_STUDY_PROBLEM_MINUTES = "study_problem_minutes"
+        private const val KEY_STUDY_COMPLETION_WON = "study_completion_won"
+        private const val KEY_STUDY_PROBLEM_WON = "study_problem_won"
         private const val KEY_CHALLENGE_ATTEMPT = "challenge_attempt"
         /** 문항 설정 본체·#203 프롬프트·해석 규칙·반영 상태 직렬화 문자열 (2026-12-27). */
         private const val KEY_QUESTION_SETTINGS = "question_settings"

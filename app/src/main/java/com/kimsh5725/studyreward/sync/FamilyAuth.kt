@@ -547,6 +547,10 @@ object FamilyAuth {
             str("allowance_cap_per_attempt")
             flag("challenge_enabled")
             num("challenge_bonus_minutes")
+            num("study_completion_minutes")
+            num("study_problem_minutes")
+            num("study_completion_won")
+            num("study_problem_won")
             // 문항 설정 본체·#203 프롬프트 (2026-12-27): 단원/난이도 체크,
             // 프롬프트·해석 규칙·반영 상태를 직렬화한 한 문자열로 동기화한다.
             // 뮤즈 리뷰 HIGH 1: 같은 프롬프트인데 원격이 PENDING이면 이미 APPLIED인

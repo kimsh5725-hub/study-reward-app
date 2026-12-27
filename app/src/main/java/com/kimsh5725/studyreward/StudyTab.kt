@@ -13,8 +13,11 @@ import android.speech.tts.TextToSpeech
 import com.kimsh5725.studyreward.domain.LessonCatalog
 import com.kimsh5725.studyreward.domain.RewardLedger
 import com.kimsh5725.studyreward.domain.Screen
+import com.kimsh5725.studyreward.domain.StudyRecord
 import com.kimsh5725.studyreward.guard.LockReconciler
 import com.kimsh5725.studyreward.widget.WidgetUpdater
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -278,10 +281,12 @@ internal fun MainActivity.closeLessonPlayer() {
 }
 
 /**
- * 레슨 완료 처리. 실행 중인 레슨과 ID가 다르면 무시한다. 보상은
- * 기존 문제 보상 설정의 100점 기준(상한 포함)으로 계산하고,
- * 원장 항목(lesson-{childId}-{lessonId})이 멱등 키라 최초
- * 완료 때만 지급된다. 다시 보기는 기록도 보상도 늘지 않는다.
+ * 레슨 완료 처리. 실행 중인 레슨과 ID가 다르고, 순차 잠금이 풀리지
+ * 않았으면 무시한다. 보상은 부모 보상설정의 공부 완료 보상(시간·
+ * 용돈)을 따르고, 원장 항목(lesson-{childId}-{lessonId})이 멱등
+ * 키라 최초 완료 때만 지급된다. 용돈은 공부 기록에 함께 남겨
+ * 잔액·동기화에 반영한다. 다시 보기는 기록도 보상도 늘지 않는다.
+ * 부모 미리보기에서는 아무것도 남기지 않는다.
  */
 internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
     val lessonId = LessonCatalog.normalizeLessonId(rawLessonId)
@@ -297,20 +302,26 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
     }
     val child = activeChild()
     val ledgerBefore = loadRewardLedger()
-    val computed = loadRewardSettings(child.id).breakdown(
-        score = 100,
-        alreadyEarnedTodayMinutes =
-            ledgerBefore.creditedOn(child.id, todayKey()),
-        firstCorrect = 1,
-        totalQuestions = 1,
-    ).totalMinutes
+    val completedBefore = LessonCatalog.completedLessonIds(
+        ledgerBefore, child.id,
+    )
+    if (!LessonCatalog.isUnlocked(lesson, completedBefore)) {
+        showStudyTab()
+        return
+    }
+    val bonus = loadStudyBonusSettings(child.id)
+    val allowanceEnabled = loadAllowanceSettings(child.id).enabled
+    val reward = bonus.completionReward(
+        firstCompletion = lesson.id !in completedBefore,
+        allowanceEnabled = allowanceEnabled,
+    )
     val outcome = ledgerBefore.credit(
         sessionId = LessonCatalog.completionEntryId(child.id, lesson.id),
         childId = child.id,
-        computedMinutes = computed,
-        score = 100,
-        totalQuestions = 1,
-        firstCorrect = 1,
+        computedMinutes = reward.minutes,
+        score = 0,
+        totalQuestions = 0,
+        firstCorrect = 0,
         retryCorrect = 0,
         practice = false,
         createdAtMs = System.currentTimeMillis(),
@@ -318,17 +329,45 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
     )
     if (outcome is RewardLedger.CreditResult.Credited) {
         saveRewardLedger(outcome.ledger)
+        if (reward.won > 0) {
+            saveStudyHistory(
+                loadStudyHistory().add(
+                    StudyRecord(
+                        sessionId = LessonCatalog.completionEntryId(
+                            child.id, lesson.id,
+                        ),
+                        childId = child.id,
+                        dayKey = todayKey(),
+                        createdAtMs = System.currentTimeMillis(),
+                        score = 0,
+                        totalQuestions = 0,
+                        firstCorrect = 0,
+                        retryCorrect = 0,
+                        creditedMinutes = outcome.entry.creditedMinutes,
+                        allowanceWon = reward.won,
+                        perfectBonusMinutes = 0,
+                        perfectBonusWon = 0,
+                        wrongQuestionIds = emptyList(),
+                        firstAnswers = emptyMap(),
+                        retryAnswers = emptyMap(),
+                    ),
+                ),
+            )
+        }
         WidgetUpdater.refreshAll(this)
         LockReconciler.reconcile(this)
         lastAutoSyncMs = 0L
         autoSyncNow("lesson")
         val minutes = outcome.entry.creditedMinutes
+        val parts = mutableListOf<String>()
+        if (minutes > 0) parts += "보상 +${minutes}분"
+        if (reward.won > 0) parts += "용돈 +${"%,d".format(reward.won)}원"
         Toast.makeText(
             this,
-            if (minutes > 0) {
-                "레슨 완료! 보상 +${minutes}분을 받았어요."
-            } else {
+            if (parts.isEmpty()) {
                 "레슨 완료! 잘했어요."
+            } else {
+                "레슨 완료! " + parts.joinToString(" · ") + " 받았어요."
             },
             Toast.LENGTH_LONG,
         ).show()
@@ -372,3 +411,97 @@ internal class LessonBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.handleLessonComplete(lessonId) }
     }
 }
+
+/**
+ * 자녀 홈 "오늘의 공부" 카드 (v0.10.5): 풀기 전 기대 보상 범위,
+ * 오늘 이력, 틀린 문제 보기. 기록은 로컬 저장이라 재시작 후에도
+ * 남는다. 부모 미리보기에서는 버튼 없이 보기만 한다.     */
+internal fun MainActivity.todayStudyCard(childId: String, ledger: RewardLedger): LinearLayout {
+    val card = homeCard()
+    val history = loadStudyHistory()
+    val today = history.today(childId, todayKey()).filter { it.totalQuestions > 0 }
+    card.addView(
+        text("오늘의 공부", 19f, MainActivity.COLOR_INK, bold = true)
+            .withBottomMargin(10),
+    )
+
+    // 연초록 요약 배너 1장 (확정 시안): 기대 보상 + 만점 스페셜/
+    // 용돈 잔액을 중복 없이 최대 2줄로.
+    val settings = loadRewardSettings(childId)
+    val studyBonus = loadStudyBonusSettings(childId)
+    val earnedToday = ledger.creditedOn(childId, todayKey())
+    val (minMin, maxMin) = settings.expectedRangeMinutes(earnedToday, studyBonus.problemMinutes)
+    val banner = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(MainActivity.COLOR_MINT_BG, null, 16)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(12)
+        }
+    }
+    banner.addView(
+        text(
+            when {
+                maxMin <= 0 -> "보상 규칙이 아직 설정되지 않았어요"
+                minMin == maxMin -> "다 풀면 +${maxMin}분"
+                else -> "다 풀면 최대 +${maxMin}분"
+            },
+            17f, MainActivity.COLOR_MINT, bold = true,
+        ).apply { maxLines = 1 },
+    )
+    val subParts = mutableListOf<String>()
+    if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
+        subParts += "만점 스페셜 +${settings.perfectBonusMinutes}분"
+    }
+    if (studyBonus.problemMinutes > 0) subParts += "공부 문제 보너스 +${studyBonus.problemMinutes}분"
+    if (studyBonus.completionMinutes > 0) subParts += "공부 완료 보상 +${studyBonus.completionMinutes}분"
+    val allowance = loadAllowanceSettings(childId)
+    if (allowance.enabled) {
+        val balance = history.allowanceBalanceWon(childId)
+        if (balance > 0) subParts += "용돈 잔액 ${"%,d".format(balance)}원"
+    }
+    if (subParts.isNotEmpty()) {
+        banner.addView(
+            text(subParts.joinToString(" · "), 13f, MainActivity.COLOR_MUTED)
+                .apply { maxLines = 1 },
+        )
+    }
+    card.addView(banner)
+
+    // 평면 3열: 오늘 | 최근 | 틀린 문제
+    val wrongCount = history.todayWrongCount(childId, todayKey())
+    card.addView(
+        infoColumns(
+            listOf(
+                "오늘" to "${today.size}회",
+                "최근" to (today.lastOrNull()?.let { "${it.score}점" } ?: "-"),
+                "틀린 문제" to "${wrongCount}개",
+            ),
+        ),
+    )
+
+    // 구분선 아래 최근 기록 2줄
+    if (today.isNotEmpty()) {
+        card.addView(
+            View(this).apply {
+                setBackgroundColor(MainActivity.COLOR_BORDER)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+                    topMargin = dp(2)
+                    bottomMargin = dp(8)
+                }
+            },
+        )
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.KOREAN)
+        today.takeLast(2).reversed().forEach { record ->
+            card.addView(
+                text(
+                    "${timeFormat.format(Date(record.createdAtMs))} · " +
+                        "${record.score}점 · +${record.creditedMinutes}분",
+                    14f, MainActivity.COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(4),
+            )
+        }
+    }
+    return card
+}
+

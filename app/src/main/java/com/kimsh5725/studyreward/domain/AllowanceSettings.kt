@@ -68,6 +68,7 @@ data class AllowanceSettings(
         alreadyAccruedTodayWon: Int = 0,
         perfectBonusWon: Int = 0,
         perfectBonusCapExempt: Boolean = false,
+        studyProblemWon: Int = 0,
     ): Int {
         require(score >= 0) { "score must be >= 0" }
         require(alreadyAccruedTodayWon >= 0) { "alreadyAccruedTodayWon must be >= 0" }
@@ -92,6 +93,8 @@ data class AllowanceSettings(
             AllowanceMode.SCORE_BANDS -> banded
             AllowanceMode.MIXED_LARGEST -> maxOf(perPoint, threshold, banded)
         }
+        // 공부 문제 보너스 용돈은 상한 안에서만 지급한다.
+        accrued += studyProblemWon.coerceAtLeast(0)
         if (perfectBonusCapExempt) {
             capWonPerAttempt?.let { accrued = minOf(accrued, it) }
             capWonPerDay?.let {
@@ -112,11 +115,13 @@ data class AllowanceSettings(
         alreadyAccruedTodayWon: Int = 0,
         perfectBonusWon: Int = 0,
         perfectBonusCapExempt: Boolean = false,
+        studyProblemWon: Int = 0,
     ): Pair<Int, Int> {
         if (!enabled) return 0 to 0
         val values = (0..100).map { accruedWon(it, alreadyAccruedTodayWon) }
         val perfect = accruedWon(
-            100, alreadyAccruedTodayWon, perfectBonusWon, perfectBonusCapExempt,
+            100, alreadyAccruedTodayWon, perfectBonusWon,
+            perfectBonusCapExempt, studyProblemWon,
         )
         val max = maxOf(values.maxOrNull() ?: 0, perfect)
         return 0 to max
