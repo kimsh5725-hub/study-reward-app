@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.105",
+            date = "2026-12-27",
+            items = listOf(
+                "[기기] 자녀 앱을 업데이트한 직후 앱 목록이 올라가지 않던 것을 고쳤어요. 권한이 필요한 게 아니라, 업로드가 끝나기 전에 앱이 종료될 수 있던 문제예요. 이제 업로드가 끝날 때까지 기다렸다가 마쳐요.",
+            ),
+        ),
+        Entry(
             version = "0.10.104",
             date = "2026-12-27",
             items = listOf(

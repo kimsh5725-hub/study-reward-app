@@ -16,6 +16,7 @@ import com.kimsh5725.studyreward.domain.InstalledApp
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.guard.AppUsageStore
 import com.kimsh5725.studyreward.guard.GuardState
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Per-device allowed-app policy sync (user direction 2026-12-24:
@@ -88,11 +89,33 @@ object DeviceAppPolicySync {
         context: Context,
         deviceId: String,
         forceInstalled: Boolean = false,
+        onComplete: (() -> Unit)? = null,
     ) {
-        if (!FirebaseSync.isConfigured(context)) return
-        val ref = deviceRef(context, deviceId) ?: return
+        // Broadcast receivers (app update / boot) pass onComplete so
+        // they can hold the process with goAsync() until the
+        // installed-list write actually lands; without it the
+        // process can be killed right after onReceive returns and
+        // the upload silently never happens (2026-12-27 나은이폰:
+        // 업데이트해도 앱리스트 안 올라옴, 권한 문제 아님).
+        // Fires exactly once on every path.
+        val completed = AtomicBoolean(false)
+        fun complete() {
+            if (completed.compareAndSet(false, true)) onComplete?.invoke()
+        }
+        if (!FirebaseSync.isConfigured(context)) {
+            complete()
+            return
+        }
+        val ref = deviceRef(context, deviceId)
+        if (ref == null) {
+            complete()
+            return
+        }
         FirebaseSync.ensureAnonymousAuth(context) { uid ->
-            if (uid == null) return@ensureAnonymousAuth
+            if (uid == null) {
+                complete()
+                return@ensureAnonymousAuth
+            }
             val now = System.currentTimeMillis()
             val apps = localInstalledApps(context)
             val prefs = context.getSharedPreferences("device_app_policy", Context.MODE_PRIVATE)
@@ -155,6 +178,7 @@ object DeviceAppPolicySync {
                             .putLong("published_at_ms", System.currentTimeMillis())
                             .putLong("published_version_code", versionCode)
                             .apply()
+                        complete()
                     }
                     .addOnFailureListener { e ->
                         DiagLog.log(
@@ -180,7 +204,12 @@ object DeviceAppPolicySync {
                                 ),
                             ),
                         )
+                            .addOnSuccessListener { complete() }
+                            .addOnFailureListener { complete() }
                     }
+            } else {
+                // Nothing to publish; do not hold a receiver open.
+                complete()
             }
             if (usageDue) {
                 val fields = mapOf<String, Any>(
