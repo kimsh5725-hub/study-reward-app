@@ -489,4 +489,24 @@ class QuestionPickerTest {
         )
         assertEquals(setOf("legacy", "tagged"), noFilter.questions.map { it.id }.toSet())
     }
+
+    @Test
+    fun `제외 키워드가 든 문항은 보충으로도 되살아나지 않는다`() {
+        val pool = listOf(
+            q("frac1", prompt = "분수 1/2의 분자는 무엇인가요"),
+            q("frac2", prompt = "분모가 4인 분수를 쓰세요"),
+            q("add1", prompt = "42 + 17을 계산해 보세요"),
+            q("add2", prompt = "63 + 28을 계산해 보세요"),
+        )
+        val rules = QuestionPromptParser.parse("분수·분자·분모 제외해줘", catalog)
+        val result = QuestionPicker.pick(
+            pool, 4,
+            QuestionPickerContext(rules = rules),
+            random = Random(301),
+        )
+        assertEquals(setOf("add1", "add2"), result.questions.map { it.id }.toSet())
+        assertFalse(
+            QuestionPicker.matchesHardRules(pool[0], rules),
+        )
+    }
 }

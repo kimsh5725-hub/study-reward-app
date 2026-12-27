@@ -192,6 +192,12 @@ data class QuestionPromptRules(
     val wordProblemWeight: Int = 0,
     /** 문제 문장·단원·태그에서 찾을 자유 키워드. */
     val keywords: List<String> = emptyList(),
+    /**
+     * "분수·분자·분모 제외"처럼 부정 표현으로 하드 제외된 자유 키워드.
+     * 이 단어가 문장·단원·태그에 든 문항은 출제 후보(scope)에서 아예 빠진다.
+     * 일반 키워드로 두면 오히려 +50 가점이 붙는 반대 버그가 된다(2026-12-27).
+     */
+    val excludeKeywords: List<String> = emptyList(),
 ) {
     /**
      * 부정 표현으로 하드 제외된 난이도 태그(가중치 0).
@@ -209,7 +215,7 @@ data class QuestionPromptRules(
         get() = grade == null && semester == null &&
             includeUnits.isEmpty() && excludeUnits.isEmpty() &&
             difficultyWeights.isEmpty() && kindWeights.isEmpty() &&
-            wordProblemWeight == 0 && keywords.isEmpty()
+            wordProblemWeight == 0 && keywords.isEmpty() && excludeKeywords.isEmpty()
 
     fun difficultyWeightOf(tag: String): Int = difficultyWeights[tag] ?: 1
 
@@ -228,6 +234,7 @@ data class QuestionPromptRules(
         },
         "word=$wordProblemWeight",
         "keywords=${keywords.joinToString("|") { PromptCodec.enc(it) }}",
+        "excludeKeywords=${excludeKeywords.joinToString("|") { PromptCodec.enc(it) }}",
     ).joinToString("\n")
 
     /**
@@ -275,6 +282,9 @@ data class QuestionPromptRules(
         }
         if (keywords.isNotEmpty()) {
             parts += "키워드 " + keywords.joinToString(", ")
+        }
+        if (excludeKeywords.isNotEmpty()) {
+            parts += "제외 키워드 " + excludeKeywords.joinToString(", ") + " (출제 안 함)"
         }
         return if (parts.isEmpty()) "해석된 규칙이 없어요" else parts.joinToString(" · ")
     }
@@ -331,6 +341,7 @@ data class QuestionPromptRules(
                 kindWeights = kinds,
                 wordProblemWeight = fields["word"]?.toIntOrNull()?.coerceIn(0, 9) ?: 0,
                 keywords = list("keywords"),
+                excludeKeywords = list("excludeKeywords"),
             )
         }
     }
@@ -497,7 +508,6 @@ object QuestionPromptParser {
         }
         // 같은 단원이 포함·제외 양쪽에 걸리면 제외를 우선한다.
         exclude.forEach { include.remove(it) }
-
         val easyMention = mentions(text, EASY_WORDS)
         val hardMention = mentions(text, HARD_WORDS)
         val mediumMention = mentions(text, MEDIUM_WORDS)
@@ -562,6 +572,7 @@ object QuestionPromptParser {
             }
             if (last < text.length) append(text, last, text.length)
         }
+        val excludeKeywords = extractExcludeKeywords(text, consumedSpans, aliasGroups.keys)
         val keywordRegex = Regex("[^\\p{L}\\p{N}]+")
         val keywords = stripped.split(keywordRegex)
             .map { stripTrailingParticle(it.trim()) }
@@ -569,7 +580,10 @@ object QuestionPromptParser {
                 token.length in 2..12 &&
                     token !in STOP_WORDS &&
                     !token.matches(Regex("^(?:(?:초|초등)?[1-6]|\\d+(?:학년|학기|번|개|분|점|문제))$")) &&
-                    !containsAny(token, EASY_WORDS + HARD_WORDS + MEDIUM_WORDS + UNIFORM_WORDS)
+                    !containsAny(token, EASY_WORDS + HARD_WORDS + MEDIUM_WORDS + UNIFORM_WORDS) &&
+                    token !in excludeKeywords &&
+                    !token.startsWith("제외") && !token.startsWith("빼고") &&
+                    !token.startsWith("말고")
             }
             .distinct()
             .take(8)
@@ -583,7 +597,48 @@ object QuestionPromptParser {
             kindWeights = effectiveKindWeights,
             wordProblemWeight = wordProblemWeight,
             keywords = keywords,
+            excludeKeywords = excludeKeywords,
         )
+    }
+
+    /**
+     * "분수·분자·분모 제외", "분수 문제 빼고", "분수는 말고"에서 제외 대상 토큰만 뽑는다.
+     * 부정어 앞 같은 절(쉼표·마침표·세미콜론 경계)의 토큰 중 단원 별칭으로 이미
+     * 소비된 구간·난이도/유형 단어·불용어를 빼고 남은 것이 제외 키워드다.
+     */
+    private fun extractExcludeKeywords(
+        text: String,
+        consumedSpans: List<IntRange>,
+        aliasKeys: Set<String>,
+    ): List<String> {
+        val negation = Regex(
+            "제외|빼고|빼줘|빼주세요|말고|없이|나오지\\s*않게|안\\s*나오게|내지\\s*마",
+        )
+        val kindWords = KIND_WORDS.values.flatten() + WORD_PROBLEM_WORDS
+        val found = linkedSetOf<String>()
+        for (match in negation.findAll(text)) {
+            val clauseStart = maxOf(
+                text.lastIndexOf(',', match.range.first - 1),
+                text.lastIndexOf('.', match.range.first - 1),
+                text.lastIndexOf(';', match.range.first - 1),
+                text.lastIndexOf('。', match.range.first - 1),
+            ) + 1
+            val clause = text.substring(clauseStart, match.range.first)
+            // 절 안 토큰의 원본 위치를 알아야 단원 별칭 소비 구간을 건너뛸 수 있다.
+            for (tokenMatch in Regex("[\\p{L}\\p{N}]+").findAll(clause)) {
+                val token = stripTrailingParticle(tokenMatch.value.trim())
+                val absStart = clauseStart + tokenMatch.range.first
+                val absEnd = clauseStart + tokenMatch.range.last
+                if (consumedSpans.any { it.first <= absEnd && absStart <= it.last }) continue
+                if (token.length !in 2..12) continue
+                if (token in STOP_WORDS || token.lowercase() in aliasKeys) continue
+                if (containsAny(token, EASY_WORDS + HARD_WORDS + MEDIUM_WORDS + UNIFORM_WORDS)) continue
+                if (containsAny(token, kindWords)) continue
+                if (token.matches(Regex("^(?:(?:초|초등)?[1-6]|\\d+(?:학년|학기|번|개|분|점|문제))$"))) continue
+                found += token
+            }
+        }
+        return found.take(8)
     }
 
     private fun aliasesFor(unit: QuestionUnitInfo): List<String> {
@@ -734,13 +789,27 @@ data class QuestionSettings(
             fun list(key: String): Set<String> =
                 fields[key].orEmpty().split("|").map { PromptCodec.dec(it) }
                     .filter { it.isNotBlank() }.toSet()
+            val promptText = PromptCodec.dec(fields["prompt"].orEmpty())
+            val storedRules = QuestionPromptRules.deserialize(
+                PromptCodec.dec(fields["rules"].orEmpty()),
+            )
+            // 구버전 파서가 "분수 제외"를 일반 키워드(가점)로 저장한 반영 대기
+            // 규칙은 프롬프트 원문으로 다시 해석해 제외 키워드로 바로잡는다.
+            val rules = if (promptText.isNotBlank() &&
+                storedRules.excludeKeywords.isEmpty() &&
+                storedRules.keywords.any {
+                    it.startsWith("제외") || it.startsWith("빼고") || it.startsWith("말고")
+                }
+            ) {
+                QuestionPromptParser.parse(promptText)
+            } else {
+                storedRules
+            }
             return QuestionSettings(
                 checkedUnits = list("units"),
                 difficultyTags = list("difficulties"),
-                prompt = PromptCodec.dec(fields["prompt"].orEmpty()),
-                rules = QuestionPromptRules.deserialize(
-                    PromptCodec.dec(fields["rules"].orEmpty()),
-                ),
+                prompt = promptText,
+                rules = rules,
                 promptStatus = QuestionPromptStatus.parse(fields["status"]),
                 promptSavedAtMs = fields["savedAtMs"]?.toLongOrNull() ?: 0L,
                 promptAppliedAtMs = fields["appliedAtMs"]?.toLongOrNull() ?: 0L,

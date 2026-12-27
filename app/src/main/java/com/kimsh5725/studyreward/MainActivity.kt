@@ -3997,7 +3997,6 @@ class MainActivity : Activity() {
         }
         ensureParentLocationListeners(linked.map { it.id })
         ensureParentDevicePolicyListeners(linked.map { it.id })
-
         val headerCard = homeCard()
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -8382,14 +8381,7 @@ class MainActivity : Activity() {
     }
 
 
-    /**
-     * 기기별 설정 (user direction 2026-12-24): 공통 설정 → 기기 관리 →
-     * 기기별 설정. Installed apps differ per device, so the allowed
-     * list is picked from THIS device's published app list, never a
-     * family-common list. No separate 만료 차단 toggle: study time is
-     * one shared pool — while it remains every app may run, and once
-     * it ends the lock allows only these apps and blocks the rest.
-     */
+    // 기기별 설정: 허용 앱은 이 기기가 올린 목록에서만 고른다(공통 목록 없음).
     private fun showDeviceAppSettings(device: ManagedDevice) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
@@ -8427,9 +8419,7 @@ class MainActivity : Activity() {
         val canWriteRemote =
             FamilyAuth.isParentSignedIn(this) && FirebaseSync.familyId(this) != null
         fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
-            // Search-to-add (user direction 2026-12-24): never dump
-            // the whole installed list; show only allowed apps and
-            // search results for adding more.
+            // 검색해서 추가: 전체 목록을 쏟지 않고 허용 앱+검색 결과만.
             box.removeAllViews()
             if (note != null) {
                 box.addView(text(note, 14f, COLOR_MUTED).withBottomMargin(8))
@@ -8642,10 +8632,7 @@ class MainActivity : Activity() {
             }
         }
 
-        // Realtime: a child publish (installed list / usage) shows
-        // up on this screen without re-entering it. The listener is
-        // dropped when another screen replaces this one via the
-        // generation check below.
+        // 실시간 리스너: 자녀 게시가 이 화면에 바로 반영된다.
         val generation = ++deviceAppSettingsGeneration
         var lastSignature: String? = null
         DeviceAppPolicySync.listen(this, device.id) { policy ->
@@ -8661,6 +8648,8 @@ class MainActivity : Activity() {
                     .joinToString(",") { "${it.key}:${it.value / 60}" }
                 + "|bat:" + policy.batteryLevel + ":" +
                 policy.batteryCharging + ":" + policy.batteryUpdatedAtMs
+                + "|err:" + policy.installedAppsPublishError + ":" +
+                policy.installedAppsPublishErrorAtMs
             if (signature == lastSignature) return@listen
             lastSignature = signature
             renderUsage(policy)
@@ -8687,7 +8676,21 @@ class MainActivity : Activity() {
                         note = null,
                     )
                 else ->
-                    render(emptyList(), mutableSetOf(), localOnly = false, note = null)
+                    render(
+                        emptyList(), mutableSetOf(), localOnly = false,
+                        note = policy.installedAppsPublishError
+                            .takeIf { it.isNotBlank() }?.let { err ->
+                                val at = policy.installedAppsPublishErrorAtMs
+                                    .takeIf { it > 0L }?.let {
+                                        " · " + SimpleDateFormat(
+                                            "HH:mm", Locale.KOREAN,
+                                        ).format(Date(it))
+                                    } ?: ""
+                                "자녀 기기에서 앱 목록 업로드가 실패했어요 ($err$at). " +
+                                    "자녀 기기를 최신 버전으로 업데이트하고 " +
+                                    "앱을 한 번 열어 주세요."
+                            },
+                    )
             }
         } ?: run {
             render(emptyList(), mutableSetOf(), localOnly = false, note = "가족 연결이 아직 없어요.")
@@ -9374,22 +9377,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    /**
-     * 문항 탭 (2026-12-27 개편) — 문항 설정 본체 + #203 프롬프트.
-     *
-     * ① 문항: 한 번에 풀 문제 수, 도전 문제 사용(보너스 시간은 보상 탭으로 이동).
-     * ② 배운 단원: 학년·학기별 단원을 체크하고, 단원마다 실제 샘플 문제(정답은 눌러야
-     *    보이고 "다른 샘플 보기"로 교체)를 펼쳐 볼 수 있다. 체크한 단원에서만 출제되고,
-     *    아무것도 체크하지 않으면 전체 단원에서 출제한다.
-     * ③ 난이도: 쉬움/보통/어려움 체크(비어 있으면 전체).
-     * ④ 출제 프롬프트(#203): 자유 문장을 저장하면 결정론적 해석 규칙으로 바꿔
-     *    반영 대기 → 다음 문제풀기에서 반영 완료로 표시한다.
-     *
-     * 보상 화면(showParent)과 같은 초안(rewardDraftValues)·저장 경로
-     * (applyRewardValues + publishChildPolicy)를 쓰되, 이 화면에서 고치지 않는
-     * 보상 값은 초안/저장값 그대로 보존한다. 반대도 마찬가지라 어느 화면에서
-     * 저장해도 다른 쪽 값이 덮이지 않는다.
-     */
+    // 문항 탭: 문제 수·도전, 단원 체크+샘플, 난이도, 프롬프트(#203).
     internal fun showParentQuestions(childId: String) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
@@ -9503,6 +9491,10 @@ class MainActivity : Activity() {
         layout.addView(unitSummaryView)
         val unitCard = card()
         val unitChecks = mutableMapOf<String, CheckBox>()
+        val unitHeaderRefreshers = mutableListOf<() -> Unit>()
+        fun refreshUnitHeaders() {
+            unitHeaderRefreshers.forEach { it() }
+        }
         val sampleRenderers = mutableListOf<() -> Unit>()
         val sampleIndexByUnit = mutableMapOf<String, Int>()
 
@@ -9561,16 +9553,36 @@ class MainActivity : Activity() {
             .sortedWith(compareBy({ it.first.first }, { it.first.second }))
         for ((gradeSemester, units) in grouped) {
             val (grade, semester) = gradeSemester
+            // 학년-학기 접기: 기본 접힘, 헤더 선택 개수, 전체선택/해제 상시 동작.
+            val unitsBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            var groupExpanded = false
             val header = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(2), dp(8), dp(2), dp(2))
             }
-            header.addView(
-                text("초${grade} · ${semester}학기", 14f, COLOR_PRIMARY_DARK, bold = true).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                },
-            )
+            val headerLabel = text(
+                "", 14f, COLOR_PRIMARY_DARK, bold = true,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            }
+            fun refreshHeaderLabel() {
+                val selected = units.count { it.key in checkedUnits }
+                val arrow = if (groupExpanded) "▾" else "▸"
+                headerLabel.text =
+                    "$arrow 초${grade} · ${semester}학기 (선택 $selected/${units.size})"
+            }
+            unitHeaderRefreshers += { refreshHeaderLabel() }
+            refreshHeaderLabel()
+            headerLabel.setOnClickListener {
+                groupExpanded = !groupExpanded
+                unitsBox.visibility = if (groupExpanded) View.VISIBLE else View.GONE
+                refreshHeaderLabel()
+            }
+            header.addView(headerLabel)
             header.addView(
                 textButton("전체 선택") {
                     bulkUpdating = true
@@ -9581,6 +9593,7 @@ class MainActivity : Activity() {
                     bulkUpdating = false
                     refreshSummary()
                     refreshDifficultyCounts()
+                    refreshUnitHeaders()
                     scheduleAutoSave()
                 },
             )
@@ -9594,6 +9607,7 @@ class MainActivity : Activity() {
                     bulkUpdating = false
                     refreshSummary()
                     refreshDifficultyCounts()
+                    refreshUnitHeaders()
                     scheduleAutoSave()
                 },
             )
@@ -9700,6 +9714,7 @@ class MainActivity : Activity() {
                         if (checked) checkedUnits += unit.key else checkedUnits -= unit.key
                         refreshSummary()
                         refreshDifficultyCounts()
+                        refreshUnitHeaders()
                         scheduleAutoSave()
                     }
                 }
@@ -9715,9 +9730,10 @@ class MainActivity : Activity() {
                 head.addView(sampleToggle)
                 unitRow.addView(head)
                 unitRow.addView(sampleBox)
-                unitCard.addView(unitRow)
+                unitsBox.addView(unitRow)
                 sampleRenderers += { if (expanded) renderSample(sampleBox) }
             }
+            unitCard.addView(unitsBox)
         }
         layout.addView(unitCard)
 
@@ -11639,4 +11655,3 @@ class MainActivity : Activity() {
         internal val COLOR_ACCENT_INK get() = currentTokens.accentInk
     }
 }
-

@@ -196,4 +196,38 @@ class QuestionPromptParserTest {
         val negated = QuestionPromptParser.parse("서술형 말고", catalog)
         assertEquals(0, negated.wordProblemWeight)
     }
+
+    @Test
+    fun `분수 분자 분모 제외는 일반 키워드가 아니라 제외 키워드다`() {
+        val rules = QuestionPromptParser.parse("분수·분자·분모 제외해줘", catalog)
+        assertEquals(listOf("분수", "분자", "분모"), rules.excludeKeywords)
+        assertTrue(rules.keywords.isEmpty())
+        assertTrue(rules.summary(catalog).contains("제외 키워드 분수"))
+        val restored = QuestionPromptRules.deserialize(rules.serialize())
+        assertEquals(rules, restored)
+    }
+
+    @Test
+    fun `제외 키워드와 긍정 키워드를 섞어 읽는다`() {
+        val rules = QuestionPromptParser.parse(
+            "받아올림이 있는 문제, 분수 문제 빼고", catalog,
+        )
+        assertEquals(listOf("분수"), rules.excludeKeywords)
+        assertEquals(listOf("받아올림"), rules.keywords)
+    }
+
+    @Test
+    fun `구버전 반영 대기 규칙은 프롬프트 원문으로 다시 해석한다`() {
+        val oldRules = QuestionPromptRules(
+            keywords = listOf("분수", "제외해줘", "분자", "분모"),
+        )
+        val settings = QuestionSettings(
+            prompt = "분수·분자·분모 제외해줘",
+            rules = oldRules,
+            promptStatus = QuestionPromptStatus.PENDING,
+        )
+        val restored = QuestionSettings.deserialize(settings.serialize())
+        assertEquals(listOf("분수", "분자", "분모"), restored.rules.excludeKeywords)
+        assertTrue(restored.rules.keywords.isEmpty())
+    }
 }

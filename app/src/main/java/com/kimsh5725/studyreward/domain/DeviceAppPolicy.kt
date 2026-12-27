@@ -43,6 +43,14 @@ data class DeviceAppPolicy(
     val batteryCharging: Boolean = false,
     /** When the child device last published battery. */
     val batteryUpdatedAtMs: Long = 0L,
+    /**
+     * Last installed-list publish failure on the child device
+     * (exception class name only, no message/PII), cleared on the
+     * next successful publish. Parent screen shows it instead of
+     * a bare "아직 안 올라왔어요" (2026-12-27).
+     */
+    val installedAppsPublishError: String = "",
+    val installedAppsPublishErrorAtMs: Long = 0L,
 ) {
     /** Labels for usage display: installed list first, then published. */
     fun usageLabels(): Map<String, String> =

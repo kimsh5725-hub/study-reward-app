@@ -84,7 +84,11 @@ object DeviceAppPolicySync {
      * Best-effort and silent: failure keeps the local policy, and the
      * next child-home visit retries.
      */
-    fun publishAndApply(context: Context, deviceId: String) {
+    fun publishAndApply(
+        context: Context,
+        deviceId: String,
+        forceInstalled: Boolean = false,
+    ) {
         if (!FirebaseSync.isConfigured(context)) return
         val ref = deviceRef(context, deviceId) ?: return
         FirebaseSync.ensureAnonymousAuth(context) { uid ->
@@ -97,7 +101,20 @@ object DeviceAppPolicySync {
             // parent watches it today): publish when it changed and
             // 5 minutes passed, or the reward day rolled over.
             val fingerprint = apps.joinToString(",") { it.packageName }.hashCode()
-            val installedDue = prefs.getInt("published_fingerprint", 0) != fingerprint ||
+            // App update (versionCode change) forces a re-publish even
+            // when the list is unchanged: the parent may be looking at
+            // a doc the old build never wrote, and the 30-minute
+            // throttle must not hide that (2026-12-27 나은이폰).
+            val versionCode = try {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+                    .longVersionCode
+            } catch (e: Exception) {
+                -1L
+            }
+            val installedDue = forceInstalled ||
+                prefs.getLong("published_version_code", -1L) != versionCode ||
+                prefs.getInt("published_fingerprint", 0) != fingerprint ||
                 now - prefs.getLong("published_at_ms", 0L) > 30 * 60_000L
             val (usageDay, usageSec) = AppUsageStore.snapshot(context)
             val usageFingerprint = usageSec.entries
@@ -111,54 +128,82 @@ object DeviceAppPolicySync {
                 (usageSec.isNotEmpty() &&
                     prefs.getInt("usage_fingerprint", 0) != usageFingerprint &&
                     now - prefs.getLong("usage_published_at_ms", 0L) > 5 * 60_000L)
-            if (installedDue || usageDue) {
-                val fields = mutableMapOf<String, Any>()
-                if (installedDue) {
-                    fields["installedApps"] = apps.map {
+            // Installed list and usage are separate writes so one
+            // failing (rules cap, stale deploy) never atomically
+            // rejects the other (2026-12-27 제미나이 지적).
+            // mergeFields, not merge(): plain merge() deep-merges
+            // nested maps, so yesterday's appUsageSec/Labels keys
+            // would survive a day rollover and accumulate until
+            // the rules' 50-key cap rejects every publish.
+            if (installedDue) {
+                val fields = mapOf<String, Any>(
+                    "installedApps" to apps.map {
                         mapOf("label" to it.label, "packageName" to it.packageName)
-                    }
-                    fields["installedAppsUpdatedAtMs"] = now
-                    fields["installedAppsUpdatedAt"] = FieldValue.serverTimestamp()
-                }
-                if (usageDue) {
-                    fields["appUsageDayKey"] = usageDay
-                    fields["appUsageSec"] = usageSec
-                    fields["appUsageLabels"] = usageLabels(context, usageSec.keys)
-                    fields["appUsageUpdatedAtMs"] = now
-                    fields["appUsageUpdatedAt"] = FieldValue.serverTimestamp()
-                }
-                // mergeFields, not merge(): plain merge() deep-merges
-                // nested maps, so yesterday's appUsageSec/Labels keys
-                // would survive a day rollover and accumulate until
-                // the rules' 50-key cap rejects every publish
-                // (installedApps included). Naming the top-level
-                // fields replaces each map wholesale while leaving
-                // parent-owned fields (allowedPackages) untouched,
-                // and still creates the doc when it does not exist
-                // yet (unlike update()).
+                    },
+                    "installedAppsUpdatedAtMs" to now,
+                    "installedAppsUpdatedAt" to FieldValue.serverTimestamp(),
+                    // Clear any earlier failure note on success.
+                    "installedAppsPublishError" to "",
+                    "installedAppsPublishErrorAtMs" to 0L,
+                )
                 ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
                     .addOnSuccessListener {
-                        // Record the throttles only after the write
-                        // lands (#8 P1-4): a failed upload used to
-                        // block retries. Failure retries next call.
-                        val editor = prefs.edit()
-                        if (installedDue) {
-                            editor.putInt("published_fingerprint", fingerprint)
-                                .putLong("published_at_ms", System.currentTimeMillis())
-                        }
-                        if (usageDue) {
-                            editor.putString("usage_day", usageDay)
-                                .putInt("usage_fingerprint", usageFingerprint)
-                                .putLong("usage_published_at_ms", System.currentTimeMillis())
-                        }
-                        editor.apply()
+                        // Record the throttle only after the write
+                        // lands: a failed upload must not block retries.
+                        prefs.edit()
+                            .putInt("published_fingerprint", fingerprint)
+                            .putLong("published_at_ms", System.currentTimeMillis())
+                            .putLong("published_version_code", versionCode)
+                            .apply()
                     }
                     .addOnFailureListener { e ->
-                        // Never swallow: a bound-device/rules/auth
-                        // mismatch otherwise looks exactly like "the
-                        // child never opened the app" on the parent.
                         DiagLog.log(
                             "device_apps_publish_fail", role = "child",
+                            code = e.javaClass.simpleName,
+                        )
+                        // Surface the failure on the device doc so the
+                        // parent screen can say why the list is missing
+                        // instead of a bare "아직 안 올라왔어요". Best
+                        // effort: if this write is also rejected there
+                        // is nothing more the child can do.
+                        ref.set(
+                            mapOf<String, Any>(
+                                "installedAppsPublishError" to
+                                    e.javaClass.simpleName.take(60),
+                                "installedAppsPublishErrorAtMs" to
+                                    System.currentTimeMillis(),
+                            ),
+                            SetOptions.mergeFields(
+                                listOf(
+                                    "installedAppsPublishError",
+                                    "installedAppsPublishErrorAtMs",
+                                ),
+                            ),
+                        )
+                    }
+            }
+            if (usageDue) {
+                val fields = mapOf<String, Any>(
+                    "appUsageDayKey" to usageDay,
+                    "appUsageSec" to usageSec,
+                    "appUsageLabels" to usageLabels(context, usageSec.keys),
+                    "appUsageUpdatedAtMs" to now,
+                    "appUsageUpdatedAt" to FieldValue.serverTimestamp(),
+                )
+                ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
+                    .addOnSuccessListener {
+                        prefs.edit()
+                            .putString("usage_day", usageDay)
+                            .putInt("usage_fingerprint", usageFingerprint)
+                            .putLong(
+                                "usage_published_at_ms",
+                                System.currentTimeMillis(),
+                            )
+                            .apply()
+                    }
+                    .addOnFailureListener { e ->
+                        DiagLog.log(
+                            "device_usage_publish_fail", role = "child",
                             code = e.javaClass.simpleName,
                         )
                     }
@@ -408,6 +453,10 @@ object DeviceAppPolicySync {
             batteryCharging = data["batteryCharging"] as? Boolean ?: false,
             batteryUpdatedAtMs =
                 (data["batteryUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
+            installedAppsPublishError =
+                (data["installedAppsPublishError"] as? String)?.take(60) ?: "",
+            installedAppsPublishErrorAtMs =
+                (data["installedAppsPublishErrorAtMs"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

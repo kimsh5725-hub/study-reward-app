@@ -229,6 +229,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['installedApps', 'installedAppsUpdatedAtMs',
                          'installedAppsUpdatedAt',
+                         'installedAppsPublishError',
+                         'installedAppsPublishErrorAtMs',
                          'appUsageDayKey', 'appUsageSec', 'appUsageLabels',
                          'appUsageUpdatedAtMs', 'appUsageUpdatedAt',
                          'batteryLevel', 'batteryCharging',
@@ -243,6 +245,11 @@ service cloud.firestore {
               && request.resource.data.installedApps.size() <= 300))
           && (!('installedAppsUpdatedAtMs' in request.resource.data)
             || request.resource.data.installedAppsUpdatedAtMs is int)
+          && (!('installedAppsPublishError' in request.resource.data)
+            || (request.resource.data.installedAppsPublishError is string
+              && request.resource.data.installedAppsPublishError.size() <= 60))
+          && (!('installedAppsPublishErrorAtMs' in request.resource.data)
+            || request.resource.data.installedAppsPublishErrorAtMs is int)
           // 앱별 사용시간 (2026-12-27): the bound child publishes
           // today's per-package foreground seconds + labels.
           && (!('appUsageDayKey' in request.resource.data)

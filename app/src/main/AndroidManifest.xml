@@ -80,6 +80,17 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Force-publish the child app list after an app update or
+             reboot, without waiting for the child to open the app. -->
+        <receiver
+            android:name=".sync.AppListUploadReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".location.LocationBootReceiver"
             android:exported="true">

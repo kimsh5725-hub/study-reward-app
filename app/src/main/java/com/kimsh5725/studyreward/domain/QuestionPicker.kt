@@ -132,6 +132,19 @@ object QuestionPicker {
             scope = filtered
         }
 
+        // 2-2. 프롬프트 제외 키워드("분수 제외")도 절대 기준 — scope에서 빼야
+        //      보충·완화 경로로도 되살아나지 않는다.
+        if (rules.excludeKeywords.isNotEmpty()) {
+            val filtered = scope.filterNot { q ->
+                rules.excludeKeywords.any { keyword -> keywordMatches(q, keyword) }
+            }
+            if (filtered.isEmpty()) {
+                reasons += "프롬프트에서 제외한 키워드를 빼면 출제할 문항이 없어요"
+                return QuestionPickResult(emptyList(), true, reasons, 0, requested)
+            }
+            scope = filtered
+        }
+
         // 3. 체크한 난이도는 scope 안에서만 — 체크 밖 난이도로 넘어가지 않는다.
         if (context.difficultyTags.isNotEmpty()) {
             val filtered = scope.filter {
@@ -215,6 +228,9 @@ object QuestionPicker {
         ) {
             return false
         }
+        if (rules.excludeKeywords.any { keyword -> keywordMatches(q, keyword) }) {
+            return false
+        }
         return true
     }
 
@@ -260,6 +276,13 @@ object QuestionPicker {
         )
     }
 
+    /** 키워드가 문장·단원·태그·출처 메모 중 어디에든 들어 있는가. */
+    fun keywordMatches(q: Question, keyword: String): Boolean =
+        q.prompt.contains(keyword, ignoreCase = true) ||
+            q.unit.contains(keyword, ignoreCase = true) ||
+            q.tags.any { it.contains(keyword, ignoreCase = true) } ||
+            (q.sourceNote?.contains(keyword, ignoreCase = true) == true)
+
     /** 난이도 가중치 × 유형 가중치 + 문장제 가중치 + 키워드 일치 보너스. 규칙이 없으면 모두 0. */
     fun scoreOf(q: Question, rules: QuestionPromptRules): Int {
         if (rules.isEmpty) return 0
@@ -275,12 +298,7 @@ object QuestionPicker {
         // 부정("말고/빼고/않게")으로 제외된 난이도·유형은 scope에서 이미 빠져 후보에 없다.
         // (방어용: 혹시 후보로 들어오더라도 선호 점수를 주지 않는다.)
         val preference = if (diff <= 0 || kind <= 0) 0 else diff * kind + wordBonus
-        val keywordHits = rules.keywords.count { keyword ->
-            q.prompt.contains(keyword, ignoreCase = true) ||
-                q.unit.contains(keyword, ignoreCase = true) ||
-                q.tags.any { it.contains(keyword, ignoreCase = true) } ||
-                (q.sourceNote?.contains(keyword, ignoreCase = true) == true)
-        }
+        val keywordHits = rules.keywords.count { keyword -> keywordMatches(q, keyword) }
         return preference * 10 + keywordHits * 50
     }
 }
