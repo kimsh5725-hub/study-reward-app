@@ -193,14 +193,8 @@ class ParentLocationActivity : Activity() {
             // '나은이 위치'로 맞춰 달라는 요청). 뒤로가기 ‹는
             // 하단 탭이 있는 최상위 화면이라 두지 않는다.
             root.addView(locationHeader())
-            root.addView(
-                text(
-                    "$childName 위치 경로예요. 수집·장소 설정은 " +
-                        "설정 탭의 위치 설정에서 바꿔요.",
-                    14f,
-                    color = tokens.muted,
-                ).withBottom(12),
-            )
+            // 타이틀 아래 설명 문구는 두지 않는다 (2026-12-27 user:
+            // '나은이 위치' 아래 텍스트 지워달라는 요청).
         }
 
         // 기록 탭 날짜 줄과 같은 모양 (2026-12-27 user: 네모 버튼

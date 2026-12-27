@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.103",
+            date = "2026-12-27",
+            items = listOf(
+                "[화면] 위치 탭 타이틀 아래 설명 문구를 없앴어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.102",
             date = "2026-12-27",
             items = listOf(
