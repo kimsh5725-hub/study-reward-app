@@ -358,6 +358,13 @@ class LockGuardService : AccessibilityService() {
             handler.removeCallbacksAndMessages(GRACE_TOKEN)
         }
         if (pkg == packageName || pkg == previous) return
+        // Critical fix (2026-12-28): while MainActivity is resumed, a
+        // non-own package here is a transient window over our own
+        // screen (keyboard/IME, system UI, dialogs), not the child
+        // leaving to another app -- a real app switch pauses
+        // MainActivity first. Judging it as an escape re-locked the
+        // child mid-quiz at 0 minutes and logged a false escape.
+        if (com.kimsh5725.studyreward.MainActivity.isResumed) return
 
         val (clickPkg, clickAt) = GuardState.lastNotificationClick(this)
         val trigger = GuardPolicy.estimateTrigger(pkg, clickPkg, clickAt, now)
@@ -484,6 +491,13 @@ class LockGuardService : AccessibilityService() {
             meterCarryMs = 0L
             return
         }
+        if (com.kimsh5725.studyreward.MainActivity.isResumed) {
+            // Transient window (keyboard/system UI) over our resumed
+            // screen: never meter it. Charging it while locked built
+            // up a remainder that ate the minutes the quiz then earned.
+            meterCarryMs = 0L
+            return
+        }
         val rawElapsedMs = (elapsedNowMs - previousElapsed + meterCarryMs)
             .coerceAtLeast(0L)
         val rawElapsedSec = (rawElapsedMs / 1000).toInt()
@@ -589,6 +603,13 @@ class LockGuardService : AccessibilityService() {
             lockOverlay.hide()
             return
         }
+        // Critical fix (2026-12-28): our own screen is resumed (e.g.
+        // mid-quiz at 0 minutes). A transient package on top of it
+        // (keyboard/system UI) must never re-show the lock screen.
+        if (com.kimsh5725.studyreward.MainActivity.isResumed) {
+            lockOverlay.hide()
+            return
+        }
         if (pkg == null) {
             // Unknown foreground: keep the current overlay state instead
             // of toggling it (flicker).
@@ -622,6 +643,10 @@ class LockGuardService : AccessibilityService() {
         // Already on the lock screen: re-launching every 500ms only
         // churns window events (flicker loop fuel).
         if (LockActivity.isResumed) return
+        // Never cover our own resumed screen (mid-quiz re-lock bug,
+        // 2026-12-28); leaving to another app pauses it and the
+        // enforcement loop locks from there.
+        if (com.kimsh5725.studyreward.MainActivity.isResumed) return
         runCatching {
             startActivity(
                 Intent(this, LockActivity::class.java)

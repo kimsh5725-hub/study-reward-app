@@ -191,13 +191,21 @@ class LockActivity : Activity() {
         }
 
         layout.addView(primaryButton("문제 풀어 시간 얻기") {
-            // Quiz direct: same OPEN_QUIZ entry as the widget, not home.
+            // Critical fix (2026-12-28): bring the existing
+            // MainActivity forward as-is. The old OPEN_QUIZ deep link
+            // always landed on the reward guide, and startQuiz() then
+            // overwrote the in-progress session/draft, so a lock
+            // screen over a half-finished quiz reset it to question 1.
+            // A plain intent keeps the current screen (quiz session
+            // intact); a fresh instance lands on child home, where
+            // the draft resume button continues the same run.
             startActivity(
                 Intent(this, MainActivity::class.java)
-                    .setAction(com.kimsh5725.studyreward.widget.WidgetUpdater.ACTION_OPEN_QUIZ)
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
                     ),
             )
         })
