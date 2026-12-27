@@ -100,10 +100,13 @@ object DeviceAppPolicySync {
                 .sortedBy { it.key }
                 .joinToString(",") { "${it.key}:${it.value / 60}" }
                 .hashCode()
-            val usageDue = usageSec.isNotEmpty() &&
-                (prefs.getString("usage_day", null) != usageDay ||
-                    (prefs.getInt("usage_fingerprint", 0) != usageFingerprint &&
-                        now - prefs.getLong("usage_published_at_ms", 0L) > 5 * 60_000L))
+            // Publish on a day rollover even when today's map is
+            // still empty, so yesterday's map is cleared from the
+            // device doc instead of lingering under a stale day key.
+            val usageDue = prefs.getString("usage_day", null) != usageDay ||
+                (usageSec.isNotEmpty() &&
+                    prefs.getInt("usage_fingerprint", 0) != usageFingerprint &&
+                    now - prefs.getLong("usage_published_at_ms", 0L) > 5 * 60_000L)
             if (installedDue || usageDue) {
                 val fields = mutableMapOf<String, Any>()
                 if (installedDue) {
@@ -120,7 +123,16 @@ object DeviceAppPolicySync {
                     fields["appUsageUpdatedAtMs"] = now
                     fields["appUsageUpdatedAt"] = FieldValue.serverTimestamp()
                 }
-                ref.set(fields, SetOptions.merge())
+                // mergeFields, not merge(): plain merge() deep-merges
+                // nested maps, so yesterday's appUsageSec/Labels keys
+                // would survive a day rollover and accumulate until
+                // the rules' 50-key cap rejects every publish
+                // (installedApps included). Naming the top-level
+                // fields replaces each map wholesale while leaving
+                // parent-owned fields (allowedPackages) untouched,
+                // and still creates the doc when it does not exist
+                // yet (unlike update()).
+                ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
                     .addOnSuccessListener {
                         // Record the throttles only after the write
                         // lands (#8 P1-4): a failed upload used to
@@ -213,7 +225,24 @@ object DeviceAppPolicySync {
             .addOnFailureListener {
                 ref.get(Source.CACHE)
                     .addOnSuccessListener { doc ->
-                        onDone(LoadResult(true, parse(doc.data), ""))
+                        if (doc.exists()) {
+                            onDone(
+                                LoadResult(
+                                    true, parse(doc.data),
+                                    "오프라인이라 기기에 저장된 목록을 보여줘요.",
+                                ),
+                            )
+                        } else {
+                            // An empty cache is not an empty device:
+                            // surface the server failure instead of
+                            // masking it as "no apps published yet".
+                            onDone(
+                                LoadResult(
+                                    false, null,
+                                    "불러오지 못했어요. 네트워크를 확인해 주세요.",
+                                ),
+                            )
+                        }
                     }
                     .addOnFailureListener { e ->
                         onDone(
