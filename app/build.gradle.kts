@@ -27,11 +27,28 @@ android {
         val naverMapKeyId = System.getenv("NAVER_MAP_KEY_ID").orEmpty()
         buildConfigField("String", "NAVER_MAP_KEY_ID", "\"$naverMapKeyId\"")
         manifestPlaceholders["naverMapKeyId"] = naverMapKeyId
+        // APK size (2026-12-27 user choice): the Naver Map SDK ships
+        // native .so files for four ABIs and they were ~90% of the
+        // ~105MB APK. Family devices are all 64-bit ARM, so package
+        // arm64-v8a only; 32-bit ARM and x86/x86_64 devices (incl.
+        // emulators) can no longer install this build. Korean
+        // resources only for the same reason (library locales).
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+        resConfigs("ko")
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 106
-        versionName = "0.10.96"
+        versionCode = 107
+        versionName = "0.10.97"
+        // 2026-12-27 user choice: arm64-v8a only. The Naver Map SDK
+        // ships native .so for 4 ABIs; keeping all of them made the
+        // APK ~105MB and every update a full re-download. Family
+        // devices are 64-bit ARM, so drop armeabi-v7a/x86/x86_64.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI

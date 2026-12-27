@@ -956,6 +956,20 @@ class MainActivity : Activity() {
             when (result) {
                 is AppUpdater.CheckResult.Available -> {
                     val info = result.info
+                    // Same version already downloading: do not pop the
+                    // update dialog again on every launch (2026-12-27
+                    // duplicate-download report). Manual check only
+                    // tells the user it is already on its way.
+                    if (AppUpdater.isDownloadInProgress(this, info)) {
+                        if (manual) {
+                            Toast.makeText(
+                                this,
+                                "이미 업데이트를 다운로드하고 있어요. 끝나면 설치 화면이 열려요.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        return@check
+                    }
                     AlertDialog.Builder(this, R.style.DapulgoDialog)
                         .setTitle("새 버전이 있어요")
                         .setMessage(
@@ -4194,6 +4208,20 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
+        // 벨소리 버튼은 지도 보기 옆에 같은 크기(118x44)로
+        // (2026-12-27 사용자 요청). 연결 기기가 여럿이면 어느
+        // 기기인지 헷갈리므로 그때만 기기 줄마다 작게 둔다.
+        val pairedDevices = linked.filter { it.isPaired }
+        if (pairedDevices.size == 1) {
+            deviceHead.addView(
+                compactButton("벨소리 울리기", heightDp = 44) {
+                    ringDeviceDialog(pairedDevices[0])
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(118), dp(44))
+                        .apply { rightMargin = dp(8) }
+                },
+            )
+        }
         deviceHead.addView(
             outlineButton("지도 보기 ›", 0xFF3182F6.toInt()) {
                 showParentLocation(managed.id)
@@ -4266,13 +4294,16 @@ class MainActivity : Activity() {
                     },
                 )
             }
-            if (linkedDevice.isPaired) {
+            if (linkedDevice.isPaired && pairedDevices.size != 1) {
                 deviceCard.addView(
-                    compactButton("벨소리 울리기", heightDp = 40) {
+                    compactButton("벨소리 울리기", heightDp = 44) {
                         ringDeviceDialog(linkedDevice)
                     }.apply {
-                        layoutParams = LinearLayout.LayoutParams(-1, dp(40))
-                            .apply { topMargin = dp(8) }
+                        layoutParams = LinearLayout.LayoutParams(dp(118), dp(44))
+                            .apply {
+                                topMargin = dp(8)
+                                gravity = Gravity.END
+                            }
                     },
                 )
             }
