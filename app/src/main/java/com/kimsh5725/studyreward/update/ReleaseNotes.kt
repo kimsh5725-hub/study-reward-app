@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.104",
+            date = "2026-12-27",
+            items = listOf(
+                "[화면] 위치 탭 상단 요약을 두 줄로 나눠 보여요. 첫 줄은 날짜·기록 수·마지막 위치 시각, 둘째 줄은 체류 상태·주기·정확도예요.",
+            ),
+        ),
+        Entry(
             version = "0.10.103",
             date = "2026-12-27",
             items = listOf(

@@ -751,8 +751,10 @@ class ParentLocationActivity : Activity() {
         val effective = settings.effectiveIntervalMinutes(
             latest.batteryLevel, latest.batteryCharging,
         )
-        return "마지막 위치 ${formatTime(latest.recordedAtMs)}" +
-            " · ${LocationPolicy.modeText(latest.mode)}" +
+        // Two tidy lines: when, then mode/interval/accuracy
+        // (user request 2026-12-27; one line wrapped mid-phrase).
+        return "마지막 위치 ${formatTime(latest.recordedAtMs)}\n" +
+            "${LocationPolicy.modeText(latest.mode)}" +
             " · ${LocationPolicy.intervalBadge(
                 latest.mode, effective, latest.batteryCharging,
             )}" +
@@ -1042,7 +1044,7 @@ class ParentLocationActivity : Activity() {
             } else {
                 routePoints = points
                 statusView.text = if (points.isEmpty()) {
-                    "$dayKey 위치 기록이 없어요. ${latestText()}"
+                    "$dayKey 위치 기록이 없어요.\n${latestText()}"
                 } else {
                     "$dayKey 위치 ${points.size}건 · ${latestText()}"
                 }
