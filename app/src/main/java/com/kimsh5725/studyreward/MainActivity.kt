@@ -999,7 +999,8 @@ class MainActivity : Activity() {
                         this,
                         "이미 최신 버전이에요 (v${AppUpdater.currentVersionName(this)}).",
                         Toast.LENGTH_LONG,
-                    ).show()                    if (openNotesOnNoUpdate) showReleaseNotes()
+                    ).show()
+                    if (openNotesOnNoUpdate) showReleaseNotes()
                 }
                 is AppUpdater.CheckResult.Failed -> if (manual) {
                     Toast.makeText(
@@ -4412,7 +4413,8 @@ class MainActivity : Activity() {
                 GuardState.heartbeatIntervalMinutes(this),
             )
             GuardState.heartbeat(this, now)
-        }        val snap = UsageMeter.snapshot(this)
+        }
+        val snap = UsageMeter.snapshot(this)
         val docs = SyncPlan.pendingDocuments(
             familyId = fid,
             ledger = snap.ledger,
@@ -6911,7 +6913,8 @@ class MainActivity : Activity() {
         sticky.addView(segmentedProgress(queueIndex + 1, queue.size).withBottomMargin(10))
 
         // Prompt card: unit chip + big prompt + read-aloud inside.
-        val promptCard = card().apply { setPadding(dp(20), dp(18), dp(20), dp(16)) }        val promptHead = LinearLayout(this).apply {
+        val promptCard = card().apply { setPadding(dp(20), dp(18), dp(20), dp(16)) }
+        val promptHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -7918,7 +7921,8 @@ class MainActivity : Activity() {
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
         val layout = screenLayout()
-        layout.addView(subHeader("중복·보관 자녀 정리"))        layout.addView(
+        layout.addView(subHeader("중복·보관 자녀 정리"))
+        layout.addView(
             text(
                 "서버에 등록된 자녀 전체예요. 기기 연결이 없거나 같은 " +
                     "이름이 겹치는 자녀는 정리 후보로 표시해요. 자동으로 " +
@@ -9429,7 +9433,8 @@ class MainActivity : Activity() {
                     "단원 오른쪽 '샘플 보기'를 누르면 " +
                     "그 단원의 실제 문제를 보고, '정답 보기'를 눌러 정답과 풀이를 확인할 수 있어요.",
             ),
-        )        val unitSummaryView = text("", 13f, COLOR_MUTED).withBottomMargin(6)
+        )
+        val unitSummaryView = text("", 13f, COLOR_MUTED).withBottomMargin(6)
         layout.addView(unitSummaryView)
         val unitCard = card()
         val unitChecks = mutableMapOf<String, CheckBox>()
@@ -10940,7 +10945,8 @@ class MainActivity : Activity() {
         val slider = SeekBar(this).apply {
             max = 24
             progress = value.coerceAtMost(240) / 10
-            progressTintList = ColorStateList.valueOf(COLOR_PRIMARY)            thumbTintList = ColorStateList.valueOf(COLOR_PRIMARY)
+            progressTintList = ColorStateList.valueOf(COLOR_PRIMARY)
+            thumbTintList = ColorStateList.valueOf(COLOR_PRIMARY)
             progressBackgroundTintList = ColorStateList.valueOf(COLOR_TRACK)
         }
         val presetButtons = mutableListOf<Pair<Int, Button>>()
@@ -11439,7 +11445,8 @@ class MainActivity : Activity() {
             listOf("4", "5", "6"),
             listOf("7", "8", "9"),
             listOf(".", "0", "⌫"),
-        )        for (rowKeys in rows) {
+        )
+        for (rowKeys in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply {

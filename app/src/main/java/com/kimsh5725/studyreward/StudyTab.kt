@@ -242,7 +242,7 @@ internal fun MainActivity.showLessonPlayer(lesson: LessonCatalog.Lesson) {
                 return !url.startsWith("file:///android_asset/")
             }
         }
-        addJavascriptInterface(LessonBridge(this), "DapulgoBridge")
+        addJavascriptInterface(LessonBridge(this@showLessonPlayer), "DapulgoBridge")
     }
     lessonWebView = webView
     root.addView(webView)

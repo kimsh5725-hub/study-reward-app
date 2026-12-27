@@ -227,7 +227,7 @@ data class ParentRewardSettings(
         }
         if (studyBonus.problemMinutes > 0) {
             lines.add(
-                공부 문제 보너스로 점수를 받아 제출할 때마다 " +
+                "공부 문제 보너스로 점수를 받아 제출할 때마다 " +
                     "+${studyBonus.problemMinutes}분이 더 붙어요.",
             )
         }

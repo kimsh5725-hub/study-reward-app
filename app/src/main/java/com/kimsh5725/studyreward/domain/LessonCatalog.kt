@@ -101,7 +101,7 @@ object LessonCatalog {
         val overrides = try {
             val array = JSONObject(json).optJSONArray("lessons")
                 ?: return units
-            buildMap {
+            buildMap<String, Pair<String, String>> {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
                     val id = normalizeLessonId(
