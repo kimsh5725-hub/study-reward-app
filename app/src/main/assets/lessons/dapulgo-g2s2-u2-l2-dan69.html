@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>곱셈구구 — 2편: 6·7·8·9단과 거꾸로 곱하기</title>
+<style>
+:root{--coral:#ff8a65;--pink:#ffb3c6;--mint:#8fe3c0;--sun:#ffd76a;--ink:#4b3a32;--sub:#96806f;--line:#f1e4d8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:var(--ink);min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:10px;background:radial-gradient(circle at 8% 0%,#ffe7d0 0,transparent 42%),radial-gradient(circle at 95% 12%,#dff0ff 0,transparent 40%),radial-gradient(circle at 50% 100%,#e2fbf0 0,transparent 46%),#fff9f1}
+.app{position:relative;width:100%;max-width:400px;min-height:min(94vh,780px);min-height:min(94dvh,780px);background:#fffdf9;border:2px solid #fff;border-radius:30px;box-shadow:0 14px 40px rgba(160,115,80,.18);padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.brand{font-weight:900;font-size:15px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.brand span{font-size:10.5px;background:#ffe7d6;color:#d2693f;padding:2px 7px;border-radius:99px;font-weight:800}
+.togs{display:flex;gap:5px}
+.tog{border:2px solid var(--line);background:#fff;color:var(--sub);border-radius:99px;padding:5px 8px;font-size:10.5px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap;transition:.2s}
+.tog.on{background:#e8fbf3;border-color:#b7ecd6;color:#1f8f68}
+#sfxBtn.on{background:#fff6dc;border-color:#ffe39a;color:#b07a12}
+.prog{display:flex;align-items:center;gap:8px;margin-top:7px}
+.bar{flex:1;height:10px;background:#f3e8de;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:16.6%;border-radius:99px;background:linear-gradient(90deg,var(--coral),var(--sun));transition:width .45s cubic-bezier(.34,1.3,.64,1)}
+#pnum{font-size:12px;font-weight:900;color:#a9836d;min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.steps{flex:1;display:flex;flex-direction:column}
+.step{display:none;flex-direction:column;gap:9px;animation:in .35s ease both}
+.step.on{display:flex}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h2{margin:2px 0 0;font-size:20px;font-weight:900;letter-spacing:-.5px;line-height:1.25}
+.sub{margin:0;font-size:13.5px;color:var(--sub);font-weight:700;line-height:1.45}
+.sub.c{text-align:center;font-size:13px}
+.sub b{color:#d2693f}
+.bubble{background:#fff3e4;border:2px solid #ffe0c2;border-radius:16px;padding:10px 12px;font-size:13.5px;font-weight:800;line-height:1.5;color:#7a5a45;min-height:46px;display:flex;align-items:center;justify-content:center;text-align:center;transition:.2s}
+.bubble>span{display:block}
+.bubble b{color:#e0487a}
+.mini{align-self:center;border:2px solid var(--line);background:#fff;border-radius:99px;padding:6px 13px;font-size:12px;font-weight:800;color:#8a7160;font-family:inherit;cursor:pointer;touch-action:manipulation}
+.mini:active{transform:scale(.96)}
+.pop{animation:pop .3s}
+@keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:none}}
+.bubble.pop{animation:bpop .3s}
+@keyframes bpop{0%{transform:scale(.95)}60%{transform:scale(1.02)}100%{transform:none}}
+.duo{display:flex;gap:6px}
+.pan{flex:1;min-width:0;background:linear-gradient(180deg,#f4f9ff,#eefaf5);border:2px solid #d9ecff;border-radius:18px;padding:6px 4px 5px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.pan.pink{background:linear-gradient(180deg,#fff5f8,#fff0e8);border-color:#ffd9e4}
+.ph{font-size:12.5px;font-weight:900;color:#fff;border-radius:99px;padding:2px 11px;line-height:1.5;background:#6fb6ef}
+.pan.pink .ph{background:#f58ca8}
+.psub{font-size:10px;font-weight:900;color:#a58a7a;line-height:1.3}
+.pgrid{display:flex;flex-direction:column;gap:2px;min-height:64px;justify-content:flex-start;align-items:center}
+.prow{display:flex;gap:2px;opacity:0;transform:scale(.5);transition:opacity .2s ease,transform .24s cubic-bezier(.34,1.5,.64,1)}
+.prow.on{opacity:1;transform:none}
+.pd{display:block;width:6px;height:6px;border-radius:50%;background:#8fcbf7;box-shadow:0 1px 0 #6aa8d8}
+.pan.pink .pd{background:#ffb3c6;box-shadow:0 1px 0 #e08da0}
+.pnum{font-size:24px;font-weight:900;color:#e06a30;line-height:1.15;font-variant-numeric:tabular-nums}
+.rotwrap{background:linear-gradient(180deg,#f4f9ff,#f1fbf6);border:2px solid #d9ecff;border-radius:20px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.cap2{font-size:21px;font-weight:900;color:#e06a30;letter-spacing:-.3px;font-variant-numeric:tabular-nums;line-height:1.2}
+.stage{height:118px;width:100%;display:flex;align-items:center;justify-content:center}
+.arr{display:grid;grid-template-columns:repeat(6,14px);gap:4px;transition:transform .85s cubic-bezier(.34,1.2,.64,1)}
+.arr i{display:block;width:14px;height:14px;border-radius:50%;background:#8fcbf7;box-shadow:0 1px 0 #6aa8d8}
+.arr.rot{transform:rotate(90deg)}
+.rowlbl{font-size:12px;font-weight:900;color:#7a5a45;background:#fff6ea;border:2px solid #ffe0c2;border-radius:99px;padding:1px 12px}
+.handwrap{background:linear-gradient(180deg,#fff7f1,#fff1f6);border:2px solid #ffd9e4;border-radius:20px;padding:10px 8px;display:flex;flex-direction:column;align-items:center;gap:7px}
+.heq{font-size:23px;font-weight:900;color:#e06a30;letter-spacing:-.3px;font-variant-numeric:tabular-nums;line-height:1.2;opacity:0;transform:scale(.7);transition:.35s cubic-bezier(.34,1.5,.64,1)}
+.heq.on{opacity:1;transform:none}
+.fingers{display:flex;gap:4px;justify-content:center;align-items:flex-end;height:66px}
+.fg{position:relative;width:15px;height:56px;border-radius:9px 9px 7px 7px;background:linear-gradient(180deg,#ffd8c2,#ffb89a);border:2px solid #f0a585;transition:.4s cubic-bezier(.34,1.4,.64,1)}
+.fg::after{content:'';position:absolute;left:50%;top:2px;transform:translateX(-50%);width:6px;height:7px;border-radius:50%;background:#fff;opacity:.85}
+.fg.fold{height:14px;background:linear-gradient(180deg,#f3e6da,#e6d4c4);border-color:#d9c3b2;margin:0 9px 0 3px}
+.fg.fold::after{display:none}
+.fnote{display:flex;gap:6px;width:100%}
+.fnote span{flex:1;min-width:0;font-size:11px;font-weight:900;text-align:center;border-radius:12px;padding:4px 3px;opacity:0;transform:translateY(6px);transition:.3s}
+.fnote span.on{opacity:1;transform:none}
+#fleft{background:#eaf5ff;color:#2b7fc4;border:2px solid #cfe6ff}
+#fright{background:#fff1e6;color:#b4602f;border:2px solid #ffd7b8}
+.g3top{display:flex;justify-content:space-between;align-items:center}
+.g3badge{font-size:11px;font-weight:900;background:#ffe7d6;color:#d2693f;border-radius:99px;padding:2px 9px}
+.g3hint{font-size:11px;font-weight:800;color:#a58a7a}
+.match{display:flex;gap:8px;align-items:flex-start}
+.mcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.mc{border:2px solid #ecdccb;background:#fffaf4;border-radius:16px;padding:13px 3px;font-size:19px;font-weight:900;font-family:inherit;color:#5a4336;box-shadow:0 3px 0 #f3e5d7;cursor:pointer;text-align:center;touch-action:manipulation;font-variant-numeric:tabular-nums;transition:.15s;line-height:1.15}
+.mc:active{transform:translateY(2px);box-shadow:none}
+.mc.sel{border-color:#ff9f68;background:#fff1e4;box-shadow:0 0 0 4px #ffe3c9,0 3px 0 #f3e5d7}
+.mc.ok{border-color:#7fe0bb;background:#e3fbf1;color:#12805b;box-shadow:0 3px 0 #b9eedb;pointer-events:none}
+.mc.bad{animation:shake .35s;border-color:#ffbcbc;background:#fff2f2;color:#d34c4c}
+.mc.dim{opacity:.4}
+#colR3 .mc{background:#fff;border-color:#cfe6ff;color:#2b7fc4;box-shadow:0 3px 0 #dcecfb}
+#colR3 .mc.sel{border-color:#6fb6ef;background:#eaf5ff;box-shadow:0 0 0 4px #d6ebff,0 3px 0 #dcecfb}
+#colR3 .mc.ok{background:#e3fbf1;color:#12805b;border-color:#7fe0bb;box-shadow:0 3px 0 #b9eedb}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.q{font-size:16.5px;font-weight:900;text-align:center;line-height:1.45;margin:2px 0;color:var(--ink)}
+.q b{color:#e0487a}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{border:2px solid #ffe0c2;background:#fffaf4;border-radius:18px;padding:12px;font-size:17.5px;font-weight:900;font-family:inherit;color:#5a4336;cursor:pointer;text-align:center;transition:.18s;box-shadow:0 3px 0 #f3e0cf;touch-action:manipulation}
+.opt:active{transform:translateY(2px);box-shadow:0 1px 0 #f3e0cf}
+.opt.ok{background:#e3fbf1;border-color:#7fe0bb;color:#12805b;box-shadow:0 3px 0 #b9eedb}
+.opt.bad{background:#fff0f0;border-color:#ffbcbc;color:#d34c4c;animation:shake .35s}
+.opt.dim{opacity:.45}
+.fb{font-size:13px;font-weight:800;line-height:1.5;text-align:center;border-radius:14px;transition:.2s}
+.fb.show{padding:9px 12px;border:2px solid transparent}
+.fb.good{background:#e6fbf2;color:#14795a;border-color:#b7eeda}
+.fb.bad{background:#fff4ec;color:#b4602f;border-color:#ffd7b8}
+.fb b{color:#e0487a}
+.care{display:flex;flex-direction:column;gap:8px}
+.cc{width:100%;border:2px solid #ecdccb;background:#fffaf4;border-radius:18px;padding:9px 12px;font-family:inherit;cursor:pointer;text-align:left;touch-action:manipulation;color:inherit}
+.cc .ch{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px;font-weight:900;color:#5a4336;line-height:1.3}
+.cc .ch>span:first-child{flex:1;min-width:0}
+.cc .ch em{flex:none;font-style:normal;font-size:10px;font-weight:800;color:#c08a5f;background:#ffefd9;border-radius:99px;padding:3px 8px;white-space:nowrap}
+.cc .cb{display:flex;flex-direction:column;align-items:center;gap:3px;max-height:0;opacity:0;overflow:hidden;transition:max-height .45s ease,opacity .3s}
+.cc.open .cb{max-height:260px;opacity:1;padding-top:4px}
+.cc .ans{font-size:21px;font-weight:900;color:#e0487a;line-height:1.25}
+.cc .desc{font-size:12px;font-weight:800;color:#8a7160;line-height:1.45;text-align:center}
+#quiz6{display:flex;flex-direction:column;gap:9px}
+.qn{font-size:11px;background:#ffe7d6;color:#d2693f;padding:2px 8px;border-radius:99px;vertical-align:middle;font-weight:800;margin-left:4px}
+.dots3{display:flex;gap:6px;justify-content:center}
+.dots3 i{width:28px;height:7px;border-radius:99px;background:#f0e2d6;transition:.3s}
+.dots3 i.on{background:var(--mint)}
+.dots3 i.cur{background:var(--coral)}
+.qvis{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:2px}
+.mp{background:#fff;border:2px solid #d9ecff;border-radius:99px;padding:2px 8px;font-size:12.5px;font-weight:900;color:#3f7fae;box-shadow:0 3px 0 #e3f0fc}
+.nq{align-self:center;border:0;border-radius:16px;padding:11px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#5fd3a8,#3fbf9a);color:#fff;box-shadow:0 4px 0 #33a483;cursor:pointer;touch-action:manipulation}
+.nq:active{transform:translateY(2px);box-shadow:0 2px 0 #33a483}
+.reward{background:linear-gradient(160deg,#fff3e2,#ffeaf1);border:2px solid #ffd9e4;border-radius:24px;padding:16px 12px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;animation:pop .5s}
+.reward .big{font-size:54px;line-height:1;animation:jump .9s ease-in-out infinite alternate}
+@keyframes jump{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-8px) rotate(4deg)}}
+.stars{font-size:16px;font-weight:900;color:#c99a1f;letter-spacing:1px}
+.rwline{font-size:14px;font-weight:900;color:#7a4a5a;line-height:1.5}
+.rwline b{color:#e0487a;font-size:18px}
+.rwline small{display:block;font-size:11px;color:#a58a7a;font-weight:700}
+.total{font-size:23px;font-weight:900;color:#e06a30;background:#fff;border-radius:16px;padding:7px 16px;border:2px dashed #ffc48a}
+.note{margin:0;font-size:11px;color:#a58a7a;font-weight:700;line-height:1.45}
+.cta{border:0;border-radius:18px;padding:12px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d;cursor:pointer;touch-action:manipulation}
+.cta:active{transform:translateY(2px);box-shadow:0 2px 0 #e56a7d}
+nav{display:flex;gap:8px}
+.nv{flex:1;border:0;border-radius:18px;padding:13px 8px;font-size:15px;font-weight:900;font-family:inherit;cursor:pointer;transition:.15s;touch-action:manipulation}
+.nv:active{transform:scale(.97)}
+#prev{background:#f5ece4;color:#8a7160}
+#next{background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d}
+#next:disabled{background:#eee4dc;color:#c3b3a7;box-shadow:none}
+#prev:disabled{opacity:.45}
+#cf{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:30}
+.cf{position:absolute;top:-12px;width:9px;height:9px;border-radius:3px;animation:cfall linear forwards}
+@keyframes cfall{0%{transform:translateY(-20px) rotate(0);opacity:1}100%{transform:translateY(620px) rotate(540deg);opacity:0}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="top">
+      <div class="brand">🧮 곱셈구구 <span>2편</span></div>
+      <div class="togs">
+        <button class="tog on" id="ttsBtn" type="button" aria-pressed="true">🔊 읽기 ON</button>
+        <button class="tog on" id="sfxBtn" type="button" aria-pressed="true">🎵 소리 ON</button>
+      </div>
+    </div>
+    <div class="prog"><div class="bar"><i id="fill"></i></div><span id="pnum">1 / 6</span></div>
+  </header>
+  <main class="steps">
+    <section class="step on" id="s1">
+      <h2>7×8은 어려워 보여도… 8×7과 같은 묶음!</h2>
+      <p class="sub">한쪽은 <b>8씩 7번</b>, 다른 쪽은 <b>7씩 8번</b>. 점을 세어 볼까요?</p>
+      <div class="duo">
+        <div class="pan">
+          <div class="ph">7 × 8</div>
+          <div class="psub">8씩 7묶음</div>
+          <div class="pgrid" id="gridLa"></div>
+          <div class="pnum" id="cntLa">0</div>
+        </div>
+        <div class="pan pink">
+          <div class="ph">8 × 7</div>
+          <div class="psub">7씩 8묶음</div>
+          <div class="pgrid" id="gridRb"></div>
+          <div class="pnum" id="cntRb">0</div>
+        </div>
+      </div>
+      <div class="bubble" id="b1"><span>7×8! 8씩 7번 셀까요, 7씩 8번 셀까요?</span></div>
+      <button class="mini" id="re1" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s2">
+      <h2>90도 돌려도 18개! 그리고 9단 손가락</h2>
+      <p class="sub">점을 <b>90도</b> 회전시켜 <b>3×6 = 6×3</b>을 눈으로 확인해요!</p>
+      <div class="rotwrap" id="rot2">
+        <div class="cap2" id="cap2">3 × 6 = 18</div>
+        <div class="stage"><div class="arr" id="arr2"></div></div>
+        <div class="rowlbl" id="lbl2">3줄 × 6개</div>
+      </div>
+      <div class="handwrap" id="hand2" hidden>
+        <div class="heq" id="heq2">9 × 4 = 36</div>
+        <div class="fingers" id="fingers2"></div>
+        <div class="fnote"><span id="fleft">왼쪽 3개 → 십의 자리 3</span><span id="fright">오른쪽 6개 → 일의 자리 6</span></div>
+      </div>
+      <div class="bubble" id="b2"><span>3×6 점 배열을 90도 돌려 볼까요?</span></div>
+      <button class="mini" id="re2" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s3">
+      <h2>직접 해보기! 짝 맞추기</h2>
+      <p class="sub">곱셈식을 누르고, 알맞은 <b>답 카드</b>를 눌러 짝을 지어요 👆</p>
+      <div class="g3top"><span class="g3badge" id="g3n">1 / 4</span><span class="g3hint">3쌍을 모두 찾아요!</span></div>
+      <div class="match" id="match3">
+        <div class="mcol" id="colL3"></div>
+        <div class="mcol" id="colR3"></div>
+      </div>
+      <div class="bubble" id="b3"><span>곱셈식을 먼저 눌러 보세요!</span></div>
+      <button class="nq" id="g3next" type="button" hidden>다음 판 →</button>
+      <button class="mini" id="re3" type="button">↻ 다시 하기</button>
+    </section>
+    <section class="step" id="s4">
+      <h2>중간 확인 퀴즈</h2>
+      <p class="q"><b>7 × 9</b>는 얼마일까요?</p>
+      <div class="qvis" id="vis4"><span class="mp">7×10=70</span><span class="mp">−7</span><span class="mp">= ?</span></div>
+      <div class="opts" id="o4"></div>
+      <div class="fb" id="fb4"></div>
+    </section>
+    <section class="step" id="s5">
+      <h2>생활 속 곱셈구구</h2>
+      <p class="sub c">요일 7일 · 문어 다리 8개 · 9단의 비밀!<br>카드를 눌러 확인해요 👆</p>
+      <div class="care">
+        <button class="cc" id="c0" type="button" aria-expanded="false">
+          <span class="ch"><span>📅 일주일은 7일! 6주 동안은 며칠일까요?</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">7 × 6 = 42일</span>
+            <span class="desc">일주일 7일이 6번! 7, 14, 21, 28, 35, 42.<br>7×6=42일이에요.</span>
+          </span>
+        </button>
+        <button class="cc" id="c1" type="button" aria-expanded="false">
+          <span class="ch"><span>🐙 문어 한 마리의 다리는 8개! 5마리는?</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">8 × 5 = 40개</span>
+            <span class="desc">문어 다리 8개가 5묶음!<br>8, 16, 24, 32, 40. 8×5=40개예요.</span>
+          </span>
+        </button>
+        <button class="cc" id="c2" type="button" aria-expanded="false">
+          <span class="ch"><span>🖐️ 9단의 비밀: 앞자리와 뒷자리를 더하면?</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">9 × 8 = 72 → 7+2=9</span>
+            <span class="desc">9단은 앞뒷자리 합이 항상 9!<br>9×7=63(6+3=9), 9×8=72(7+2=9). 9×1=9는 0+9=9예요.</span>
+          </span>
+        </button>
+      </div>
+    </section>
+    <section class="step" id="s6">
+      <div id="quiz6">
+        <h2>마무리 퀴즈 <span class="qn" id="qn">1 / 3</span></h2>
+        <div class="dots3" id="dots"><i></i><i></i><i></i></div>
+        <div id="qbox"></div>
+        <div class="opts" id="o6"></div>
+        <div class="fb" id="fb6"></div>
+        <button class="nq" id="nq" type="button" hidden>다음 문제 →</button>
+      </div>
+      <div id="done6" hidden>
+        <div class="reward">
+          <div class="big">🎉</div>
+          <h2>다 풀었어요! 짝짝짝!</h2>
+          <div class="stars" id="stars6"></div>
+          <div class="rwline">🎉 레슨 완료! <small>(퀴즈 <b id="qok">0</b> / 4 정답)</small></div>
+          <div class="total">보상은 설정에 따라 지급돼요</div>
+          <p class="note">처음 완료했을 때만 보상을 받아요.<br>다시 봐도 재미있게 볼 수는 있어요!</p>
+          <button class="cta" id="again" type="button">🔄 처음부터 다시 보기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav>
+    <button class="nv" id="prev" type="button">‹ 이전</button>
+    <button class="nv" id="next" type="button">다음 ›</button>
+  </nav>
+  <div id="cf"></div>
+</div>
+<script>(function(){
+/* 다풀고 브리지: DapulgoBridge.speak(text)·stopSpeak()·onLessonComplete('g2s2_u2_l2') 1회 호출. 브리지 없으면 speechSynthesis(ko-KR) 폴백 */
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var LESSON_ID='g2s2_u2_l2';
+var S={step:1,tts:true,sfx:true};
+var sc={q4:false,q4star:false,q:[false,false,false],star:[false,false,false]};
+var timers=[],ac=null,voice=null;
+function tone(f,t0,dur,type,vol){
+if(!S.sfx)return;
+try{
+var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+if(!ac)ac=new AC();
+if(ac.state==='suspended')ac.resume();
+var o=ac.createOscillator(),g=ac.createGain();
+o.type=type||'sine';o.frequency.value=f;o.connect(g);g.connect(ac.destination);
+var t=ac.currentTime+(t0||0);
+g.gain.setValueAtTime(.0001,t);
+g.gain.exponentialRampToValueAtTime(vol||.07,t+.02);
+g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+o.start(t);o.stop(t+dur+.06);
+}catch(e){}
+}
+var sfx={
+pop:function(){tone(620,0,.12,'triangle',.05)},
+land:function(){tone(760,0,.16,'sine',.07)},
+tick:function(){tone(440,0,.09,'sine',.045)},
+ok:function(){tone(660,0,.14);tone(880,.1,.18);tone(1174,.2,.24)},
+bad:function(){tone(320,0,.15,'triangle',.06);tone(250,.13,.2,'triangle',.05)},
+win:function(){[523,659,784,1047,1319].forEach(function(f,i){tone(f,i*.1,.35,'sine',.08)})}
+};
+var TTS=null;
+try{ if('speechSynthesis' in window) TTS=window.speechSynthesis; }catch(e){ TTS=null; }
+function hasBridgeSpeak(){
+try{ return !!(window.DapulgoBridge && typeof window.DapulgoBridge.speak==='function'); }catch(e){ return false; }
+}
+function canTTS(){ return hasBridgeSpeak() || !!TTS; }
+function pickVoice(){ if(!TTS)return; try{ var vs=TTS.getVoices()||[]; voice=vs.find(function(v){return (v.lang||'').toLowerCase().indexOf('ko')===0})||null }catch(e){} }
+if(TTS){ try{ pickVoice(); TTS.onvoiceschanged=pickVoice; }catch(e){} }
+function speak(text){
+if(!S.tts)return;
+if(hasBridgeSpeak()){
+try{ window.DapulgoBridge.speak(String(text)); return; }catch(e){}
+}
+if(!TTS)return;
+try{
+TTS.cancel();
+var u=new SpeechSynthesisUtterance(text);
+u.lang='ko-KR';u.rate=.92;u.pitch=1.15;
+if(voice)u.voice=voice;
+TTS.speak(u);
+}catch(e){}
+}
+function stopSpeak(){
+try{ if(window.DapulgoBridge && typeof window.DapulgoBridge.stopSpeak==='function') window.DapulgoBridge.stopSpeak(); }catch(e){}
+if(TTS){ try{TTS.cancel()}catch(e){} }
+}
+var completeSent=false;
+function notifyComplete(){
+if(completeSent)return;
+completeSent=true;
+try{
+if(window.DapulgoBridge && typeof window.DapulgoBridge.onLessonComplete==='function'){
+window.DapulgoBridge.onLessonComplete(LESSON_ID);
+}
+}catch(e){}
+}
+function after(ms,fn){timers.push(setTimeout(fn,ms))}
+function clearTimers(){timers.forEach(clearTimeout);timers=[]}
+var COLORS=['#ff8a65','#ffb3c6','#ffd76a','#8fe3c0','#8fcbf7','#c7b2ff'];
+function confetti(n){
+var box=$('#cf');if(!box)return;
+for(var i=0;i<n;i++){
+var d=document.createElement('i');
+d.className='cf';
+d.style.left=(4+Math.random()*92)+'%';
+d.style.background=COLORS[i%COLORS.length];
+d.style.animationDuration=(1.1+Math.random()*.7)+'s';
+d.style.animationDelay=(Math.random()*.25)+'s';
+if(i%3===0)d.style.borderRadius='50%';
+box.appendChild(d);
+setTimeout(d.remove.bind(d),2200);
+}
+}
+function pop(el){if(!el)return;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}
+function bubble(id,html){var el=$(id);el.innerHTML='<span>'+html+'</span>';pop(el)}
+/* ── 1단계: 7×8 과 8×7 나란히 세기 ── */
+function buildGrid(id,rows,cols){
+var box=$(id);box.innerHTML='';
+for(var r=0;r<rows;r++){
+var row=document.createElement('div');row.className='prow';
+for(var c=0;c<cols;c++){var d=document.createElement('i');d.className='pd';row.appendChild(d);}
+box.appendChild(row);
+}
+}
+function playS1(){
+clearTimers();
+buildGrid('#gridLa',7,8);
+buildGrid('#gridRb',8,7);
+$('#cntLa').textContent='0';$('#cntRb').textContent='0';
+bubble('#b1','7×8! 8씩 7번 셀까요, 7씩 8번 셀까요?');
+speak('칠 곱하기 팔! 팔씩 일곱 번, 칠씩 여덟 번. 어느 쪽이 쉬울까요? 같이 세어 봐요!');
+var la=$$('#gridLa .prow'),rb=$$('#gridRb .prow');
+for(var k=1;k<=8;k++){
+(function(kk){
+after(kk*470,function(){
+if(kk<=7){
+la[kk-1].classList.add('on');
+$('#cntLa').textContent=String(kk*8);pop($('#cntLa'));
+}
+rb[kk-1].classList.add('on');
+$('#cntRb').textContent=String(kk*7);pop($('#cntRb'));
+sfx.tick();
+});
+})(k);
+}
+after(8*470+350,function(){
+sfx.ok();confetti(18);
+bubble('#b1','7×8은 <b>56</b>, 8×7도 <b>56</b>!<br>같은 묶음이에요!');
+speak('칠 곱하기 팔은 오십육! 팔 곱하기 칠도 오십육! 어려우면 거꾸로 세어도 돼요!');
+});
+}
+/* ── 2단계: 90도 회전(교환법칙) + 9단 손가락 규칙 ── */
+function buildArr(){
+var a=$('#arr2');a.innerHTML='';a.classList.remove('rot');
+for(var i=0;i<18;i++){var d=document.createElement('i');a.appendChild(d);}
+$('#cap2').textContent='3 × 6 = 18';
+$('#lbl2').textContent='3줄 × 6개';
+}
+function buildFingers(){
+var f=$('#fingers2');f.innerHTML='';
+for(var i=0;i<10;i++){var el=document.createElement('span');el.className='fg';f.appendChild(el);}
+$('#heq2').classList.remove('on');
+$('#fleft').classList.remove('on');$('#fright').classList.remove('on');
+}
+function playS2(){
+clearTimers();
+$('#rot2').hidden=false;$('#hand2').hidden=true;
+buildArr();buildFingers();
+bubble('#b2','3×6 점 배열을 90도 돌려 볼까요?');
+speak('삼 곱하기 육은 십팔! 사각형을 한 번 돌려 볼까요?');
+after(1500,function(){
+$('#arr2').classList.add('rot');sfx.land();
+});
+after(2400,function(){
+$('#cap2').textContent='6 × 3 = 18';
+$('#lbl2').textContent='6줄 × 3개';
+sfx.tick();pop($('#cap2'));
+bubble('#b2','90도 돌렸더니 <b>6줄에 3개씩</b>!<br>6×3도 <b>18개</b>!');
+speak('구십 도 돌렸더니 여섯 줄에 세 개씩! 육 곱하기 삼도 십팔!');
+});
+after(4000,function(){
+sfx.ok();confetti(14);
+bubble('#b2','두 수를 바꿔도 답은 같아요!<br><b>3×6 = 6×3 = 18</b>');
+speak('삼 곱하기 육은 십팔, 육 곱하기 삼도 십팔! 두 수를 바꿔도 답은 같아요!');
+});
+after(5600,function(){
+$('#rot2').hidden=true;$('#hand2').hidden=false;
+bubble('#b2','이번엔 <b>9단</b>! 손가락 10개로 9×4를 해 봐요');
+speak('구단은 손가락으로 할 수 있어요! 구 곱하기 사!');
+});
+after(7000,function(){
+var fs=$$('#fingers2 .fg');
+fs[3].classList.add('fold');
+sfx.land();
+$('#heq2').classList.add('on');pop($('#heq2'));
+$('#fleft').classList.add('on');$('#fright').classList.add('on');
+bubble('#b2','4번째 손가락을 접으면 왼쪽 <b>3개</b>=십의 자리, 오른쪽 <b>6개</b>=일의 자리 → <b>36</b>!');
+speak('네 번째 손가락을 접으면, 왼쪽에 세 개, 오른쪽에 여섯 개! 그래서 삼십육!');
+});
+after(9200,function(){
+sfx.win();confetti(16);
+bubble('#b2','9×4=36! 9단은 앞뒷자리 합이 <b>9</b>!<br>3+6=9');
+speak('구 곱하기 사는 삼십육! 삼 더하기 육은 구! 구단은 앞뒷자리 합이 아홉이에요!');
+});
+}
+/* ── 3단계: 구구단 카드 짝 맞추기 4판 ── */
+var R3=[
+{left:[['6×7',42],['8×7',56],['9×6',54]],right:[56,54,42]},
+{left:[['9×8',72],['7×7',49],['6×9',54]],right:[49,54,72]},
+{left:[['8×8',64],['9×9',81],['7×6',42]],right:[81,42,64]},
+{left:[['9×7',63],['6×8',48],['7×5',35]],right:[35,63,48]}
+];
+var g3i=0,g3selL=-1,g3selR=-1,g3matched=0,g3done=false;
+function render3(){
+var r=R3[g3i];
+$('#g3n').textContent=(g3i+1)+' / 4';
+var cl=$('#colL3');cl.innerHTML='';
+r.left.forEach(function(p,i){
+var b=document.createElement('button');b.type='button';b.className='mc';b.textContent=p[0];
+b.setAttribute('data-i',String(i));b.setAttribute('data-v',String(p[1]));
+b.addEventListener('click',function(){pickL(b,i)});
+cl.appendChild(b);
+});
+var cr=$('#colR3');cr.innerHTML='';
+r.right.forEach(function(v,i){
+var b=document.createElement('button');b.type='button';b.className='mc';b.textContent=String(v);
+b.setAttribute('data-v',String(v));
+b.addEventListener('click',function(){pickR(b,i)});
+cr.appendChild(b);
+});
+g3selL=-1;g3selR=-1;g3matched=0;g3done=false;
+$('#g3next').hidden=true;
+bubble('#b3','곱셈식을 먼저 눌러 보세요!');
+}
+function buildS3(){g3i=0;render3();}
+function playS3(){
+clearTimers();buildS3();
+after(150,function(){speak('곱셈식을 누르고, 알맞은 답 카드를 눌러 짝을 지어 보세요!')});
+}
+function clearSel(){
+g3selL=-1;g3selR=-1;
+$$('#match3 .mc').forEach(function(c){c.classList.remove('sel')});
+}
+function tryMatch(){
+if(g3selL<0||g3selR<0)return;
+var r=R3[g3i];
+var lbtn=$$('#colL3 .mc')[g3selL],rbtn=$$('#colR3 .mc')[g3selR];
+var want=r.left[g3selL][1];
+if(r.right[g3selR]===want){
+lbtn.classList.remove('sel');rbtn.classList.remove('sel');
+lbtn.classList.add('ok');rbtn.classList.add('ok');
+g3selL=-1;g3selR=-1;g3matched++;
+sfx.ok();confetti(10);
+var eq=r.left[$$('#colL3 .mc').indexOf(lbtn)][0];
+bubble('#b3','⭐ 짝! '+eq+'='+want);
+speak('짝! '+eq.replace('×',' 곱하기 ')+'는 '+want+'!');
+if(g3matched===3){
+g3done=true;
+sfx.win();confetti(22);
+bubble('#b3','🎉 이 판 성공! 3쌍을 모두 찾았어요!');
+var nb=$('#g3next');nb.hidden=false;
+nb.textContent=g3i<3?'다음 판 →':'결과 보기 🎉';
+}
+}else{
+lbtn.classList.remove('sel');rbtn.classList.remove('sel');
+lbtn.classList.add('bad');rbtn.classList.add('bad');
+setTimeout(function(){lbtn.classList.remove('bad');rbtn.classList.remove('bad')},380);
+g3selL=-1;g3selR=-1;
+sfx.bad();
+bubble('#b3','아니에요! '+r.left[$$('#colL3 .mc').indexOf(lbtn)][0]+'을 다시 계산해 봐요!');
+}
+}
+function pickL(btn,i){
+if(g3done||btn.classList.contains('ok'))return;
+if(g3selL===i){btn.classList.remove('sel');g3selL=-1;return;}
+if(g3selL>=0)$$('#colL3 .mc')[g3selL].classList.remove('sel');
+g3selL=i;btn.classList.add('sel');sfx.pop();
+if(g3selR>=0)tryMatch();
+}
+function pickR(btn,i){
+if(g3done||btn.classList.contains('ok'))return;
+if(g3selR===i){btn.classList.remove('sel');g3selR=-1;return;}
+$$('#colR3 .mc.sel').forEach(function(x){x.classList.remove('sel')});
+g3selR=i;btn.classList.add('sel');sfx.pop();
+if(g3selL>=0)tryMatch();
+}
+/* ── 4단계: 중간 확인 퀴즈 (7 × 9) ── */
+var O4=['56','63','72'],A4=1;
+var q4first=true,q4done=false;
+function buildS4(){
+var box=$('#o4');box.innerHTML='';
+O4.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=t;
+b.addEventListener('click',function(){pick4(b,i);});
+box.appendChild(b);
+});
+var fb=$('#fb4');fb.className='fb';fb.innerHTML='';
+q4first=!sc.q4;q4done=false;
+if(sc.q4){
+q4done=true;
+var bs=$$('#o4 .opt');bs[A4].classList.add('ok');
+bs.forEach(function(x,j){if(j!==A4)x.classList.add('dim');});
+fb.className='fb show good';
+fb.innerHTML='이미 맞혔어요! 7×10=70에서 7을 빼면 <b>63</b>.';
+}
+}
+function pick4(btn,i){
+if(q4done)return;
+var fb=$('#fb4');
+if(i===A4){
+q4done=true;btn.classList.add('ok');
+$$('#o4 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim');});
+sc.q4=true;sc.q4star=q4first;
+fb.className='fb show good';
+fb.innerHTML=(sc.q4star?'⭐ 한 번에 정답! ':'🎉 정답! ')+'7×10=70에서 7을 빼면?<br>70−7=<b>63</b> → 7×9=63';
+sfx.ok();confetti(14);
+speak('정답! 칠 곱하기 구는 육십삼! 칠 곱하기 십이 칠십이니까, 칠을 빼요!');
+}else{
+q4first=false;
+btn.classList.add('bad');setTimeout(function(){btn.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요! 7×9는 7×10=70보다 7이 작아요.<br>70에서 7을 빼 보세요.';
+sfx.bad();
+}
+}
+/* ── 5단계: 생활 속 토글 카드 ── */
+var S5T='생활 속에서 육단부터 구단까지 찾아봐요! 카드를 눌러서 확인해 봐요!';
+var CARE5=[
+['c0','일주일 칠 일이 여섯 번이니까 칠 곱하기 육은 사십이! 사십이 일이에요!'],
+['c1','문어 다리 여덟 개가 다섯 마리니까 팔 곱하기 오는 사십! 다리는 마흔 개예요!'],
+['c2','구 곱하기 팔은 칠십이! 칠 더하기 이는 구! 구단은 앞뒷자리 합이 항상 구예요!']
+];
+function buildS5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);el.classList.remove('open');el.setAttribute('aria-expanded','false');
+el.querySelector('em').textContent='눌러서 확인 👆';
+});
+}
+function playS5(){
+clearTimers();buildS5();
+after(150,function(){speak(S5T);});
+}
+function bindCare5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);
+el.addEventListener('click',function(){
+var open=!el.classList.contains('open');
+el.classList.toggle('open',open);
+el.setAttribute('aria-expanded',open?'true':'false');
+el.querySelector('em').textContent=open?'접기 👆':'눌러서 확인 👆';
+if(open){sfx.pop();speak(c[1]);}
+else{stopSpeak();sfx.tick();}
+});
+});
+}
+/* ── 6단계: 마무리 3문제 ── */
+var QG=[
+{q:'문어 <b>3마리</b>의 다리는 모두 몇 개일까요?',o:['21개','24개','27개'],a:1,
+vis:'<span class="mp">8×3</span><span class="mp">8+8+8</span>',
+ex:'문어 한 마리에 다리 <b>8개</b>! 8×3=<b>24개</b>',
+h:'8씩 3번 세어 보세요. 8, 16, 24!',
+t:'문어 세 마리의 다리는 모두 몇 개일까요?',
+sp:'정답! 팔 곱하기 삼은 이십사! 다리는 스물네 개예요!'},
+{q:'<b>7 × 8</b>과 답이 같은 것은?',o:['8 × 7','7 × 7','8 × 8'],a:0,
+vis:'<span class="mp">7×8 = ?</span><span class="mp">거꾸로 곱하기</span>',
+ex:'곱하는 두 수를 바꿔도 답은 같아요!<br>7×8 = 8×7 = <b>56</b>',
+h:'거꾸로 곱해도 묶음의 수는 똑같아요!',
+t:'칠 곱하기 팔과 답이 같은 것은 무엇일까요?',
+sp:'정답! 칠 곱하기 팔은 팔 곱하기 칠과 같아요! 오십육!'},
+{q:'<b>9 × 9</b>는 얼마일까요?',o:['72','81','90'],a:1,
+vis:'<span class="mp">9×10=90</span><span class="mp">−9</span>',
+ex:'9×10=90에서 9를 빼면!<br>90−9=<b>81</b> · 8+1=9',
+h:'9×10=90이에요. 9를 한 번 빼 보세요!',
+t:'구 곱하기 구는 얼마일까요?',
+sp:'정답! 구 곱하기 구는 팔십일! 여덟 더하기 하나는 아홉!'}
+];
+var LBL=['①','②','③'];
+var qi=0,qfirst=true,q6done=false,finished=false;
+function renderQ(){
+q6done=false;qfirst=true;
+$('#qn').textContent=(qi+1)+' / 3';
+Array.prototype.forEach.call($('#dots').children,function(d,i){d.className=i<qi?'on':(i===qi?'cur':'')});
+$('#qbox').innerHTML='<div class="q">'+QG[qi].q+'</div><div class="qvis">'+QG[qi].vis+'</div>';
+var box=$('#o6');box.innerHTML='';
+QG[qi].o.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=LBL[i]+' '+t;
+b.addEventListener('click',function(){pick6(b,i)});
+box.appendChild(b);
+});
+var fb=$('#fb6');fb.className='fb';fb.innerHTML='';
+$('#nq').hidden=true;
+}
+function pick6(b,i){
+if(q6done)return;
+var q=QG[qi],fb=$('#fb6');
+if(i===q.a){
+q6done=true;b.classList.add('ok');
+$$('#o6 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim')});
+sc.q[qi]=true;sc.star[qi]=qfirst;
+fb.className='fb show good';
+fb.innerHTML=(qfirst?'⭐ 한 번에 정답! ':'🎉 정답! ')+q.ex;
+sfx.ok();confetti(12);speak(q.sp);
+var nb=$('#nq');nb.hidden=false;
+nb.textContent=qi<2?'다음 문제 →':'결과 보기 🎉';
+}else{
+qfirst=false;
+b.classList.add('bad');setTimeout(function(){b.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요, 다시 생각해 봐요!<br>'+q.h;
+sfx.bad();
+}
+}
+function showDone(){
+var okc=(sc.q4?1:0)+sc.q.filter(Boolean).length;
+$('#quiz6').hidden=true;$('#done6').hidden=false;
+$('#qok').textContent=String(okc);
+var st=(sc.q4star?1:0)+sc.star.filter(Boolean).length;
+$('#stars6').textContent=st>0?'⭐'.repeat(st)+(st===4?' 완벽해요!':' 한 번에 맞혔어요!'):'다음엔 한 번에 맞혀 봐요!';
+sfx.win();confetti(36);
+speak('와, 레슨을 다 풀었어요! 퀴즈 네 개 중 '+okc+'개 정답! 보상은 설정에 따라 지급돼요!');
+notifyComplete();
+}
+var SPEECH={1:'칠 곱하기 팔은 어려워 보여도 팔 곱하기 칠과 같은 묶음이에요!',2:'삼 곱하기 육을 구십 도 돌려 봐요! 그리고 구단 손가락 규칙!',3:'곱셈식을 누르고, 알맞은 답 카드를 눌러 짝을 지어 보세요!',4:'칠 곱하기 구는 얼마일까요?',5:S5T,6:'마지막 세 문제야, 화이팅!'};
+function go(n){
+n=Math.max(1,Math.min(6,n));
+S.step=n;
+clearTimers();stopSpeak();
+$$('.step').forEach(function(s){s.classList.toggle('on',s.id==='s'+n)});
+$('#fill').style.width=(n/6*100)+'%';
+$('#pnum').textContent=n+' / 6';
+$('#prev').disabled=(n===1);
+$('#next').disabled=(n===6);
+if(n===1)playS1();
+else if(n===2)playS2();
+else if(n===3)playS3();
+else if(n===4){buildS4();after(150,function(){speak(SPEECH[4])})}
+else if(n===5)playS5();
+else if(n===6){
+$('#quiz6').hidden=finished;
+$('#done6').hidden=!finished;
+if(!finished)after(150,function(){speak(SPEECH[6])});
+}
+}
+var ttsBtn=$('#ttsBtn'),sfxBtn=$('#sfxBtn');
+function updTog(){
+var ok=canTTS();
+ttsBtn.classList.toggle('on',S.tts&&ok);
+ttsBtn.innerHTML=ok?(S.tts?'🔊 읽기 ON':'🔇 읽기 OFF'):'🔇 읽기 불가';
+ttsBtn.setAttribute('aria-pressed',S.tts?'true':'false');
+ttsBtn.disabled=!ok;
+sfxBtn.classList.toggle('on',S.sfx);
+sfxBtn.innerHTML=S.sfx?'🎵 소리 ON':'🎵 소리 OFF';
+sfxBtn.setAttribute('aria-pressed',S.sfx?'true':'false');
+}
+ttsBtn.addEventListener('click',function(){
+if(!canTTS())return;
+S.tts=!S.tts;updTog();
+if(S.tts){sfx.pop();speak(SPEECH[S.step])}else{stopSpeak()}
+});
+sfxBtn.addEventListener('click',function(){
+S.sfx=!S.sfx;updTog();
+if(S.sfx)sfx.ok();
+});
+$('#prev').addEventListener('click',function(){if(S.step>1){sfx.tick();go(S.step-1)}});
+$('#next').addEventListener('click',function(){if(S.step<6){sfx.tick();go(S.step+1)}});
+$('#re1').addEventListener('click',function(){sfx.pop();playS1()});
+$('#re2').addEventListener('click',function(){sfx.pop();playS2()});
+$('#re3').addEventListener('click',function(){sfx.pop();playS3()});
+$('#g3next').addEventListener('click',function(){
+sfx.tick();
+if(g3i<3){g3i++;render3();speak('다음 판! 곱셈식을 누르고 답 카드를 눌러 짝을 지어 보세요!');}
+else{
+g3done=true;$('#g3next').hidden=true;
+sfx.win();confetti(26);
+bubble('#b3','🎉 4판 모두 성공! 6·7·8·9단 짝 맞추기 완벽해요!');
+speak('네 판 모두 성공! 육단, 칠단, 팔단, 구단 완벽해요!');
+}
+});
+$('#nq').addEventListener('click',function(){
+if(qi<2){qi++;renderQ();sfx.tick();speak(QG[qi].t)}
+else{finished=true;showDone()}
+});
+$('#again').addEventListener('click',function(){
+sc.q4=false;sc.q4star=false;sc.q=[false,false,false];sc.star=[false,false,false];
+qi=0;q6done=false;finished=false;
+$('#done6').hidden=true;$('#quiz6').hidden=false;renderQ();
+sfx.pop();go(1);
+});
+document.addEventListener('pointerdown',function(){try{if(!ac){var AC=window.AudioContext||window.webkitAudioContext;if(AC)ac=new AC();}if(ac&&ac.state==='suspended')ac.resume();}catch(e){}},{passive:true});
+window.addEventListener('pagehide',function(){stopSpeak()});
+document.addEventListener('visibilitychange',function(){if(document.hidden)stopSpeak()});
+bindCare5();updTog();renderQ();go(1);
+})();</script>
+</body>
+</html>
