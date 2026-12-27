@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>규칙 찾기 — 2편: 무늬와 도형 규칙</title>
+<style>
+:root{--coral:#ff8a65;--pink:#ffb3c6;--mint:#8fe3c0;--sun:#ffd76a;--ink:#4b3a32;--sub:#96806f;--line:#f1e4d8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:var(--ink);min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:10px;background:radial-gradient(circle at 8% 0%,#ffe7d0 0,transparent 42%),radial-gradient(circle at 95% 12%,#dff0ff 0,transparent 40%),radial-gradient(circle at 50% 100%,#e2fbf0 0,transparent 46%),#fff9f1}
+.app{position:relative;width:100%;max-width:400px;min-height:min(94vh,780px);min-height:min(94dvh,780px);background:#fffdf9;border:2px solid #fff;border-radius:30px;box-shadow:0 14px 40px rgba(160,115,80,.18);padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.brand{font-weight:900;font-size:15px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.brand span{font-size:10.5px;background:#ffe7d6;color:#d2693f;padding:2px 7px;border-radius:99px;font-weight:800}
+.togs{display:flex;gap:5px}
+.tog{border:2px solid var(--line);background:#fff;color:var(--sub);border-radius:99px;padding:5px 8px;font-size:10.5px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap;transition:.2s}
+.tog.on{background:#e8fbf3;border-color:#b7ecd6;color:#1f8f68}
+#sfxBtn.on{background:#fff6dc;border-color:#ffe39a;color:#b07a12}
+.prog{display:flex;align-items:center;gap:8px;margin-top:7px}
+.bar{flex:1;height:10px;background:#f3e8de;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:16.6%;border-radius:99px;background:linear-gradient(90deg,var(--coral),var(--sun));transition:width .45s cubic-bezier(.34,1.3,.64,1)}
+#pnum{font-size:12px;font-weight:900;color:#a9836d;min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.steps{flex:1;display:flex;flex-direction:column}
+.step{display:none;flex-direction:column;gap:9px;animation:in .35s ease both}
+.step.on{display:flex}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h2{margin:2px 0 0;font-size:20px;font-weight:900;letter-spacing:-.5px;line-height:1.25}
+h3.h3{font-size:14px;margin:5px 0 0;font-weight:900;color:#c4698a}
+.sub{margin:0;font-size:13.5px;color:var(--sub);font-weight:700;line-height:1.45}
+.sub.c{text-align:center;font-size:13px}
+.sub b{color:#d2693f}
+.bubble{background:#fff3e4;border:2px solid #ffe0c2;border-radius:16px;padding:10px 12px;font-size:13.5px;font-weight:800;line-height:1.5;color:#7a5a45;min-height:46px;display:flex;align-items:center;justify-content:center;text-align:center;transition:.2s}
+.bubble>span{display:block}
+.bubble b{color:#e0487a}
+.mini{align-self:center;border:2px solid var(--line);background:#fff;border-radius:99px;padding:6px 13px;font-size:12px;font-weight:800;color:#8a7160;font-family:inherit;cursor:pointer;touch-action:manipulation}
+.mini:active{transform:scale(.96)}
+.pop{animation:pop .3s}
+@keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:none}}
+.bubble.pop{animation:bpop .3s}
+@keyframes bpop{0%{transform:scale(.95)}60%{transform:scale(1.02)}100%{transform:none}}
+.pond{background:linear-gradient(180deg,#eaf7ff,#dff3ff 58%,#d6f7ea);border:2px solid #d3ecff;border-radius:20px;padding:8px 8px 6px;display:flex;flex-direction:column;gap:6px}
+.round{align-self:center;font-size:11px;font-weight:900;color:#fff;background:#ff8a65;border-radius:99px;padding:2px 11px;line-height:1.5;transition:.2s}
+.round.five{background:#f58ca8}
+.items{display:flex;gap:4px;justify-content:center;align-items:stretch;min-height:60px}
+.it{flex:1;min-width:0;background:#fff;border:2px solid #ffe2c4;border-radius:14px;padding:4px 1px 3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;opacity:0;transform:translateY(8px) scale(.7);transition:opacity .28s ease,transform .3s cubic-bezier(.34,1.5,.64,1),box-shadow .2s}
+.it.on{opacity:1;transform:none}
+.it.now{box-shadow:0 0 0 3px #ffe39a}
+.it .ic{font-size:19px;line-height:1.1}
+.it b{font-size:12.5px;font-weight:900;color:#e06a30;font-variant-numeric:tabular-nums}
+.counter{font-size:42px;font-weight:900;text-align:center;color:var(--coral);line-height:1;height:46px;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin-top:2px}
+.grid2{background:linear-gradient(180deg,#f4f9ff,#f1fbf6);border:2px solid #d9ecff;border-radius:20px;padding:8px 8px 8px;display:flex;flex-direction:column;gap:6px;align-items:center}
+.grow2{display:flex;flex-direction:column;gap:4px;width:100%;align-items:center;min-height:104px;justify-content:flex-start}
+.drow{display:flex;align-items:center;gap:8px;justify-content:center;opacity:0;transform:translateX(-8px) scale(.9);transition:.3s cubic-bezier(.34,1.5,.64,1)}
+.drow.on{opacity:1;transform:none}
+.drow .dots{display:flex;gap:4px}
+.drow .dot{display:block;width:10px;height:10px;border-radius:50%;background:#8fcbf7;box-shadow:0 1px 0 #6aa8d8}
+.grow2.five .dot{background:#ffb3c6;box-shadow:0 1px 0 #e08da0}
+.drow .eq{font-size:13px;font-weight:900;color:#5a4336;min-width:72px;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+.drow .eq b{color:#e0487a}
+.g3top{display:flex;justify-content:space-between;align-items:center}
+.g3badge{font-size:11px;font-weight:900;background:#ffe7d6;color:#d2693f;border-radius:99px;padding:2px 9px}
+.g3hint{font-size:11px;font-weight:800;color:#a58a7a}
+.eqline3{display:flex;gap:5px;justify-content:center;flex-wrap:wrap;padding:4px 0}
+.eqchip{background:#fffaf4;border:2px solid #ecdccb;border-radius:14px;padding:5px 8px;font-size:14px;font-weight:900;color:#5a4336;box-shadow:0 3px 0 #f3e5d7;font-variant-numeric:tabular-nums;white-space:nowrap}
+.eqchip.blank{border-style:dashed;border-color:#ff9f68;color:#e0487a;background:#fff6ee;animation:blink 1.1s ease-in-out infinite}
+.eqchip.filled{border-style:solid;border-color:#7fe0bb;background:#e3fbf1;color:#12805b;box-shadow:0 3px 0 #b9eedb;animation:none}
+.eqchip.filled b{color:#e0487a}
+@keyframes blink{0%,100%{box-shadow:0 3px 0 #f3e5d7}50%{box-shadow:0 0 0 4px #ffe3c6,0 3px 0 #f3e5d7}}
+.fb-btns{display:flex;gap:8px}
+.nbtn{flex:1;border:0;border-radius:16px;padding:12px 0;font-size:23px;font-weight:900;font-family:inherit;color:#fff;background:#6fb6ef;box-shadow:0 4px 0 #4d97d1;cursor:pointer;touch-action:manipulation;line-height:1.1;transition:.12s;font-variant-numeric:tabular-nums}
+.nbtn:nth-child(2){background:#f2b93b;box-shadow:0 4px 0 #d29a1e}
+.nbtn:nth-child(3){background:#f58ca8;box-shadow:0 4px 0 #d96a88}
+.nbtn:active{transform:translateY(2px);box-shadow:none}
+.nbtn.ok{background:#4fc79e;box-shadow:0 0 0 4px #b9eedb,0 4px 0 #33a483}
+.nbtn.bad{animation:shake .35s}
+.nbtn.dim{opacity:.35}
+.nbtn:disabled{cursor:default}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.q{font-size:16.5px;font-weight:900;text-align:center;line-height:1.45;margin:2px 0;color:var(--ink)}
+.q b{color:#e0487a}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{border:2px solid #ffe0c2;background:#fffaf4;border-radius:18px;padding:12px;font-size:17.5px;font-weight:900;font-family:inherit;color:#5a4336;cursor:pointer;text-align:center;transition:.18s;box-shadow:0 3px 0 #f3e0cf;touch-action:manipulation}
+.opt:active{transform:translateY(2px);box-shadow:0 1px 0 #f3e0cf}
+.opt.ok{background:#e3fbf1;border-color:#7fe0bb;color:#12805b;box-shadow:0 3px 0 #b9eedb}
+.opt.bad{background:#fff0f0;border-color:#ffbcbc;color:#d34c4c;animation:shake .35s}
+.opt.dim{opacity:.45}
+.fb{font-size:13px;font-weight:800;line-height:1.5;text-align:center;border-radius:14px;transition:.2s}
+.fb.show{padding:9px 12px;border:2px solid transparent}
+.fb.good{background:#e6fbf2;color:#14795a;border-color:#b7eeda}
+.fb.bad{background:#fff4ec;color:#b4602f;border-color:#ffd7b8}
+.fb b{color:#e0487a}
+.care{display:flex;flex-direction:column;gap:8px}
+.cc{width:100%;border:2px solid #ecdccb;background:#fffaf4;border-radius:18px;padding:9px 12px;font-family:inherit;cursor:pointer;text-align:left;touch-action:manipulation;color:inherit}
+.cc .ch{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px;font-weight:900;color:#5a4336;line-height:1.3}
+.cc .ch>span:first-child{flex:1;min-width:0}
+.cc .ch em{flex:none;font-style:normal;font-size:10px;font-weight:800;color:#c08a5f;background:#ffefd9;border-radius:99px;padding:3px 8px;white-space:nowrap}
+.cc .cb{display:flex;flex-direction:column;align-items:center;gap:3px;max-height:0;opacity:0;overflow:hidden;transition:max-height .45s ease,opacity .3s}
+.cc.open .cb{max-height:260px;opacity:1;padding-top:4px}
+.cc .ans{font-size:21px;font-weight:900;color:#e0487a;line-height:1.25}
+.cc .desc{font-size:12px;font-weight:800;color:#8a7160;line-height:1.45;text-align:center}
+#quiz6{display:flex;flex-direction:column;gap:9px}
+.qn{font-size:11px;background:#ffe7d6;color:#d2693f;padding:2px 8px;border-radius:99px;vertical-align:middle;font-weight:800;margin-left:4px}
+.dots3{display:flex;gap:6px;justify-content:center}
+.dots3 i{width:28px;height:7px;border-radius:99px;background:#f0e2d6;transition:.3s}
+.dots3 i.on{background:var(--mint)}
+.dots3 i.cur{background:var(--coral)}
+.qvis{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:2px}
+.mp{background:#fff;border:2px solid #d9ecff;border-radius:99px;padding:2px 8px;font-size:12.5px;font-weight:900;color:#3f7fae;box-shadow:0 3px 0 #e3f0fc}
+.nq{align-self:center;border:0;border-radius:16px;padding:11px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#5fd3a8,#3fbf9a);color:#fff;box-shadow:0 4px 0 #33a483;cursor:pointer;touch-action:manipulation}
+.nq:active{transform:translateY(2px);box-shadow:0 2px 0 #33a483}
+.reward{background:linear-gradient(160deg,#fff3e2,#ffeaf1);border:2px solid #ffd9e4;border-radius:24px;padding:16px 12px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;animation:pop .5s}
+.reward .big{font-size:54px;line-height:1;animation:jump .9s ease-in-out infinite alternate}
+@keyframes jump{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-8px) rotate(4deg)}}
+.stars{font-size:16px;font-weight:900;color:#c99a1f;letter-spacing:1px}
+.rwline{font-size:14px;font-weight:900;color:#7a4a5a;line-height:1.5}
+.rwline b{color:#e0487a;font-size:18px}
+.rwline small{display:block;font-size:11px;color:#a58a7a;font-weight:700}
+.total{font-size:23px;font-weight:900;color:#e06a30;background:#fff;border-radius:16px;padding:7px 16px;border:2px dashed #ffc48a}
+.note{margin:0;font-size:11px;color:#a58a7a;font-weight:700;line-height:1.45}
+.cta{border:0;border-radius:18px;padding:12px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d;cursor:pointer;touch-action:manipulation}
+.cta:active{transform:translateY(2px);box-shadow:0 2px 0 #e56a7d}
+nav{display:flex;gap:8px}
+.nv{flex:1;border:0;border-radius:18px;padding:13px 8px;font-size:15px;font-weight:900;font-family:inherit;cursor:pointer;transition:.15s;touch-action:manipulation}
+.nv:active{transform:scale(.97)}
+#prev{background:#f5ece4;color:#8a7160}
+#next{background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d}
+#next:disabled{background:#eee4dc;color:#c3b3a7;box-shadow:none}
+#prev:disabled{opacity:.45}
+#cf{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:30}
+.cf{position:absolute;top:-12px;width:9px;height:9px;border-radius:3px;animation:cfall linear forwards}
+@keyframes cfall{0%{transform:translateY(-20px) rotate(0);opacity:1}100%{transform:translateY(620px) rotate(540deg);opacity:0}}
+/* 6단원 2편: 도형 무늬 (inline SVG) */
+.seq{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;align-items:center;min-height:42px}
+.shp{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;background:#fff;border:2px solid #ffe2c4;border-radius:11px;box-shadow:0 2px 0 #f3e0cf;flex:none;opacity:0;transform:scale(.6);transition:opacity .22s,transform .25s cubic-bezier(.34,1.5,.64,1)}
+.shp.on{opacity:1;transform:none}
+.shp.sm{width:31px;height:31px;border-radius:9px}
+.shp.q{border-style:dashed;border-color:#ff9f68;color:#e0487a;font-size:17px;font-weight:900;animation:blink 1.1s ease-in-out infinite;opacity:1;transform:none}
+.rulebar{font-size:11.5px;font-weight:900;color:#7a5a45;background:#fff;border:2px dashed #ffc48a;border-radius:12px;padding:4px 9px;text-align:center;line-height:1.4;width:100%}
+.rulebar b{color:#e0487a}
+.sopts{display:flex;gap:8px}
+.sbtn{flex:1;border:2px solid #ffe0c2;background:#fffaf4;border-radius:16px;padding:8px 0;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 3px 0 #f3e0cf;touch-action:manipulation;transition:.15s;font-family:inherit}
+.sbtn:active{transform:translateY(2px);box-shadow:none}
+.sbtn.ok{background:#e3fbf1;border-color:#7fe0bb;box-shadow:0 3px 0 #b9eedb}
+.sbtn.bad{background:#fff0f0;border-color:#ffbcbc;animation:shake .35s}
+.sbtn.dim{opacity:.4}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="top">
+      <div class="brand">🔷 규칙 찾기 <span>2편</span></div>
+      <div class="togs">
+        <button class="tog on" id="ttsBtn" type="button" aria-pressed="true">🔊 읽기 ON</button>
+        <button class="tog on" id="sfxBtn" type="button" aria-pressed="true">🎵 소리 ON</button>
+      </div>
+    </div>
+    <div class="prog"><div class="bar"><i id="fill"></i></div><span id="pnum">1 / 6</span></div>
+  </header>
+  <main class="steps">
+    <section class="step on" id="s1">
+      <h2>무늬가 반복돼요!</h2>
+      <p class="sub">동그라미 · 세모 · 네모가 어떤 순서로<br>반복되는지 잘 봐요.</p>
+      <div class="pond" id="pond1">
+        <div class="round" id="round1">반복되는 무늬</div>
+        <div class="seq" id="sq1"></div>
+        <div class="rulebar" id="rb1">동그라미 · 세모 · 네모가 <b>3개씩</b> 한 묶음!</div>
+      </div>
+      <div class="bubble" id="b1"><span>다음에 올 모양은 무엇일까요?</span></div>
+      <button class="mini" id="re1" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s2">
+      <h2>돌리고, 크게·작게 반복해요</h2>
+      <p class="sub">모양은 그대로인데 <b>방향</b>이나 <b>크기</b>만 바뀌어요.</p>
+      <div class="grid2" id="grid2">
+        <div class="round" id="lbl2a">돌아가는 화살표</div>
+        <div class="seq" id="sq2a"></div>
+        <div class="rulebar" id="rb2a">↑ → ↓ ← · 오른쪽으로 <b>90°씩</b>!</div>
+        <div class="round five" id="lbl2b">커졌다 작아졌다</div>
+        <div class="seq" id="sq2b"></div>
+        <div class="rulebar" id="rb2b">큰 것 · 작은 것 · 큰 것 · 작은 것</div>
+      </div>
+      <div class="bubble" id="b2"><span>화살표가 어떻게 돌아가는지 봐요!</span></div>
+      <button class="mini" id="re2" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s3">
+      <h2>직접 해보기!</h2>
+      <p class="sub">규칙을 찾아 <b>다음에 올 모양</b>을 골라요 👆</p>
+      <div class="g3top"><span class="g3badge" id="g3n">1 / 4</span><span class="g3hint" id="g3t">규칙 찾기</span></div>
+      <div class="seq" id="sq3"></div>
+      <div class="sopts" id="btns3"></div>
+      <div class="bubble" id="b3"><span>다음에 올 모양을 골라 보세요!</span></div>
+      <button class="nq" id="g3next" type="button" hidden>다음 판 →</button>
+      <button class="mini" id="re3" type="button">↻ 다시 하기</button>
+    </section>
+    <section class="step" id="s4">
+      <h2>중간 확인 퀴즈</h2>
+      <div class="seq" id="vis4"></div>
+      <p class="q">무늬가 규칙대로 반복돼요.<br><b>?</b>에 알맞은 모양은 무엇일까요?</p>
+      <div class="opts" id="o4"></div>
+      <div class="fb" id="fb4"></div>
+    </section>
+    <section class="step" id="s5">
+      <h2>생활 속 무늬 규칙</h2>
+      <p class="sub c">옷과 울타리, 바닥에도 규칙이 숨어 있어요!<br>카드를 눌러 확인해요 👆</p>
+      <div class="care">
+        <button class="cc" id="c0" type="button" aria-expanded="false">
+          <span class="ch"><span>🧱 울타리: 세로-세로-가로, 세로-세로-가로 반복해요!</span><em>눌러서 확인 👆</em></span>
+          <span class="cb"><span class="ans">무늬도 규칙이에요!</span><span class="desc">반복되는 부분을 찾으면 빈 곳에<br>무엇이 올지 알 수 있어요.</span></span>
+        </button>
+        <button class="cc" id="c1" type="button" aria-expanded="false">
+          <span class="ch"><span>👕 줄무늬 티셔츠: 빨강-노랑-파랑-빨강-노랑…</span><em>눌러서 확인 👆</em></span>
+          <span class="cb"><span class="ans">다음은 파랑!</span><span class="desc">빨강, 노랑, 파랑 3가지 색이<br>반복되는 규칙이에요.</span></span>
+        </button>
+        <button class="cc" id="c2" type="button" aria-expanded="false">
+          <span class="ch"><span>🪨 바닥 타일: 네모-동그라미-네모-동그라미…</span><em>눌러서 확인 👆</em></span>
+          <span class="cb"><span class="ans">네모 다음은 동그라미!</span><span class="desc">규칙을 찾으면 다음에 올 모양을<br>맞힐 수 있어요.</span></span>
+        </button>
+      </div>
+    </section>
+    <section class="step" id="s6">
+      <div id="quiz6">
+        <h2>마무리 퀴즈 <span class="qn" id="qn">1 / 3</span></h2>
+        <div class="dots3" id="dots"><i></i><i></i><i></i></div>
+        <div id="qbox"></div>
+        <div class="opts" id="o6"></div>
+        <div class="fb" id="fb6"></div>
+        <button class="nq" id="nq" type="button" hidden>다음 문제 →</button>
+      </div>
+      <div id="done6" hidden>
+        <div class="reward">
+          <div class="big">🎉</div>
+          <h2>다 풀었어요! 짝짝짝!</h2>
+          <div class="stars" id="stars6"></div>
+          <div class="rwline">🎉 레슨 완료! <small>(퀴즈 <b id="qok">0</b> / 4 정답)</small></div>
+          <div class="total">보상은 설정에 따라 지급돼요</div>
+          <p class="note">처음 완료했을 때만 보상을 받아요.<br>다시 봐도 재미있게 볼 수는 있어요!</p>
+          <button class="cta" id="again" type="button">🔄 처음부터 다시 보기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav>
+    <button class="nv" id="prev" type="button">‹ 이전</button>
+    <button class="nv" id="next" type="button">다음 ›</button>
+  </nav>
+  <div id="cf"></div>
+</div>
+<script>(function(){
+/* 다풀고 브리지: DapulgoBridge.speak(text)·stopSpeak()·onLessonComplete('g2s2_u6_l2') 1회 호출. 브리지 없으면 speechSynthesis(ko-KR) 폴백 */
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var LESSON_ID='g2s2_u6_l2';
+var S={step:1,tts:true,sfx:true};
+var sc={q4:false,q4star:false,q:[false,false,false],star:[false,false,false]};
+var timers=[],ac=null,voice=null;
+function tone(f,t0,dur,type,vol){
+if(!S.sfx)return;
+try{
+var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+if(!ac)ac=new AC();
+if(ac.state==='suspended')ac.resume();
+var o=ac.createOscillator(),g=ac.createGain();
+o.type=type||'sine';o.frequency.value=f;o.connect(g);g.connect(ac.destination);
+var t=ac.currentTime+(t0||0);
+g.gain.setValueAtTime(.0001,t);
+g.gain.exponentialRampToValueAtTime(vol||.07,t+.02);
+g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+o.start(t);o.stop(t+dur+.06);
+}catch(e){}
+}
+var sfx={
+pop:function(){tone(620,0,.12,'triangle',.05)},
+land:function(){tone(760,0,.16,'sine',.07)},
+tick:function(){tone(440,0,.09,'sine',.045)},
+ok:function(){tone(660,0,.14);tone(880,.1,.18);tone(1174,.2,.24)},
+bad:function(){tone(320,0,.15,'triangle',.06);tone(250,.13,.2,'triangle',.05)},
+win:function(){[523,659,784,1047,1319].forEach(function(f,i){tone(f,i*.1,.35,'sine',.08)})}
+};
+var TTS=null;
+try{ if('speechSynthesis' in window) TTS=window.speechSynthesis; }catch(e){ TTS=null; }
+function hasBridgeSpeak(){
+try{ return !!(window.DapulgoBridge && typeof window.DapulgoBridge.speak==='function'); }catch(e){ return false; }
+}
+function canTTS(){ return hasBridgeSpeak() || !!TTS; }
+function pickVoice(){ if(!TTS)return; try{ var vs=TTS.getVoices()||[]; voice=vs.find(function(v){return (v.lang||'').toLowerCase().indexOf('ko')===0})||null }catch(e){} }
+if(TTS){ try{ pickVoice(); TTS.onvoiceschanged=pickVoice; }catch(e){} }
+function speak(text){
+if(!S.tts)return;
+if(hasBridgeSpeak()){
+try{ window.DapulgoBridge.speak(String(text)); return; }catch(e){}
+}
+if(!TTS)return;
+try{
+TTS.cancel();
+var u=new SpeechSynthesisUtterance(text);
+u.lang='ko-KR';u.rate=.92;u.pitch=1.15;
+if(voice)u.voice=voice;
+TTS.speak(u);
+}catch(e){}
+}
+function stopSpeak(){
+try{ if(window.DapulgoBridge && typeof window.DapulgoBridge.stopSpeak==='function') window.DapulgoBridge.stopSpeak(); }catch(e){}
+if(TTS){ try{TTS.cancel()}catch(e){} }
+}
+var completeSent=false;
+function notifyComplete(){
+if(completeSent)return;
+completeSent=true;
+try{
+if(window.DapulgoBridge && typeof window.DapulgoBridge.onLessonComplete==='function'){
+window.DapulgoBridge.onLessonComplete(LESSON_ID);
+}
+}catch(e){}
+}
+function after(ms,fn){timers.push(setTimeout(fn,ms))}
+function clearTimers(){timers.forEach(clearTimeout);timers=[]}
+var COLORS=['#ff8a65','#ffb3c6','#ffd76a','#8fe3c0','#8fcbf7','#c7b2ff'];
+function confetti(n){
+var box=$('#cf');if(!box)return;
+for(var i=0;i<n;i++){
+var d=document.createElement('i');
+d.className='cf';
+d.style.left=(4+Math.random()*92)+'%';
+d.style.background=COLORS[i%COLORS.length];
+d.style.animationDuration=(1.1+Math.random()*.7)+'s';
+d.style.animationDelay=(Math.random()*.25)+'s';
+if(i%3===0)d.style.borderRadius='50%';
+box.appendChild(d);
+setTimeout(d.remove.bind(d),2200);
+}
+}
+function pop(el){if(!el)return;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}
+function bubble(id,html){var el=$(id);el.innerHTML='<span>'+html+'</span>';pop(el)}
+var LBL=['①','②','③'];
+var qi=0,qfirst=true,q6done=false,finished=false;
+function renderQ(){
+q6done=false;qfirst=true;
+$('#qn').textContent=(qi+1)+' / 3';
+Array.prototype.forEach.call($('#dots').children,function(d,i){d.className=i<qi?'on':(i===qi?'cur':'')});
+$('#qbox').innerHTML='<div class="q">'+QG[qi].q+'</div><div class="qvis">'+QG[qi].vis+'</div>';
+var box=$('#o6');box.innerHTML='';
+QG[qi].o.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=LBL[i]+' '+t;
+b.addEventListener('click',function(){pick6(b,i)});
+box.appendChild(b);
+});
+var fb=$('#fb6');fb.className='fb';fb.innerHTML='';
+$('#nq').hidden=true;
+}
+function pick6(b,i){
+if(q6done)return;
+var q=QG[qi],fb=$('#fb6');
+if(i===q.a){
+q6done=true;b.classList.add('ok');
+$$('#o6 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim')});
+sc.q[qi]=true;sc.star[qi]=qfirst;
+fb.className='fb show good';
+fb.innerHTML=(qfirst?'⭐ 한 번에 정답! ':'🎉 정답! ')+q.ex;
+sfx.ok();confetti(12);speak(q.sp);
+var nb=$('#nq');nb.hidden=false;
+nb.textContent=qi<2?'다음 문제 →':'결과 보기 🎉';
+}else{
+qfirst=false;
+b.classList.add('bad');setTimeout(function(){b.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요, 다시 생각해 봐요!<br>'+q.h;
+sfx.bad();
+}
+}
+function showDone(){
+var okc=(sc.q4?1:0)+sc.q.filter(Boolean).length;
+$('#quiz6').hidden=true;$('#done6').hidden=false;
+$('#qok').textContent=String(okc);
+var st=(sc.q4star?1:0)+sc.star.filter(Boolean).length;
+$('#stars6').textContent=st>0?'⭐'.repeat(st)+(st===4?' 완벽해요!':' 한 번에 맞혔어요!'):'다음엔 한 번에 맞혀 봐요!';
+sfx.win();confetti(36);
+speak('와, 레슨을 다 풀었어요! 퀴즈 네 개 중 '+okc+'개 정답! 보상은 설정에 따라 지급돼요!');
+notifyComplete();
+}
+function bindCare5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);
+el.addEventListener('click',function(){
+var open=!el.classList.contains('open');
+el.classList.toggle('open',open);
+el.setAttribute('aria-expanded',open?'true':'false');
+el.querySelector('em').textContent=open?'접기 👆':'눌러서 확인 👆';
+if(open){sfx.pop();speak(c[1]);}
+else{stopSpeak();sfx.tick();}
+});
+});
+}
+function buildS5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);el.classList.remove('open');el.setAttribute('aria-expanded','false');
+el.querySelector('em').textContent='눌러서 확인 👆';
+});
+}
+function playS5(){
+clearTimers();buildS5();
+after(150,function(){speak(S5T);});
+}
+function go(n){
+n=Math.max(1,Math.min(6,n));
+S.step=n;
+clearTimers();stopSpeak();
+$$('.step').forEach(function(s){s.classList.toggle('on',s.id==='s'+n)});
+$('#fill').style.width=(n/6*100)+'%';
+$('#pnum').textContent=n+' / 6';
+$('#prev').disabled=(n===1);
+$('#next').disabled=(n===6);
+if(n===1)playS1();
+else if(n===2)playS2();
+else if(n===3)playS3();
+else if(n===4){buildS4();after(150,function(){speak(SPEECH[4])})}
+else if(n===5)playS5();
+else if(n===6){
+$('#quiz6').hidden=finished;
+$('#done6').hidden=!finished;
+if(!finished)after(150,function(){speak(SPEECH[6])});
+}
+}
+/* ── 레슨 데이터 ── */
+var SPEECH={1:'동그라미, 세모, 네모가 어떤 순서로 반복되는지 잘 봐요! 다음에 올 모양은 무엇일까요?',2:'모양은 그대로인데 방향이나 크기만 바뀌어요! 규칙을 찾아봐요!',3:'규칙을 찾아 다음에 올 모양을 골라 보세요!',4:'무늬가 규칙대로 반복돼요. 물음표에 알맞은 모양은 무엇일까요?',5:'생활 속에서 무늬 규칙을 찾아봐요! 카드를 눌러서 확인해 봐요!',6:'마지막 세 문제야, 화이팅!'};
+var S5T=SPEECH[5];
+var CARE5=[
+['c0','울타리의 세로세로가로 무늬도 반복되는 규칙이에요! 반복되는 부분을 찾으면 빈 곳에 무엇이 올지 알 수 있어요!'],
+['c1','빨강, 노랑, 파랑 세 가지 색이 반복돼요! 빨강, 노랑 다음은 파랑이에요!'],
+['c2','바닥 타일의 네모와 동그라미도 번갈아 반복돼요! 규칙을 찾으면 다음 모양을 맞힐 수 있어요!']
+];
+var QG=[
+{q:'무늬가 규칙대로 반복돼요.<br><span class="mp">● ▲ ■ ● ▲ ■ ● ?</span><br>다음에 올 모양은?',o:['▲','■','●'],a:0,
+vis:'<span class="mp">3개씩 반복!</span>',
+ex:'● ▲ ■ 가 3개씩 반복! ● 다음엔 <b>▲</b>예요.',
+h:'동그라미-세모-네모가 3개씩 반복돼요. 동그라미 다음은?',
+t:'동그라미, 세모, 네모가 세 개씩 반복돼요. 동그라미 다음에 올 모양은 무엇일까요?',
+sp:'정답! 동그라미 다음은 세모예요!'},
+{q:'화살표가 돌아가요: <span class="mp">▲ ▶ ▼ ◀ ▲ ▶ ?</span><br>다음에 올 화살표는?',o:['◀','▲','▼'],a:2,
+vis:'<span class="mp">오른쪽으로 90°씩!</span>',
+ex:'시계 방향으로 90°씩! ▶ 다음은 <b>▼</b>예요.',
+h:'▲ → ▶ → ▼ → ◀ 순서로 90°씩 돌아가요. ▶ 다음은?',
+t:'화살표가 시계 방향으로 구십 도씩 돌아가요. 오른쪽 화살표 다음은 무엇일까요?',
+sp:'정답! 오른쪽 화살표 다음은 아래 화살표예요!'},
+{q:'크기가 바뀌어요:<br><span class="mp">큰 네모 · 작은 네모 · 큰 네모 · 작은 네모 · ?</span><br>다음에 올 모양은?',o:['작은 네모','큰 네모','큰 세모'],a:1,
+vis:'<span class="mp">번갈아 반복!</span>',
+ex:'큰 네모와 작은 네모가 번갈아 반복! 다음은 <b>큰 네모</b>예요.',
+h:'큰 것, 작은 것, 큰 것, 작은 것… 번갈아 나와요. 작은 네모 다음은?',
+t:'큰 네모, 작은 네모가 번갈아 나와요. 작은 네모 다음에 올 모양은 무엇일까요?',
+sp:'정답! 작은 네모 다음은 큰 네모예요!'}
+];
+/* ── 도형 SVG ── */
+var C_R='#ff8a65',C_Y='#ffc94a',C_B='#6fb6ef',C_M='#7fd8b8',C_P='#c7b2ff';
+function svgShape(kind,color,rot,size){
+var s=size||30,fill=color||'#ff8a65',body='';
+if(kind==='circle')body='<circle cx="50" cy="50" r="38" fill="'+fill+'" stroke="#fff" stroke-width="6"/>';
+else if(kind==='triangle')body='<polygon points="50,10 90,84 10,84" fill="'+fill+'" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>';
+else if(kind==='square')body='<rect x="14" y="14" width="72" height="72" rx="10" fill="'+fill+'" stroke="#fff" stroke-width="6"/>';
+else if(kind==='star')body='<polygon points="50,8 61,38 93,38 67,57 77,90 50,70 23,90 33,57 7,38 39,38" fill="'+fill+'" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>';
+else if(kind==='arrow')body='<path d="M50 14 V70 M28 46 L50 72 L72 46" fill="none" stroke="'+fill+'" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>';
+return '<svg viewBox="0 0 100 100" width="'+s+'" height="'+s+'" style="transform:rotate('+(rot||0)+'deg);display:block" aria-hidden="true">'+body+'</svg>';
+}
+function shpEl(it,small){
+var w=document.createElement('span');
+w.className='shp'+(small?' sm':'');
+if(it.q){w.className+=' q';w.innerHTML='?';return w;}
+w.innerHTML=svgShape(it.k,it.c,it.r,small?24:(it.s||30));
+return w;
+}
+/* ── 1단계: 동그라미-세모-네모 반복 ── */
+function playS1(){
+clearTimers();
+var sq=$('#sq1');sq.innerHTML='';
+var seq=[{k:'circle',c:C_R},{k:'triangle',c:C_Y},{k:'square',c:C_B},{k:'circle',c:C_R},{k:'triangle',c:C_Y},{k:'square',c:C_B},{k:'circle',c:C_R},{k:'triangle',c:C_Y},{q:true}];
+var els=[];
+seq.forEach(function(it){var e=shpEl(it);sq.appendChild(e);els.push(e);});
+bubble('#b1','동그라미, 세모, 네모가 계속 나와요! 어떤 순서로 반복될까요?');
+speak('동그라미, 세모, 네모가 어떤 순서로 반복되는지 잘 보세요!');
+for(var i=0;i<8;i++){
+(function(ii){
+after(300+ii*360,function(){
+els[ii].classList.add('on');sfx.tick();
+var nm=['동그라미','세모','네모'][ii%3];
+bubble('#b1','<b>'+nm+'</b>! ('+(ii+1)+'번째 모양)');
+});
+})(i);
+}
+after(300+7*360+450,function(){
+els[8].classList.add('on');
+bubble('#b1','다음에 올 모양은 무엇일까요? 🤔<br>동그라미-세모-네모가 한 묶음이에요!');
+speak('다음에 올 모양은 무엇일까요? 동그라미, 세모, 네모가 한 묶음으로 반복돼요!');
+});
+after(300+7*360+2300,function(){
+els[8].classList.remove('q');els[8].innerHTML=svgShape('circle',C_R,0,30);els[8].classList.add('on');pop(els[8]);
+sfx.win();confetti(20);
+bubble('#b1','⭐ 정답은 <b>동그라미</b>! 동그라미-세모-네모가 <b>3개씩</b> 반복돼요!');
+speak('정답은 동그라미! 동그라미, 세모, 네모가 세 개씩 반복돼요!');
+});
+}
+/* ── 2단계: 회전 · 크기 반복 ── */
+function playS2(){
+clearTimers();
+var a=$('#sq2a'),b=$('#sq2b');a.innerHTML='';b.innerHTML='';
+var A=[{k:'arrow',c:C_B,r:0},{k:'arrow',c:C_B,r:90},{k:'arrow',c:C_B,r:180},{k:'arrow',c:C_B,r:270},{k:'arrow',c:C_B,r:0},{k:'arrow',c:C_B,r:90},{q:true}];
+var B=[{k:'circle',c:C_M,s:30},{k:'circle',c:C_M,s:14},{k:'circle',c:C_M,s:30},{k:'circle',c:C_M,s:14},{k:'circle',c:C_M,s:30},{k:'circle',c:C_M,s:14},{k:'circle',c:C_M,s:30},{q:true}];
+var ea=[],eb=[];
+A.forEach(function(it){var e=shpEl(it);a.appendChild(e);ea.push(e);});
+B.forEach(function(it){var e=shpEl(it);b.appendChild(e);eb.push(e);});
+bubble('#b2','화살표가 어떻게 돌아가는지 봐요!');
+speak('화살표가 어떻게 돌아가는지 봐요! 위, 오른쪽, 아래, 왼쪽 순서로 구십 도씩 돌아가요!');
+for(var i=0;i<6;i++){(function(ii){after(300+ii*360,function(){ea[ii].classList.add('on');sfx.tick();});})(i);}
+after(300+5*360+330,function(){
+ea[6].classList.add('on');
+bubble('#b2','다음에 올 화살표는 무엇일까요? 🤔<br>위 → 오른쪽 → 아래 → 왼쪽이 반복돼요!');
+speak('다음에 올 화살표는 무엇일까요? 위, 오른쪽, 아래, 왼쪽이 반복돼요!');
+});
+after(300+5*360+330+1400,function(){
+ea[6].classList.remove('q');ea[6].innerHTML=svgShape('arrow',C_B,270,30);pop(ea[6]);
+sfx.ok();
+bubble('#b2','⭐ 정답은 <b>아래 화살표</b>! 오른쪽으로 90°씩 돌면 위→오른쪽→아래→왼쪽!');
+speak('정답은 아래 화살표! 오른쪽으로 구십 도씩 돌면 위, 오른쪽, 아래, 왼쪽이에요!');
+});
+after(4500,function(){
+bubble('#b2','커졌다 작아졌다! 큰 동그라미, 작은 동그라미가 번갈아 나와요.');
+speak('커졌다 작아졌다! 큰 동그라미와 작은 동그라미가 번갈아 나와요!');
+for(var k=0;k<7;k++){(function(kk){after(180+kk*340,function(){eb[kk].classList.add('on');sfx.tick();});})(k);}
+after(180+6*340+350,function(){
+eb[7].classList.add('on');
+bubble('#b2','다음에 올 동그라미는 큰 것일까요, 작은 것일까요? 🤔');
+speak('다음에 올 동그라미는 큰 것일까요, 작은 것일까요?');
+});
+after(180+6*340+350+1400,function(){
+eb[7].classList.remove('q');eb[7].innerHTML=svgShape('circle',C_M,0,14);pop(eb[7]);
+sfx.ok();
+bubble('#b2','⭐ 정답은 <b>작은 동그라미</b>! 큰 것·작은 것이 번갈아 반복돼요!');
+speak('정답은 작은 동그라미! 큰 것과 작은 것이 번갈아 반복돼요!');
+});
+after(180+6*340+350+1400+1300,function(){
+sfx.win();confetti(20);
+bubble('#b2','규칙은 방향일 수도, 크기일 수도 있어요!<br>반복되는 부분을 찾으면 <b>다음 모양을 알 수 있어요</b>!');
+speak('규칙은 방향일 수도, 크기일 수도 있어요! 반복되는 부분을 찾으면 다음 모양을 알 수 있어요!');
+});
+});
+}
+/* ── 3단계: 다음 모양 맞히기 4판 ── */
+var R3=[
+{seq:[{k:'circle',c:C_R},{k:'triangle',c:C_Y},{k:'square',c:C_B},{k:'circle',c:C_R},{k:'triangle',c:C_Y},{k:'square',c:C_B},{k:'circle',c:C_R}],
+opts:[{k:'triangle',c:C_Y},{k:'square',c:C_B},{k:'circle',c:C_R}],a:0,
+hint:'동그라미-세모-네모가 3개씩 반복돼요. 동그라미 다음은 세모!',
+why:'동그라미 다음엔 <b>세모</b>! 동그라미-세모-네모가 3개씩 반복돼요.',
+say:'정답! 동그라미 다음은 세모예요!'},
+{seq:[{k:'arrow',c:C_B,r:0},{k:'arrow',c:C_B,r:90},{k:'arrow',c:C_B,r:180},{k:'arrow',c:C_B,r:270},{k:'arrow',c:C_B,r:0},{k:'arrow',c:C_B,r:90}],
+opts:[{k:'arrow',c:C_B,r:180},{k:'arrow',c:C_B,r:0},{k:'arrow',c:C_B,r:270}],a:0,
+hint:'화살표가 오른쪽으로 90°씩 돌아가요. 위 → 오른쪽 다음은 아래!',
+why:'화살표가 90°씩 돌아서 다음은 <b>아래 화살표</b>!',
+say:'정답! 화살표가 구십 도씩 돌아서 다음은 아래예요!'},
+{seq:[{k:'circle',c:C_M,s:30},{k:'circle',c:C_M,s:14},{k:'circle',c:C_M,s:30},{k:'circle',c:C_M,s:14},{k:'circle',c:C_M,s:30},{k:'circle',c:C_M,s:14}],
+opts:[{k:'square',c:C_M,s:26},{k:'circle',c:C_M,s:16},{k:'circle',c:C_M,s:30}],a:2,
+hint:'큰 동그라미, 작은 동그라미가 번갈아 나와요. 작은 것 다음은 큰 것!',
+why:'큰 것과 작은 것이 번갈아! 다음은 <b>큰 동그라미</b>예요.',
+say:'정답! 작은 동그라미 다음은 큰 동그라미예요!'},
+{seq:[{k:'triangle',c:C_P,r:0},{k:'triangle',c:C_P,r:90},{k:'triangle',c:C_P,r:180},{k:'triangle',c:C_P,r:270},{k:'triangle',c:C_P,r:0},{k:'triangle',c:C_P,r:90}],
+opts:[{k:'triangle',c:C_P,r:270},{k:'triangle',c:C_P,r:180},{k:'triangle',c:C_P,r:0}],a:1,
+hint:'세모가 오른쪽으로 90°씩 돌아가요. 위 → 오른쪽 → 아래!',
+why:'세모가 90°씩 돌아서 다음은 <b>아래로 향한 세모</b>!',
+say:'정답! 세모가 구십 도씩 돌아서 다음은 아래로 향한 세모예요!'}
+];
+var g3i=0,g3lock=false,g3done=false;
+function render3(){
+var r=R3[g3i];
+$('#g3n').textContent=(g3i+1)+' / 4';
+$('#g3t').textContent='규칙을 찾아요!';
+var sq=$('#sq3');sq.innerHTML='';
+r.seq.forEach(function(it){var e=shpEl(it,true);e.classList.add('on');sq.appendChild(e);});
+var qe=document.createElement('span');qe.className='shp sm q';qe.id='qslot3';qe.textContent='?';sq.appendChild(qe);
+var bts=$('#btns3');bts.innerHTML='';
+r.opts.forEach(function(o,i){
+var b=document.createElement('button');b.type='button';b.className='sbtn';
+b.innerHTML=svgShape(o.k,o.c,o.r,o.s||30);
+b.addEventListener('click',function(){pick3(b,i)});bts.appendChild(b);
+});
+$('#g3next').hidden=true;g3lock=false;
+bubble('#b3','규칙을 찾아 <b>다음에 올 모양</b>을 골라 보세요!');
+}
+function buildS3(){g3i=0;g3lock=false;g3done=false;render3();}
+function playS3(){clearTimers();buildS3();after(150,function(){speak('규칙을 찾아 다음에 올 모양을 골라 보세요!')});}
+function pick3(btn,i){
+if(g3lock||g3done)return;
+var r=R3[g3i];
+if(i===r.a){
+g3lock=true;btn.classList.add('ok');
+$$('#btns3 .sbtn').forEach(function(x,j){if(j!==i)x.classList.add('dim');x.disabled=true;});
+var qe=$('#qslot3');var o=r.opts[r.a];qe.classList.remove('q');qe.innerHTML=svgShape(o.k,o.c,o.r,24);qe.classList.add('on');pop(qe);
+sfx.ok();confetti(12);
+bubble('#b3','⭐ 정답! '+r.why);speak(r.say);
+var nb=$('#g3next');nb.hidden=false;nb.textContent=g3i<3?'다음 판 →':'결과 보기 🎉';
+}else{
+btn.classList.add('bad');setTimeout(function(){btn.classList.remove('bad')},400);
+sfx.bad();bubble('#b3','아니에요! '+r.hint);
+}
+}
+$('#g3next').addEventListener('click',function(){
+sfx.tick();
+if(g3i<3){g3i++;render3();speak('규칙을 찾아 다음에 올 모양을 골라 보세요!');}
+else{g3done=true;$('#g3next').hidden=true;sfx.win();confetti(26);bubble('#b3','🎉 4판 모두 성공! 무늬 규칙을 잘 찾았어요!');speak('네 판 모두 성공! 무늬 규칙을 잘 찾았어요!');}
+});
+/* ── 4단계: 중간 확인 퀴즈 ── */
+var O4=['별','동그라미','세모'],A4=1,q4first=true,q4done=false;
+var SEQ4=[{k:'circle',c:C_R},{k:'star',c:C_Y},{k:'circle',c:C_R},{k:'star',c:C_Y},{k:'circle',c:C_R},{k:'star',c:C_Y},{q:true}];
+function buildS4(){
+var v=$('#vis4');v.innerHTML='';
+SEQ4.forEach(function(it){var e=shpEl(it);e.classList.add('on');v.appendChild(e);});
+var box=$('#o4');box.innerHTML='';
+O4.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=t;
+b.addEventListener('click',function(){pick4(b,i);});
+box.appendChild(b);
+});
+var fb=$('#fb4');fb.className='fb';fb.innerHTML='';
+q4first=!sc.q4;q4done=false;
+if(sc.q4){
+q4done=true;
+var bs=$$('#o4 .opt');bs[A4].classList.add('ok');
+bs.forEach(function(x,j){if(j!==A4)x.classList.add('dim');});
+fb.className='fb show good';
+fb.innerHTML='이미 맞혔어요! 별 다음엔 <b>동그라미</b>예요.';
+}
+}
+function pick4(btn,i){
+if(q4done)return;
+var fb=$('#fb4');
+if(i===A4){
+q4done=true;btn.classList.add('ok');
+$$('#o4 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim');});
+sc.q4=true;sc.q4star=q4first;
+fb.className='fb show good';
+fb.innerHTML=(sc.q4star?'⭐ 한 번에 정답! ':'🎉 정답! ')+'동그라미와 별이 2개씩 반복!<br>별 다음엔 <b>동그라미</b>예요.';
+sfx.ok();confetti(14);
+speak('정답! 동그라미와 별이 두 개씩 반복돼요! 별 다음엔 동그라미예요!');
+}else{
+q4first=false;
+btn.classList.add('bad');setTimeout(function(){btn.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요! 동그라미, 별, 동그라미, 별…<br>두 개씩 반복돼요. 별 다음은?';
+sfx.bad();
+}
+}
+var ttsBtn=$('#ttsBtn'),sfxBtn=$('#sfxBtn');
+function updTog(){
+var ok=canTTS();
+ttsBtn.classList.toggle('on',S.tts&&ok);
+ttsBtn.innerHTML=ok?(S.tts?'🔊 읽기 ON':'🔇 읽기 OFF'):'🔇 읽기 불가';
+ttsBtn.setAttribute('aria-pressed',S.tts?'true':'false');
+ttsBtn.disabled=!ok;
+sfxBtn.classList.toggle('on',S.sfx);
+sfxBtn.innerHTML=S.sfx?'🎵 소리 ON':'🎵 소리 OFF';
+sfxBtn.setAttribute('aria-pressed',S.sfx?'true':'false');
+}
+ttsBtn.addEventListener('click',function(){
+if(!canTTS())return;
+S.tts=!S.tts;updTog();
+if(S.tts){sfx.pop();speak(SPEECH[S.step])}else{stopSpeak()}
+});
+sfxBtn.addEventListener('click',function(){
+S.sfx=!S.sfx;updTog();
+if(S.sfx)sfx.ok();
+});
+$('#prev').addEventListener('click',function(){if(S.step>1){sfx.tick();go(S.step-1)}});
+$('#next').addEventListener('click',function(){if(S.step<6){sfx.tick();go(S.step+1)}});
+$('#re1').addEventListener('click',function(){sfx.pop();playS1()});
+$('#re2').addEventListener('click',function(){sfx.pop();playS2()});
+$('#re3').addEventListener('click',function(){sfx.pop();playS3()});
+$('#nq').addEventListener('click',function(){
+if(qi<2){qi++;renderQ();sfx.tick();speak(QG[qi].t)}
+else{finished=true;showDone()}
+});
+$('#again').addEventListener('click',function(){
+sc.q4=false;sc.q4star=false;sc.q=[false,false,false];sc.star=[false,false,false];
+qi=0;q6done=false;finished=false;
+$('#done6').hidden=true;$('#quiz6').hidden=false;renderQ();
+sfx.pop();go(1);
+});
+document.addEventListener('pointerdown',function(){try{if(!ac){var AC=window.AudioContext||window.webkitAudioContext;if(AC)ac=new AC();}if(ac&&ac.state==='suspended')ac.resume();}catch(e){}},{passive:true});
+window.addEventListener('pagehide',function(){stopSpeak()});
+document.addEventListener('visibilitychange',function(){if(document.hidden)stopSpeak()});
+bindCare5();updTog();renderQ();go(1);
+
+})();</script>
+</body>
+</html>

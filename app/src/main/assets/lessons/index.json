@@ -1,4 +1,333 @@
 {
-  "comment": "공부하기 탭 레슨 목록. 피클 제작 파일이 오면 lessons 배열에 id/title/file을 채운다. id는 g2s2_u{단원}_l{편}, file은 assets/lessons/ 아래 파일명. 목록에 없으면 lessons/{id}.html 기본 규칙을 쓴다.",
-  "lessons": []
+  "schemaVersion": 1,
+  "id": "dapulgo-g2s2-index",
+  "title": "다풀고 초2 2학기 수학 레슨 카탈로그",
+  "grade": 2,
+  "semester": 2,
+  "subject": "수학",
+  "totalLessons": 18,
+  "readyLessons": 18,
+  "updatedAt": "2026-12-27T23:34:56+09:00",
+  "bridge": {
+    "speak": "window.DapulgoBridge.speak(text)",
+    "stopSpeak": "window.DapulgoBridge.stopSpeak()",
+    "onLessonComplete": "window.DapulgoBridge.onLessonComplete(lessonId)",
+    "lessonIdArgCount": 1,
+    "callOnceOnStep6Complete": true,
+    "fallback": "window.speechSynthesis (ko-KR)"
+  },
+  "quizTotal": 4,
+  "rewardWording": "neutral — 보상은 설정에 따라 지급돼요",
+  "notes": {
+    "file": "index.json과 같은 폴더에 두는 HTML 파일명. 아직 준비되지 않은 레슨은 null",
+    "order": "단원 안에서의 순서(1~3)",
+    "ready": "true면 file·bytes·sha256이 채워져 앱에 바로 넣을 수 있음",
+    "sha256": "파일 SHA-256 해시의 앞 16자리",
+    "id": "lessonId와 같은 값(뮤즈 파서는 id를 읽음)",
+    "subject": "과목 코드. 수학은 math (영어 레슨은 english로 공존)"
+  },
+  "units": [
+    {
+      "subject": "math",
+      "unit": 1,
+      "unitTitle": "네 자리 수",
+      "lessonIds": [
+        "g2s2_u1_l1",
+        "g2s2_u1_l2",
+        "g2s2_u1_l3"
+      ],
+      "readyCount": 3
+    },
+    {
+      "subject": "math",
+      "unit": 2,
+      "unitTitle": "곱셈구구",
+      "lessonIds": [
+        "g2s2_u2_l1",
+        "g2s2_u2_l2",
+        "g2s2_u2_l3"
+      ],
+      "readyCount": 3
+    },
+    {
+      "subject": "math",
+      "unit": 3,
+      "unitTitle": "길이 재기",
+      "lessonIds": [
+        "g2s2_u3_l1",
+        "g2s2_u3_l2",
+        "g2s2_u3_l3"
+      ],
+      "readyCount": 3
+    },
+    {
+      "subject": "math",
+      "unit": 4,
+      "unitTitle": "시각과 시간",
+      "lessonIds": [
+        "g2s2_u4_l1",
+        "g2s2_u4_l2",
+        "g2s2_u4_l3"
+      ],
+      "readyCount": 3
+    },
+    {
+      "subject": "math",
+      "unit": 5,
+      "unitTitle": "표와 그래프",
+      "lessonIds": [
+        "g2s2_u5_l1",
+        "g2s2_u5_l2",
+        "g2s2_u5_l3"
+      ],
+      "readyCount": 3
+    },
+    {
+      "subject": "math",
+      "unit": 6,
+      "unitTitle": "규칙 찾기",
+      "lessonIds": [
+        "g2s2_u6_l1",
+        "g2s2_u6_l2",
+        "g2s2_u6_l3"
+      ],
+      "readyCount": 3
+    }
+  ],
+  "lessons": [
+    {
+      "subject": "math",
+      "unit": 1,
+      "unitTitle": "네 자리 수",
+      "order": 1,
+      "id": "g2s2_u1_l1",
+      "lessonId": "g2s2_u1_l1",
+      "title": "네 자리 수 — 1편: 천(1,000)이 뭐야?",
+      "file": "dapulgo-g2s2-u1-l1-thousands.html",
+      "ready": true,
+      "bytes": 41069,
+      "sha256": "5c4ef09538a61980"
+    },
+    {
+      "subject": "math",
+      "unit": 1,
+      "unitTitle": "네 자리 수",
+      "order": 2,
+      "id": "g2s2_u1_l2",
+      "lessonId": "g2s2_u1_l2",
+      "title": "네 자리 수 — 2편: 뛰어 세기와 크기 비교",
+      "file": "dapulgo-g2s2-u1-l2-compare.html",
+      "ready": true,
+      "bytes": 40072,
+      "sha256": "083374b1c30e8eb6"
+    },
+    {
+      "subject": "math",
+      "unit": 1,
+      "unitTitle": "네 자리 수",
+      "order": 3,
+      "id": "g2s2_u1_l3",
+      "lessonId": "g2s2_u1_l3",
+      "title": "네 자리 수 — 3편: 실수 잡기와 도전 문제",
+      "file": "dapulgo-g2s2-u1-l3-challenge.html",
+      "ready": true,
+      "bytes": 41883,
+      "sha256": "a04ea7bebfd9753f"
+    },
+    {
+      "subject": "math",
+      "unit": 2,
+      "unitTitle": "곱셈구구",
+      "order": 1,
+      "id": "g2s2_u2_l1",
+      "lessonId": "g2s2_u2_l1",
+      "title": "곱셈구구 — 1편: 2단 · 5단 · 3단 · 4단 익히기",
+      "file": "dapulgo-g2s2-u2-l1-dan25.html",
+      "ready": true,
+      "bytes": 36506,
+      "sha256": "284d8c2e2b8f1cd2"
+    },
+    {
+      "subject": "math",
+      "unit": 2,
+      "unitTitle": "곱셈구구",
+      "order": 2,
+      "id": "g2s2_u2_l2",
+      "lessonId": "g2s2_u2_l2",
+      "title": "곱셈구구 — 2편: 6·7·8·9단과 거꾸로 곱하기",
+      "file": "dapulgo-g2s2-u2-l2-dan69.html",
+      "ready": true,
+      "bytes": 38403,
+      "sha256": "d3297082b3f580de"
+    },
+    {
+      "subject": "math",
+      "unit": 2,
+      "unitTitle": "곱셈구구",
+      "order": 3,
+      "id": "g2s2_u2_l3",
+      "lessonId": "g2s2_u2_l3",
+      "title": "곱셈구구 — 3편: 0·1의 곱과 실수 잡기 도전",
+      "file": "dapulgo-g2s2-u2-l3-challenge.html",
+      "ready": true,
+      "bytes": 39712,
+      "sha256": "3263afc0fc63fc8f"
+    },
+    {
+      "id": "g2s2_u3_l1",
+      "lessonId": "g2s2_u3_l1",
+      "subject": "math",
+      "unit": 3,
+      "unitTitle": "길이 재기",
+      "order": 1,
+      "title": "길이 재기 — 1편: 1 m와 100 cm",
+      "file": "dapulgo-g2s2-u3-l1-cm-m.html",
+      "ready": true,
+      "bytes": 37939,
+      "sha256": "47507b94aaa70c2d"
+    },
+    {
+      "id": "g2s2_u3_l2",
+      "lessonId": "g2s2_u3_l2",
+      "subject": "math",
+      "unit": 3,
+      "unitTitle": "길이 재기",
+      "order": 2,
+      "title": "길이 재기 — 2편: 길이의 합과 차",
+      "file": "dapulgo-g2s2-u3-l2-add-sub.html",
+      "ready": true,
+      "bytes": 40432,
+      "sha256": "ea8bbd91309c9f40"
+    },
+    {
+      "id": "g2s2_u3_l3",
+      "lessonId": "g2s2_u3_l3",
+      "subject": "math",
+      "unit": 3,
+      "unitTitle": "길이 재기",
+      "order": 3,
+      "title": "길이 재기 — 3편: 어림하기와 실수 잡기",
+      "file": "dapulgo-g2s2-u3-l3-estimate.html",
+      "ready": true,
+      "bytes": 38494,
+      "sha256": "4e8a4a825bb8d8ff"
+    },
+    {
+      "id": "g2s2_u4_l1",
+      "lessonId": "g2s2_u4_l1",
+      "subject": "math",
+      "unit": 4,
+      "unitTitle": "시각과 시간",
+      "order": 1,
+      "title": "시각과 시간 — 1편: 몇 시 몇 분 읽기",
+      "file": "dapulgo-g2s2-u4-l1-minute.html",
+      "ready": true,
+      "bytes": 38360,
+      "sha256": "682456b8e2c7b60d"
+    },
+    {
+      "id": "g2s2_u4_l2",
+      "lessonId": "g2s2_u4_l2",
+      "subject": "math",
+      "unit": 4,
+      "unitTitle": "시각과 시간",
+      "order": 2,
+      "title": "시각과 시간 — 2편: 1시간 = 60분과 걸린 시간",
+      "file": "dapulgo-g2s2-u4-l2-elapsed.html",
+      "ready": true,
+      "bytes": 38297,
+      "sha256": "e303eb3535fbf2ab"
+    },
+    {
+      "id": "g2s2_u4_l3",
+      "lessonId": "g2s2_u4_l3",
+      "subject": "math",
+      "unit": 4,
+      "unitTitle": "시각과 시간",
+      "order": 3,
+      "title": "시각과 시간 — 3편: 하루·일주일·1년과 도전",
+      "file": "dapulgo-g2s2-u4-l3-calendar.html",
+      "ready": true,
+      "bytes": 39563,
+      "sha256": "824f67cde9d1b1d2"
+    },
+    {
+      "id": "g2s2_u5_l1",
+      "lessonId": "g2s2_u5_l1",
+      "subject": "math",
+      "unit": 5,
+      "unitTitle": "표와 그래프",
+      "order": 1,
+      "title": "표와 그래프 — 1편: 자료 모아 표 만들기",
+      "file": "dapulgo-g2s2-u5-l1-table.html",
+      "ready": true,
+      "bytes": 40884,
+      "sha256": "34e7da17eb050a73"
+    },
+    {
+      "id": "g2s2_u5_l2",
+      "lessonId": "g2s2_u5_l2",
+      "subject": "math",
+      "unit": 5,
+      "unitTitle": "표와 그래프",
+      "order": 2,
+      "title": "표와 그래프 — 2편: 표를 그래프로 그리기",
+      "file": "dapulgo-g2s2-u5-l2-graph.html",
+      "ready": true,
+      "bytes": 39543,
+      "sha256": "58dda727ca5efa15"
+    },
+    {
+      "id": "g2s2_u5_l3",
+      "lessonId": "g2s2_u5_l3",
+      "subject": "math",
+      "unit": 5,
+      "unitTitle": "표와 그래프",
+      "order": 3,
+      "title": "표와 그래프 — 3편: 그래프 읽기와 실수 잡기",
+      "file": "dapulgo-g2s2-u5-l3-read.html",
+      "ready": true,
+      "bytes": 40404,
+      "sha256": "f4218ecdaad09f3f"
+    },
+    {
+      "id": "g2s2_u6_l1",
+      "lessonId": "g2s2_u6_l1",
+      "subject": "math",
+      "unit": 6,
+      "unitTitle": "규칙 찾기",
+      "order": 1,
+      "title": "규칙 찾기 — 1편: 덧셈표와 수 배열 규칙",
+      "file": "dapulgo-g2s2-u6-l1-number-pattern.html",
+      "ready": true,
+      "bytes": 39695,
+      "sha256": "413e8c04a6bcb4e9"
+    },
+    {
+      "id": "g2s2_u6_l2",
+      "lessonId": "g2s2_u6_l2",
+      "subject": "math",
+      "unit": 6,
+      "unitTitle": "규칙 찾기",
+      "order": 2,
+      "title": "규칙 찾기 — 2편: 무늬와 도형 규칙",
+      "file": "dapulgo-g2s2-u6-l2-shape-pattern.html",
+      "ready": true,
+      "bytes": 41700,
+      "sha256": "ca7cbf383dab037f"
+    },
+    {
+      "id": "g2s2_u6_l3",
+      "lessonId": "g2s2_u6_l3",
+      "subject": "math",
+      "unit": 6,
+      "unitTitle": "규칙 찾기",
+      "order": 3,
+      "title": "규칙 찾기 — 3편: 곱셈표 규칙과 도전",
+      "file": "dapulgo-g2s2-u6-l3-mult-pattern.html",
+      "ready": true,
+      "bytes": 39305,
+      "sha256": "9805edf2ff3ee735"
+    }
+  ]
 }
