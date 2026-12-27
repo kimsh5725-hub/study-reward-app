@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.102",
+            date = "2026-12-27",
+            items = listOf(
+                "[문항] 출제 프롬프트에서 '분수 나오는 문제 제외'처럼 쓰면 '나오'까지 제외 단어로 잘못 읽던 것을 고쳤어요. 들어간·포함된·관련 같은 말도 제외 단어로 잡히지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.101",
             date = "2026-12-27",
             items = listOf(

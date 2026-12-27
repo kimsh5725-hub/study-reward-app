@@ -234,6 +234,41 @@ class QuestionPromptParserTest {
     }
 
     @Test
+    fun `나오는 문제 제외에서 나오는 제외 키워드가 아니다`() {
+        // 2026-12-27 실기기: "나오는"에서 조사만 떼어진 "나오"가 제외 키워드로
+        // 잡혀 "나오"가 든 문항까지 빠질 뻔했다.
+        val rules = QuestionPromptParser.parse("분수, 분모, 분자 나오는 문제 제외", catalog)
+        assertEquals(listOf("분수", "분모", "분자"), rules.excludeKeywords)
+        assertTrue(rules.keywords.isEmpty())
+        for (prompt in listOf(
+            "분수 들어간 문제 제외해줘",
+            "분수 포함된 문제 빼고",
+            "분수 관련 문제 제외",
+            "분수, 분모, 분자 문제 제외해줘",
+        )) {
+            val parsed = QuestionPromptParser.parse(prompt, catalog)
+            assertTrue(prompt, parsed.excludeKeywords.contains("분수"))
+            assertTrue(prompt, parsed.excludeKeywords.none {
+                it in listOf("들어가", "들어간", "포함된", "관련", "나오")
+            })
+            assertTrue(prompt, parsed.keywords.isEmpty())
+        }
+    }
+
+    @Test
+    fun `저장된 규칙의 서술어 오추출 토큰은 읽을 때 걸러진다`() {
+        val settings = QuestionSettings(
+            prompt = "분수, 분모, 분자 나오는 문제 제외",
+            rules = QuestionPromptRules(
+                excludeKeywords = listOf("분수", "분모", "분자", "나오"),
+            ),
+            promptStatus = QuestionPromptStatus.PENDING,
+        )
+        val restored = QuestionSettings.deserialize(settings.serialize())
+        assertEquals(listOf("분수", "분모", "분자"), restored.rules.excludeKeywords)
+    }
+
+    @Test
     fun `구버전 반영 대기 규칙은 프롬프트 원문으로 다시 해석한다`() {
         val oldRules = QuestionPromptRules(
             keywords = listOf("분수", "제외해줘", "분자", "분모"),

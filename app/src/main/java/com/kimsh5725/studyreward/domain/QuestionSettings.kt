@@ -429,7 +429,7 @@ object QuestionPromptParser {
         "제외", "빼고", "빼줘", "빼주세요", "말고", "없이", "나오지", "내지", "금지",
     )
 
-    private val STOP_WORDS: Set<String> = setOf(
+    internal val STOP_WORDS: Set<String> = setOf(
         "문제", "문항", "출제", "해줘", "해주세요", "해요", "좋아", "좋아요", "아이", "자녀", "우리",
         "학년", "학기", "단원", "난이도", "유형", "종류", "수준", "범위", "느낌", "정도",
         "쉬운", "쉬움", "쉽게", "어려운", "어려움", "어렵게", "보통", "중간", "고난도", "심화",
@@ -443,6 +443,12 @@ object QuestionPromptParser {
         "초", "초등", "1학기", "2학기", "1학년", "2학년", "3학년", "4학년", "5학년", "6학년",
         "이", "가", "은", "는", "을", "를", "의", "에", "에서", "부터", "까지", "와", "과", "도", "만",
         "로", "으로", "요", "주세요", "해", "줘", "나", "나오게", "나와", "나와요", "내", "넣어",
+        // 주제어가 아닌 서술어·연결어. "분수 나오는/들어간/포함된 문제 제외"에서
+        // 이 단어들이 제외 키워드로 잡히면 엉뚱한 문항까지 빠진다.
+        "나오는", "나온", "나오", "나옵니다", "나와서", "나오면",
+        "들어간", "들어가는", "들어가", "포함된", "포함한", "포함",
+        "관련된", "관련", "관한", "대한", "대해",
+        "쓰인", "쓰는", "사용된", "사용한", "나타난", "나타나는", "등장하는", "등장한", "등장",
     )
 
     fun parse(
@@ -822,6 +828,14 @@ data class QuestionSettings(
             )
             // 구버전 파서가 "분수 제외"를 일반 키워드(가점)로 저장한 반영 대기
             // 규칙은 프롬프트 원문으로 다시 해석해 제외 키워드로 바로잡는다.
+            // 구버전 파서가 "나오는"에서 떼어낸 "나오" 같은 서술어를 키워드로
+            // 저장한 규칙은 읽을 때 불용어를 걸러 바로잡는다(2026-12-27).
+            val cleanedRules = storedRules.copy(
+                keywords = storedRules.keywords
+                    .filterNot { it in QuestionPromptParser.STOP_WORDS },
+                excludeKeywords = storedRules.excludeKeywords
+                    .filterNot { it in QuestionPromptParser.STOP_WORDS },
+            )
             val rules = if (promptText.isNotBlank() &&
                 storedRules.excludeKeywords.isEmpty() &&
                 storedRules.keywords.any { keyword ->
@@ -831,7 +845,7 @@ data class QuestionSettings(
             ) {
                 QuestionPromptParser.parse(promptText)
             } else {
-                storedRules
+                cleanedRules
             }
             return QuestionSettings(
                 checkedUnits = list("units"),
