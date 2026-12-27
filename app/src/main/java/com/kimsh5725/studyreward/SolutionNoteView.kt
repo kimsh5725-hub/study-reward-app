@@ -1,0 +1,198 @@
+package com.kimsh5725.studyreward
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.view.MotionEvent
+import android.view.View
+import android.widget.ScrollView
+import com.kimsh5725.studyreward.domain.SolutionNote
+
+/**
+ * 풀이노트 canvas: draws [SolutionNote] strokes and, unless
+ * [readOnly], captures finger strokes. X maps to the canvas width;
+ * Y maps to a fixed reference height ([refHeightDp], the small
+ * note height) so inline 크게보기 reveals more writing area below
+ * instead of stretching strokes (2026-12-24). In eraser mode a
+ * touch drops the strokes under the finger (일부 지우개). The
+ * parent must not scroll while drawing, so touch events ask
+ * ancestors to stop intercepting.
+ */
+internal class SolutionNoteView(
+    context: Context,
+    initialEncoded: String,
+    private val readOnly: Boolean,
+    private val refHeightDp: Int = 220,
+    private val onChange: (String) -> Unit,
+) : View(context) {
+
+    var eraserMode: Boolean = false
+        set(value) {
+            field = value
+            eraserPoint = null
+            invalidate()
+        }
+
+    private var strokes: MutableList<MutableList<Pair<Int, Int>>> =
+        SolutionNote.decode(initialEncoded)
+            .map { it.toMutableList() }
+            .toMutableList()
+
+    private var eraserPoint: Pair<Float, Float>? = null
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x3A, 0x3A, 0x3C)
+        strokeWidth = 6f
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xE0, 0x6C, 0x5A)
+        strokeWidth = 3f
+        style = Paint.Style.STROKE
+    }
+
+    private val refHeightPx: Float
+        get() = refHeightDp * resources.displayMetrics.density
+    private val eraserRadiusPx: Float
+        get() = 28f * resources.displayMetrics.density
+
+    fun load(encoded: String) {
+        strokes = SolutionNote.decode(encoded)
+            .map { it.toMutableList() }
+            .toMutableList()
+        invalidate()
+    }
+
+    fun clear() {
+        strokes.clear()
+        invalidate()
+        onChange("")
+    }
+
+    private fun toPx(point: Pair<Int, Int>): Pair<Float, Float> =
+        point.first / 1000f * width to point.second / 1000f * refHeightPx
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width == 0 || height == 0) return
+        for (stroke in strokes) {
+            if (stroke.size == 1) {
+                val (x, y) = toPx(stroke[0])
+                canvas.drawPoint(x, y, paint)
+                continue
+            }
+            for (i in 1 until stroke.size) {
+                val (x1, y1) = toPx(stroke[i - 1])
+                val (x2, y2) = toPx(stroke[i])
+                canvas.drawLine(x1, y1, x2, y2, paint)
+            }
+        }
+        eraserPoint?.let { (x, y) ->
+            canvas.drawCircle(x, y, eraserRadiusPx, eraserPaint)
+        }
+    }
+
+    // Two-finger scroll (2026-12-24): one finger draws, two fingers
+    // scroll the page, so the canvas can never trap the user even
+    // when it fills the viewport. [multiTouchY] is the last
+    // centroid Y while a multi-touch gesture is active.
+    private var multiTouchY: Float? = null
+
+    private fun centroidY(event: MotionEvent): Float {
+        var sum = 0f
+        for (i in 0 until event.pointerCount) sum += event.getY(i)
+        return sum / event.pointerCount
+    }
+
+    private fun ancestorScrollView(): ScrollView? {
+        var view = parent
+        while (view is View) {
+            if (view is ScrollView) return view
+            view = view.parent
+        }
+        return null
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (readOnly || width == 0 || height == 0) return false
+        val point = ((event.x / width) * 1000).toInt().coerceIn(0, 1000) to
+            ((event.y / refHeightPx) * 1000).toInt()
+                .coerceIn(0, SolutionNote.MAX_Y)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                multiTouchY = null
+                if (eraserMode) eraseAt(event.x, event.y, point)
+                else strokes.add(mutableListOf(point))
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Second finger: this is a scroll, not a stroke.
+                // Drop the partial stroke the first finger started.
+                if (!eraserMode && strokes.isNotEmpty()) {
+                    strokes.removeAt(strokes.lastIndex)
+                }
+                eraserPoint = null
+                multiTouchY = centroidY(event)
+                onChange(SolutionNote.encode(strokes))
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // Re-baseline on the remaining finger(s) so lifting
+                // one finger does not make the page jump; drawing
+                // does not resume until every finger is up.
+                if (multiTouchY != null) {
+                    val remaining = (0 until event.pointerCount)
+                        .filter { it != event.actionIndex }
+                    multiTouchY = if (remaining.isEmpty()) {
+                        null
+                    } else {
+                        remaining.sumOf { event.getY(it).toDouble() }
+                            .toFloat() / remaining.size
+                    }
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val lastY = multiTouchY
+                if (lastY != null) {
+                    val currentY = centroidY(event)
+                    ancestorScrollView()?.scrollBy(
+                        0,
+                        (lastY - currentY).toInt(),
+                    )
+                    multiTouchY = currentY
+                } else if (eraserMode) {
+                    eraseAt(event.x, event.y, point)
+                } else {
+                    val current = strokes.lastOrNull() ?: return true
+                    val last = current.lastOrNull()
+                    if (last == null ||
+                        kotlin.math.abs(last.first - point.first) >= 4 ||
+                        kotlin.math.abs(last.second - point.second) >= 4
+                    ) {
+                        current.add(point)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                eraserPoint = null
+                multiTouchY = null
+                onChange(SolutionNote.encode(strokes))
+            }
+            else -> return false
+        }
+        invalidate()
+        return true
+    }
+
+    private fun eraseAt(px: Float, py: Float, point: Pair<Int, Int>) {
+        eraserPoint = px to py
+        val radiusX = (eraserRadiusPx / width * 1000).toInt()
+        val radiusY = (eraserRadiusPx / refHeightPx * 1000).toInt()
+        strokes = SolutionNote.eraseNear(
+            strokes, point.first, point.second, radiusX, radiusY,
+        ).map { it.toMutableList() }.toMutableList()
+    }
+}

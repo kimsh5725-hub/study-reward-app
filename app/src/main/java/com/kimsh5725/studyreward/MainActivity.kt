@@ -270,7 +270,7 @@ class MainActivity : Activity() {
     private var policyDraftCarryEnabled: Boolean? = null
     private var policyDraftRatio: String? = null
     private var policyDraftMinScore: String? = null
-    private var policyDraftCapture: (() -> Unit)? = null
+    internal var policyDraftCapture: (() -> Unit)? = null
     /**
      * Unsaved 보상 방식·값 draft (#183): raw input values keyed by
      * prefs key, captured whenever the screen is left (back, tab,
@@ -295,7 +295,7 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun captureRewardDraft() {
+    internal fun captureRewardDraft() {
         val capture = rewardDraftCapture ?: return
         rewardDraftCapture = null
         capture()
@@ -2694,13 +2694,7 @@ class MainActivity : Activity() {
             },
         )
         promptCard.addView(head.withBottomMargin(12))
-        promptCard.addView(
-            text(question.prompt, 28f, COLOR_INK, bold = true).apply {
-                setLineSpacing(0f, 1.35f)
-                maxLines = 6
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            },
-        )
+        addPrompt(promptCard, question.prompt, 28f, bottomMarginDp = 0)
         sticky.addView(promptCard)
         val noteKey = "challenge-" + question.id
         layout.addView(solutionNoteSection(noteKey))
@@ -3009,7 +3003,7 @@ class MainActivity : Activity() {
             val question = byId[questionId] ?: continue
             shown++
             val item = card()
-            item.addView(text(question.prompt, 18f, COLOR_INK, bold = true).withBottomMargin(8))
+            addPrompt(item, question.prompt, 18f)
             val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]
             if (mine != null) {
                 item.addView(text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED).withBottomMargin(4))
@@ -3145,10 +3139,7 @@ class MainActivity : Activity() {
                 14f, COLOR_MUTED, bold = true,
             ).withBottomMargin(4),
         )
-        item.addView(
-            text(question.prompt, 18f, COLOR_INK, bold = true)
-                .withBottomMargin(8),
-        )
+        addPrompt(item, question.prompt, 18f)
         if (first != null) {
             item.addView(
                 text(
@@ -3572,7 +3563,7 @@ class MainActivity : Activity() {
                 val question = byId[questionId] ?: continue
                 shown++
                 val item = card()
-                item.addView(text(question.prompt, 18f, COLOR_INK, bold = true).withBottomMargin(8))
+                addPrompt(item, question.prompt, 18f)
                 val mine = record.retryAnswers[questionId] ?: record.firstAnswers[questionId]
                 if (mine != null) {
                     item.addView(text("내 답: ${formatAnswer(question, mine)}", 16f, COLOR_MUTED).withBottomMargin(4))
@@ -3795,7 +3786,7 @@ class MainActivity : Activity() {
             .setNegativeButton("취소", null).show()
     }
 
-    private fun showParentHome() {
+    internal fun showParentHome() {
         backStack.clear()
         navTab = "home"
         RemainingTimeNotification.cancel(this)
@@ -5081,7 +5072,7 @@ class MainActivity : Activity() {
      * 실시간 요청은 전용 화면에서 연다. 지점·반경·입출입 알림은
      * 2단계다.
      */
-    private fun showParentLocation(childId: String?, settingsMode: Boolean = false) {
+    internal fun showParentLocation(childId: String?, settingsMode: Boolean = false) {
         navTab = if (settingsMode) "settings" else "location"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -5148,7 +5139,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showCommonSettings(childId: String? = null) {
+    internal fun showCommonSettings(childId: String? = null) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -6910,14 +6901,7 @@ class MainActivity : Activity() {
             },
         )
         promptCard.addView(promptHead.withBottomMargin(12))
-        promptCard.addView(
-            text(question.prompt, 28f, COLOR_INK, bold = true).apply {
-                setLineSpacing(0f, 1.35f)
-                // 틀고정 영역이 화면을 다 먹지 않게 높이 상한.
-                maxLines = 6
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }.withBottomMargin(6),
-        )
+        addPrompt(promptCard, question.prompt, 28f, bottomMarginDp = 6)
         sticky.addView(promptCard)
         if (previewChildId != null) {
             layout.addView(text("QID: ${question.id} · 출처: ${question.source.wireName} · 미리보기 전용", 13f, COLOR_MUTED).withBottomMargin(8))
@@ -7174,7 +7158,7 @@ class MainActivity : Activity() {
         ).withBottomMargin(12))
         for ((index, question) in current.questions.withIndex()) {
             val item = card()
-            item.addView(text("${index + 1}. ${question.prompt}", 17f, COLOR_INK, bold = true).withBottomMargin(6))
+            addPrompt(item, question.prompt, 17f, prefix = "${index + 1}. ", bottomMarginDp = 6)
             val mine = current.firstAnswer(question.id)
             item.addView(text(
                 if (mine.isNullOrBlank()) "내 답: 아직 없어요" else "내 답: ${formatAnswer(question, mine)}",
@@ -7481,11 +7465,7 @@ class MainActivity : Activity() {
             }
             val item = card()
             item.addView(statusPill(status, fill, ink).withBottomMargin(8))
-            item.addView(
-                text("${index + 1}. ${question.prompt}", 18f, COLOR_INK, bold = true)
-                    .apply { setLineSpacing(0f, 1.3f) }
-                    .withBottomMargin(8),
-            )
+            addPrompt(item, question.prompt, 18f, prefix = "${index + 1}. ")
             val mine = retry ?: first
             if (mine != null) {
                 item.addView(
@@ -7658,7 +7638,7 @@ class MainActivity : Activity() {
      * When children were just restored the parent is pointed at the
      * existing list first; adding another is still possible.
      */
-    private fun addChildAfterRestore() {
+    internal fun addChildAfterRestore() {
         if (!FamilyAuth.isParentSignedIn(this) ||
             FirebaseSync.familyId(this) == null
         ) {
@@ -8504,7 +8484,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showChildPolicy(childId: String) {
+    internal fun showChildPolicy(childId: String) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -8697,7 +8677,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    private fun showParent(childId: String = activeChildId) {
+    internal fun showParent(childId: String = activeChildId) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking()
@@ -9199,7 +9179,7 @@ class MainActivity : Activity() {
      * 보상 값은 초안/저장값 그대로 보존한다. 반대도 마찬가지라 어느 화면에서
      * 저장해도 다른 쪽 값이 덮이지 않는다.
      */
-    private fun showParentQuestions(childId: String) {
+    internal fun showParentQuestions(childId: String) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking()
@@ -9466,9 +9446,7 @@ class MainActivity : Activity() {
                                 12f, COLOR_MUTED,
                             ).withBottomMargin(2),
                         )
-                        item.addView(
-                            text(q.prompt, 14f, COLOR_INK, bold = true).withBottomMargin(4),
-                        )
+                        addPrompt(item, q.prompt, 14f, bottomMarginDp = 4)
                         if (q.choices.isNotEmpty()) {
                             item.addView(
                                 text(
@@ -10295,34 +10273,8 @@ class MainActivity : Activity() {
     }
 
     // ---------- view helpers ----------
+    // Shared view builders: MainActivityViews.kt (split 2026-12-27).
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun rounded(
-    fill: Int,
-        stroke: Int?,
-        radiusDp: Int,
-        strokeDp: Int = 1,
-    ): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(radiusDp).toFloat()
-        setColor(fill)
-        if (stroke != null) setStroke(dp(strokeDp), stroke)
-    }
-
-    private fun ripple(fill: Int, stroke: Int?, radiusDp: Int): RippleDrawable {
-        val content = rounded(fill, stroke, radiusDp, strokeDp = 2)
-        val mask = rounded(Color.WHITE, null, radiusDp)
-        return RippleDrawable(ColorStateList.valueOf(COLOR_RIPPLE), content, mask)
-    }
-
-    private fun <T : View> T.withBottomMargin(marginDp: Int): T {
-        val params = (layoutParams as? LinearLayout.LayoutParams)
-            ?: LinearLayout.LayoutParams(-1, -2)
-        params.bottomMargin = dp(marginDp)
-        layoutParams = params
-        return this
-    }
 
     private fun screenLayout(): LinearLayout {
         applyThemeForScreen()
@@ -10783,487 +10735,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun card(fill: Int = COLOR_CARD, stroke: Int? = null): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(fill, stroke, currentTokens.cardRadiusDp)
-            elevation = dp(1).toFloat()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(10)
-            }
-        }
-
-    private fun text(
-        value: String,
-        sizeSp: Float,
-        color: Int,
-        bold: Boolean = false,
-        center: Boolean = false,
-    ): TextView = TextView(this).apply {
-        text = value
-        textSize = sizeSp
-        setTextColor(color)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
-        if (center) gravity = Gravity.CENTER
-    }
-
-    private fun sectionLabel(value: String): TextView =
-        text(value, 15f, COLOR_INK, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(6)
-            }
-        }
-
-    private fun chip(value: String): TextView = TextView(this).apply {
-        text = value
-        textSize = 13f
-        setTextColor(COLOR_PRIMARY)
-        setTypeface(typeface, Typeface.BOLD)
-        background = rounded(COLOR_SELECTED_BG, null, 999)
-        setPadding(dp(12), dp(5), dp(12), dp(5))
-        layoutParams = LinearLayout.LayoutParams(-2, -2)
-    }
-
-    private fun infoRow(label: String, value: String): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(7), 0, dp(7))
-            addView(
-                text(label, 14f, COLOR_MUTED).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                },
-            )
-            addView(text(value, 14f, COLOR_INK, bold = true))
-        }
-
-    private fun progressBar(current: Int, total: Int): LinearLayout {
-        val track = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(COLOR_TRACK, null, 999)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(10))
-        }
-        val fill = View(this).apply {
-            background = rounded(COLOR_PRIMARY, null, 999)
-            layoutParams = LinearLayout.LayoutParams(0, -1, current.toFloat())
-        }
-        val rest = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                -1,
-                (total - current).coerceAtLeast(0).toFloat(),
-            )
-        }
-        track.addView(fill)
-        track.addView(rest)
-        return track
-    }
-
-    /** Small centred stat tile used by the redesigned child screens. */
-    private fun statBox(label: String, value: String, fill: Int): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = rounded(fill, null, 16)
-            setPadding(dp(6), dp(10), dp(6), dp(10))
-            addView(text(value, 16f, COLOR_INK, bold = true, center = true))
-            addView(text(label, 12f, COLOR_MUTED, bold = true, center = true))
-        }
-
-    /** Row of equal-width stat tiles with gaps. [clicks] index별 이동. */
-    private fun statRow(
-        stats: List<Triple<String, String, Int>>,
-        clicks: Map<Int, () -> Unit> = emptyMap(),
-    ): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(6)
-            }
-            stats.forEachIndexed { index, (label, value, fill) ->
-                addView(statBox(label, value, fill).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                        if (index > 0) leftMargin = dp(8)
-                    }
-                    clicks[index]?.let { onClick ->
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "$label 설정으로 이동"
-                        setOnClickListener { onClick() }
-                    }
-                })
-            }
-        }
-
-    /** One segment per question; filled up to the current question. */
-    private fun segmentedProgress(current: Int, total: Int): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(-1, dp(8))
-            for (i in 0 until total.coerceAtLeast(1)) {
-                addView(View(this@MainActivity).apply {
-                    background = rounded(
-                        if (i < current) COLOR_PRIMARY else COLOR_TRACK, null, 999,
-                    )
-                    layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
-                        if (i > 0) leftMargin = dp(4)
-                    }
-                })
-            }
-        }
-
-    /**
-     * Read-only status label: coloured bold text only, no filled
-     * box (visual grammar 2026-12-25: boxes are for tappable things).
-     * [fill] is kept for call-site compatibility and ignored.
-     */
-    private fun statusPill(label: String, fill: Int, ink: Int): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 13f
-            setTextColor(ink)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(2), dp(6), dp(2))
-            layoutParams = LinearLayout.LayoutParams(-2, -2)
-        }
-
-    // ---------- visual grammar (2026-12-25 UI 개편) ----------
-    // Read-only info: no box/background, divider or spacing only.
-    // Tappable: filled primary button, or thin-border row with ›.
-
-    /** Plain left-aligned section: no card background or elevation. */
-    private fun plainSection(): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(14)
-            }
-        }
-
-    private fun dividerView(): View = View(this).apply {
-        setBackgroundColor(COLOR_BORDER)
-        layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
-            topMargin = dp(4)
-            bottomMargin = dp(14)
-        }
-    }
-
-    /**
-     * Read-only figures as plain columns separated by thin vertical
-     * dividers (replaces filled stat tiles). Left-aligned, one row.
-     * [clicks] makes that column a 이동 행 (label should carry ›).
-     */
-    private fun infoColumns(
-        stats: List<Pair<String, String>>,
-        clicks: Map<Int, () -> Unit> = emptyMap(),
-    ): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(8)
-        }
-        stats.forEachIndexed { index, (label, value) ->
-            if (index > 0) {
-                addView(View(this@MainActivity).apply {
-                    setBackgroundColor(COLOR_BORDER)
-                    layoutParams = LinearLayout.LayoutParams(dp(1), dp(34))
-                        .apply {
-                            leftMargin = dp(12)
-                            rightMargin = dp(12)
-                        }
-                })
-            }
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                // 2026-12-25 user: stat columns read left-stuck next
-                // to the dividers; centre value+label in each column
-                // (card titles stay left-aligned).
-                gravity = Gravity.CENTER_HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                addView(
-                    text(value, 17f, COLOR_INK, bold = true, center = true)
-                        .apply { maxLines = 1 },
-                )
-                addView(
-                    text(label, 12f, COLOR_MUTED, bold = true, center = true)
-                        .apply { maxLines = 1 },
-                )
-                clicks[index]?.let { onClick ->
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "$label 설정으로 이동"
-                    setPadding(0, dp(4), 0, dp(4))
-                    setOnClickListener { onClick() }
-                }
-            })
-        }
-    }
-
-    /** Underline tabs: selected = bold + primary underline, no boxes. */
-    private fun underlineTabs(
-        labels: List<String>,
-        selectedIndex: Int,
-        onPick: (Int) -> Unit,
-    ): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(12)
-        }
-        labels.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                isClickable = true
-                isFocusable = true
-                contentDescription = label
-                setOnClickListener { if (!selected) onPick(index) }
-                addView(
-                    text(
-                        label, 15f,
-                        if (selected) COLOR_PRIMARY_DARK else COLOR_MUTED,
-                        bold = selected, center = true,
-                    ).apply {
-                        maxLines = 1
-                        setPadding(dp(2), dp(8), dp(2), dp(6))
-                    },
-                )
-                addView(View(this@MainActivity).apply {
-                    setBackgroundColor(
-                        if (selected) COLOR_PRIMARY else COLOR_BORDER,
-                    )
-                    layoutParams = LinearLayout.LayoutParams(
-                        -1, if (selected) dp(3) else dp(1),
-                    )
-                })
-            })
-        }
-    }
-
-    /** Tappable 이동 행: thin border + label/value + ›. */
-    private fun moveRow(
-        label: String,
-        value: String = "",
-        onClick: () -> Unit,
-    ): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = ripple(COLOR_CARD, COLOR_BORDER, 14)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(8)
-        }
-        isClickable = true
-        isFocusable = true
-        contentDescription = label
-        setOnClickListener { onClick() }
-        addView(text(label, 15f, COLOR_INK, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            maxLines = 1
-        })
-        if (value.isNotEmpty()) {
-            addView(text(value, 13f, COLOR_MUTED).apply { maxLines = 1 })
-        }
-        addView(text(" ›", 17f, COLOR_MUTED, bold = true))
-    }
-
-    /** Slim one-line banner (자녀 홈 4원칙): small padding, no card. */
-    private fun slimBanner(fill: Int): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = rounded(fill, null, 12)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(10)
-            }
-        }
-
-    /**
-     * 설정 상단 탭 시간·문항·보상·위치·공통 (S2, 2026-12-26 user):
-     * the tab bar lives on every category screen and switching goes
-     * straight to that category, so no list hub in between.
-     */
-    private fun settingsTabs(childId: String?, selected: String): View {
-        val labels = listOf("시간", "문항", "보상", "위치", "공통")
-        return underlineTabs(labels, labels.indexOf(selected)) { index ->
-            captureRewardDraft()
-            policyDraftCapture?.invoke()
-            fun needChild() {
-                Toast.makeText(
-                    this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
-                ).show()
-                showParentHome()
-                addChildAfterRestore()
-            }
-            when (labels[index]) {
-                "시간" -> if (childId != null) showChildPolicy(childId)
-                    else needChild()
-                "문항" -> if (childId != null) showParentQuestions(childId)
-                    else needChild()
-                "보상" -> if (childId != null) showParent(childId)
-                    else needChild()
-                "위치" -> showParentLocation(childId, settingsMode = true)
-                else -> showCommonSettings(childId)
-            }
-        }
-    }
-
-    private fun primaryButton(label: String, onClick: () -> Unit): Button =
-    Button(this).apply {
-    text = label
-            textSize = 17f
-            isAllCaps = false
-            setTextColor(COLOR_ON_PRIMARY)
-            setTypeface(typeface, Typeface.BOLD)
-            background = ripple(
-                COLOR_PRIMARY, null, currentTokens.buttonRadiusDp,
-            )
-            minHeight = dp(58)
-            stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(58))
-            setOnClickListener { onClick() }
-        }
-
-    private fun secondaryButton(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            textSize = 14f
-            isAllCaps = false
-            setTextColor(COLOR_PRIMARY)
-            setTypeface(typeface, Typeface.BOLD)
-            background = ripple(COLOR_CARD, COLOR_BORDER, 14)
-            minHeight = dp(40)
-            stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(-1, dp(40))
-            setOnClickListener { onClick() }
-        }
-
-    /** Compact chip button for P02 boxes / C03 (36-44dp, touch-safe). */
-    private fun compactButton(
-        label: String,
-        heightDp: Int = 34,
-        onClick: () -> Unit,
-    ): Button = Button(this).apply {
-        text = label
-        textSize = 13f
-        isAllCaps = false
-        setTextColor(COLOR_PRIMARY_DARK)
-        setTypeface(typeface, Typeface.BOLD)
-        background = ripple(COLOR_CARD, COLOR_BORDER, 14)
-        minWidth = 0; minimumWidth = 0
-        setPadding(dp(8), 0, dp(8), 0)
-        maxLines = 1
-        minHeight = dp(heightDp)
-        stateListAnimator = null
-        layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp))
-        setOnClickListener { onClick() }
-    }
-
-    private fun textButton(label: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 15f
-            setTextColor(COLOR_MUTED)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(12), dp(8), dp(4), dp(8))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-        }
-
-    private fun choiceCard(choice: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            tag = choice
-            textSize = 20f
-            minHeight = dp(64)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
-            styleChoice(this, choice, selected = false)
-            setOnClickListener { onClick() }
-        }
-
-    private fun styleChoice(view: TextView, choice: String, selected: Boolean) {
-        view.text = if (selected) " $choice" else "○  $choice"
-        view.setTextColor(if (selected) COLOR_PRIMARY else COLOR_INK)
-        view.setTypeface(view.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        view.background = if (selected) {
-            rounded(COLOR_SELECTED_BG, COLOR_PRIMARY, 16, strokeDp = 2)
-        } else {
-            rounded(COLOR_CARD, COLOR_BORDER, 16, strokeDp = 2)
-        }
-    }
-
-    /**
-     * Bounded number as button chips only (user rule 2026-12-23):
-     * typing can leave the range, chips cannot. Returns a getter.
-     */
-    private fun numberChoice(
-        parent: LinearLayout,
-        label: String,
-        values: List<Int>,
-        initial: Int,
-        last: Boolean = false,
-        format: (Int) -> String,
-    ): () -> Int {
-        var selected = initial.coerceIn(values.first(), values.last())
-        parent.addView(text(label, 13f, COLOR_MUTED, bold = true).withBottomMargin(4))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val buttons = mutableMapOf<Int, Button>()
-        fun render() {
-            for ((value, button) in buttons) {
-                val isSelected = value == selected
-                button.setTextColor(if (isSelected) Color.WHITE else COLOR_PRIMARY_DARK)
-                button.background = ripple(
-                    if (isSelected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 999,
-                )
-            }
-        }
-        for ((index, value) in values.withIndex()) {
-            val button = compactButton(format(value), heightDp = 36) {
-                selected = value
-                render()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    if (index > 0) leftMargin = dp(4)
-                }
-            }
-            buttons[value] = button
-            row.addView(button)
-        }
-        render()
-        parent.addView(row.withBottomMargin(if (last) 0 else 10))
-        return { selected }
-    }
-
-    private fun labeledInput(
-        parent: LinearLayout,
-        label: String,
-        value: String,
-        numeric: Boolean = true,
-        last: Boolean = false,
-    ): EditText {
-        parent.addView(text(label, 13f, COLOR_MUTED, bold = true).withBottomMargin(4))
-        val input = EditText(this).apply {
-            setText(value)
-            textSize = 15f
-            setTextColor(COLOR_INK)
-            background = rounded(COLOR_BG, COLOR_BORDER, 12)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            if (numeric) {
-                inputType = InputType.TYPE_CLASS_NUMBER or
-                    InputType.TYPE_NUMBER_FLAG_DECIMAL
-            }
-        }
-        parent.addView(input.withBottomMargin(if (last) 0 else 10))
-        return input
-    }
-    /**
      * Weekday base-time sheet (design opt1): slider in 10-minute
      * steps over 0..240 minutes (a 24h slider pinned 60 minutes
      * to the left edge, user screenshot 2026-12-24), 60/90/120
@@ -11910,216 +11381,29 @@ class MainActivity : Activity() {
          */
         private var currentTheme: AppTheme = AppTheme.CREAM
         private var currentChildRole: Boolean = false
-        private val currentTokens: AppTheme.Tokens
+        internal val currentTokens: AppTheme.Tokens
             get() = currentTheme.tokens(currentChildRole)
 
-        private val COLOR_BG get() = currentTokens.bg
-        private val COLOR_CARD get() = currentTokens.card
-        private val COLOR_INK get() = currentTokens.ink
-        private val COLOR_MUTED get() = currentTokens.muted
-        private val COLOR_BORDER get() = currentTokens.border
-        private val COLOR_PRIMARY get() = currentTokens.primary
-        private val COLOR_PRIMARY_DARK get() = currentTokens.primaryDark
-        private val COLOR_ON_PRIMARY get() = currentTokens.onPrimary
-        private val COLOR_MINT get() = currentTokens.mint
-        private val COLOR_MINT_BG get() = currentTokens.mintBg
-        private val COLOR_PINK_BG get() = currentTokens.pinkBg
-        private val COLOR_SELECTED_BG get() = currentTokens.selectedBg
-        private val COLOR_TRACK get() = currentTokens.track
-        private val COLOR_RIPPLE
+        internal val COLOR_BG get() = currentTokens.bg
+        internal val COLOR_CARD get() = currentTokens.card
+        internal val COLOR_INK get() = currentTokens.ink
+        internal val COLOR_MUTED get() = currentTokens.muted
+        internal val COLOR_BORDER get() = currentTokens.border
+        internal val COLOR_PRIMARY get() = currentTokens.primary
+        internal val COLOR_PRIMARY_DARK get() = currentTokens.primaryDark
+        internal val COLOR_ON_PRIMARY get() = currentTokens.onPrimary
+        internal val COLOR_MINT get() = currentTokens.mint
+        internal val COLOR_MINT_BG get() = currentTokens.mintBg
+        internal val COLOR_PINK_BG get() = currentTokens.pinkBg
+        internal val COLOR_SELECTED_BG get() = currentTokens.selectedBg
+        internal val COLOR_TRACK get() = currentTokens.track
+        internal val COLOR_RIPPLE
             get() = (currentTokens.primary and 0x00FFFFFF) or 0x33000000
-        private val COLOR_SUCCESS get() = currentTokens.success
-        private val COLOR_DANGER get() = currentTokens.danger
-        private val COLOR_ACCENT_BG get() = currentTokens.accentBg
-        private val COLOR_ACCENT_BORDER get() = currentTokens.accentBorder
-        private val COLOR_ACCENT_INK get() = currentTokens.accentInk
+        internal val COLOR_SUCCESS get() = currentTokens.success
+        internal val COLOR_DANGER get() = currentTokens.danger
+        internal val COLOR_ACCENT_BG get() = currentTokens.accentBg
+        internal val COLOR_ACCENT_BORDER get() = currentTokens.accentBorder
+        internal val COLOR_ACCENT_INK get() = currentTokens.accentInk
     }
 }
 
-/**
- * 풀이노트 canvas: draws [SolutionNote] strokes and, unless
- * [readOnly], captures finger strokes. X maps to the canvas width;
- * Y maps to a fixed reference height ([refHeightDp], the small
- * note height) so inline 크게보기 reveals more writing area below
- * instead of stretching strokes (2026-12-24). In eraser mode a
- * touch drops the strokes under the finger (일부 지우개). The
- * parent must not scroll while drawing, so touch events ask
- * ancestors to stop intercepting.
- */
-private class SolutionNoteView(
-    context: Context,
-    initialEncoded: String,
-    private val readOnly: Boolean,
-    private val refHeightDp: Int = 220,
-    private val onChange: (String) -> Unit,
-) : View(context) {
-
-    var eraserMode: Boolean = false
-        set(value) {
-            field = value
-            eraserPoint = null
-            invalidate()
-        }
-
-    private var strokes: MutableList<MutableList<Pair<Int, Int>>> =
-        SolutionNote.decode(initialEncoded)
-            .map { it.toMutableList() }
-            .toMutableList()
-
-    private var eraserPoint: Pair<Float, Float>? = null
-
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0x3A, 0x3A, 0x3C)
-        strokeWidth = 6f
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0xE0, 0x6C, 0x5A)
-        strokeWidth = 3f
-        style = Paint.Style.STROKE
-    }
-
-    private val refHeightPx: Float
-        get() = refHeightDp * resources.displayMetrics.density
-    private val eraserRadiusPx: Float
-        get() = 28f * resources.displayMetrics.density
-
-    fun load(encoded: String) {
-        strokes = SolutionNote.decode(encoded)
-            .map { it.toMutableList() }
-            .toMutableList()
-        invalidate()
-    }
-
-    fun clear() {
-        strokes.clear()
-        invalidate()
-        onChange("")
-    }
-
-    private fun toPx(point: Pair<Int, Int>): Pair<Float, Float> =
-        point.first / 1000f * width to point.second / 1000f * refHeightPx
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (width == 0 || height == 0) return
-        for (stroke in strokes) {
-            if (stroke.size == 1) {
-                val (x, y) = toPx(stroke[0])
-                canvas.drawPoint(x, y, paint)
-                continue
-            }
-            for (i in 1 until stroke.size) {
-                val (x1, y1) = toPx(stroke[i - 1])
-                val (x2, y2) = toPx(stroke[i])
-                canvas.drawLine(x1, y1, x2, y2, paint)
-            }
-        }
-        eraserPoint?.let { (x, y) ->
-            canvas.drawCircle(x, y, eraserRadiusPx, eraserPaint)
-        }
-    }
-
-    // Two-finger scroll (2026-12-24): one finger draws, two fingers
-    // scroll the page, so the canvas can never trap the user even
-    // when it fills the viewport. [multiTouchY] is the last
-    // centroid Y while a multi-touch gesture is active.
-    private var multiTouchY: Float? = null
-
-    private fun centroidY(event: MotionEvent): Float {
-        var sum = 0f
-        for (i in 0 until event.pointerCount) sum += event.getY(i)
-        return sum / event.pointerCount
-    }
-
-    private fun ancestorScrollView(): ScrollView? {
-        var view = parent
-        while (view is View) {
-            if (view is ScrollView) return view
-            view = view.parent
-        }
-        return null
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (readOnly || width == 0 || height == 0) return false
-        val point = ((event.x / width) * 1000).toInt().coerceIn(0, 1000) to
-            ((event.y / refHeightPx) * 1000).toInt()
-                .coerceIn(0, SolutionNote.MAX_Y)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                multiTouchY = null
-                if (eraserMode) eraseAt(event.x, event.y, point)
-                else strokes.add(mutableListOf(point))
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                // Second finger: this is a scroll, not a stroke.
-                // Drop the partial stroke the first finger started.
-                if (!eraserMode && strokes.isNotEmpty()) {
-                    strokes.removeAt(strokes.lastIndex)
-                }
-                eraserPoint = null
-                multiTouchY = centroidY(event)
-                onChange(SolutionNote.encode(strokes))
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                // Re-baseline on the remaining finger(s) so lifting
-                // one finger does not make the page jump; drawing
-                // does not resume until every finger is up.
-                if (multiTouchY != null) {
-                    val remaining = (0 until event.pointerCount)
-                        .filter { it != event.actionIndex }
-                    multiTouchY = if (remaining.isEmpty()) {
-                        null
-                    } else {
-                        remaining.sumOf { event.getY(it).toDouble() }
-                            .toFloat() / remaining.size
-                    }
-                }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val lastY = multiTouchY
-                if (lastY != null) {
-                    val currentY = centroidY(event)
-                    ancestorScrollView()?.scrollBy(
-                        0,
-                        (lastY - currentY).toInt(),
-                    )
-                    multiTouchY = currentY
-                } else if (eraserMode) {
-                    eraseAt(event.x, event.y, point)
-                } else {
-                    val current = strokes.lastOrNull() ?: return true
-                    val last = current.lastOrNull()
-                    if (last == null ||
-                        kotlin.math.abs(last.first - point.first) >= 4 ||
-                        kotlin.math.abs(last.second - point.second) >= 4
-                    ) {
-                        current.add(point)
-                    }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                parent?.requestDisallowInterceptTouchEvent(false)
-                eraserPoint = null
-                multiTouchY = null
-                onChange(SolutionNote.encode(strokes))
-            }
-            else -> return false
-        }
-        invalidate()
-        return true
-    }
-
-    private fun eraseAt(px: Float, py: Float, point: Pair<Int, Int>) {
-        eraserPoint = px to py
-        val radiusX = (eraserRadiusPx / width * 1000).toInt()
-        val radiusY = (eraserRadiusPx / refHeightPx * 1000).toInt()
-        strokes = SolutionNote.eraseNear(
-            strokes, point.first, point.second, radiusX, radiusY,
-        ).map { it.toMutableList() }.toMutableList()
-    }
-}

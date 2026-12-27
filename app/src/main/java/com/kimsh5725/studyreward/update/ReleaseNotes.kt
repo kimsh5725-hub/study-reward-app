@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.93",
+            date = "2026-12-27",
+            items = listOf(
+                "[문항] 표 문제에 실제 표가 보여요. \"조사한 표입니다\" 문항에서 항목과 수가 문장 안에 숫자만 나열되던 것을, 항목 행·수 행으로 된 표로 그려서 보여줘요. 문제 화면과 기록·틀린 문항 화면 모두 같아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.92",
             date = "2026-12-27",
             items = listOf(
