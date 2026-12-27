@@ -8584,7 +8584,8 @@ class MainActivity : Activity() {
             usageBox.removeAllViews()
             // Battery (separate from location, 2026-12-27) above usage.
             val batteryPolicy = policy?.takeIf { it.batteryLevel != null }
-            batteryPolicy?.batteryLevel?.let { level ->
+            if (batteryPolicy != null && batteryPolicy.batteryLevel != null) {
+                val level = batteryPolicy.batteryLevel
                 val at = batteryPolicy.batteryUpdatedAtMs
                     .takeIf { it > 0L }?.let {
                     " · " + SimpleDateFormat("HH:mm", Locale.KOREAN)
