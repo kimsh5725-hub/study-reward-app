@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.net.Uri
 import android.os.IBinder
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.firestore.ListenerRegistration
@@ -103,6 +104,63 @@ object ParentPlaceAlerts {
             // Background FGS restrictions: opening the location tab
             // (a foreground context) retries via the toggle state.
         }
+    }
+
+    /**
+     * Opens the system settings for the quiet "listening" channel
+     * only (2026-12-27 user choice 1: try turning this channel off
+     * first, FCM only if the row stays). Blocking this channel
+     * hides the persistent row; the foreground service keeps
+     * running and the real place/quiz alerts use separate HIGH
+     * channels, so they still arrive.
+     */
+    fun openListeningChannelSettings(context: Context) {
+        // Make sure the channel exists even if the service has not
+        // run yet on this device, otherwise the settings screen
+        // has nothing to show.
+        ParentPlaceAlertService.ensureListeningChannel(context)
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                putExtra(
+                    Settings.EXTRA_CHANNEL_ID,
+                    ParentPlaceAlertService.LISTENING_CHANNEL_ID,
+                )
+            }
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            // Some OEM builds lack the channel screen; fall back to
+            // the app's notification settings list.
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(
+                            Settings.EXTRA_APP_PACKAGE,
+                            context.packageName,
+                        )
+                    },
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** True while the quiet listening row can still be shown. */
+    fun listeningChannelEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val manager =
+            context.getSystemService(NotificationManager::class.java)
+                ?: return true
+        val channel = manager.getNotificationChannel(
+            ParentPlaceAlertService.LISTENING_CHANNEL_ID,
+        ) ?: return true
+        return channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     fun stop(context: Context) {
@@ -423,36 +481,19 @@ class ParentPlaceAlertService : Service() {
     }
 
     private fun startForegroundWithNotification() {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // 상시 알림은 상태바 아이콘 없이 조용히 (2026-12-26
-            // 사용자: 부모 상태바에 이거 안 뜨게). 실제 입출입·
-            // 문제풀이 알림은 별도 HIGH 채널이라 그대로 온다.
-            // 기존 LOW 채널은 중요도를 코드로 낮출 수 없어 새
-            // MIN 채널을 쓰고 옛 채널은 지운다. MIN 알림은
-            // 상태바에 아이콘이 뜨지 않고 알림창 맨 아래에
-            // 접혀서만 보인다.
-            manager?.deleteNotificationChannel(LEGACY_CHANNEL_ID)
-            manager?.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "부모 알림 받는 중 (조용히)",
-                    NotificationManager.IMPORTANCE_MIN,
-                ).apply {
-                    description =
-                        "부모 알림을 받는 중 표시예요. 상태바에는 " +
-                            "뜨지 않고, 실제 도착·출발·문제풀이 " +
-                            "알림은 따로 와요. 이 카테고리를 꺼도 " +
-                            "실제 알림은 오지만 백그라운드 수신이 " +
-                            "끊길 수 있어요."
-                    setShowBadge(false)
-                },
-            )
-        }
+        ensureListeningChannel(this)
+        // Tapping the row (or its action) goes straight to this
+        // channel's system settings, where turning it off hides
+        // just this row. Real alerts are separate channels.
+        val channelSettingsIntent =
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+            }
         val openIntent = PendingIntent.getActivity(
             this,
-            0,
-            Intent(this, MainActivity::class.java),
+            1,
+            channelSettingsIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification: Notification =
@@ -470,6 +511,15 @@ class ParentPlaceAlertService : Service() {
                     },
                 )
                 .setContentIntent(openIntent)
+                .addAction(0, "이 표시만 끄기", openIntent)
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        "이 표시를 눌러 카테고리를 끄면 알림창의 " +
+                            "이 한 칸만 사라져요. 실제 도착·출발·" +
+                            "문제풀이 알림은 별도 카테고리라 " +
+                            "그대로 오고, 알림 수신도 계속 동작해요.",
+                    ),
+                )
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setSilent(true)
@@ -487,7 +537,41 @@ class ParentPlaceAlertService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "parent_alerts_listening_min"
+        const val LISTENING_CHANNEL_ID = "parent_alerts_listening_min"
+        private const val CHANNEL_ID = LISTENING_CHANNEL_ID
+
+        fun ensureListeningChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(
+                NotificationManager::class.java,
+            ) ?: return
+            // 상시 알림은 상태바 아이콘 없이 조용히 (2026-12-26
+            // 사용자: 부모 상태바에 이거 안 뜨게). 실제 입출입·
+            // 문제풀이 알림은 별도 HIGH 채널이라 그대로 온다.
+            // 기존 LOW 채널은 중요도를 코드로 낮출 수 없어 새
+            // MIN 채널을 쓰고 옛 채널은 지운다. MIN 알림은
+            // 상태바에 아이콘이 뜨지 않고 알림창 맨 아래에
+            // 접혀서만 보인다. 그 한 칸까지 없애려면 사용자가
+            // 이 채널을 끄면 되고(2026-12-27 선택 1번), 그래도
+            // 서비스와 실제 알림은 계속 동작한다.
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "부모 알림 받는 중 (조용히)",
+                    NotificationManager.IMPORTANCE_MIN,
+                ).apply {
+                    description =
+                        "부모 알림을 받는 중 표시예요. 이 카테고리를 " +
+                            "끄면 알림창의 이 한 칸만 사라져요. " +
+                            "실제 도착·출발·문제풀이 알림은 별도 " +
+                            "카테고리라 그대로 오고, 알림 수신도 " +
+                            "계속 동작해요."
+                    setShowBadge(false)
+                },
+            )
+        }
+
         private const val LEGACY_CHANNEL_ID = "place_alerts_listening"
         private const val ALERT_CHANNEL_ID = "place_alerts"
         private const val QUIZ_CHANNEL_ID = "quiz_alerts"
