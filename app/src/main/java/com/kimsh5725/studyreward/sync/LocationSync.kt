@@ -32,6 +32,18 @@ object LocationSync {
 
     data class Result(val ok: Boolean, val message: String)
 
+    /**
+     * locationConfig/{deviceId}: parent on/off plus the
+     * collection settings (동선 base interval + battery-based
+     * stretch, 2026-12-27). Old documents carry only
+     * [enabled]; the settings fall back to the defaults.
+     */
+    data class Config(
+        val enabled: Boolean = false,
+        val settings: LocationPolicy.CollectionSettings =
+            LocationPolicy.CollectionSettings(),
+    )
+
     data class Point(
         val id: String,
         val childId: String,
@@ -127,15 +139,23 @@ object LocationSync {
         deviceId: String,
         onDone: (Boolean?) -> Unit,
     ) {
+        fetchConfig(context, deviceId) { config ->
+            onDone(config?.enabled)
+        }
+    }
+
+    fun fetchConfig(
+        context: Context,
+        deviceId: String,
+        onDone: (Config?) -> Unit,
+    ) {
         val ref = configDoc(context, deviceId)
         if (ref == null) {
             onDone(null)
             return
         }
         ref.get()
-            .addOnSuccessListener { snap ->
-                onDone(snap.getBoolean("enabled") ?: false)
-            }
+            .addOnSuccessListener { snap -> onDone(parseConfig(snap)) }
             .addOnFailureListener { onDone(null) }
     }
 
@@ -145,34 +165,90 @@ object LocationSync {
         enabled: Boolean,
         onDone: (Result) -> Unit,
     ) {
+        // Keep the stored collection settings: toggling
+        // collection must not reset the interval/battery
+        // choices back to the defaults.
+        fetchConfig(context, deviceId) { current ->
+            setConfig(
+                context, deviceId,
+                Config(
+                    enabled = enabled,
+                    settings = current?.settings
+                        ?: LocationPolicy.CollectionSettings(),
+                ),
+            ) { result ->
+                onDone(
+                    if (result.ok) {
+                        Result(
+                            true,
+                            if (enabled) {
+                                "위치 수집을 켰어요. 자녀 기기에서도 " +
+                                    "위치 권한 허용이 필요해요."
+                            } else {
+                                "위치 수집을 껐어요."
+                            },
+                        )
+                    } else {
+                        result
+                    },
+                )
+            }
+        }
+    }
+
+    fun setConfig(
+        context: Context,
+        deviceId: String,
+        config: Config,
+        onDone: (Result) -> Unit,
+    ) {
         val ref = configDoc(context, deviceId)
         val uid = FirebaseAuth.getInstance().currentUser?.uid
         if (ref == null || uid == null || !FamilyAuth.isParentSignedIn(context)) {
             onDone(Result(false, "부모 Google 로그인과 가족 연결이 먼저 필요해요."))
             return
         }
+        val settings = config.settings.normalized()
         ref.set(
             mapOf<String, Any>(
                 "deviceId" to deviceId,
-                "enabled" to enabled,
+                "enabled" to config.enabled,
+                "intervalMinutes" to settings.intervalMinutes,
+                "batterySaverEnabled" to settings.batterySaverEnabled,
+                "lowBatteryThresholdPercent" to
+                    settings.lowBatteryThresholdPercent,
+                "lowBatteryIntervalMinutes" to
+                    settings.lowBatteryIntervalMinutes,
                 "updatedByUid" to uid,
                 "updatedAtMs" to System.currentTimeMillis(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).addOnSuccessListener {
-            onDone(
-                Result(
-                    true,
-                    if (enabled) {
-                        "위치 수집을 켰어요. 자녀 기기에서도 위치 권한 허용이 필요해요."
-                    } else {
-                        "위치 수집을 껐어요."
-                    },
-                ),
-            )
+            onDone(Result(true, "위치 설정을 저장했어요."))
         }.addOnFailureListener { e ->
             onDone(Result(false, "저장하지 못했어요. ${e.message ?: "네트워크를 확인해 주세요."}"))
         }
+    }
+
+    private fun parseConfig(snap: DocumentSnapshot?): Config {
+        if (snap == null || !snap.exists()) return Config()
+        return Config(
+            enabled = snap.getBoolean("enabled") ?: false,
+            settings = LocationPolicy.CollectionSettings(
+                intervalMinutes = snap.getLong("intervalMinutes")
+                    ?.toInt()
+                    ?: LocationPolicy.DEFAULT_INTERVAL_MINUTES,
+                batterySaverEnabled =
+                    snap.getBoolean("batterySaverEnabled") ?: false,
+                lowBatteryThresholdPercent =
+                    snap.getLong("lowBatteryThresholdPercent")?.toInt()
+                        ?: LocationPolicy.DEFAULT_LOW_BATTERY_THRESHOLD,
+                lowBatteryIntervalMinutes =
+                    snap.getLong("lowBatteryIntervalMinutes")?.toInt()
+                        ?: LocationPolicy
+                            .DEFAULT_LOW_BATTERY_INTERVAL_MINUTES,
+            ).normalized(),
+        )
     }
 
     fun requestRealtime(
@@ -465,12 +541,12 @@ object LocationSync {
     fun listenOwnConfig(
         context: Context,
         deviceId: String,
-        onEnabled: (Boolean) -> Unit,
+        onConfig: (Config) -> Unit,
     ): ListenerRegistration? {
         val ref = configDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, error ->
             if (error != null) return@addSnapshotListener
-            onEnabled(snap?.getBoolean("enabled") ?: false)
+            onConfig(parseConfig(snap))
         }
     }
 

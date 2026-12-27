@@ -207,6 +207,11 @@ class LocationCollectorService : Service(), LocationListener {
     private var placesListener: ListenerRegistration? = null
     private var places: List<LocationSync.Place> = emptyList()
     private var remoteEnabled = false
+    // Parent-picked collection settings (동선 base interval +
+    // battery-based stretch); defaults until the first config
+    // snapshot lands.
+    private var collectionSettings =
+        LocationPolicy.CollectionSettings()
     // L10: config 첫 스냅샷 전에는 remoteEnabled 기본값(false)으로
     // 실시간 요청을 실패 처리하지 않고 보류한다.
     private var configLoaded = false
@@ -227,10 +232,12 @@ class LocationCollectorService : Service(), LocationListener {
             stopSelf()
             return
         }
-        configListener = LocationSync.listenOwnConfig(this, deviceId) { enabled ->
+        configListener = LocationSync.listenOwnConfig(this, deviceId) { config ->
             val first = !configLoaded
             configLoaded = true
-            remoteEnabled = enabled
+            remoteEnabled = config.enabled
+            collectionSettings = config.settings
+            val enabled = config.enabled
             if (enabled) {
                 startCollecting()
                 if (first && pendingRequestAtMs > 0L) {
@@ -336,8 +343,10 @@ class LocationCollectorService : Service(), LocationListener {
             // so gating on isProviderEnabled would lose the
             // turn-back-on recovery entirely.
             // 동선 모양이 나오게 30초·10m로 받는다. 기록 간격은
-            // 동선과 같은 정책이 따로 거른다: 체류 15분(정지 확정
-            // 전 2분)·도보 2분·차량 1분·충전 중 차량 30초.
+            // 동선과 같은 정책이 따로 거른다: 체류는 부모가 고른
+            // 기본 주기(10/15/20/30/60분, 정지 확정 전 2분)·
+            // 도보 2분·차량 1분·충전 중 차량 30초이며, 배터리
+            // 잔량이 기준 이하(비충전)면 기본 주기가 늘어난다.
             // 받는 빈도가 곧 기록 빈도는 아니다.
             manager.requestLocationUpdates(
                 provider,
@@ -563,6 +572,10 @@ class LocationCollectorService : Service(), LocationListener {
                 lastAccuracyM = LocationConsent.lastAccuracy(this),
                 charging = isCharging(),
                 stopSamples = LocationConsent.stopSamples(this),
+                baseIntervalMinutes = collectionSettings
+                    .effectiveIntervalMinutes(
+                        batteryLevelPercent(), isCharging(),
+                    ),
             )
             if (!should) {
                 onDone(true, "최근 위치가 이미 올라가 있어요.")

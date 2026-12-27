@@ -514,11 +514,29 @@ service cloud.firestore {
       match /locationConfig/{deviceId} {
         allow get: if isParent(familyId) || isBoundDevice(familyId, deviceId);
         allow list: if isParent(familyId);
+        // Collection settings (2026-12-27): 동선 base interval
+        // (10/15/20/30/60) plus the battery-based stretch.
+        // Optional so older parent builds that only toggle
+        // `enabled` still write; values are allow-listed.
         allow create, update: if isParent(familyId)
           && request.resource.data.keys().hasOnly(
-               ['deviceId', 'enabled', 'updatedByUid', 'updatedAtMs', 'updatedAt'])
+               ['deviceId', 'enabled', 'intervalMinutes',
+                'batterySaverEnabled', 'lowBatteryThresholdPercent',
+                'lowBatteryIntervalMinutes', 'updatedByUid',
+                'updatedAtMs', 'updatedAt'])
           && request.resource.data.deviceId == deviceId
           && request.resource.data.enabled is bool
+          && (!('intervalMinutes' in request.resource.data)
+              || request.resource.data.intervalMinutes
+                 in [10, 15, 20, 30, 60])
+          && (!('batterySaverEnabled' in request.resource.data)
+              || request.resource.data.batterySaverEnabled is bool)
+          && (!('lowBatteryThresholdPercent' in request.resource.data)
+              || request.resource.data.lowBatteryThresholdPercent
+                 in [10, 20, 30, 50])
+          && (!('lowBatteryIntervalMinutes' in request.resource.data)
+              || request.resource.data.lowBatteryIntervalMinutes
+                 in [10, 15, 20, 30, 60])
           && request.resource.data.updatedByUid == request.auth.uid
           && request.resource.data.updatedAtMs is int
           && request.resource.data.updatedAtMs > 0

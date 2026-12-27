@@ -6,7 +6,6 @@ import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -64,23 +63,89 @@ object LocationPolicy {
     // shorter than 25m is not a move; samples further apart than
     // RouteLog.maxGapMs(15) are a recording gap, never bridged.
     const val PIN_MIN_STAY_MS = 15 * 60 * 1000L
-    // Map pin size (2026-12-27 user choice): the default Naver
-    // pin covered place names and times, so pins follow the
-    // 동선 direction but smaller — 14dp zoomed out (zoom <= 11)
-    // growing to 28dp zoomed in (zoom >= 17), linear between.
-    // The map scale grows faster than the pin, so a pin still
-    // looks relatively smaller the more you zoom in.
-    const val MARKER_MIN_DP = 14
-    const val MARKER_MAX_DP = 28
-    const val MARKER_MIN_ZOOM = 11.0
-    const val MARKER_MAX_ZOOM = 17.0
+    // Map pin size, exactly as 달토끼 동선 RouteScreen draws its
+    // visit pins (2026-12-27 user: 동선 로직 그대로): a normal
+    // numbered pin is 26x35dp and the selected one 32x43dp.
+    // Forcing the tall default pin into a square (the previous
+    // zoom-scaled size) is what made it look wide and squashed.
+    // The parking-style pin (장소·고른 위치) is 28x38dp there.
+    const val MARKER_WIDTH_DP = 26
+    const val MARKER_HEIGHT_DP = 35
+    const val MARKER_SELECTED_WIDTH_DP = 32
+    const val MARKER_SELECTED_HEIGHT_DP = 43
+    const val PLACE_MARKER_WIDTH_DP = 28
+    const val PLACE_MARKER_HEIGHT_DP = 38
 
-    fun markerSizeDp(zoom: Double): Int {
-        if (zoom.isNaN()) return MARKER_MIN_DP
-        val t = ((zoom - MARKER_MIN_ZOOM) /
-            (MARKER_MAX_ZOOM - MARKER_MIN_ZOOM)).coerceIn(0.0, 1.0)
-        return (MARKER_MIN_DP +
-            (MARKER_MAX_DP - MARKER_MIN_DP) * t).roundToInt()
+    // RouteLog.INTERVALS / DEFAULT_INTERVAL: the base (stop)
+    // collection interval the parent picks, in minutes.
+    val INTERVAL_MINUTES = listOf(10, 15, 20, 30, 60)
+    const val DEFAULT_INTERVAL_MINUTES = 15
+    /** Battery thresholds the parent can pick for the saver. */
+    val LOW_BATTERY_THRESHOLDS = listOf(10, 20, 30, 50)
+    const val DEFAULT_LOW_BATTERY_THRESHOLD = 20
+    const val DEFAULT_LOW_BATTERY_INTERVAL_MINUTES = 30
+
+    fun normalizeIntervalMinutes(minutes: Int): Int =
+        if (minutes in INTERVAL_MINUTES) {
+            minutes
+        } else {
+            DEFAULT_INTERVAL_MINUTES
+        }
+
+    fun normalizeLowBatteryThreshold(percent: Int): Int =
+        if (percent in LOW_BATTERY_THRESHOLDS) {
+            percent
+        } else {
+            DEFAULT_LOW_BATTERY_THRESHOLD
+        }
+
+    /**
+     * Per-device collection settings (위치 설정, 2026-12-27):
+     * the 동선 base interval plus a battery-based stretch of
+     * that same base interval. 동선 has no battery setting of
+     * its own, so the saver only moves the base interval up
+     * the 동선 ladder (10/15/20/30/60) while the child battery
+     * is at or below the threshold and not charging; the
+     * walk/car intervals keep following RouteRules.
+     */
+    data class CollectionSettings(
+        val intervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+        val batterySaverEnabled: Boolean = false,
+        val lowBatteryThresholdPercent: Int =
+            DEFAULT_LOW_BATTERY_THRESHOLD,
+        val lowBatteryIntervalMinutes: Int =
+            DEFAULT_LOW_BATTERY_INTERVAL_MINUTES,
+    ) {
+        fun normalized(): CollectionSettings = copy(
+            intervalMinutes = normalizeIntervalMinutes(intervalMinutes),
+            lowBatteryThresholdPercent =
+                normalizeLowBatteryThreshold(lowBatteryThresholdPercent),
+            lowBatteryIntervalMinutes =
+                normalizeIntervalMinutes(lowBatteryIntervalMinutes),
+        )
+
+        /** Base interval in force for this battery state. */
+        fun effectiveIntervalMinutes(
+            batteryLevelPercent: Int?,
+            charging: Boolean,
+        ): Int {
+            val base = normalizeIntervalMinutes(intervalMinutes)
+            if (!batterySaverEnabled || charging ||
+                batteryLevelPercent == null
+            ) {
+                return base
+            }
+            return if (batteryLevelPercent <=
+                normalizeLowBatteryThreshold(lowBatteryThresholdPercent)
+            ) {
+                maxOf(
+                    base,
+                    normalizeIntervalMinutes(lowBatteryIntervalMinutes),
+                )
+            } else {
+                base
+            }
+        }
     }
     const val STAY_SPLIT_MS = 30 * 60 * 1000L
     const val JITTER_STEP_M = 8.0
@@ -121,19 +186,29 @@ object LocationPolicy {
         mode: Mode,
         charging: Boolean = false,
         stopSamples: Int = STOP_SAMPLES,
-    ): Long = when (mode) {
+        baseIntervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+    ): Long {
         // RouteRules.nextIntervalSeconds without car Bluetooth /
-        // home Wi-Fi: charging car 30s, other car 1m, walk 2m,
-        // stop 2m until settled (3 still samples), then 15m.
-        Mode.CAR ->
-            if (charging) CAR_CHARGING_INTERVAL_MS else CAR_INTERVAL_MS
-        Mode.WALK -> WALK_INTERVAL_MS
-        Mode.STOP ->
-            if (stopSamples >= STOP_SAMPLES) {
-                STOP_INTERVAL_MS
-            } else {
-                WALK_INTERVAL_MS
-            }
+        // home Wi-Fi: charging car 30s, non-BT car 1m, walk
+        // min(base, 2m), stop min(base, 2m) until settled
+        // (3 still samples), then the picked base interval.
+        val baseMs = normalizeIntervalMinutes(baseIntervalMinutes) *
+            60_000L
+        return when (mode) {
+            Mode.CAR ->
+                if (charging) {
+                    CAR_CHARGING_INTERVAL_MS
+                } else {
+                    CAR_INTERVAL_MS
+                }
+            Mode.WALK -> minOf(baseMs, WALK_INTERVAL_MS)
+            Mode.STOP ->
+                if (stopSamples >= STOP_SAMPLES) {
+                    baseMs
+                } else {
+                    minOf(baseMs, WALK_INTERVAL_MS)
+                }
+        }
     }
 
     /** RouteRules.modeText: stop reads as staying, not halted. */
@@ -145,11 +220,20 @@ object LocationPolicy {
     }
 
     /** RouteRules.intervalText + RouteStatus badge: `주기 2분`. */
-    fun intervalBadge(mode: String): String {
+    fun intervalBadge(
+        mode: String,
+        baseIntervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+        charging: Boolean = false,
+    ): String {
+        val base = normalizeIntervalMinutes(baseIntervalMinutes)
         val seconds = when (mode) {
-            "car" -> (CAR_INTERVAL_MS / 1000L).toInt()
-            "walk" -> (WALK_INTERVAL_MS / 1000L).toInt()
-            else -> (STOP_INTERVAL_MS / 1000L).toInt()
+            "car" -> if (charging) {
+                (CAR_CHARGING_INTERVAL_MS / 1000L).toInt()
+            } else {
+                (CAR_INTERVAL_MS / 1000L).toInt()
+            }
+            "walk" -> minOf(base * 60, (WALK_INTERVAL_MS / 1000L).toInt())
+            else -> base * 60
         }
         val text = if (seconds < 60) "${seconds}초" else "${seconds / 60}분"
         return "주기 $text"
@@ -192,6 +276,7 @@ object LocationPolicy {
         lastAccuracyM: Double? = null,
         charging: Boolean = false,
         stopSamples: Int = STOP_SAMPLES,
+        baseIntervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
     ): Boolean {
         if (!validCoordinate(lat, lng)) return false
         if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return false
@@ -207,10 +292,14 @@ object LocationPolicy {
             (lastAccuracyM ?: accuracyM ?: 0.0)) / 2.0
         val effectiveM = (distanceM(lastLat, lastLng, lat, lng) -
             avgAccuracyM).coerceAtLeast(0.0)
-        if (elapsed >= intervalMs(mode, charging, stopSamples)) {
+        val baseMs = normalizeIntervalMinutes(baseIntervalMinutes) *
+            60_000L
+        if (elapsed >=
+            intervalMs(mode, charging, stopSamples, baseIntervalMinutes)
+        ) {
             // 이동 모드인데 실이동이 거의 없으면 흔들림이다.
             // 정지 간격까지 기다려 체류 점 하나로 남긴다.
-            if (mode != Mode.STOP && elapsed < STOP_INTERVAL_MS &&
+            if (mode != Mode.STOP && elapsed < baseMs &&
                 effectiveM < MIN_ROUTE_STEP_M
             ) {
                 return false
@@ -323,7 +412,47 @@ object LocationPolicy {
             count += 1
         }
         flush()
-        return segments
+        return mergeNeighbourStays(segments)
+    }
+
+    /**
+     * One indoor outlier point past the 80m radius starts a new
+     * stay, and the points after it average back to the same
+     * house, leaving two stay centres a few tens of metres
+     * apart — the same place drawn as two numbered pins
+     * (2026-12-27 user report; 동선 merges a point into the
+     * last visit while it is within [STAY_RADIUS_M] of its
+     * centre). Apply that same radius between consecutive
+     * stay centres: centres within it are one stay, merged
+     * with the sample-weighted centre RouteLog keeps. Stays
+     * separated by another stay never merge, so returning
+     * home later still earns its own number.
+     */
+    private fun mergeNeighbourStays(
+        segments: List<StaySegment>,
+    ): List<StaySegment> {
+        val merged = mutableListOf<StaySegment>()
+        segments.forEach { segment ->
+            val last = merged.lastOrNull()
+            if (last != null &&
+                distanceM(last.lat, last.lng, segment.lat, segment.lng) <=
+                STAY_RADIUS_M
+            ) {
+                val count = last.sampleCount + segment.sampleCount
+                merged[merged.lastIndex] = last.copy(
+                    endMs = segment.endMs,
+                    sampleCount = count,
+                    lat = (last.lat * last.sampleCount +
+                        segment.lat * segment.sampleCount) / count,
+                    lng = (last.lng * last.sampleCount +
+                        segment.lng * segment.sampleCount) / count,
+                    endIndex = segment.endIndex,
+                )
+            } else {
+                merged += segment
+            }
+        }
+        return merged
     }
 
     /**
@@ -349,7 +478,14 @@ object LocationPolicy {
      * first, the last, ones stayed at for the base interval
      * (15m), and ones at least that far after the last kept stay.
      */
-    fun representativeStays(stays: List<StaySegment>): List<Boolean> {
+    fun representativeStays(
+        stays: List<StaySegment>,
+        periodMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+    ): List<Boolean> {
+        // RoutePath.representatives(visits, intervalMinutes):
+        // the period is the picked base interval, not a fixed
+        // 15 minutes.
+        val periodMs = normalizeIntervalMinutes(periodMinutes) * 60_000L
         val keep = MutableList(stays.size) { false }
         if (stays.isEmpty()) return keep
         keep[0] = true
@@ -357,8 +493,8 @@ object LocationPolicy {
         var lastKeptStart = stays[0].startMs
         for (i in 1 until stays.lastIndex) {
             val stay = stays[i]
-            val stayed = stay.endMs - stay.startMs >= STOP_INTERVAL_MS
-            val spaced = stay.startMs - lastKeptStart >= STOP_INTERVAL_MS
+            val stayed = stay.endMs - stay.startMs >= periodMs
+            val spaced = stay.startMs - lastKeptStart >= periodMs
             if (stayed || spaced) {
                 keep[i] = true
                 lastKeptStart = stay.startMs

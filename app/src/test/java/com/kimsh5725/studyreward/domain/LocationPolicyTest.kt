@@ -527,15 +527,108 @@ class LocationPolicyTest {
     }
 
     @Test
-    fun markerSizeFollowsZoom() {
-        // 2026-12-27 user choice: zoomed out 14dp, zoomed in
-        // 28dp, linear in between, clamped outside the range.
-        assertEquals(14, LocationPolicy.markerSizeDp(5.0))
-        assertEquals(14, LocationPolicy.markerSizeDp(11.0))
-        assertEquals(21, LocationPolicy.markerSizeDp(14.0))
-        assertEquals(28, LocationPolicy.markerSizeDp(17.0))
-        assertEquals(28, LocationPolicy.markerSizeDp(20.0))
-        assertEquals(14, LocationPolicy.markerSizeDp(Double.NaN))
+    fun markerSizeMatchesDaltoRouteScreen() {
+        // 동선 RouteScreen visit pins: 26x35dp, selected
+        // 32x43dp, parking-style 28x38dp. The tall pin keeps
+        // its aspect ratio instead of being squashed square.
+        assertEquals(26, LocationPolicy.MARKER_WIDTH_DP)
+        assertEquals(35, LocationPolicy.MARKER_HEIGHT_DP)
+        assertEquals(32, LocationPolicy.MARKER_SELECTED_WIDTH_DP)
+        assertEquals(43, LocationPolicy.MARKER_SELECTED_HEIGHT_DP)
+        assertEquals(28, LocationPolicy.PLACE_MARKER_WIDTH_DP)
+        assertEquals(38, LocationPolicy.PLACE_MARKER_HEIGHT_DP)
+    }
+
+    @Test
+    fun baseIntervalAndBatterySaverFollowDaltoLadder() {
+        // RouteLog.INTERVALS with the 15-minute default.
+        assertEquals(
+            listOf(10, 15, 20, 30, 60),
+            LocationPolicy.INTERVAL_MINUTES,
+        )
+        assertEquals(15, LocationPolicy.normalizeIntervalMinutes(7))
+        // Picked base interval drives the settled stop cadence;
+        // walk stays min(base, 2m) and car keeps 동선 cadences.
+        assertEquals(
+            30 * 60_000L,
+            LocationPolicy.intervalMs(
+                LocationPolicy.Mode.STOP, baseIntervalMinutes = 30,
+            ),
+        )
+        assertEquals(
+            2 * 60_000L,
+            LocationPolicy.intervalMs(
+                LocationPolicy.Mode.WALK, baseIntervalMinutes = 30,
+            ),
+        )
+        assertEquals(
+            60_000L,
+            LocationPolicy.intervalMs(
+                LocationPolicy.Mode.CAR, baseIntervalMinutes = 60,
+            ),
+        )
+        val settings = LocationPolicy.CollectionSettings(
+            intervalMinutes = 15,
+            batterySaverEnabled = true,
+            lowBatteryThresholdPercent = 20,
+            lowBatteryIntervalMinutes = 60,
+        )
+        assertEquals(15, settings.effectiveIntervalMinutes(21, false))
+        assertEquals(60, settings.effectiveIntervalMinutes(20, false))
+        // Charging or unknown battery never stretches.
+        assertEquals(15, settings.effectiveIntervalMinutes(5, true))
+        assertEquals(15, settings.effectiveIntervalMinutes(null, false))
+        // The saver never shortens below the picked base.
+        assertEquals(
+            30,
+            settings.copy(
+                intervalMinutes = 30,
+                lowBatteryIntervalMinutes = 10,
+            ).effectiveIntervalMinutes(10, false),
+        )
+        assertEquals(
+            "주기 30분",
+            LocationPolicy.intervalBadge("stop", 30),
+        )
+        assertEquals(
+            "주기 30초",
+            LocationPolicy.intervalBadge("car", 30, charging = true),
+        )
+    }
+
+    @Test
+    fun outlierPointDoesNotSplitSamePlaceStay() {
+        // 2026-12-27 report: one indoor point past 80m started
+        // a second stay whose centre averaged back to the same
+        // house, drawing two numbered pins for one place.
+        val min = 60_000L
+        val segments = LocationPolicy.staySegments(
+            listOf(
+                Triple(37.5000, 127.0, 0L),
+                Triple(37.5001, 127.0, 15 * min),
+                Triple(37.5000, 127.0, 30 * min),
+                // Outlier ~85m north, then back home; the
+                // second stay's centre averages back near home.
+                Triple(37.5008, 127.0, 45 * min),
+                Triple(37.5002, 127.0, 60 * min),
+                Triple(37.5000, 127.0, 75 * min),
+                Triple(37.5001, 127.0, 90 * min),
+            ),
+        )
+        assertEquals(1, segments.size)
+        assertEquals(7, segments[0].sampleCount)
+        assertEquals(90 * min, segments[0].endMs - segments[0].startMs)
+        // A genuinely different nearby stay (centres > 80m)
+        // still splits.
+        val moved = LocationPolicy.staySegments(
+            listOf(
+                Triple(37.5000, 127.0, 0L),
+                Triple(37.5000, 127.0, 30 * min),
+                Triple(37.5015, 127.0, 45 * min),
+                Triple(37.5015, 127.0, 75 * min),
+            ),
+        )
+        assertEquals(2, moved.size)
     }
 
     @Test

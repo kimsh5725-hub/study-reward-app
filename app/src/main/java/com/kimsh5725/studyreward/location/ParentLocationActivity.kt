@@ -49,6 +49,7 @@ import com.naver.maps.map.NaverMapSdk
 import com.naver.maps.map.overlay.CircleOverlay
 import com.naver.maps.map.overlay.Marker
 import com.naver.maps.map.overlay.PolylineOverlay
+import com.naver.maps.map.util.MarkerIcons
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -110,9 +111,11 @@ class ParentLocationActivity : Activity() {
     private val stayAddressQueued = mutableSetOf<String>()
     private var stayAddressRunning = false
     private val markers = mutableListOf<Marker>()
-    // Last pin size applied to [markers], so camera moves only
-    // resize pins when the zoom actually crosses a dp step.
-    private var lastMarkerSizePx = -1
+    // Per-device collection config (수집 on/off + 조회 주기·
+    // 배터리 설정), loaded by buildSwitches; the location tab
+    // reads the interval for its status line and pin numbering.
+    private var configsByDevice: Map<String, LocationSync.Config> =
+        emptyMap()
     private val circles = mutableListOf<CircleOverlay>()
     private var places: List<LocationSync.Place> = emptyList()
     private var placeEvents: List<LocationSync.PlaceEvent> = emptyList()
@@ -395,11 +398,14 @@ class ParentLocationActivity : Activity() {
     private fun buildSwitches() {
         switchesBox.removeAllViews()
         deviceIds.forEachIndexed { index, deviceId ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(12))
+                background = rounded(tokens.card)
+            }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = rounded(tokens.card)
             }
             val label = text(
                 deviceNames.getOrNull(index) ?: "자녀 기기 ${index + 1}",
@@ -425,30 +431,233 @@ class ParentLocationActivity : Activity() {
                 contentDescription = "${label.text} 위치 수집"
             }
             row.addView(toggle)
-            switchesBox.addView(row.withBottom(8))
-            LocationSync.fetchEnabled(this, deviceId) { enabled ->
-                if (enabled == null) {
+            card.addView(row)
+            // 조회 주기·배터리 설정 (2026-12-27): 동선과 같은
+            // 기본 주기 선택지(10/15/20/30/60분)에, 배터리
+            // 잔량이 기준 이하일 때 기본 주기를 늘리는 설정을
+            // 더한다. 기기별로 저장돼 자녀 기기 수집에 반영된다.
+            val settingsBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            card.addView(settingsBox)
+            switchesBox.addView(card.withBottom(8))
+            LocationSync.fetchConfig(this, deviceId) { config ->
+                if (config == null) {
                     toggle.isEnabled = false
-                    statusView.text = "수집 설정을 불러오지 못했어요. 네트워크를 확인해 주세요."
+                    statusView.text =
+                        "수집 설정을 불러오지 못했어요. 네트워크를 확인해 주세요."
                 } else {
-                    toggle.isChecked = enabled
+                    configsByDevice = configsByDevice + (deviceId to config)
+                    toggle.isChecked = config.enabled
                     toggle.isEnabled = true
+                    settingsBox.visibility = View.VISIBLE
+                    renderCollectionSettings(
+                        settingsBox, deviceId, toggle,
+                    )
+                    updateLatestStatus()
+                    if (routeLoaded) {
+                        renderRouteList()
+                        drawRoute()
+                    }
                 }
             }
             toggle.setOnCheckedChangeListener { _, checked ->
                 if (!toggle.isEnabled) return@setOnCheckedChangeListener
-                toggle.isEnabled = false
-                LocationSync.setEnabled(this, deviceId, checked) { result ->
-                    toggle.isEnabled = true
-                    if (!result.ok) toggle.isChecked = !checked
-                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                    if (result.ok && checked) {
+                val current = configsByDevice[deviceId]
+                    ?: LocationSync.Config()
+                saveConfig(
+                    deviceId,
+                    current.copy(enabled = checked),
+                    toggle,
+                ) { ok ->
+                    if (!ok) toggle.isChecked = !checked
+                    if (ok && checked) {
                         statusView.text =
                             "수집을 켰어요. 자녀 기기 설정에서 위치 공유 허용도 켜 주세요."
                     }
                 }
             }
         }
+    }
+
+    /** Save one device config, keeping the switch usable. */
+    private fun saveConfig(
+        deviceId: String,
+        config: LocationSync.Config,
+        toggle: Switch,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        toggle.isEnabled = false
+        LocationSync.setConfig(this, deviceId, config) { result ->
+            toggle.isEnabled = true
+            if (result.ok) {
+                configsByDevice = configsByDevice + (deviceId to config)
+            }
+            Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+            onDone(result.ok)
+        }
+    }
+
+    /**
+     * 조회 주기·배터리 잔량 기반 설정 for one device. Every
+     * change saves the whole config at once; a failed save
+     * re-renders from the last stored config.
+     */
+    private fun renderCollectionSettings(
+        box: LinearLayout,
+        deviceId: String,
+        toggle: Switch,
+    ) {
+        box.removeAllViews()
+        val config = configsByDevice[deviceId] ?: LocationSync.Config()
+        val settings = config.settings
+        fun save(next: LocationPolicy.CollectionSettings) {
+            saveConfig(
+                deviceId, config.copy(settings = next.normalized()),
+                toggle,
+            ) { ok ->
+                renderCollectionSettings(box, deviceId, toggle)
+                if (ok && routeLoaded) {
+                    renderRouteList()
+                    drawRoute()
+                }
+            }
+        }
+        box.addView(
+            text("자녀 위치 조회 주기", 15f, bold = true)
+                .apply { setPadding(0, dp(12), 0, dp(2)) },
+        )
+        box.addView(
+            text(
+                "오늘의 동선과 같은 기본 주기예요. 체류 중에는 이 " +
+                    "주기로, 도보 2분·차량 1분(충전 중 30초)은 그대로예요.",
+                13f, color = tokens.muted,
+            ).withBottom(6),
+        )
+        box.addView(
+            choiceRow(
+                LocationPolicy.INTERVAL_MINUTES.map { "${it}분" },
+                LocationPolicy.INTERVAL_MINUTES
+                    .indexOf(settings.intervalMinutes),
+            ) { picked ->
+                save(
+                    settings.copy(
+                        intervalMinutes =
+                            LocationPolicy.INTERVAL_MINUTES[picked],
+                    ),
+                )
+            }.withBottom(10),
+        )
+        val batteryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val batteryLabelBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        batteryLabelBox.addView(
+            text("배터리 잔량 기반 조절", 15f, bold = true),
+        )
+        batteryLabelBox.addView(
+            text(
+                "잔량이 기준 이하이고 충전 중이 아니면 기본 주기를 " +
+                    "아래 값으로 늘려요.",
+                13f, color = tokens.muted,
+            ),
+        )
+        batteryRow.addView(batteryLabelBox.weighted(1f))
+        val batteryToggle = Switch(this).apply {
+            themeSwitch(this)
+            setTextColor(tokens.ink)
+            isChecked = settings.batterySaverEnabled
+            contentDescription = "배터리 잔량 기반 조절"
+        }
+        batteryToggle.setOnCheckedChangeListener { _, checked ->
+            save(settings.copy(batterySaverEnabled = checked))
+        }
+        batteryRow.addView(batteryToggle)
+        box.addView(batteryRow.withBottom(6))
+        if (settings.batterySaverEnabled) {
+            box.addView(
+                text("기준 잔량 (이하일 때)", 13f, color = tokens.muted)
+                    .withBottom(4),
+            )
+            box.addView(
+                choiceRow(
+                    LocationPolicy.LOW_BATTERY_THRESHOLDS
+                        .map { "$it%" },
+                    LocationPolicy.LOW_BATTERY_THRESHOLDS
+                        .indexOf(settings.lowBatteryThresholdPercent),
+                ) { picked ->
+                    save(
+                        settings.copy(
+                            lowBatteryThresholdPercent =
+                                LocationPolicy
+                                    .LOW_BATTERY_THRESHOLDS[picked],
+                        ),
+                    )
+                }.withBottom(8),
+            )
+            box.addView(
+                text("낮을 때 기본 주기", 13f, color = tokens.muted)
+                    .withBottom(4),
+            )
+            box.addView(
+                choiceRow(
+                    LocationPolicy.INTERVAL_MINUTES.map { "${it}분" },
+                    LocationPolicy.INTERVAL_MINUTES
+                        .indexOf(settings.lowBatteryIntervalMinutes),
+                ) { picked ->
+                    save(
+                        settings.copy(
+                            lowBatteryIntervalMinutes =
+                                LocationPolicy.INTERVAL_MINUTES[picked],
+                        ),
+                    )
+                }.withBottom(4),
+            )
+            box.addView(
+                text(
+                    "배터리 ${settings.lowBatteryThresholdPercent}% " +
+                        "이하에서는 체류 주기가 " +
+                        "${maxOf(
+                            settings.intervalMinutes,
+                            settings.lowBatteryIntervalMinutes,
+                        )}분이 돼요.",
+                    13f, color = tokens.muted,
+                ),
+            )
+        }
+    }
+
+    /** One row of equal-width choice chips, like the 반경 row. */
+    private fun choiceRow(
+        labels: List<String>,
+        selectedIndex: Int,
+        onPick: (Int) -> Unit,
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val btn = smallButton(label) { onPick(index) }.weighted(1f)
+            btn.setTextColor(
+                if (selected) tokens.primaryDark else tokens.muted,
+            )
+            btn.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
+                setColor(if (selected) tokens.selectedBg else tokens.card)
+                setStroke(
+                    dp(if (selected) 2 else 1),
+                    if (selected) tokens.primary else tokens.border,
+                )
+            }
+            row.addView(btn)
+        }
+        return row
     }
 
     private fun listenLatestAndRequests() {
@@ -504,9 +713,16 @@ class ParentLocationActivity : Activity() {
             .maxByOrNull { it.recordedAtMs }
             ?: return "아직 받은 위치가 없어요."
         // RouteStatus line: mode as 체류 중/도보/차량 + 주기.
+        val settings = configsByDevice[latest.deviceId]?.settings
+            ?: LocationPolicy.CollectionSettings()
+        val effective = settings.effectiveIntervalMinutes(
+            latest.batteryLevel, latest.batteryCharging,
+        )
         return "마지막 위치 ${formatTime(latest.recordedAtMs)}" +
             " · ${LocationPolicy.modeText(latest.mode)}" +
-            " · ${LocationPolicy.intervalBadge(latest.mode)}" +
+            " · ${LocationPolicy.intervalBadge(
+                latest.mode, effective, latest.batteryCharging,
+            )}" +
             (latest.accuracyM?.let { " · 정확도 약 ${it.toInt()}m" } ?: "")
     }
 
@@ -807,6 +1023,12 @@ class ParentLocationActivity : Activity() {
             LocationPolicy.StayPlace(it.lat, it.lng, it.radiusM)
         }
 
+    /** Picked base interval (동선 intervalMinutes) for numbering. */
+    private fun baseIntervalMinutes(): Int =
+        deviceIds.firstNotNullOfOrNull { configsByDevice[it] }
+            ?.settings?.intervalMinutes
+            ?: LocationPolicy.DEFAULT_INTERVAL_MINUTES
+
     /** All stays (RouteLog visits); list/pins filter from here. */
     private fun currentStays(): List<LocationPolicy.StaySegment> =
         LocationPolicy.staySegments(
@@ -870,7 +1092,7 @@ class ParentLocationActivity : Activity() {
                 ).withBottom(6),
             )
         }
-        val keep = LocationPolicy.representativeStays(stays)
+        val keep = LocationPolicy.representativeStays(stays, baseIntervalMinutes())
         val sessions = LocationPolicy.sessionByStay(stays)
         val showSessions = (sessions.maxOrNull() ?: 0) >= 1
         val shown = stays.indices.filter { keep[it] }
@@ -1173,33 +1395,37 @@ class ParentLocationActivity : Activity() {
     }
 
     /**
-     * Pin size follows the zoom (LocationPolicy.markerSizeDp:
-     * 14dp zoomed out to 28dp zoomed in) instead of the large
-     * fixed default pin that covered place names and times
-     * (2026-12-27 user report and choice).
+     * Pin size exactly as 달토끼 동선 RouteScreen draws it
+     * (2026-12-27 user: 동선 로직 그대로): numbered visit
+     * pins are 26x35dp, the selected one 32x43dp, and the
+     * parking-style pin (장소·고른 위치) is 28x38dp. The tall
+     * default pin must keep that aspect ratio — forcing it
+     * into a square made it look wide and squashed.
      */
-    private fun applyMarkerSize(marker: Marker, zoom: Double) {
-        val size = dp(LocationPolicy.markerSizeDp(zoom))
-        if (marker.width != size || marker.height != size) {
-            marker.width = size
-            marker.height = size
-        }
+    private fun applyVisitPinSize(marker: Marker, selected: Boolean) {
+        marker.width = dp(
+            if (selected) {
+                LocationPolicy.MARKER_SELECTED_WIDTH_DP
+            } else {
+                LocationPolicy.MARKER_WIDTH_DP
+            },
+        )
+        marker.height = dp(
+            if (selected) {
+                LocationPolicy.MARKER_SELECTED_HEIGHT_DP
+            } else {
+                LocationPolicy.MARKER_HEIGHT_DP
+            },
+        )
     }
 
-    private fun resizeMarkers(zoom: Double) {
-        val size = dp(LocationPolicy.markerSizeDp(zoom))
-        if (size == lastMarkerSizePx) return
-        lastMarkerSizePx = size
-        markers.forEach { marker ->
-            marker.width = size
-            marker.height = size
-        }
+    private fun applyPlacePinSize(marker: Marker) {
+        marker.width = dp(LocationPolicy.PLACE_MARKER_WIDTH_DP)
+        marker.height = dp(LocationPolicy.PLACE_MARKER_HEIGHT_DP)
     }
 
     private fun drawRoute() {
         val map = naverMap ?: return
-        val zoom = map.cameraPosition.zoom
-        lastMarkerSizePx = dp(LocationPolicy.markerSizeDp(zoom))
         routeLines.forEach { it.map = null }
         routeLines.clear()
         markers.forEach { it.map = null }
@@ -1218,16 +1444,26 @@ class ParentLocationActivity : Activity() {
             }
             markers += Marker().apply {
                 position = center
+                icon = MarkerIcons.BLUE
+                iconTintColor = tokens.primary
                 captionText = place.name
-                applyMarkerSize(this, zoom)
+                captionTextSize = 11f
+                captionColor = tokens.ink
+                captionHaloColor = tokens.card
+                applyPlacePinSize(this)
                 this.map = map
             }
         }
         pendingCoord?.let { coord ->
             markers += Marker().apply {
                 position = coord
+                icon = MarkerIcons.BLUE
+                iconTintColor = tokens.primary
                 captionText = "고른 위치"
-                applyMarkerSize(this, zoom)
+                captionTextSize = 11f
+                captionColor = tokens.ink
+                captionHaloColor = tokens.card
+                applyPlacePinSize(this)
                 this.map = map
             }
         }
@@ -1253,7 +1489,7 @@ class ParentLocationActivity : Activity() {
         // RoutePath.pinFilter: representative stays that were
         // stayed at 15m+, plus the selected one; the number is
         // the representative number, same as the list.
-        val keep = LocationPolicy.representativeStays(stays)
+        val keep = LocationPolicy.representativeStays(stays, baseIntervalMinutes())
         stays.forEachIndexed { index, stay ->
             val selected = stay.startMs == selectedStayStartMs
             if (!keep[index] ||
@@ -1267,21 +1503,35 @@ class ParentLocationActivity : Activity() {
                 LocationPolicy.representativeNumber(keep, index)
             markers += Marker().apply {
                 position = LatLng(stay.lat, stay.lng)
-                val label = placeNameFor(stay.lat, stay.lng)
-                    ?: stayAddressCache[stayAddressKey(stay.lat, stay.lng)]
-                        ?.ifBlank { null }
-                    ?: "체류"
-                captionText = (if (selected) "▶ " else "") +
-                    "$number $label ${formatTime(stay.startMs)}"
-                subCaptionText = (if (selected) "선택됨 · " else "") +
-                    if (stay.endMs > stay.startMs) {
-                        "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}"
+                // 동선 RouteScreen 그대로: 번호만 캡션으로
+                // (11sp, 선택 시 13sp), 시간 범위는 고른
+                // 거점에서만 서브캡션으로 보여준다. 평소 핀
+                // 아래 시간·장소명 캡션은 겹쳐서 지웠다
+                // (2026-12-27 user report).
+                icon = if (selected) MarkerIcons.RED else MarkerIcons.BLUE
+                iconTintColor = if (selected) {
+                    tokens.danger
+                } else {
+                    tokens.primary
+                }
+                captionText = if (number > 0) number.toString() else ""
+                captionTextSize = if (selected) 13f else 11f
+                captionColor = tokens.ink
+                captionHaloColor = tokens.card
+                if (selected) {
+                    subCaptionText = if (stay.endMs > stay.startMs) {
+                        "${formatTime(stay.startMs)}~" +
+                            formatTime(stay.endMs)
                     } else {
                         formatTime(stay.startMs)
                     }
+                    subCaptionTextSize = 10f
+                    subCaptionColor = tokens.danger
+                    subCaptionHaloColor = tokens.card
+                }
                 // 선택 마커가 다른 핀·경로선 위에 오게 한다.
-                setZIndex(if (selected) 10 else 1)
-                applyMarkerSize(this, zoom)
+                setZIndex(if (selected) 10 else 5)
+                applyVisitPinSize(this, selected)
                 this.map = map
             }
         }
@@ -1295,11 +1545,23 @@ class ParentLocationActivity : Activity() {
             lastPoint != null -> LatLng(lastPoint.lat, lastPoint.lng)
             else -> null
         }
-        if (focus != null) {
+        // 동선 RouteScreen: the live '현재 위치' pin stands
+        // only while moving. While staying, the numbered stay
+        // pin already marks the place — a second child pin on
+        // top of it was the overlapping third pin in the
+        // 2026-12-27 report.
+        val moving = latest?.mode == "walk" || latest?.mode == "car"
+        if (focus != null && moving) {
             markers += Marker().apply {
                 position = focus
-                captionText = childName
-                applyMarkerSize(this, zoom)
+                icon = MarkerIcons.BLUE
+                iconTintColor = tokens.primary
+                captionText = "현재 위치"
+                captionTextSize = 11f
+                captionColor = tokens.ink
+                captionHaloColor = tokens.card
+                setZIndex(12)
+                applyVisitPinSize(this, selected = false)
                 this.map = map
             }
         }
@@ -1418,10 +1680,6 @@ class ParentLocationActivity : Activity() {
             naverMap = ready
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false
-            // 핀 크기가 줌을 따라가게 한다 (14dp→28dp).
-            ready.addOnCameraChangeListener { _, _ ->
-                resizeMarkers(ready.cameraPosition.zoom)
-            }
             ready.setOnMapClickListener { _, coord ->
                 if (!settingsMode) return@setOnMapClickListener
                 pendingCoord = coord
@@ -1546,7 +1804,7 @@ class ParentLocationActivity : Activity() {
                 marker = Marker().apply {
                     position = coord
                     captionText = "새 장소"
-                    applyMarkerSize(this, map.cameraPosition.zoom)
+                    applyPlacePinSize(this)
                     this.map = map
                 }
                 circle = CircleOverlay().apply {
@@ -1727,11 +1985,6 @@ class ParentLocationActivity : Activity() {
                 ready.uiSettings.isZoomControlEnabled = false
                 ready.uiSettings.isScrollGesturesEnabled = true
                 ready.uiSettings.isZoomGesturesEnabled = true
-                ready.addOnCameraChangeListener { _, _ ->
-                    marker?.let {
-                        applyMarkerSize(it, ready.cameraPosition.zoom)
-                    }
-                }
                 ready.setOnMapClickListener { _, coord ->
                     picked = coord
                     renderPicked()
