@@ -104,11 +104,25 @@ object LessonCatalog {
             buildMap {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
-                    val id = normalizeLessonId(item.optString("id"))
-                        ?: continue
-                    val title = item.optString("title").trim()
-                    val file = item.optString("file").trim()
-                        .substringAfterLast('/')
+                    val id = normalizeLessonId(
+                        if (item.isNull("id")) {
+                            item.optString("lessonId")
+                        } else {
+                            item.optString("id")
+                        },
+                    ) ?: continue
+                    val title = if (item.isNull("title")) {
+                        ""
+                    } else {
+                        item.optString("title").trim()
+                    }
+                    // file:null(준비 중)은 문자열 "null"이 되지 않게 막는다.
+                    val file = if (item.isNull("file")) {
+                        ""
+                    } else {
+                        item.optString("file").trim()
+                            .substringAfterLast('/')
+                    }
                     if (title.isNotEmpty() || file.isNotEmpty()) {
                         put(id, title to file)
                     }
