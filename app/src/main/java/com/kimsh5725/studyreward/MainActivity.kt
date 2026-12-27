@@ -10735,6 +10735,7 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
      * Weekday base-time sheet (design opt1): slider in 10-minute
      * steps over 0..240 minutes (a 24h slider pinned 60 minutes
      * to the left edge, user screenshot 2026-12-24), 60/90/120
