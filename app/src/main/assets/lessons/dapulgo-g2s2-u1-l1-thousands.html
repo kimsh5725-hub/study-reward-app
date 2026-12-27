@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>천(1,000)이 뭐야? · 네 자리 수 1편</title>
+<style>
+:root{--coral:#ff8a65;--pink:#ffb3c6;--mint:#8fe3c0;--sun:#ffd76a;--ink:#4b3a32;--sub:#96806f;--line:#f1e4d8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:var(--ink);min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:10px;background:radial-gradient(circle at 8% 0%,#ffe7d0 0,transparent 42%),radial-gradient(circle at 95% 12%,#dff0ff 0,transparent 40%),radial-gradient(circle at 50% 100%,#e2fbf0 0,transparent 46%),#fff9f1}
+.app{position:relative;width:100%;max-width:400px;min-height:min(94vh,780px);min-height:min(94dvh,780px);background:#fffdf9;border:2px solid #fff;border-radius:30px;box-shadow:0 14px 40px rgba(160,115,80,.18);padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.brand{font-weight:900;font-size:15px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.brand span{font-size:10.5px;background:#ffe7d6;color:#d2693f;padding:2px 7px;border-radius:99px;font-weight:800}
+.togs{display:flex;gap:5px}
+.tog{border:2px solid var(--line);background:#fff;color:var(--sub);border-radius:99px;padding:5px 8px;font-size:10.5px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap;transition:.2s}
+.tog.on{background:#e8fbf3;border-color:#b7ecd6;color:#1f8f68}
+#sfxBtn.on{background:#fff6dc;border-color:#ffe39a;color:#b07a12}
+.prog{display:flex;align-items:center;gap:8px;margin-top:7px}
+.bar{flex:1;height:10px;background:#f3e8de;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:16.6%;border-radius:99px;background:linear-gradient(90deg,var(--coral),var(--sun));transition:width .45s cubic-bezier(.34,1.3,.64,1)}
+#pnum{font-size:12px;font-weight:900;color:#a9836d;min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.steps{flex:1;display:flex;flex-direction:column}
+.step{display:none;flex-direction:column;gap:9px;animation:in .35s ease both}
+.step.on{display:flex}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h2{margin:2px 0 0;font-size:20px;font-weight:900;letter-spacing:-.5px;line-height:1.25}
+h3.h3{font-size:14px;margin:5px 0 0;font-weight:900;color:#c4698a}
+.sub{margin:0;font-size:13.5px;color:var(--sub);font-weight:700;line-height:1.45}
+.sub.c{text-align:center;font-size:13px}
+.sub b{color:#d2693f}
+.bubble{background:#fff3e4;border:2px solid #ffe0c2;border-radius:16px;padding:10px 12px;font-size:13.5px;font-weight:800;line-height:1.5;color:#7a5a45;min-height:46px;display:flex;align-items:center;justify-content:center;text-align:center;transition:.2s}
+.bubble>span{display:block}
+.bubble b{color:#e0487a}
+.mini{align-self:center;border:2px solid var(--line);background:#fff;border-radius:99px;padding:6px 13px;font-size:12px;font-weight:800;color:#8a7160;font-family:inherit;cursor:pointer;touch-action:manipulation}
+.mini:active{transform:scale(.96)}
+.pop{animation:pop .3s}
+@keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:none}}
+.bubble.pop{animation:bpop .3s}
+@keyframes bpop{0%{transform:scale(.95)}60%{transform:scale(1.02)}100%{transform:none}}
+.c1box{position:relative;min-height:152px;padding:4px 0}
+.coins{display:grid;grid-template-columns:repeat(5,42px);gap:5px;justify-content:center;padding-top:4px}
+.coin{width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff2b8,#ffd25e 68%,#e8aa2d);border:2px solid #e3a629;box-shadow:0 3px 0 #d99a20;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;color:#8a5a00;font-weight:900;opacity:0;transform:translateY(-26px) scale(.45);transition:opacity .28s,transform .45s cubic-bezier(.34,1.56,.64,1)}
+.coin b{font-size:12.5px}
+.coin small{font-size:8px;opacity:.8;font-weight:800}
+.coin.in{opacity:1;transform:none}
+.coin.gone{opacity:0;transform:scale(.1);transition:opacity .35s,transform .35s}
+.bill{position:absolute;left:50%;top:46%;width:176px;height:88px;margin:-44px 0 0 -88px;opacity:0;transform:scale(.2);transition:opacity .35s,transform .5s cubic-bezier(.34,1.6,.64,1);pointer-events:none}
+.bill.on{opacity:1;transform:scale(1)}
+.billin{width:100%;height:100%;border-radius:14px;background:linear-gradient(135deg,#c9f5e0,#9fe8c4);border:3px solid #4bbd8d;box-shadow:inset 0 0 0 4px #e6fff3,inset 0 0 0 6px #6fd0a8,0 5px 0 #3f9f7d,0 10px 16px rgba(60,150,110,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;color:#1c7a56}
+.billin b{font-size:29px;font-weight:900;line-height:1;letter-spacing:-.5px}
+.billin small{font-size:11px;font-weight:900;margin-top:3px;color:#2f9a72}
+.bstar{position:absolute;top:6px;left:12px;font-style:normal;color:#fff;font-size:14px;opacity:.9}
+.bstar.r{left:auto;right:12px;top:auto;bottom:5px}
+.flash{position:absolute;left:50%;top:46%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:radial-gradient(circle,#fff8c4 0,#ffe27a 45%,rgba(255,226,122,0) 70%);opacity:0;pointer-events:none}
+.flash.on{animation:flashp .7s ease-out}
+@keyframes flashp{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(16)}}
+.counter{font-size:44px;font-weight:900;text-align:center;color:var(--coral);line-height:1;height:48px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.counter small{font-size:17px;color:#b08e78}
+.eq1{text-align:center;font-size:19px;font-weight:900;color:#e0487a;min-height:24px;line-height:1.2;opacity:0;transform:translateY(6px);transition:.3s}
+.eq1.on{opacity:1;transform:none}
+.pvrow{display:flex;gap:6px;justify-content:center;padding:4px 0 0}
+.pv{flex:1;min-width:0;border:2.5px solid var(--c);background:var(--bg);border-radius:16px;padding:6px 2px 5px;font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;transition:transform .18s;box-shadow:0 3px 0 var(--sh);touch-action:manipulation;color:inherit}
+.pv:active{transform:scale(.96)}
+.pv .pl{font-size:11px;font-weight:900;color:#fff;background:var(--c);border-radius:99px;padding:1px 9px;line-height:1.35}
+.pv .dg{font-size:28px;font-weight:900;line-height:1.05;color:var(--tx);opacity:0;transform:translateY(-14px) scale(.5);transition:.35s cubic-bezier(.34,1.56,.64,1);font-variant-numeric:tabular-nums}
+.pv.din .dg{opacity:1;transform:none}
+.pv .bks{display:flex;flex-wrap:wrap;gap:2px;justify-content:center;align-content:flex-start;min-height:27px;max-width:44px}
+.pv .bk{width:9px;height:9px;border-radius:3px;background:var(--c);opacity:0;transform:scale(.3);transition:.28s cubic-bezier(.34,1.5,.64,1);display:block}
+.pv .bk.on{opacity:1;transform:none}
+.pv.pv-t .bk{width:11px;height:11px;border-radius:4px}
+.pv .vl{font-size:11.5px;font-weight:900;color:#e0487a;background:#fff;border-radius:8px;padding:0 5px;line-height:1.5;opacity:0;transform:scale(.5);transition:.3s cubic-bezier(.34,1.6,.64,1);white-space:nowrap}
+.pv.open .vl{opacity:1;transform:none}
+.pv.pv-t{--c:#6fb6ef;--bg:#f2f9ff;--sh:#d6ecff;--tx:#2b7fc4}
+.pv.pv-h{--c:#f2b93b;--bg:#fffaf0;--sh:#f8e6b8;--tx:#b47a08}
+.pv.pv-tn{--c:#f58ca8;--bg:#fff6f8;--sh:#fad6df;--tx:#c94a68}
+.pv.pv-o{--c:#4fc79e;--bg:#f2fdf8;--sh:#cdeee0;--tx:#1f8f68}
+.eqwrap{display:flex;justify-content:center;align-items:center;min-height:46px;padding:2px 0}
+.bignum{font-size:42px;font-weight:900;letter-spacing:-1px;color:#e06a30;line-height:1;opacity:0;transform:scale(.6);transition:.4s cubic-bezier(.34,1.5,.64,1);font-variant-numeric:tabular-nums}
+.bignum.on{opacity:1;transform:none}
+.eqline{text-align:center;font-size:14.5px;font-weight:900;color:#7a5a45;line-height:1.5;min-height:22px;opacity:0;transform:translateY(6px);transition:.35s}
+.eqline.on{opacity:1;transform:none}
+.eqline b{color:#e0487a}
+.goal{display:flex;align-items:center;justify-content:center;gap:8px;background:#fff3e4;border:2px solid #ffe0c2;border-radius:16px;padding:5px 10px}
+.goal span{font-size:11px;font-weight:900;background:#ff8a65;color:#fff;border-radius:99px;padding:2px 9px}
+.goal b{font-size:27px;font-weight:900;color:#d2693f;letter-spacing:-.5px;line-height:1.15;font-variant-numeric:tabular-nums}
+.pvrow.mk{padding-top:0}
+.pvrow.mk .pv{cursor:default}
+.pvrow.mk .pv:active{transform:none}
+.pvrow.mk .bks{min-height:30px}
+.pvrow.mk .dg{font-size:25px;opacity:1;transform:none}
+.addrow{display:flex;gap:6px}
+.addb{flex:1;min-width:0;border:0;border-radius:14px;padding:6px 2px 5px;font-family:inherit;cursor:pointer;color:#fff;display:flex;flex-direction:column;align-items:center;line-height:1.15;box-shadow:0 3px 0 var(--sh);touch-action:manipulation;transition:.12s}
+.addb b{font-size:16px;font-weight:900}
+.addb small{font-size:8.5px;font-weight:800;white-space:nowrap;opacity:.95}
+.addb:active{transform:translateY(2px);box-shadow:0 1px 0 var(--sh)}
+.addb.add-t{background:#6fb6ef;--sh:#4d97d1}
+.addb.add-h{background:#f2b93b;--sh:#d29a1e}
+.addb.add-tn{background:#f58ca8;--sh:#d96a88}
+.addb.add-o{background:#4fc79e;--sh:#32a67e}
+.addb:disabled{opacity:.4;filter:grayscale(.4)}
+.live{font-size:30px;font-weight:900;text-align:center;color:#e0487a;letter-spacing:-.5px;min-height:36px;line-height:1.2;font-variant-numeric:tabular-nums}
+.live.done{color:#e06a30}
+.numbox{display:flex;gap:5px;justify-content:center;padding:2px 0}
+.nd{flex:1;max-width:64px;background:#fffaf4;border:2.5px solid #ecdccb;border-radius:14px;padding:4px 2px 3px;text-align:center;transition:.25s;box-shadow:0 3px 0 #f3e5d7}
+.nd span{display:block;font-size:10.5px;font-weight:900;color:#fff;background:#d7b69b;border-radius:99px;padding:1px 0;margin:0 6px 2px}
+.nd b{font-size:26px;font-weight:900;color:#5a4336;line-height:1.1;display:block;font-variant-numeric:tabular-nums}
+.nd:nth-child(1) span{background:#6fb6ef}.nd:nth-child(1) b{color:#2b7fc4}
+.nd:nth-child(2) span{background:#f2b93b}.nd:nth-child(2) b{color:#b47a08}
+.nd:nth-child(3) span{background:#f58ca8}.nd:nth-child(3) b{color:#c94a68}
+.nd:nth-child(4) span{background:#4fc79e}.nd:nth-child(4) b{color:#1f8f68}
+.nd.hl{box-shadow:0 0 0 4px #fff3c9,0 3px 0 #f5d889;transform:translateY(-3px)}
+.q{font-size:16.5px;font-weight:900;text-align:center;line-height:1.45;margin:2px 0;color:var(--ink)}
+.q b{color:#e0487a}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{border:2px solid #ffe0c2;background:#fffaf4;border-radius:18px;padding:12px;font-size:17.5px;font-weight:900;font-family:inherit;color:#5a4336;cursor:pointer;text-align:center;transition:.18s;box-shadow:0 3px 0 #f3e0cf;touch-action:manipulation}
+.opt:active{transform:translateY(2px);box-shadow:0 1px 0 #f3e0cf}
+.opt.ok{background:#e3fbf1;border-color:#7fe0bb;color:#12805b;box-shadow:0 3px 0 #b9eedb}
+.opt.bad{background:#fff0f0;border-color:#ffbcbc;color:#d34c4c;animation:shake .35s}
+.opt.dim{opacity:.45}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.fb{font-size:13px;font-weight:800;line-height:1.5;text-align:center;border-radius:14px;transition:.2s}
+.fb.show{padding:9px 12px;border:2px solid transparent}
+.fb.good{background:#e6fbf2;color:#14795a;border-color:#b7eeda}
+.fb.bad{background:#fff4ec;color:#b4602f;border-color:#ffd7b8}
+.fb b{color:#e0487a}
+.care{display:flex;flex-direction:column;gap:8px}
+.cc{width:100%;border:2px solid #ecdccb;background:#fffaf4;border-radius:18px;padding:9px 12px;font-family:inherit;cursor:pointer;text-align:left;touch-action:manipulation;color:inherit}
+.cc .ch{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px;font-weight:900;color:#5a4336;line-height:1.3}
+.cc .ch>span:first-child{flex:1;min-width:0}
+.cc .ch em{flex:none;font-style:normal;font-size:10px;font-weight:800;color:#c08a5f;background:#ffefd9;border-radius:99px;padding:3px 8px;white-space:nowrap}
+.cc .cb{display:flex;flex-direction:column;align-items:center;gap:3px;max-height:0;opacity:0;overflow:hidden;transition:max-height .45s ease,opacity .3s}
+.cc.open .cb{max-height:220px;opacity:1;padding-top:4px}
+.cc .ans{font-size:21px;font-weight:900;color:#e0487a;line-height:1.25}
+.cc .desc{font-size:12px;font-weight:800;color:#8a7160;line-height:1.45;text-align:center}
+#quiz6{display:flex;flex-direction:column;gap:9px}
+.qn{font-size:11px;background:#ffe7d6;color:#d2693f;padding:2px 8px;border-radius:99px;vertical-align:middle;font-weight:800;margin-left:4px}
+.dots3{display:flex;gap:6px;justify-content:center}
+.dots3 i{width:28px;height:7px;border-radius:99px;background:#f0e2d6;transition:.3s}
+.dots3 i.on{background:var(--mint)}
+.dots3 i.cur{background:var(--coral)}
+.qvis{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:2px}
+.mp{background:#fff;border:2px solid #d9ecff;border-radius:99px;padding:2px 8px;font-size:12.5px;font-weight:900;color:#3f7fae;box-shadow:0 3px 0 #e3f0fc}
+.nq{align-self:center;border:0;border-radius:16px;padding:11px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#5fd3a8,#3fbf9a);color:#fff;box-shadow:0 4px 0 #33a483;cursor:pointer;touch-action:manipulation}
+.nq:active{transform:translateY(2px);box-shadow:0 2px 0 #33a483}
+.reward{background:linear-gradient(160deg,#fff3e2,#ffeaf1);border:2px solid #ffd9e4;border-radius:24px;padding:16px 12px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;animation:pop .5s}
+.reward .big{font-size:54px;line-height:1;animation:jump .9s ease-in-out infinite alternate}
+@keyframes jump{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-8px) rotate(4deg)}}
+.stars{font-size:16px;font-weight:900;color:#c99a1f;letter-spacing:1px}
+.rwline{font-size:14px;font-weight:900;color:#7a4a5a;line-height:1.5}
+.rwline b{color:#e0487a;font-size:18px}
+.rwline small{display:block;font-size:11px;color:#a58a7a;font-weight:700}
+.total{font-size:23px;font-weight:900;color:#e06a30;background:#fff;border-radius:16px;padding:7px 16px;border:2px dashed #ffc48a}
+.note{margin:0;font-size:11px;color:#a58a7a;font-weight:700;line-height:1.45}
+.cta{border:0;border-radius:18px;padding:12px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d;cursor:pointer;touch-action:manipulation}
+.cta:active{transform:translateY(2px);box-shadow:0 2px 0 #e56a7d}
+nav{display:flex;gap:8px}
+.nv{flex:1;border:0;border-radius:18px;padding:13px 8px;font-size:15px;font-weight:900;font-family:inherit;cursor:pointer;transition:.15s;touch-action:manipulation}
+.nv:active{transform:scale(.97)}
+#prev{background:#f5ece4;color:#8a7160}
+#next{background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d}
+#next:disabled{background:#eee4dc;color:#c3b3a7;box-shadow:none}
+#prev:disabled{opacity:.45}
+#cf{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:30}
+.cf{position:absolute;top:-12px;width:9px;height:9px;border-radius:3px;animation:cfall linear forwards}
+@keyframes cfall{0%{transform:translateY(-20px) rotate(0);opacity:1}100%{transform:translateY(620px) rotate(540deg);opacity:0}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="top">
+      <div class="brand">🧮 네 자리 수 <span>1편</span></div>
+      <div class="togs">
+        <button class="tog on" id="ttsBtn" type="button" aria-pressed="true">🔊 읽기 ON</button>
+        <button class="tog on" id="sfxBtn" type="button" aria-pressed="true">🎵 소리 ON</button>
+      </div>
+    </div>
+    <div class="prog"><div class="bar"><i id="fill"></i></div><span id="pnum">1 / 6</span></div>
+  </header>
+  <main class="steps">
+    <section class="step on" id="s1">
+      <h2>100이 10개 모이면?</h2>
+      <p class="sub">백 모형이 하나씩 모여요. <b>900에서 하나 더!</b></p>
+      <div class="c1box" id="st1">
+        <div class="coins" id="coins1"></div>
+        <div class="bill" id="bill1">
+          <div class="billin">
+            <i class="bstar">✦</i>
+            <b>1,000</b>
+            <small>천 원</small>
+            <i class="bstar r">✦</i>
+          </div>
+        </div>
+        <i class="flash" id="flash1"></i>
+      </div>
+      <div class="counter" id="cnt1">?</div>
+      <div class="eq1" id="eq1"></div>
+      <div class="bubble" id="b1">백이 하나씩 나타나요!</div>
+      <button class="mini" id="re1" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s2">
+      <h2>자리마다 이름이 있어요</h2>
+      <p class="sub">천·백·십·일, 네 자리 수를 만들어 봐요.</p>
+      <div class="pvrow" id="pvrow"></div>
+      <div class="eqwrap"><div class="bignum" id="num2">2,345</div></div>
+      <div class="eqline" id="eq2">2,000 + 300 + 40 + 5 = <b>2,345</b></div>
+      <div class="bubble" id="b2">천부터 차례대로 차곡차곡!</div>
+      <button class="mini" id="re2" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s3">
+      <h2>직접 해보기!</h2>
+      <p class="sub">목표 숫자를 보고, 블록을 쌓아 완성해 봐요 👆</p>
+      <div class="goal"><span>목표</span><b id="goalnum">1,426</b></div>
+      <div class="pvrow mk" id="mkrow"></div>
+      <div class="addrow" id="addrow"></div>
+      <div class="live" id="live3">0</div>
+      <div class="bubble" id="b3">천·백·십·일 버튼을 눌러 블록을 쌓아 보세요!</div>
+      <button class="mini" id="re3" type="button">↻ 다시 만들기</button>
+    </section>
+    <section class="step" id="s4">
+      <h2>중간 확인 퀴즈</h2>
+      <div class="numbox" id="numbox4"></div>
+      <p class="q">숫자 <b>3,052</b>에서<br><b>백의 자리</b> 숫자는?</p>
+      <div class="opts" id="o4"></div>
+      <div class="fb" id="fb4"></div>
+    </section>
+    <section class="step" id="s5">
+      <h2>생활 속 네 자리 수</h2>
+      <p class="sub c">가격표를 큰 소리로 읽어 볼까요?<br>카드를 눌러 확인해요 👆</p>
+      <div class="care">
+        <button class="cc" id="c0" type="button" aria-expanded="false">
+          <span class="ch"><span>🧸 로봇 장난감 4,500원</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">사천오백 원</span>
+            <span class="desc">4,500 = 4,000 + 500 · 천 4개, 백 5개</span>
+          </span>
+        </button>
+        <button class="cc" id="c1" type="button" aria-expanded="false">
+          <span class="ch"><span>🚗 미니 자동차 1,080원</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">천팔십 원</span>
+            <span class="desc">1,080 = 1,000 + 80 · 천 1개, 십 8개 (백의 자리는 0!)</span>
+          </span>
+        </button>
+      </div>
+      <h3 class="h3">조심조심! 0이 있는 수</h3>
+      <div class="care">
+        <button class="cc" id="c2" type="button" aria-expanded="false">
+          <span class="ch"><span>2,007은 뭐라고 읽을까?</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">이천칠</span>
+            <span class="desc">2,007 = 2,000 + 7 · 0이 십의 자리를 비워 둬요!</span>
+          </span>
+        </button>
+        <button class="cc" id="c3" type="button" aria-expanded="false">
+          <span class="ch"><span>가장 큰 네 자리 수 vs 가장 작은 네 자리 수</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">9,999 vs 1,000</span>
+            <span class="desc">가장 큰 수는 9,999, 가장 작은 수는 1,000!<br>0,000은 그냥 0이라 네 자리 수가 아니에요.</span>
+          </span>
+        </button>
+      </div>
+    </section>
+    <section class="step" id="s6">
+      <div id="quiz6">
+        <h2>마무리 퀴즈 <span class="qn" id="qn">1 / 3</span></h2>
+        <div class="dots3" id="dots"><i></i><i></i><i></i></div>
+        <div id="qbox"></div>
+        <div class="opts" id="o6"></div>
+        <div class="fb" id="fb6"></div>
+        <button class="nq" id="nq" type="button" hidden>다음 문제 →</button>
+      </div>
+      <div id="done6" hidden>
+        <div class="reward">
+          <div class="big">🎉</div>
+          <h2>다 풀었어요! 짝짝짝!</h2>
+          <div class="stars" id="stars6"></div>
+          <div class="rwline">🎉 레슨 완료! <small>(퀴즈 <b id="qok">0</b> / 4 정답)</small></div>
+          <div class="total">보상은 설정에 따라 지급돼요</div>
+          <p class="note">처음 완료했을 때만 보상을 받아요.<br>다시 봐도 재미있게 볼 수는 있어요!</p>
+          <button class="cta" id="again" type="button">🔄 처음부터 다시 보기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav>
+    <button class="nv" id="prev" type="button">‹ 이전</button>
+    <button class="nv" id="next" type="button">다음 ›</button>
+  </nav>
+  <div id="cf"></div>
+</div>
+<script>(function(){
+/* 다풀고 브리지: DapulgoBridge.speak(text)·stopSpeak()·onLessonComplete('g2s2_u1_l1') 1회 호출. 브리지 없으면 speechSynthesis(ko-KR) 폴백 */
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var LESSON_ID='g2s2_u1_l1';
+var S={step:1,tts:true,sfx:true};
+var sc={q4:false,q4star:false,q:[false,false,false],star:[false,false,false]};
+var timers=[],ac=null,voice=null;
+function fmt(n){return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',')}
+function tone(f,t0,dur,type,vol){
+if(!S.sfx)return;
+try{
+var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+if(!ac)ac=new AC();
+if(ac.state==='suspended')ac.resume();
+var o=ac.createOscillator(),g=ac.createGain();
+o.type=type||'sine';o.frequency.value=f;o.connect(g);g.connect(ac.destination);
+var t=ac.currentTime+(t0||0);
+g.gain.setValueAtTime(.0001,t);
+g.gain.exponentialRampToValueAtTime(vol||.07,t+.02);
+g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+o.start(t);o.stop(t+dur+.06);
+}catch(e){}
+}
+var sfx={
+pop:function(){tone(620,0,.12,'triangle',.05)},
+land:function(){tone(760,0,.16,'sine',.07)},
+tick:function(){tone(440,0,.09,'sine',.045)},
+ok:function(){tone(660,0,.14);tone(880,.1,.18);tone(1174,.2,.24)},
+bad:function(){tone(320,0,.15,'triangle',.06);tone(250,.13,.2,'triangle',.05)},
+win:function(){[523,659,784,1047,1319].forEach(function(f,i){tone(f,i*.1,.35,'sine',.08)})}
+};
+var TTS=null;
+try{ if('speechSynthesis' in window) TTS=window.speechSynthesis; }catch(e){ TTS=null; }
+function hasBridgeSpeak(){
+try{ return !!(window.DapulgoBridge && typeof window.DapulgoBridge.speak==='function'); }catch(e){ return false; }
+}
+function canTTS(){ return hasBridgeSpeak() || !!TTS; }
+function pickVoice(){ if(!TTS)return; try{ var vs=TTS.getVoices()||[]; voice=vs.find(function(v){return (v.lang||'').toLowerCase().indexOf('ko')===0})||null }catch(e){} }
+if(TTS){ try{ pickVoice(); TTS.onvoiceschanged=pickVoice; }catch(e){} }
+function speak(text){
+if(!S.tts)return;
+if(hasBridgeSpeak()){
+try{ window.DapulgoBridge.speak(String(text)); return; }catch(e){}
+}
+if(!TTS)return;
+try{
+TTS.cancel();
+var u=new SpeechSynthesisUtterance(text);
+u.lang='ko-KR';u.rate=.92;u.pitch=1.15;
+if(voice)u.voice=voice;
+TTS.speak(u);
+}catch(e){}
+}
+function stopSpeak(){
+try{ if(window.DapulgoBridge && typeof window.DapulgoBridge.stopSpeak==='function') window.DapulgoBridge.stopSpeak(); }catch(e){}
+if(TTS){ try{TTS.cancel()}catch(e){} }
+}
+var completeSent=false;
+function notifyComplete(){
+if(completeSent)return;
+completeSent=true;
+try{
+if(window.DapulgoBridge && typeof window.DapulgoBridge.onLessonComplete==='function'){
+window.DapulgoBridge.onLessonComplete(LESSON_ID);
+}
+}catch(e){}
+}
+function after(ms,fn){timers.push(setTimeout(fn,ms))}
+function clearTimers(){timers.forEach(clearTimeout);timers=[]}
+var COLORS=['#ff8a65','#ffb3c6','#ffd76a','#8fe3c0','#8fcbf7','#c7b2ff'];
+function confetti(n){
+var box=$('#cf');if(!box)return;
+for(var i=0;i<n;i++){
+var d=document.createElement('i');
+d.className='cf';
+d.style.left=(4+Math.random()*92)+'%';
+d.style.background=COLORS[i%COLORS.length];
+d.style.animationDuration=(1.1+Math.random()*.7)+'s';
+d.style.animationDelay=(Math.random()*.25)+'s';
+if(i%3===0)d.style.borderRadius='50%';
+box.appendChild(d);
+setTimeout(d.remove.bind(d),2200);
+}
+}
+function pop(el){if(!el)return;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}
+function bubble(id,html){var el=$(id);el.innerHTML='<span>'+html+'</span>';pop(el)}
+var S1T='백이 아홉 개면 구백! 여기에 백을 하나 더하면 천! 구백에 백을 더하면 천이에요!';
+function buildS1(){
+var st=$('#coins1'); st.innerHTML='';
+for(var i=0;i<10;i++){
+var c=document.createElement('div'); c.className='coin'; c.innerHTML='<b>100</b><small>원</small>';
+st.appendChild(c);
+}
+$('#bill1').classList.remove('on');
+$('#flash1').classList.remove('on');
+var cnt=$('#cnt1'); cnt.innerHTML='?'; cnt.classList.remove('pop');
+var e=$('#eq1'); e.innerHTML=''; e.classList.remove('on');
+var b=$('#b1'); b.innerHTML='백이 하나씩 나타나요!'; b.classList.remove('pop');
+}
+function playS1(){
+clearTimers(); buildS1();
+var cs=$$('#coins1 .coin'), cnt=$('#cnt1'), n=0, t=280;
+after(150,function(){speak(S1T)});
+cs.slice(0,9).forEach(function(c){
+(function(coin,d){
+after(d,function(){
+coin.classList.add('in'); sfx.land(); n++;
+cnt.textContent=fmt(n*100); pop(cnt);
+if(n===9){ sfx.tick(); bubble('#b1','900! 백이 9개예요.<br>여기에 <b>100을 하나 더</b> 더하면?'); }
+});
+})(c,t);
+t+=330;
+});
+after(t+120,function(){
+cs[9].classList.add('in'); sfx.pop();
+bubble('#b1','톡! 백을 하나 더!');
+after(480,function(){
+cs.forEach(function(coin){ coin.classList.add('gone'); });
+sfx.win(); confetti(22);
+var fl=$('#flash1'); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on');
+$('#bill1').classList.add('on');
+cnt.innerHTML='1,000<small>원</small>'; pop(cnt);
+var e=$('#eq1'); e.innerHTML='900 + 100 = <b>1,000</b>'; e.classList.add('on');
+bubble('#b1','백이 <b>10개</b> 모이면 더 큰 <b>천(1,000)</b>이 돼요!<br>900에 100을 더하면? <b>1,000!</b>');
+speak('톡! 백이 열 개 모이면 천이 돼요! 구백에 백을 더하면 천! 천 원!');
+});
+});
+}
+var S2T='천이 두 개, 백이 세 개, 십이 네 개, 일이 다섯 개! 모여서 이천삼백사십오! 이천 더하기 삼백 더하기 사십 더하기 오!';
+var PVS=[
+{cls:'pv-t',label:'천',dig:2,val:'2,000'},
+{cls:'pv-h',label:'백',dig:3,val:'300'},
+{cls:'pv-tn',label:'십',dig:4,val:'40'},
+{cls:'pv-o',label:'일',dig:5,val:'5'}
+];
+function buildS2(){
+var row=$('#pvrow'); row.innerHTML='';
+PVS.forEach(function(p){
+var b=document.createElement('button'); b.type='button'; b.className='pv '+p.cls;
+b.setAttribute('aria-label',p.label+' 자리 '+p.dig);
+var bks='';
+for(var i=0;i<p.dig;i++) bks+='<i class="bk"></i>';
+b.innerHTML='<span class="pl">'+p.label+'</span><span class="dg">'+p.dig+'</span><span class="bks">'+bks+'</span><span class="vl">'+p.val+'</span>';
+b.addEventListener('click',function(){ tapPV(b,p); });
+row.appendChild(b);
+});
+$('#num2').classList.remove('on');
+var e=$('#eq2'); e.innerHTML='2,000 + 300 + 40 + 5 = <b>2,345</b>'; e.classList.remove('on');
+var b2=$('#b2'); b2.innerHTML='천부터 차례대로 차곡차곡!'; b2.classList.remove('pop');
+}
+function allOpen(){ return $$('#pvrow .pv').every(function(x){return x.classList.contains('open')}); }
+function tapPV(btn,p){
+var open=!btn.classList.contains('open');
+btn.classList.toggle('open',open);
+if(open){ sfx.pop(); speak(p.label+' 자리의 '+p.dig+'는 '+p.val+'을 나타내요!'); }
+else { sfx.tick(); stopSpeak(); }
+var all=allOpen();
+$('#eq2').classList.toggle('on',all);
+$('#num2').classList.toggle('on',!all);
+if(all){ sfx.ok(); speak('이천 더하기 삼백 더하기 사십 더하기 오는, 이천삼백사십오!'); }
+}
+function playS2(){
+clearTimers(); buildS2();
+var btns=$$('#pvrow .pv');
+after(150,function(){speak(S2T)});
+btns.forEach(function(b,i){
+after(320+i*430,function(){
+b.classList.add('din'); sfx.land(); pop(b.querySelector('.dg'));
+});
+after(320+i*430+220,function(){
+var bks=b.querySelectorAll('.bk');
+Array.prototype.forEach.call(bks,function(bk,j){
+after(j*95,function(){ bk.classList.add('on'); sfx.tick(); });
+});
+});
+});
+var tNum=320+4*430+420;
+after(tNum,function(){
+var n=$('#num2'); n.classList.add('on'); sfx.ok(); pop(n);
+bubble('#b2','천 2개, 백 3개, 십 4개, 일 5개!<br>모두 <b>2,345</b>예요.');
+});
+after(tNum+1500,function(){
+btns.forEach(function(b,i){
+after(i*240,function(){ if(!b.classList.contains('open')){ b.classList.add('open'); sfx.pop(); } });
+});
+after(4*240+180,function(){
+$('#eq2').classList.add('on'); sfx.ok();
+$('#num2').classList.remove('on');
+bubble('#b2','<b>2,000 + 300 + 40 + 5 = 2,345</b><br>이천삼백사십오!');
+speak('이천 더하기 삼백 더하기 사십 더하기 오는, 이천삼백사십오!');
+});
+});
+after(tNum+1500+4*240+180+2300,function(){
+btns.forEach(function(b){ b.classList.remove('open'); });
+$('#eq2').classList.remove('on');
+$('#num2').classList.add('on');
+sfx.tick();
+bubble('#b2','숫자를 눌러서 자리값을 펼쳐 볼 수도 있어요! 👆');
+});
+}
+var S3T='목표 숫자는 천사백이십육! 천, 백, 십, 일 버튼을 눌러서 블록을 쌓아 봐요!';
+var MKS=[
+{cls:'pv-t',key:'t',label:'천',unit:'1,000'},
+{cls:'pv-h',key:'h',label:'백',unit:'100'},
+{cls:'pv-tn',key:'tn',label:'십',unit:'10'},
+{cls:'pv-o',key:'o',label:'일',unit:'1'}
+];
+var GOAL3=1426,cnt3=[0,0,0,0],solved3=false;
+function buildS3(){
+var row=$('#mkrow'); row.innerHTML='';
+var add=$('#addrow'); add.innerHTML='';
+cnt3=[0,0,0,0]; solved3=false;
+MKS.forEach(function(m,i){
+var d=document.createElement('div'); d.className='pv '+m.cls;
+d.innerHTML='<span class="pl">'+m.label+'</span><span class="dg">0</span><span class="bks"></span>';
+row.appendChild(d);
+var b=document.createElement('button'); b.type='button'; b.className='addb add-'+m.key;
+b.setAttribute('aria-label',m.label+' 하나 더하기');
+b.innerHTML='<b>+1</b><small>'+m.label+' '+m.unit+'</small>';
+b.addEventListener('click',function(){ addBlock(i); });
+add.appendChild(b);
+});
+$('#goalnum').textContent=fmt(GOAL3);
+var lv=$('#live3'); lv.textContent='0'; lv.classList.remove('done','pop');
+var b3=$('#b3'); b3.innerHTML='천·백·십·일 버튼을 눌러 블록을 쌓아 보세요!'; b3.classList.remove('pop');
+}
+function addBlock(i){
+if(solved3)return;
+if(cnt3[i]>=9){
+sfx.bad();
+bubble('#b3','한 자리에는 <b>9개까지만</b> 쌓을 수 있어요!<br>10개가 되면 윗자리로 넘어가요.');
+return;
+}
+cnt3[i]++;
+var col=$$('#mkrow .pv')[i];
+var bk=document.createElement('i'); bk.className='bk';
+col.querySelector('.bks').appendChild(bk);
+void bk.offsetWidth; bk.classList.add('on');
+var dg=col.querySelector('.dg'); dg.textContent=String(cnt3[i]); pop(dg);
+sfx.land();
+var val=cnt3[0]*1000+cnt3[1]*100+cnt3[2]*10+cnt3[3];
+var lv=$('#live3'); lv.textContent=fmt(val); pop(lv);
+if(val===GOAL3){
+solved3=true;
+lv.classList.add('done');
+sfx.win(); confetti(32);
+bubble('#b3','🎉 <b>1,426</b> 완성! 천 1개, 백 4개, 십 2개, 일 6개예요!');
+speak('천사백이십육! 완성했어요! 천 하나, 백 넷, 십 둘, 일 여섯! 짝짝짝!');
+$$('#addrow .addb').forEach(function(b){ b.disabled=true; });
+} else if(val>GOAL3){
+bubble('#b3','앗, <b>'+fmt(val)+'</b>는 목표보다 커졌어요!<br>↻ 다시 만들기를 눌러 처음부터 해 봐요.');
+} else {
+bubble('#b3','지금 숫자는 <b>'+fmt(val)+'</b>! 목표 <b>1,426</b>을 향해 쌓아 봐요.');
+}
+}
+function playS3(){
+clearTimers(); buildS3();
+after(150,function(){speak(S3T)});
+}
+var DIGS4=[['천','3'],['백','0'],['십','5'],['일','2']];
+var O4=['① 3','② 0','③ 5'],A4=1;
+var q4first=true,q4done=false;
+function revealLabels4(){
+$$('#numbox4 .nd').forEach(function(el,i){ el.querySelector('span').textContent=DIGS4[i][0]; });
+}
+function buildS4(){
+var nb=$('#numbox4'); nb.innerHTML='';
+DIGS4.forEach(function(d){
+var el=document.createElement('div'); el.className='nd';
+el.innerHTML='<span>?</span><b>'+d[1]+'</b>';
+nb.appendChild(el);
+});
+var box=$('#o4'); box.innerHTML='';
+O4.forEach(function(t,i){
+var b=document.createElement('button'); b.type='button'; b.className='opt'; b.textContent=t;
+b.addEventListener('click',function(){ pick4(b,i); });
+box.appendChild(b);
+});
+var fb=$('#fb4'); fb.className='fb'; fb.innerHTML='';
+q4first=!sc.q4; q4done=false;
+if(sc.q4){
+q4done=true;
+var bs=$$('#o4 .opt'); bs[A4].classList.add('ok');
+bs.forEach(function(x,j){if(j!==A4)x.classList.add('dim')});
+revealLabels4();
+$$('#numbox4 .nd')[1].classList.add('hl');
+fb.className='fb show good';
+fb.innerHTML='이미 맞혔어요! 3,052의 백의 자리 숫자는 <b>0</b>이에요.';
+}
+}
+function pick4(b,i){
+if(q4done)return;
+var fb=$('#fb4');
+if(i===A4){
+q4done=true;b.classList.add('ok');
+$$('#o4 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim')});
+sc.q4=true;sc.q4star=q4first;
+revealLabels4();
+$$('#numbox4 .nd')[1].classList.add('hl');
+fb.className='fb show good';
+fb.innerHTML=(sc.q4star?'⭐ 한 번에 정답! ':'🎉 정답! ')+'3,052에서 <b>0</b>은 백의 자리예요!<br>0이 비어 있어도 자릿값을 꼭 지켜요. 0이 없으면 352가 되어 버려요!';
+sfx.ok();confetti(14);
+speak('정답! 삼천오십이에서 백의 자리 숫자는 영이에요! 영이 비어 있어도 자릿값을 꼭 지켜요!');
+}else{
+q4first=false;
+b.classList.add('bad');setTimeout(function(){b.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요! 3은 천의 자리, 5는 십의 자리예요.<br>오른쪽에서 <b>세 번째</b> 자리, 백의 자리를 다시 찾아봐요!';
+sfx.bad();
+}
+}
+var S5T='생활 속 네 자리 수를 읽어 봐요! 카드를 눌러서 확인해 봐요!';
+var CARE5=[
+['c0','사천오백 원! 천이 네 개, 백이 다섯 개예요!'],
+['c1','천팔십 원! 백의 자리가 비어 있어서 천팔십 원이에요!'],
+['c2','이천칠! 영이 십의 자리를 비워 둬요!'],
+['c3','가장 큰 네 자리 수는 구천구백구십구, 가장 작은 네 자리 수는 천이에요!']
+];
+function buildS5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]); el.classList.remove('open'); el.setAttribute('aria-expanded','false');
+el.querySelector('em').textContent='눌러서 확인 👆';
+});
+}
+function playS5(){
+clearTimers(); buildS5();
+after(150,function(){speak(S5T)});
+}
+function bindCare5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);
+el.addEventListener('click',function(){
+var open=!el.classList.contains('open');
+el.classList.toggle('open',open);
+el.setAttribute('aria-expanded',open?'true':'false');
+el.querySelector('em').textContent=open?'접기 👆':'눌러서 확인 👆';
+if(open){ sfx.pop(); speak(c[1]); }
+else { stopSpeak(); sfx.tick(); }
+});
+});
+}
+var QG=[
+{q:'천이 4개, 백이 2개, 십이 0개, 일이 9개인 수는?',o:['4,290','4,209','429'],a:1,
+vis:'<span class="mp">천 4</span><span class="mp">백 2</span><span class="mp">십 0</span><span class="mp">일 9</span>',
+ex:'천 4 · 백 2 · 십 0 · 일 9 → <b>4,209</b>! 십의 자리가 0이에요.',
+h:'십이 0개니까 십의 자리에는 0을 써요.',
+t:'천이 네 개, 백이 두 개, 십이 영 개, 일이 아홉 개인 수는?',
+sp:'정답! 사천이백구! 십의 자리에 영을 써요!'},
+{q:'5,618에서 숫자 6이 나타내는 값은?',o:['6','60','600'],a:2,
+vis:'<span class="mp">천 5</span><span class="mp">백 6</span><span class="mp">십 1</span><span class="mp">일 8</span>',
+ex:'6은 <b>백의 자리</b>에 있어요 → <b>600</b>을 나타내요!',
+h:'6이 어느 자리에 있는지 먼저 찾아봐요.',
+t:'오천육백십팔에서, 숫자 육이 나타내는 값은?',
+sp:'정답! 육은 백의 자리에 있어서 육백을 나타내요!'},
+{q:'3,999보다 1 큰 수는?',o:['4,000','4,001','3,990'],a:0,
+vis:'<span class="mp">3,999</span><span class="mp">+ 1</span>',
+ex:'3,999 + 1 = <b>4,000</b>! 일·십·백 자리가 모두 올라가요.',
+h:'3,999 다음 수를 세어 보세요.',
+t:'삼천구백구십구보다 일 큰 수는?',
+sp:'정답! 사천! 구백구십구에 일을 더하면 사천이에요!'}
+];
+var LBL=['①','②','③'];
+var qi=0,qfirst=true,q6done=false,finished=false;
+function renderQ(){
+q6done=false;qfirst=true;
+$('#qn').textContent=(qi+1)+' / 3';
+Array.prototype.forEach.call($('#dots').children,function(d,i){d.className=i<qi?'on':(i===qi?'cur':'')});
+$('#qbox').innerHTML='<div class="q">'+QG[qi].q+'</div><div class="qvis">'+QG[qi].vis+'</div>';
+var box=$('#o6');box.innerHTML='';
+QG[qi].o.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=LBL[i]+' '+t;
+b.addEventListener('click',function(){pick6(b,i)});
+box.appendChild(b);
+});
+var fb=$('#fb6');fb.className='fb';fb.innerHTML='';
+$('#nq').hidden=true;
+}
+function pick6(b,i){
+if(q6done)return;
+var q=QG[qi],fb=$('#fb6');
+if(i===q.a){
+q6done=true;b.classList.add('ok');
+$$('#o6 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim')});
+sc.q[qi]=true;sc.star[qi]=qfirst;
+fb.className='fb show good';
+fb.innerHTML=(qfirst?'⭐ 한 번에 정답! ':'🎉 정답! ')+q.ex;
+sfx.ok();confetti(12);speak(q.sp);
+var nb=$('#nq');nb.hidden=false;
+nb.textContent=qi<2?'다음 문제 →':'결과 보기 🎉';
+}else{
+qfirst=false;
+b.classList.add('bad');setTimeout(function(){b.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요, 다시 생각해 봐요!<br>'+q.h;
+sfx.bad();
+}
+}
+function showDone(){
+var okc=(sc.q4?1:0)+sc.q.filter(Boolean).length;
+$('#quiz6').hidden=true;$('#done6').hidden=false;
+$('#qok').textContent=String(okc);
+var st=(sc.q4star?1:0)+sc.star.filter(Boolean).length;
+$('#stars6').textContent=st>0?'⭐'.repeat(st)+(st===4?' 완벽해요!':' 한 번에 맞혔어요!'):'다음엔 한 번에 맞혀 봐요!';
+sfx.win();confetti(36);
+speak('와, 레슨을 다 풀었어요! 퀴즈 네 개 중 '+okc+'개 정답! 보상은 설정에 따라 지급돼요!');
+notifyComplete();
+}
+var SPEECH={1:S1T,2:S2T,3:S3T,4:'숫자 삼천오십이에서, 백의 자리 숫자는 무엇일까요?',5:S5T,6:'마지막 세 문제야, 화이팅!'};
+function go(n){
+n=Math.max(1,Math.min(6,n));
+S.step=n;
+clearTimers();stopSpeak();
+$$('.step').forEach(function(s){s.classList.toggle('on',s.id==='s'+n)});
+$('#fill').style.width=(n/6*100)+'%';
+$('#pnum').textContent=n+' / 6';
+$('#prev').disabled=(n===1);
+$('#next').disabled=(n===6);
+if(n===1)playS1();
+else if(n===2)playS2();
+else if(n===3)playS3();
+else if(n===4){buildS4();after(150,function(){speak(SPEECH[4])})}
+else if(n===5)playS5();
+else if(n===6){
+$('#quiz6').hidden=finished;
+$('#done6').hidden=!finished;
+if(!finished)after(150,function(){speak(SPEECH[6])});
+}
+}
+var ttsBtn=$('#ttsBtn'),sfxBtn=$('#sfxBtn');
+function updTog(){
+var ok=canTTS();
+ttsBtn.classList.toggle('on',S.tts&&ok);
+ttsBtn.innerHTML=ok?(S.tts?'🔊 읽기 ON':'🔇 읽기 OFF'):'🔇 읽기 불가';
+ttsBtn.setAttribute('aria-pressed',S.tts?'true':'false');
+ttsBtn.disabled=!ok;
+sfxBtn.classList.toggle('on',S.sfx);
+sfxBtn.innerHTML=S.sfx?'🎵 소리 ON':'🎵 소리 OFF';
+sfxBtn.setAttribute('aria-pressed',S.sfx?'true':'false');
+}
+ttsBtn.addEventListener('click',function(){
+if(!canTTS())return;
+S.tts=!S.tts;updTog();
+if(S.tts){sfx.pop();speak(SPEECH[S.step])}else{stopSpeak()}
+});
+sfxBtn.addEventListener('click',function(){
+S.sfx=!S.sfx;updTog();
+if(S.sfx)sfx.ok();
+});
+$('#prev').addEventListener('click',function(){if(S.step>1){sfx.tick();go(S.step-1)}});
+$('#next').addEventListener('click',function(){if(S.step<6){sfx.tick();go(S.step+1)}});
+$('#re1').addEventListener('click',function(){sfx.pop();playS1()});
+$('#re2').addEventListener('click',function(){sfx.pop();playS2()});
+$('#re3').addEventListener('click',function(){sfx.pop();playS3()});
+$('#nq').addEventListener('click',function(){
+if(qi<2){qi++;renderQ();sfx.tick();speak(QG[qi].t)}
+else{finished=true;showDone()}
+});
+$('#again').addEventListener('click',function(){
+sc.q4=false;sc.q4star=false;sc.q=[false,false,false];sc.star=[false,false,false];
+qi=0;q6done=false;finished=false;
+$('#done6').hidden=true;$('#quiz6').hidden=false;renderQ();
+sfx.pop();go(1);
+});
+document.addEventListener('pointerdown',function(){try{if(!ac){var AC=window.AudioContext||window.webkitAudioContext;if(AC)ac=new AC();}if(ac&&ac.state==='suspended')ac.resume();}catch(e){}},{passive:true});
+window.addEventListener('pagehide',function(){stopSpeak()});
+document.addEventListener('visibilitychange',function(){if(document.hidden)stopSpeak()});
+bindCare5();updTog();renderQ();go(1);
+})();</script>
+</body>
+</html>
