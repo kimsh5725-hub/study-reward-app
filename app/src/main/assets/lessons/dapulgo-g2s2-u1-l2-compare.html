@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>네 자리 수 — 2편: 뛰어 세기와 크기 비교</title>
+<style>
+:root{--coral:#ff8a65;--pink:#ffb3c6;--mint:#8fe3c0;--sun:#ffd76a;--ink:#4b3a32;--sub:#96806f;--line:#f1e4d8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:var(--ink);min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:10px;background:radial-gradient(circle at 8% 0%,#ffe7d0 0,transparent 42%),radial-gradient(circle at 95% 12%,#dff0ff 0,transparent 40%),radial-gradient(circle at 50% 100%,#e2fbf0 0,transparent 46%),#fff9f1}
+.app{position:relative;width:100%;max-width:400px;min-height:min(94vh,780px);min-height:min(94dvh,780px);background:#fffdf9;border:2px solid #fff;border-radius:30px;box-shadow:0 14px 40px rgba(160,115,80,.18);padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.brand{font-weight:900;font-size:15px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.brand span{font-size:10.5px;background:#ffe7d6;color:#d2693f;padding:2px 7px;border-radius:99px;font-weight:800}
+.togs{display:flex;gap:5px}
+.tog{border:2px solid var(--line);background:#fff;color:var(--sub);border-radius:99px;padding:5px 8px;font-size:10.5px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap;transition:.2s}
+.tog.on{background:#e8fbf3;border-color:#b7ecd6;color:#1f8f68}
+#sfxBtn.on{background:#fff6dc;border-color:#ffe39a;color:#b07a12}
+.prog{display:flex;align-items:center;gap:8px;margin-top:7px}
+.bar{flex:1;height:10px;background:#f3e8de;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:16.6%;border-radius:99px;background:linear-gradient(90deg,var(--coral),var(--sun));transition:width .45s cubic-bezier(.34,1.3,.64,1)}
+#pnum{font-size:12px;font-weight:900;color:#a9836d;min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.steps{flex:1;display:flex;flex-direction:column}
+.step{display:none;flex-direction:column;gap:9px;animation:in .35s ease both}
+.step.on{display:flex}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h2{margin:2px 0 0;font-size:20px;font-weight:900;letter-spacing:-.5px;line-height:1.25}
+h3.h3{font-size:14px;margin:5px 0 0;font-weight:900;color:#c4698a}
+.sub{margin:0;font-size:13.5px;color:var(--sub);font-weight:700;line-height:1.45}
+.sub.c{text-align:center;font-size:13px}
+.sub b{color:#d2693f}
+.bubble{background:#fff3e4;border:2px solid #ffe0c2;border-radius:16px;padding:10px 12px;font-size:13.5px;font-weight:800;line-height:1.5;color:#7a5a45;min-height:46px;display:flex;align-items:center;justify-content:center;text-align:center;transition:.2s}
+.bubble>span{display:block}
+.bubble b{color:#e0487a}
+.mini{align-self:center;border:2px solid var(--line);background:#fff;border-radius:99px;padding:6px 13px;font-size:12px;font-weight:800;color:#8a7160;font-family:inherit;cursor:pointer;touch-action:manipulation}
+.mini:active{transform:scale(.96)}
+.pop{animation:pop .3s}
+@keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:none}}
+.bubble.pop{animation:bpop .3s}
+@keyframes bpop{0%{transform:scale(.95)}60%{transform:scale(1.02)}100%{transform:none}}
+.pond{background:linear-gradient(180deg,#eaf7ff,#dff3ff 58%,#d6f7ea);border:2px solid #d3ecff;border-radius:20px;padding:8px 8px 6px;display:flex;flex-direction:column;gap:4px}
+.round{align-self:center;font-size:11px;font-weight:900;color:#fff;background:#ff8a65;border-radius:99px;padding:2px 11px;line-height:1.5}
+.pads{position:relative;display:flex;gap:5px;align-items:flex-end;padding:28px 0 2px}
+.pad{flex:1;min-width:0;height:42px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#c9f5e0,#8fe3c0 70%,#5fc79d);border:2px solid #4bbd8d;box-shadow:0 3px 0 #3f9f7d;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:#155e43;position:relative;transition:.2s;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.pad.on{background:radial-gradient(circle at 35% 30%,#ffe9a8,#ffd76a 72%,#f0b63d);border-color:#e3a629;box-shadow:0 3px 0 #d99a20;transform:translateY(-2px) scale(1.07)}
+.pad.done{opacity:.72}
+.frog{position:absolute;top:0;left:0;font-size:25px;line-height:1;transition:left .48s cubic-bezier(.34,1.4,.64,1);pointer-events:none;z-index:3}
+.frog.jump{animation:hop .46s}
+@keyframes hop{0%,100%{transform:none}45%{transform:translateY(-15px) rotate(-9deg)}}
+.counter{font-size:44px;font-weight:900;text-align:center;color:var(--coral);line-height:1;height:48px;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin-top:2px}
+.cmp{display:flex;flex-direction:column;gap:4px}
+.cmprow{display:flex;flex-direction:column;gap:3px}
+.cl{font-size:10.5px;font-weight:900;color:#b08e78;text-align:center;letter-spacing:.5px}
+.dgs{display:flex;gap:5px;justify-content:center}
+.nd{flex:1;max-width:64px;background:#fffaf4;border:2.5px solid #ecdccb;border-radius:14px;padding:4px 2px 3px;text-align:center;transition:.25s;box-shadow:0 3px 0 #f3e5d7}
+.nd span{display:block;font-size:10.5px;font-weight:900;color:#fff;background:#d7b69b;border-radius:99px;padding:1px 0;margin:0 6px 2px}
+.nd b{font-size:26px;font-weight:900;color:#5a4336;line-height:1.1;display:block;font-variant-numeric:tabular-nums}
+.nd:nth-child(1) span{background:#6fb6ef}.nd:nth-child(1) b{color:#2b7fc4}
+.nd:nth-child(2) span{background:#f2b93b}.nd:nth-child(2) b{color:#b47a08}
+.nd:nth-child(3) span{background:#f58ca8}.nd:nth-child(3) b{color:#c94a68}
+.nd:nth-child(4) span{background:#4fc79e}.nd:nth-child(4) b{color:#1f8f68}
+.nd.eq{box-shadow:0 0 0 4px #d3f5e4,0 3px 0 #a9e3cb;transform:translateY(-2px)}
+.nd.win{box-shadow:0 0 0 4px #ffe0d6,0 3px 0 #ffb59f;transform:translateY(-3px)}
+.nd.low{opacity:.55}
+.nd.dim{opacity:.3}
+.cmpsign{font-size:44px;font-weight:900;text-align:center;color:#e0487a;line-height:1;height:46px;opacity:0;transform:scale(.4);transition:.35s cubic-bezier(.34,1.6,.64,1);font-variant-numeric:tabular-nums}
+.cmpsign.on{opacity:1;transform:none}
+.eqline{text-align:center;font-size:14px;font-weight:900;color:#7a5a45;line-height:1.5;min-height:22px;opacity:0;transform:translateY(6px);transition:.35s}
+.eqline.on{opacity:1;transform:none}
+.eqline b{color:#e0487a}
+.g3top{display:flex;justify-content:space-between;align-items:center}
+.g3badge{font-size:11px;font-weight:900;background:#ffe7d6;color:#d2693f;border-radius:99px;padding:2px 9px}
+.g3hint{font-size:11px;font-weight:800;color:#a58a7a}
+.g3nums{display:flex;align-items:center;gap:6px}
+.g3card{flex:1;min-width:0;background:#fffaf4;border:2.5px solid #ecdccb;border-radius:16px;padding:6px 2px;text-align:center;box-shadow:0 3px 0 #f3e5d7;display:flex;flex-direction:column;gap:2px}
+.g3card small{font-size:10px;font-weight:900;color:#b08e78}
+.g3card b{font-size:20px;font-weight:900;color:#e06a30;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.g3sign{flex:none;width:40px;height:46px;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:900;line-height:1;color:#e0487a;background:#fff6f8;border:2px solid #fad6df;border-radius:14px;opacity:.55;transition:.25s}
+.g3sign.on{opacity:1;transform:scale(1.08);box-shadow:0 0 0 4px #ffe0e8}
+.sbtn{display:flex;gap:8px}
+.sb{flex:1;border:0;border-radius:16px;padding:12px 0;font-size:26px;font-weight:900;font-family:inherit;color:#fff;background:#6fb6ef;box-shadow:0 4px 0 #4d97d1;cursor:pointer;touch-action:manipulation;line-height:1;transition:.12s}
+.sb:nth-child(2){background:#f2b93b;box-shadow:0 4px 0 #d29a1e}
+.sb:nth-child(3){background:#f58ca8;box-shadow:0 4px 0 #d96a88}
+.sb:active{transform:translateY(2px);box-shadow:none}
+.sb.ok{background:#4fc79e;box-shadow:0 0 0 4px #b9eedb,0 4px 0 #33a483}
+.sb.bad{animation:shake .35s}
+.sb.dim{opacity:.35}
+.sb:disabled{cursor:default}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.q{font-size:16.5px;font-weight:900;text-align:center;line-height:1.45;margin:2px 0;color:var(--ink)}
+.q b{color:#e0487a}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{border:2px solid #ffe0c2;background:#fffaf4;border-radius:18px;padding:12px;font-size:17.5px;font-weight:900;font-family:inherit;color:#5a4336;cursor:pointer;text-align:center;transition:.18s;box-shadow:0 3px 0 #f3e0cf;touch-action:manipulation}
+.opt:active{transform:translateY(2px);box-shadow:0 1px 0 #f3e0cf}
+.opt.ok{background:#e3fbf1;border-color:#7fe0bb;color:#12805b;box-shadow:0 3px 0 #b9eedb}
+.opt.bad{background:#fff0f0;border-color:#ffbcbc;color:#d34c4c;animation:shake .35s}
+.opt.dim{opacity:.45}
+.fb{font-size:13px;font-weight:800;line-height:1.5;text-align:center;border-radius:14px;transition:.2s}
+.fb.show{padding:9px 12px;border:2px solid transparent}
+.fb.good{background:#e6fbf2;color:#14795a;border-color:#b7eeda}
+.fb.bad{background:#fff4ec;color:#b4602f;border-color:#ffd7b8}
+.fb b{color:#e0487a}
+.care{display:flex;flex-direction:column;gap:8px}
+.cc{width:100%;border:2px solid #ecdccb;background:#fffaf4;border-radius:18px;padding:9px 12px;font-family:inherit;cursor:pointer;text-align:left;touch-action:manipulation;color:inherit}
+.cc .ch{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px;font-weight:900;color:#5a4336;line-height:1.3}
+.cc .ch>span:first-child{flex:1;min-width:0}
+.cc .ch em{flex:none;font-style:normal;font-size:10px;font-weight:800;color:#c08a5f;background:#ffefd9;border-radius:99px;padding:3px 8px;white-space:nowrap}
+.cc .cb{display:flex;flex-direction:column;align-items:center;gap:3px;max-height:0;opacity:0;overflow:hidden;transition:max-height .45s ease,opacity .3s}
+.cc.open .cb{max-height:240px;opacity:1;padding-top:4px}
+.cc .ans{font-size:21px;font-weight:900;color:#e0487a;line-height:1.25}
+.cc .desc{font-size:12px;font-weight:800;color:#8a7160;line-height:1.45;text-align:center}
+#quiz6{display:flex;flex-direction:column;gap:9px}
+.qn{font-size:11px;background:#ffe7d6;color:#d2693f;padding:2px 8px;border-radius:99px;vertical-align:middle;font-weight:800;margin-left:4px}
+.dots3{display:flex;gap:6px;justify-content:center}
+.dots3 i{width:28px;height:7px;border-radius:99px;background:#f0e2d6;transition:.3s}
+.dots3 i.on{background:var(--mint)}
+.dots3 i.cur{background:var(--coral)}
+.qvis{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:2px}
+.mp{background:#fff;border:2px solid #d9ecff;border-radius:99px;padding:2px 8px;font-size:12.5px;font-weight:900;color:#3f7fae;box-shadow:0 3px 0 #e3f0fc}
+.nq{align-self:center;border:0;border-radius:16px;padding:11px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#5fd3a8,#3fbf9a);color:#fff;box-shadow:0 4px 0 #33a483;cursor:pointer;touch-action:manipulation}
+.nq:active{transform:translateY(2px);box-shadow:0 2px 0 #33a483}
+.reward{background:linear-gradient(160deg,#fff3e2,#ffeaf1);border:2px solid #ffd9e4;border-radius:24px;padding:16px 12px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;animation:pop .5s}
+.reward .big{font-size:54px;line-height:1;animation:jump .9s ease-in-out infinite alternate}
+@keyframes jump{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-8px) rotate(4deg)}}
+.stars{font-size:16px;font-weight:900;color:#c99a1f;letter-spacing:1px}
+.rwline{font-size:14px;font-weight:900;color:#7a4a5a;line-height:1.5}
+.rwline b{color:#e0487a;font-size:18px}
+.rwline small{display:block;font-size:11px;color:#a58a7a;font-weight:700}
+.total{font-size:23px;font-weight:900;color:#e06a30;background:#fff;border-radius:16px;padding:7px 16px;border:2px dashed #ffc48a}
+.note{margin:0;font-size:11px;color:#a58a7a;font-weight:700;line-height:1.45}
+.cta{border:0;border-radius:18px;padding:12px 18px;font-size:15px;font-weight:900;font-family:inherit;background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d;cursor:pointer;touch-action:manipulation}
+.cta:active{transform:translateY(2px);box-shadow:0 2px 0 #e56a7d}
+nav{display:flex;gap:8px}
+.nv{flex:1;border:0;border-radius:18px;padding:13px 8px;font-size:15px;font-weight:900;font-family:inherit;cursor:pointer;transition:.15s;touch-action:manipulation}
+.nv:active{transform:scale(.97)}
+#prev{background:#f5ece4;color:#8a7160}
+#next{background:linear-gradient(135deg,#ff9f68,#ff7b8e);color:#fff;box-shadow:0 4px 0 #e56a7d}
+#next:disabled{background:#eee4dc;color:#c3b3a7;box-shadow:none}
+#prev:disabled{opacity:.45}
+#cf{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:30}
+.cf{position:absolute;top:-12px;width:9px;height:9px;border-radius:3px;animation:cfall linear forwards}
+@keyframes cfall{0%{transform:translateY(-20px) rotate(0);opacity:1}100%{transform:translateY(620px) rotate(540deg);opacity:0}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="top">
+      <div class="brand">🧮 네 자리 수 <span>2편</span></div>
+      <div class="togs">
+        <button class="tog on" id="ttsBtn" type="button" aria-pressed="true">🔊 읽기 ON</button>
+        <button class="tog on" id="sfxBtn" type="button" aria-pressed="true">🎵 소리 ON</button>
+      </div>
+    </div>
+    <div class="prog"><div class="bar"><i id="fill"></i></div><span id="pnum">1 / 6</span></div>
+  </header>
+  <main class="steps">
+    <section class="step on" id="s1">
+      <h2>개구리와 함께 뛰어 세기!</h2>
+      <p class="sub">연잎을 <b>1,000씩</b>, 그리고 <b>100씩</b> 뛰어 볼까요?</p>
+      <div class="pond" id="pond1">
+        <div class="round" id="round1">1,000씩 뛰기</div>
+        <div class="pads" id="pads1"><div class="frog" id="frog1">🐸</div></div>
+        <div class="counter" id="cnt1">1,000</div>
+      </div>
+      <div class="bubble" id="b1"><span>1,000부터 1,000씩 뛰어 볼까요?</span></div>
+      <button class="mini" id="re1" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s2">
+      <h2>자리마다 차례대로 비교해요</h2>
+      <p class="sub">천 자리부터! 같으면 <b>다음 자리</b>를 봐요.</p>
+      <div class="cmp">
+        <div class="cmprow"><span class="cl">첫째 수</span><div class="dgs" id="dgsA"></div></div>
+        <div class="cmpsign" id="sign2">?</div>
+        <div class="cmprow"><span class="cl">둘째 수</span><div class="dgs" id="dgsB"></div></div>
+      </div>
+      <div class="eqline" id="eq2"></div>
+      <div class="bubble" id="b2"><span>천 자리부터 차례대로 비교해 볼까요?</span></div>
+      <button class="mini" id="re2" type="button">↻ 다시 보기</button>
+    </section>
+    <section class="step" id="s3">
+      <h2>직접 해보기!</h2>
+      <p class="sub">두 수를 비교해서 알맞은 부등호를 눌러요 👆</p>
+      <div class="g3top"><span class="g3badge" id="g3n">1 / 3</span><span class="g3hint">3판 모두 맞혀 봐요!</span></div>
+      <div class="g3nums">
+        <div class="g3card" id="g3a"><small>첫째 수</small><b id="g3av">2,150</b></div>
+        <div class="g3sign" id="g3s">?</div>
+        <div class="g3card" id="g3b"><small>둘째 수</small><b id="g3bv">1,980</b></div>
+      </div>
+      <div class="sbtn" id="sbtn3">
+        <button type="button" class="sb" data-s=">" aria-label="크다">&gt;</button>
+        <button type="button" class="sb" data-s="=" aria-label="같다">=</button>
+        <button type="button" class="sb" data-s="<" aria-label="작다">&lt;</button>
+      </div>
+      <div class="bubble" id="b3"><span>알맞은 부등호를 눌러 보세요!</span></div>
+      <button class="nq" id="g3next" type="button" hidden>다음 판 →</button>
+      <button class="mini" id="re3" type="button">↻ 다시 하기</button>
+    </section>
+    <section class="step" id="s4">
+      <h2>중간 확인 퀴즈</h2>
+      <div class="cmp">
+        <div class="cmprow"><span class="cl">첫째 수</span><div class="dgs" id="dgs4A"></div></div>
+        <div class="cmprow"><span class="cl">둘째 수</span><div class="dgs" id="dgs4B"></div></div>
+      </div>
+      <p class="q">두 수 중에서 <b>더 큰 수</b>는?</p>
+      <div class="opts" id="o4"></div>
+      <div class="fb" id="fb4"></div>
+    </section>
+    <section class="step" id="s5">
+      <h2>생활 속 크기 비교</h2>
+      <p class="sub c">가격을 비교해 볼까요?<br>카드를 눌러 확인해요 👆</p>
+      <div class="care">
+        <button class="cc" id="c0" type="button" aria-expanded="false">
+          <span class="ch"><span>🧸 곰돌이 인형 3,500원 vs 🚗 자동차 2,950원</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">3,500원 &gt; 2,950원</span>
+            <span class="desc">천의 자리 3 &gt; 2 · 곰돌이 인형이 550원 더 비싸요!</span>
+          </span>
+        </button>
+        <button class="cc" id="c1" type="button" aria-expanded="false">
+          <span class="ch"><span>🍎 사과 한 봉지 4,080원 vs 🍇 포도 한 송이 4,800원</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">4,080원 &lt; 4,800원</span>
+            <span class="desc">천의 자리 4 = 4 · 백의 자리 0 &lt; 8 → 포도가 더 비싸요!</span>
+          </span>
+        </button>
+      </div>
+      <h3 class="h3">조심조심! 헷갈리는 크기 비교</h3>
+      <div class="care">
+        <button class="cc" id="c2" type="button" aria-expanded="false">
+          <span class="ch"><span>0이 있으면 자리 수를 꼭 세어요</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">2,050 &gt; 250</span>
+            <span class="desc">2,050은 네 자리 수, 250은 세 자리 수!<br>0을 빼고 250이라고 쓰면 전혀 다른 수가 돼요.</span>
+          </span>
+        </button>
+        <button class="cc" id="c3" type="button" aria-expanded="false">
+          <span class="ch"><span>네 자리 수와 세 자리 수, 어느 쪽이 커요?</span><em>눌러서 확인 👆</em></span>
+          <span class="cb">
+            <span class="ans">1,000 &gt; 999</span>
+            <span class="desc">자리 수가 더 많은 수가 항상 더 커요!<br>가장 작은 네 자리 수 1,000도 가장 큰 세 자리 수 999보다 커요.</span>
+          </span>
+        </button>
+      </div>
+    </section>
+    <section class="step" id="s6">
+      <div id="quiz6">
+        <h2>마무리 퀴즈 <span class="qn" id="qn">1 / 3</span></h2>
+        <div class="dots3" id="dots"><i></i><i></i><i></i></div>
+        <div id="qbox"></div>
+        <div class="opts" id="o6"></div>
+        <div class="fb" id="fb6"></div>
+        <button class="nq" id="nq" type="button" hidden>다음 문제 →</button>
+      </div>
+      <div id="done6" hidden>
+        <div class="reward">
+          <div class="big">🎉</div>
+          <h2>다 풀었어요! 짝짝짝!</h2>
+          <div class="stars" id="stars6"></div>
+          <div class="rwline">🎉 레슨 완료! <small>(퀴즈 <b id="qok">0</b> / 4 정답)</small></div>
+          <div class="total">보상은 설정에 따라 지급돼요</div>
+          <p class="note">처음 완료했을 때만 보상을 받아요.<br>다시 봐도 재미있게 볼 수는 있어요!</p>
+          <button class="cta" id="again" type="button">🔄 처음부터 다시 보기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav>
+    <button class="nv" id="prev" type="button">‹ 이전</button>
+    <button class="nv" id="next" type="button">다음 ›</button>
+  </nav>
+  <div id="cf"></div>
+</div>
+<script>(function(){
+/* 다풀고 브리지: DapulgoBridge.speak(text)·stopSpeak()·onLessonComplete('g2s2_u1_l2') 1회 호출. 브리지 없으면 speechSynthesis(ko-KR) 폴백 */
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var LESSON_ID='g2s2_u1_l2';
+var S={step:1,tts:true,sfx:true};
+var sc={q4:false,q4star:false,q:[false,false,false],star:[false,false,false]};
+var timers=[],ac=null,voice=null;
+function fmt(n){return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',')}
+function tone(f,t0,dur,type,vol){
+if(!S.sfx)return;
+try{
+var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+if(!ac)ac=new AC();
+if(ac.state==='suspended')ac.resume();
+var o=ac.createOscillator(),g=ac.createGain();
+o.type=type||'sine';o.frequency.value=f;o.connect(g);g.connect(ac.destination);
+var t=ac.currentTime+(t0||0);
+g.gain.setValueAtTime(.0001,t);
+g.gain.exponentialRampToValueAtTime(vol||.07,t+.02);
+g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+o.start(t);o.stop(t+dur+.06);
+}catch(e){}
+}
+var sfx={
+pop:function(){tone(620,0,.12,'triangle',.05)},
+land:function(){tone(760,0,.16,'sine',.07)},
+jump:function(){tone(520,0,.12,'triangle',.06);tone(780,.07,.15,'sine',.055)},
+tick:function(){tone(440,0,.09,'sine',.045)},
+ok:function(){tone(660,0,.14);tone(880,.1,.18);tone(1174,.2,.24)},
+bad:function(){tone(320,0,.15,'triangle',.06);tone(250,.13,.2,'triangle',.05)},
+win:function(){[523,659,784,1047,1319].forEach(function(f,i){tone(f,i*.1,.35,'sine',.08)})}
+};
+var TTS=null;
+try{ if('speechSynthesis' in window) TTS=window.speechSynthesis; }catch(e){ TTS=null; }
+function hasBridgeSpeak(){
+try{ return !!(window.DapulgoBridge && typeof window.DapulgoBridge.speak==='function'); }catch(e){ return false; }
+}
+function canTTS(){ return hasBridgeSpeak() || !!TTS; }
+function pickVoice(){ if(!TTS)return; try{ var vs=TTS.getVoices()||[]; voice=vs.find(function(v){return (v.lang||'').toLowerCase().indexOf('ko')===0})||null }catch(e){} }
+if(TTS){ try{ pickVoice(); TTS.onvoiceschanged=pickVoice; }catch(e){} }
+function speak(text){
+if(!S.tts)return;
+if(hasBridgeSpeak()){
+try{ window.DapulgoBridge.speak(String(text)); return; }catch(e){}
+}
+if(!TTS)return;
+try{
+TTS.cancel();
+var u=new SpeechSynthesisUtterance(text);
+u.lang='ko-KR';u.rate=.92;u.pitch=1.15;
+if(voice)u.voice=voice;
+TTS.speak(u);
+}catch(e){}
+}
+function stopSpeak(){
+try{ if(window.DapulgoBridge && typeof window.DapulgoBridge.stopSpeak==='function') window.DapulgoBridge.stopSpeak(); }catch(e){}
+if(TTS){ try{TTS.cancel()}catch(e){} }
+}
+var completeSent=false;
+function notifyComplete(){
+if(completeSent)return;
+completeSent=true;
+try{
+if(window.DapulgoBridge && typeof window.DapulgoBridge.onLessonComplete==='function'){
+window.DapulgoBridge.onLessonComplete(LESSON_ID);
+}
+}catch(e){}
+}
+function after(ms,fn){timers.push(setTimeout(fn,ms))}
+function clearTimers(){timers.forEach(clearTimeout);timers=[]}
+var COLORS=['#ff8a65','#ffb3c6','#ffd76a','#8fe3c0','#8fcbf7','#c7b2ff'];
+function confetti(n){
+var box=$('#cf');if(!box)return;
+for(var i=0;i<n;i++){
+var d=document.createElement('i');
+d.className='cf';
+d.style.left=(4+Math.random()*92)+'%';
+d.style.background=COLORS[i%COLORS.length];
+d.style.animationDuration=(1.1+Math.random()*.7)+'s';
+d.style.animationDelay=(Math.random()*.25)+'s';
+if(i%3===0)d.style.borderRadius='50%';
+box.appendChild(d);
+setTimeout(d.remove.bind(d),2200);
+}
+}
+function pop(el){if(!el)return;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}
+function bubble(id,html){var el=$(id);el.innerHTML='<span>'+html+'</span>';pop(el)}
+/* ── 1단계: 개구리 연잎 뛰어 세기 ── */
+var SEQ1=[
+{label:'1,000씩 뛰기',nums:[1000,2000,3000,4000,5000],say:['천','이천','삼천','사천','오천'],intro:'1,000부터 시작! 1,000씩 뛰어 볼까요?',speech:'천부터 천씩 뛰어 세어 봐요! 천, 이천, 삼천, 사천, 오천!',tmpl:'1,000씩 뛰면 <b>%s</b>!'},
+{label:'100씩 뛰기',nums:[3200,3300,3400,3500,3600],say:['삼천이백','삼천삼백','삼천사백','삼천오백','삼천육백'],intro:'이번엔 100씩! 3,200에서 출발!',speech:'이번에는 백씩 뛰어 세어 봐요! 삼천이백, 삼천삼백, 삼천사백, 삼천오백, 삼천육백!',tmpl:'100씩 뛰면 <b>%s</b>!'}
+];
+function placeFrog(pad){
+var f=$('#frog1');
+var x=pad.offsetLeft+pad.offsetWidth/2-13;
+f.style.left=Math.max(0,Math.round(x))+'px';
+}
+function hopFrog(pad){
+var f=$('#frog1');
+placeFrog(pad);
+f.classList.remove('jump');void f.offsetWidth;f.classList.add('jump');
+}
+function runRound(r){
+var seq=SEQ1[r], pads=$('#pads1');
+pads.innerHTML='<div class="frog" id="frog1">🐸</div>';
+seq.nums.forEach(function(n){
+var d=document.createElement('div');d.className='pad';d.textContent=fmt(n);pads.appendChild(d);
+});
+$('#round1').textContent=seq.label;
+var ps=$$('#pads1 .pad');
+ps[0].classList.add('on');
+var f=$('#frog1');f.style.transition='none';placeFrog(ps[0]);void f.offsetWidth;f.style.transition='';
+var cnt=$('#cnt1');cnt.textContent=fmt(seq.nums[0]);pop(cnt);
+bubble('#b1',seq.intro);
+speak(seq.speech);
+for(var k=1;k<seq.nums.length;k++){
+(function(kk){
+after(kk*820,function(){
+ps[kk-1].classList.remove('on');ps[kk-1].classList.add('done');
+ps[kk].classList.add('on');
+hopFrog(ps[kk]);sfx.jump();
+cnt.textContent=fmt(seq.nums[kk]);pop(cnt);
+bubble('#b1',seq.tmpl.replace('%s',fmt(seq.nums[kk])));
+speak(seq.say[kk]);
+});
+})(k);
+}
+var endT=4*820+260;
+after(endT,function(){
+if(r===0){
+bubble('#b1','천의 자리가 하나씩 커졌어요!<br>이번엔 <b>100씩</b> 뛰어 볼까요?');
+sfx.tick();
+}else{
+sfx.win();confetti(26);
+bubble('#b1','<b>1,000씩</b> 뛰면 <b>천의 자리</b>가,<br><b>100씩</b> 뛰면 <b>백의 자리</b>가 하나씩 커져요!');
+speak('천씩 뛰면 천의 자리가, 백씩 뛰면 백의 자리가 하나씩 커져요! 짝짝짝!');
+}
+});
+if(r===0)after(endT+1500,function(){runRound(1)});
+}
+function playS1(){clearTimers();runRound(0);}
+/* ── 2단계: 3,420 vs 3,280 자리별 비교 ── */
+var DLBL=['천','백','십','일'];
+function numrow(id,digs){
+var box=document.getElementById(id);box.innerHTML='';
+digs.forEach(function(d,i){
+var el=document.createElement('div');el.className='nd';
+el.innerHTML='<span>'+DLBL[i]+'</span><b>'+d+'</b>';
+box.appendChild(el);
+});
+}
+function cells(id){return $$('#'+id+' .nd');}
+function buildS2(){
+numrow('dgsA',[3,4,2,0]);numrow('dgsB',[3,2,8,0]);
+var s=$('#sign2');s.textContent='?';s.classList.remove('on');
+var e=$('#eq2');e.innerHTML='';e.classList.remove('on');
+var b=$('#b2');b.innerHTML='<span>천 자리부터 차례대로 비교해 볼까요?</span>';b.classList.remove('pop');
+}
+function playS2(){
+clearTimers();buildS2();
+var A=cells('dgsA'),B=cells('dgsB');
+after(500,function(){speak('두 수를 천 자리부터 차례대로 비교해 볼까요? 삼천사백이십과 삼천이백팔십!');});
+after(900,function(){
+A[0].classList.add('eq');B[0].classList.add('eq');sfx.tick();
+bubble('#b2','천의 자리: <b>3과 3</b>, 같아요! → 다음 자리로!');
+var e=$('#eq2');e.innerHTML='천: 3 = 3';e.classList.add('on');
+speak('천의 자리는 삼과 삼, 같아요! 그러면 다음 자리를 비교해요!');
+});
+after(2800,function(){
+A[0].classList.remove('eq');B[0].classList.remove('eq');
+A[1].classList.add('win');B[1].classList.add('low');sfx.tick();
+bubble('#b2','백의 자리: <b>4와 2</b>! 4가 더 커요!');
+var e=$('#eq2');e.innerHTML='천: 3 = 3 → 백: <b>4 &gt; 2</b>';
+speak('백의 자리! 사가 이보다 커요!');
+});
+after(4100,function(){
+var s=$('#sign2');s.textContent='>';s.classList.add('on');
+A[2].classList.add('dim');A[3].classList.add('dim');B[2].classList.add('dim');B[3].classList.add('dim');
+sfx.ok();confetti(16);
+bubble('#b2','짠! <b>3,420 &gt; 3,280</b>');
+speak('짠! 삼천사백이십은 삼천이백팔십보다 커요!');
+});
+after(5700,function(){
+bubble('#b2','천의 자리가 같으면 <b>백의 자리부터</b> 차례대로 비교해요.<br>백에서 이미 이겼으니 뒤 자리는 볼 필요가 없어요!');
+});
+}
+/* ── 3단계: 부등호 직접 맞히기 3판 ── */
+var R3=[
+{a:2150,b:1980,s:'>',hint:'천의 자리 2와 1을 비교해 보세요! 천의 자리가 더 큰 쪽이 커요.',why:'천의 자리 <b>2 &gt; 1</b> → <b>2,150 &gt; 1,980</b>',say:'정답! 이천백오십은 천구백팔십보다 커요!'},
+{a:3470,b:3520,s:'<',hint:'천의 자리가 3으로 같아요. 백의 자리 4와 5를 비교해 보세요!',why:'천 3 = 3, 백의 자리 <b>4 &lt; 5</b> → <b>3,470 &lt; 3,520</b>',say:'정답! 삼천사백칠십은 삼천오백이십보다 작아요!'},
+{a:6304,b:6304,s:'=',hint:'천·백·십·일 자리를 하나씩 비교해 봐요. 모두 같으면 = 예요!',why:'천·백·십·일 <b>모두 같아요</b> → <b>6,304 = 6,304</b>',say:'정답! 육천삼백사는 육천삼백사와 같아요!'}
+];
+var g3i=0,g3lock=false,g3done=false;
+function render3(){
+var r=R3[g3i];
+$('#g3n').textContent=(g3i+1)+' / 3';
+$('#g3av').textContent=fmt(r.a);
+$('#g3bv').textContent=fmt(r.b);
+var s=$('#g3s');s.textContent='?';s.classList.remove('on');
+$$('#sbtn3 .sb').forEach(function(b){b.className='sb';b.disabled=false;});
+$('#g3next').hidden=true;
+g3lock=false;
+bubble('#b3','알맞은 부등호를 눌러 보세요!');
+}
+function buildS3(){g3i=0;g3lock=false;g3done=false;render3();}
+function playS3(){
+clearTimers();buildS3();
+after(150,function(){speak('두 수를 보고 알맞은 부등호를 눌러 보세요!');});
+}
+function pick3(btn,s){
+if(g3lock||g3done)return;
+var r=R3[g3i];
+if(s===r.s){
+g3lock=true;btn.classList.add('ok');
+$$('#sbtn3 .sb').forEach(function(x){if(x!==btn)x.classList.add('dim');x.disabled=true;});
+var sg=$('#g3s');sg.textContent=s;sg.classList.add('on');
+sfx.ok();confetti(14);
+bubble('#b3','⭐ 정답! '+r.why);
+speak(r.say);
+var nb=$('#g3next');nb.hidden=false;
+nb.textContent=g3i<2?'다음 판 →':'결과 보기 🎉';
+}else{
+btn.classList.add('bad');setTimeout(function(){btn.classList.remove('bad')},400);
+sfx.bad();
+bubble('#b3','아니에요! '+r.hint);
+}
+}
+/* ── 4단계: 중간 확인 퀴즈 (4,812 vs 4,799) ── */
+var O4=['4,812','4,799','같아요'],A4=0;
+var q4first=true,q4done=false;
+function buildS4(){
+numrow('dgs4A',['4','8','1','2']);numrow('dgs4B',['4','7','9','9']);
+var box=$('#o4');box.innerHTML='';
+O4.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=t;
+b.addEventListener('click',function(){pick4(b,i);});
+box.appendChild(b);
+});
+var fb=$('#fb4');fb.className='fb';fb.innerHTML='';
+q4first=!sc.q4;q4done=false;
+if(sc.q4){
+q4done=true;
+var bs=$$('#o4 .opt');bs[A4].classList.add('ok');
+bs.forEach(function(x,j){if(j!==A4)x.classList.add('dim');});
+var a=cells('dgs4A'),b2=cells('dgs4B');
+a[1].classList.add('win');b2[1].classList.add('low');
+a[2].classList.add('dim');a[3].classList.add('dim');b2[2].classList.add('dim');b2[3].classList.add('dim');
+fb.className='fb show good';
+fb.innerHTML='이미 맞혔어요! 천의 자리 4 = 4, 백의 자리 8 &gt; 7 → <b>4,812</b>가 더 커요.';
+}
+}
+function pick4(btn,i){
+if(q4done)return;
+var fb=$('#fb4'),a=cells('dgs4A'),b2=cells('dgs4B');
+if(i===A4){
+q4done=true;btn.classList.add('ok');
+$$('#o4 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim');});
+sc.q4=true;sc.q4star=q4first;
+a[1].classList.add('win');b2[1].classList.add('low');
+a[2].classList.add('dim');a[3].classList.add('dim');b2[2].classList.add('dim');b2[3].classList.add('dim');
+fb.className='fb show good';
+fb.innerHTML=(sc.q4star?'⭐ 한 번에 정답! ':'🎉 정답! ')+'천의 자리 4 = 4로 같아요.<br>백의 자리 <b>8 &gt; 7</b> → <b>4,812 &gt; 4,799</b>!';
+sfx.ok();confetti(14);
+speak('정답! 천의 자리가 사로 같아요. 백의 자리 팔이 칠보다 커서 사천팔백십이가 더 커요!');
+}else{
+q4first=false;
+btn.classList.add('bad');setTimeout(function(){btn.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요! 천의 자리가 4로 <b>같아요</b>.<br>백의 자리 <b>8과 7</b>을 비교해 봐요!';
+sfx.bad();
+}
+}
+/* ── 5단계: 생활 속 크기 비교 토글 카드 ── */
+var S5T='생활 속에서 가격을 비교해 봐요! 카드를 눌러서 확인해 봐요!';
+var CARE5=[
+['c0','삼천오백 원이 이천구백오십 원보다 비싸요! 천의 자리 삼이 이보다 커요!'],
+['c1','천의 자리는 사로 같아요! 백의 자리 영이 팔보다 작아서 사천팔십 원이 더 싸요!'],
+['c2','이천오십은 네 자리 수, 이백오십은 세 자리 수! 이천오십이 더 커요!'],
+['c3','네 자리 수가 세 자리 수보다 항상 커요! 천은 구백구십구보다 커요!']
+];
+function buildS5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);el.classList.remove('open');el.setAttribute('aria-expanded','false');
+el.querySelector('em').textContent='눌러서 확인 👆';
+});
+}
+function playS5(){
+clearTimers();buildS5();
+after(150,function(){speak(S5T);});
+}
+function bindCare5(){
+CARE5.forEach(function(c){
+var el=$('#'+c[0]);
+el.addEventListener('click',function(){
+var open=!el.classList.contains('open');
+el.classList.toggle('open',open);
+el.setAttribute('aria-expanded',open?'true':'false');
+el.querySelector('em').textContent=open?'접기 👆':'눌러서 확인 👆';
+if(open){sfx.pop();speak(c[1]);}
+else{stopSpeak();sfx.tick();}
+});
+});
+}
+/* ── 6단계: 마무리 3문제 ── */
+var QG=[
+{q:'4,700에서 100씩 두 번 뛰어 세면?',o:['4,900','4,702','4,720'],a:0,
+vis:'<span class="mp">4,700</span><span class="mp">+100</span><span class="mp">+100</span>',
+ex:'100씩 뛰면 <b>백의 자리</b>가 1씩 커져요.<br>4,700 → 4,800 → <b>4,900</b>!',
+h:'100씩 뛰면 백의 자리가 하나씩 커져요.',
+t:'사천칠백에서 백씩 두 번 뛰어 세면 얼마일까요?',
+sp:'정답! 사천구백! 사천칠백, 사천팔백, 사천구백!'},
+{q:'두 수 5,680과 5,608 중에서 더 큰 수는?',o:['5,680','5,608','같아요'],a:0,
+vis:'<span class="mp">천 5</span><span class="mp">백 6</span><span class="mp">십 8 vs 0</span><span class="mp">일 0 vs 8</span>',
+ex:'천의 5, 백의 6이 같아요. 십의 자리 <b>8 &gt; 0</b> → <b>5,680</b>이 더 커요!',
+h:'천·백의 자리가 같아요. 십의 자리를 비교해 보세요.',
+t:'오천육백팔십과 오천육백팔 중에서 더 큰 수는?',
+sp:'정답! 오천육백팔십! 십의 자리 여덟이 영보다 커요!'},
+{q:'다음 중 <b>가장 큰 수</b>는?',o:['3,999','4,001','3,900'],a:1,
+vis:'<span class="mp">3,999</span><span class="mp">4,001</span><span class="mp">3,900</span>',
+ex:'천의 자리가 가장 큰 <b>4,001</b>이 가장 커요! 3,999는 천의 자리가 3이에요.',
+h:'천의 자리부터 비교해 보세요. 천의 자리가 4인 수가 있어요!',
+t:'삼천구백구십구, 사천일, 삼천구백 중 가장 큰 수는?',
+sp:'정답! 사천일! 천의 자리가 사인 수가 가장 커요!'}
+];
+var LBL=['①','②','③'];
+var qi=0,qfirst=true,q6done=false,finished=false;
+function renderQ(){
+q6done=false;qfirst=true;
+$('#qn').textContent=(qi+1)+' / 3';
+Array.prototype.forEach.call($('#dots').children,function(d,i){d.className=i<qi?'on':(i===qi?'cur':'')});
+$('#qbox').innerHTML='<div class="q">'+QG[qi].q+'</div><div class="qvis">'+QG[qi].vis+'</div>';
+var box=$('#o6');box.innerHTML='';
+QG[qi].o.forEach(function(t,i){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=LBL[i]+' '+t;
+b.addEventListener('click',function(){pick6(b,i)});
+box.appendChild(b);
+});
+var fb=$('#fb6');fb.className='fb';fb.innerHTML='';
+$('#nq').hidden=true;
+}
+function pick6(b,i){
+if(q6done)return;
+var q=QG[qi],fb=$('#fb6');
+if(i===q.a){
+q6done=true;b.classList.add('ok');
+$$('#o6 .opt').forEach(function(x,j){if(j!==i)x.classList.add('dim')});
+sc.q[qi]=true;sc.star[qi]=qfirst;
+fb.className='fb show good';
+fb.innerHTML=(qfirst?'⭐ 한 번에 정답! ':'🎉 정답! ')+q.ex;
+sfx.ok();confetti(12);speak(q.sp);
+var nb=$('#nq');nb.hidden=false;
+nb.textContent=qi<2?'다음 문제 →':'결과 보기 🎉';
+}else{
+qfirst=false;
+b.classList.add('bad');setTimeout(function(){b.classList.remove('bad')},400);
+fb.className='fb show bad';
+fb.innerHTML='아니에요, 다시 생각해 봐요!<br>'+q.h;
+sfx.bad();
+}
+}
+function showDone(){
+var okc=(sc.q4?1:0)+sc.q.filter(Boolean).length;
+$('#quiz6').hidden=true;$('#done6').hidden=false;
+$('#qok').textContent=String(okc);
+var st=(sc.q4star?1:0)+sc.star.filter(Boolean).length;
+$('#stars6').textContent=st>0?'⭐'.repeat(st)+(st===4?' 완벽해요!':' 한 번에 맞혔어요!'):'다음엔 한 번에 맞혀 봐요!';
+sfx.win();confetti(36);
+speak('와, 레슨을 다 풀었어요! 퀴즈 네 개 중 '+okc+'개 정답! 보상은 설정에 따라 지급돼요!');
+notifyComplete();
+}
+var SPEECH={1:'천부터 천씩 뛰어 세어 봐요! 개구리와 함께 뛰어 볼까요?',2:'두 수를 천 자리부터 차례대로 비교해 볼까요?',3:'두 수를 보고 알맞은 부등호를 눌러 보세요!',4:'사천팔백십이와 사천칠백구십구 중에서 더 큰 수는 무엇일까요?',5:S5T,6:'마지막 세 문제야, 화이팅!'};
+function go(n){
+n=Math.max(1,Math.min(6,n));
+S.step=n;
+clearTimers();stopSpeak();
+$$('.step').forEach(function(s){s.classList.toggle('on',s.id==='s'+n)});
+$('#fill').style.width=(n/6*100)+'%';
+$('#pnum').textContent=n+' / 6';
+$('#prev').disabled=(n===1);
+$('#next').disabled=(n===6);
+if(n===1)playS1();
+else if(n===2)playS2();
+else if(n===3)playS3();
+else if(n===4){buildS4();after(150,function(){speak(SPEECH[4])})}
+else if(n===5)playS5();
+else if(n===6){
+$('#quiz6').hidden=finished;
+$('#done6').hidden=!finished;
+if(!finished)after(150,function(){speak(SPEECH[6])});
+}
+}
+var ttsBtn=$('#ttsBtn'),sfxBtn=$('#sfxBtn');
+function updTog(){
+var ok=canTTS();
+ttsBtn.classList.toggle('on',S.tts&&ok);
+ttsBtn.innerHTML=ok?(S.tts?'🔊 읽기 ON':'🔇 읽기 OFF'):'🔇 읽기 불가';
+ttsBtn.setAttribute('aria-pressed',S.tts?'true':'false');
+ttsBtn.disabled=!ok;
+sfxBtn.classList.toggle('on',S.sfx);
+sfxBtn.innerHTML=S.sfx?'🎵 소리 ON':'🎵 소리 OFF';
+sfxBtn.setAttribute('aria-pressed',S.sfx?'true':'false');
+}
+ttsBtn.addEventListener('click',function(){
+if(!canTTS())return;
+S.tts=!S.tts;updTog();
+if(S.tts){sfx.pop();speak(SPEECH[S.step])}else{stopSpeak()}
+});
+sfxBtn.addEventListener('click',function(){
+S.sfx=!S.sfx;updTog();
+if(S.sfx)sfx.ok();
+});
+$('#prev').addEventListener('click',function(){if(S.step>1){sfx.tick();go(S.step-1)}});
+$('#next').addEventListener('click',function(){if(S.step<6){sfx.tick();go(S.step+1)}});
+$('#re1').addEventListener('click',function(){sfx.pop();playS1()});
+$('#re2').addEventListener('click',function(){sfx.pop();playS2()});
+$('#re3').addEventListener('click',function(){sfx.pop();playS3()});
+$$('#sbtn3 .sb').forEach(function(b){b.addEventListener('click',function(){pick3(b,b.getAttribute('data-s'))})});
+$('#g3next').addEventListener('click',function(){
+sfx.tick();
+if(g3i<2){g3i++;render3();}
+else{
+g3done=true;$('#g3next').hidden=true;
+sfx.win();confetti(26);
+bubble('#b3','🎉 3판 모두 성공! 크기 비교 완벽해요!');
+speak('삼판 모두 성공! 크기 비교 완벽해요!');
+}
+});
+$('#nq').addEventListener('click',function(){
+if(qi<2){qi++;renderQ();sfx.tick();speak(QG[qi].t)}
+else{finished=true;showDone()}
+});
+$('#again').addEventListener('click',function(){
+sc.q4=false;sc.q4star=false;sc.q=[false,false,false];sc.star=[false,false,false];
+qi=0;q6done=false;finished=false;
+$('#done6').hidden=true;$('#quiz6').hidden=false;renderQ();
+sfx.pop();go(1);
+});
+document.addEventListener('pointerdown',function(){try{if(!ac){var AC=window.AudioContext||window.webkitAudioContext;if(AC)ac=new AC();}if(ac&&ac.state==='suspended')ac.resume();}catch(e){}},{passive:true});
+window.addEventListener('pagehide',function(){stopSpeak()});
+document.addEventListener('visibilitychange',function(){if(document.hidden)stopSpeak()});
+bindCare5();updTog();renderQ();go(1);
+})();</script>
+</body>
+</html>
