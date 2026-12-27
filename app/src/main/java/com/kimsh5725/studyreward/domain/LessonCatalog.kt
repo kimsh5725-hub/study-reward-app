@@ -1,0 +1,169 @@
+package com.kimsh5725.studyreward.domain
+
+import org.json.JSONObject
+
+/**
+ * 공부하기 탭 레슨 카탈로그 (2026-12-27 사용자 지시).
+ *
+ * 초등학교 2학년 2학기 수학 6단원 × 단원별 3편 = 18편. 레슨 본체는
+ * 피클이 제작하는 단일 HTML 파일이며, 앱은 assets/lessons/ 아래에서
+ * 찾는다. 파일이 아직 없는 레슨은 '준비 중'으로 표시하고 실행할 수
+ * 없다. 피클이 함께 넘기는 index.json(assets/lessons/index.json)이
+ * 있으면 그 목록의 제목·파일명을 우선하고, 없으면 기본 규칙
+ * (lessons/g2s2_u{단원}_l{편}.html)을 쓴다.
+ *
+ * 순서 잠금: 전체 순서(단원 경계 포함)에서 앞 레슨을 완료해야 다음
+ * 레슨이 열린다. 완료 기록은 보상 원장의 항목
+ * (sessionId = lesson-{childId}-{lessonId})이 기준이라 자녀별로
+ * 저장되고 기존 원장 동기화를 그대로 탄다. 완료한 레슨은 다시 볼
+ * 수 있지만 보상은 최초 완료 때만 지급된다(원장 멱등성).
+ */
+object LessonCatalog {
+
+    data class Lesson(
+        val id: String,
+        val unit: Int,
+        val part: Int,
+        val title: String,
+        /** assets 기준 상대 경로. 파일이 없으면 준비 중. */
+        val assetPath: String,
+    )
+
+    data class Unit(
+        val number: Int,
+        val title: String,
+        val lessons: List<Lesson>,
+    )
+
+    /** 단원 제목 (초2 2학기 수학, 2026-12-27 확정 순서). */
+    val unitTitles: List<String> = listOf(
+        "네 자리 수",
+        "곱셈구구",
+        "길이 재기",
+        "시각과 시간",
+        "표와 그래프",
+        "규칙 찾기",
+    )
+
+    /** 편 구성: ①기초 개념 ②생활 응용 ③실수 잡기·도전 (피클 제작 기준). */
+    val partTitles: List<String> = listOf(
+        "기초 개념",
+        "생활 응용",
+        "실수 잡기·도전",
+    )
+
+    const val PARTS_PER_UNIT = 3
+
+    fun lessonId(unit: Int, part: Int): String = "g2s2_u${unit}_l$part"
+
+    /**
+     * 브리지로 들어온 lessonId를 카탈로그 ID로 정규화한다.
+     * 확정 규격은 g2s2_u{단원}_l{편}이며, 하이픈 표기
+     * (g2s2-u1-l1)도 같은 레슨으로 받아준다.
+     */
+    fun normalizeLessonId(raw: String?): String? {
+        val cleaned = raw?.trim()?.lowercase()?.replace('-', '_')
+            ?: return null
+        return cleaned.takeIf { id -> lessons.any { it.id == id } }
+    }
+
+    /** 기본 카탈로그 (index.json이 없을 때의 제목·파일 규칙). */
+    val units: List<Unit> = unitTitles.mapIndexed { index, title ->
+        val unit = index + 1
+        Unit(
+            number = unit,
+            title = title,
+            lessons = (1..PARTS_PER_UNIT).map { part ->
+                Lesson(
+                    id = lessonId(unit, part),
+                    unit = unit,
+                    part = part,
+                    title = "${part}편 · ${partTitles[part - 1]}",
+                    assetPath = "lessons/${lessonId(unit, part)}.html",
+                )
+            },
+        )
+    }
+
+    /** 전체 순서로 펼친 레슨 목록 (순차 잠금 기준). */
+    val lessons: List<Lesson> = units.flatMap { it.lessons }
+
+    fun lesson(id: String): Lesson? = lessons.firstOrNull { it.id == id }
+
+    /**
+     * 피클 index.json을 기본 카탈로그에 겹친다. 형식:
+     * {"lessons":[{"id":"g2s2_u1_l1","title":"...","file":"...html"}]}
+     * 모르는 ID·빈 값은 무시하고, 파싱 실패 시 기본 카탈로그를 쓴다.
+     * 파일명은 lessons/ 아래 이름만 허용한다(경로 탈출 방지).
+     */
+    fun withIndexJson(json: String?): List<Unit> {
+        if (json.isNullOrBlank()) return units
+        val overrides = try {
+            val array = JSONObject(json).optJSONArray("lessons")
+                ?: return units
+            buildMap {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val id = normalizeLessonId(item.optString("id"))
+                        ?: continue
+                    val title = item.optString("title").trim()
+                    val file = item.optString("file").trim()
+                        .substringAfterLast('/')
+                    if (title.isNotEmpty() || file.isNotEmpty()) {
+                        put(id, title to file)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return units
+        }
+        if (overrides.isEmpty()) return units
+        return units.map { unit ->
+            unit.copy(
+                lessons = unit.lessons.map { lesson ->
+                    val (title, file) = overrides[lesson.id]
+                        ?: return@map lesson
+                    lesson.copy(
+                        title = title.ifEmpty { lesson.title },
+                        assetPath = if (file.isEmpty()) {
+                            lesson.assetPath
+                        } else {
+                            "lessons/$file"
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    /** 완료 기록의 원장 sessionId (자녀별·레슨별 멱등 키). */
+    fun completionEntryId(childId: String, lessonId: String): String =
+        "lesson-$childId-$lessonId"
+
+    /** 원장에서 이 자녀가 완료한 레슨 ID 집합을 읽는다. */
+    fun completedLessonIds(
+        ledger: RewardLedger,
+        childId: String,
+    ): Set<String> {
+        val prefix = "lesson-$childId-"
+        return ledger.entries
+            .filter {
+                it.childId == childId &&
+                    it.kind == RewardEntryKind.CREDIT &&
+                    it.sessionId.startsWith(prefix)
+            }
+            .mapNotNull { normalizeLessonId(it.sessionId.removePrefix(prefix)) }
+            .toSet()
+    }
+
+    /**
+     * 열려 있는 레슨인지: 첫 레슨이거나, 바로 앞 레슨(전체 순서,
+     * 단원 경계 포함)을 완료했거나, 이미 완료한 레슨(다시 보기).
+     */
+    fun isUnlocked(lesson: Lesson, completedIds: Set<String>): Boolean {
+        if (lesson.id in completedIds) return true
+        val index = lessons.indexOfFirst { it.id == lesson.id }
+        if (index <= 0) return index == 0
+        return lessons[index - 1].id in completedIds
+    }
+}

@@ -34,6 +34,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.webkit.WebView
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -102,8 +103,8 @@ import java.util.UUID
 class MainActivity : Activity() {
 
     private var questions: List<Question> = emptyList()
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    internal var tts: TextToSpeech? = null
+    internal var ttsReady = false
 
     private var session: QuizSession? = null
     private var sessionId: String = ""
@@ -135,8 +136,8 @@ class MainActivity : Activity() {
     private var currentAnswerProvider: (() -> String)? = null
     /** Draft input to prefill on the next showQuestion (resume). */
     private var pendingDraftInput: String? = null
-    private var onHome = true
-    private var screen: Screen = Screen.ROLE_SELECT
+    internal var onHome = true
+    internal var screen: Screen = Screen.ROLE_SELECT
     /**
      * Previous-page stack for nested detail screens (2026-12-24 user
      * report: 보상방식·값 설정에서 뒤로가면 홈으로 나가짐). Opening a
@@ -144,9 +145,15 @@ class MainActivity : Activity() {
      * page; Back pops one step. Home screens clear it, bottom tabs
      * reset it to [home], and same-screen re-renders never push.
      */
-    private val backStack = mutableListOf<() -> Unit>()
+    internal val backStack = mutableListOf<() -> Unit>()
     /** Bottom-tab highlight key: home/history/reward/settings/study. */
-    private var navTab = "home"
+    internal var navTab = "home"
+    /** 공부하기 탭에서 펼쳐 둔 단원 번호들 (2026-12-27). */
+    internal val expandedStudyUnits = mutableSetOf<Int>()
+    internal var studyUnitsTouched = false
+    /** 실행 중인 레슨 ID. 브리지 완료 신호가 이 ID와 다르면 무시한다. */
+    internal var currentLessonId: String? = null
+    internal var lessonWebView: WebView? = null
     /** Child-card swipe direction for the entry slide animation. */
     private var cardSlideFrom = 0
 
@@ -159,7 +166,7 @@ class MainActivity : Activity() {
      * tap landed on the next screen's button. Ignore navigation
      * taps within 450ms of the previous accepted one.
      */
-    private fun navDebounced(): Boolean {
+    internal fun navDebounced(): Boolean {
         val now = System.currentTimeMillis()
         if (now - lastNavAtMs < 450L) return true
         lastNavAtMs = now
@@ -183,7 +190,7 @@ class MainActivity : Activity() {
         backStack.add { showParentHome() }
         next()
     }
-    private var previewChildId: String? = null
+    internal var previewChildId: String? = null
     /** Parent temporarily in settings on a child device (PIN-gated). */
     private var parentSessionOnChildDevice = false
     private var activeChildId: String = SampleFamily.children[0].id
@@ -397,7 +404,7 @@ class MainActivity : Activity() {
     /** Remote child-device heartbeats by device id (v0.10.31). */
     private var remoteHeartbeats: Map<String, Long> = emptyMap()
     private var autoSyncInFlight = false
-    private var lastAutoSyncMs = 0L
+    internal var lastAutoSyncMs = 0L
     /** Sync requested while one was already running; rerun after. */
     private var pendingAutoSyncReason: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -465,7 +472,8 @@ class MainActivity : Activity() {
             Screen.PARENT_HOME, Screen.PARENT_SUB -> true
             Screen.CHILD_HOME, Screen.QUIZ, Screen.RESULT, Screen.REWARD_GUIDE,
             Screen.PROFILE_SELECT, Screen.CHILD_PAIRING,
-            Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS -> false
+            Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS,
+            Screen.CHILD_STUDY, Screen.CHILD_LESSON -> false
             Screen.ROLE_SELECT -> deviceRole() != ROLE_CHILD
         }
         applyTheme(parentRole)
@@ -631,7 +639,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun activeChild(): ChildProfile {
+    internal fun activeChild(): ChildProfile {
         val state = familyAdmin()
         val pairedIds = pairedChildIdsOnChildDevice()
         val resolved = state.resolveActiveChildId(
@@ -922,6 +930,7 @@ class MainActivity : Activity() {
             }
             BackAction.TO_ROLE_SELECT -> showDeviceHome()
             BackAction.TO_CHILD_HOME -> showChildHome()
+            BackAction.CONFIRM_LEAVE_LESSON -> confirmLeaveLesson()
             BackAction.CONFIRM_ABANDON_QUIZ -> AlertDialog.Builder(this, R.style.DapulgoDialog)
                 .setTitle("그만할까요?")
                 .setMessage("지금까지 푼 내용은 임시저장돼요. 나중에 이어서 풀 수 있어요!")
@@ -997,7 +1006,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
     override fun onPause() {
         isResumed = false
         stopChildHomeTick()
@@ -1045,6 +1053,7 @@ class MainActivity : Activity() {
         ringListener?.remove(); ringListener = null
         ringDialog?.dismiss(); ringDialog = null
         stopPairingWatch()
+        closeLessonPlayer()
         tts?.stop()
         tts?.shutdown()
         AppUpdater.cancelPendingReceiver()
@@ -3007,6 +3016,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
+
     /** One past session's wrong questions: prompt, my answer, answer, steps. */
     private fun showRecordWrong(record: StudyRecord) {
         screen = Screen.CHILD_HISTORY
@@ -4435,7 +4445,7 @@ class MainActivity : Activity() {
      * Failures are recorded by [FirebaseSync] for diagnosis and
      * never block the screen.
      */
-    private fun autoSyncNow(reason: String) {
+    internal fun autoSyncNow(reason: String) {
         val now = System.currentTimeMillis()
         if (autoSyncInFlight) {
             // v0.10.34: a bonus granted (or study finished) while a
@@ -9995,12 +10005,12 @@ class MainActivity : Activity() {
     // ---------- reward ledger ----------
 
     /** Reward day rolls over at 06:00 (RewardLedgerConfig.resetHour). */
-    private fun todayKey(): String = RewardDayKey.of(System.currentTimeMillis())
+    internal fun todayKey(): String = RewardDayKey.of(System.currentTimeMillis())
 
-    private fun loadRewardLedger(): RewardLedger =
+    internal fun loadRewardLedger(): RewardLedger =
         RewardLedger.deserialize(prefs().getString(KEY_REWARD_LEDGER, null))
 
-    private fun saveRewardLedger(ledger: RewardLedger) {
+    internal fun saveRewardLedger(ledger: RewardLedger) {
         prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()    }
 
     /** All reward-setting keys, in draft/payload shape. */
@@ -10157,7 +10167,7 @@ class MainActivity : Activity() {
 
     // ---------- reward settings ----------
 
-    private fun loadRewardSettings(
+    internal fun loadRewardSettings(
         childId: String = activeChildId,
     ): ParentRewardSettings {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -10235,7 +10245,7 @@ class MainActivity : Activity() {
      * it still works without network), slightly higher pitch and a
      * slower rate for young ears.
      */
-    private fun tuneTts(locale: Locale) {
+    internal fun tuneTts(locale: Locale) {
         val engine = tts ?: return
         engine.language = locale
         val best = engine.voices
@@ -10250,7 +10260,7 @@ class MainActivity : Activity() {
         engine.setSpeechRate(0.90f)
     }
 
-    private fun stopSpeaking() {
+    internal fun stopSpeaking() {
         tts?.stop()
     }
 
@@ -10495,7 +10505,7 @@ class MainActivity : Activity() {
     // Shared view builders: MainActivityViews.kt (split 2026-12-27).
 
 
-    private fun screenLayout(): LinearLayout {
+    internal fun screenLayout(): LinearLayout {
         applyThemeForScreen()
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -10527,7 +10537,8 @@ class MainActivity : Activity() {
         // silently switching modes.
         val childScreen = screen == Screen.CHILD_HOME ||
             screen == Screen.CHILD_HISTORY ||
-            screen == Screen.CHILD_SETTINGS
+            screen == Screen.CHILD_SETTINGS ||
+            screen == Screen.CHILD_STUDY
         val tabs: List<Tab> = when {
             screen == Screen.PARENT_HOME || screen == Screen.PARENT_SUB ||
                 (childScreen && deviceRole() == ROLE_PARENT) -> {
@@ -10574,6 +10585,9 @@ class MainActivity : Activity() {
                             Toast.LENGTH_LONG,
                         ).show()
                     }
+                },
+                Tab("learn", "공부하기", R.drawable.ic_tab_study) {
+                    showStudyTab()
                 },
                 Tab("history", "이력", R.drawable.ic_dapulgo_history_tint) {
                     showChildStudyHistory()
@@ -10639,7 +10653,7 @@ class MainActivity : Activity() {
      * [sticky] (문제 영역) stays fixed above the scroll area like an
      * Excel 틀고정 (2026-12-24 user request).
      */
-    private fun screenWithBottom(
+    internal fun screenWithBottom(
         content: LinearLayout,
         bottom: View?,
         sticky: View? = null,

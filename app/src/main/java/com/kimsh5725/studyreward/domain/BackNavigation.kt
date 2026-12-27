@@ -20,6 +20,8 @@ enum class Screen {
     CHILD_PAIRING,    // C02 pairing step
     CHILD_HISTORY,    // C05 child study history tab
     CHILD_SETTINGS,   // C06 child settings tab
+    CHILD_STUDY,      // 공부하기 tab (lesson list, 2026-12-27)
+    CHILD_LESSON,     // lesson player (WebView); leaving = no reward
     REWARD_GUIDE,     // C03-0 보상 안내 (문제 풀기 전)
     QUIZ,             // C03
     RESULT,           // C04
@@ -47,6 +49,9 @@ enum class BackAction {
 
     /** Result is already settled: straight back to the child home. */
     TO_CHILD_HOME,
+
+    /** Lesson player: confirm leaving (no completion, no reward). */
+    CONFIRM_LEAVE_LESSON,
 
     /** Nested detail page: back to the previous page, not home. */
     TO_PREVIOUS_PAGE,
@@ -84,9 +89,12 @@ object BackNavigation {
         Screen.RESULT -> BackAction.TO_CHILD_HOME
         // Child tabs return to the child home; a nested page opened
         // from a tab (wrong-question detail) returns one step.
-        Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS ->
+        Screen.CHILD_HISTORY, Screen.CHILD_SETTINGS, Screen.CHILD_STUDY ->
             if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
             else BackAction.TO_CHILD_HOME
+        // Leaving a lesson mid-way records nothing and pays nothing;
+        // the player confirms first so a stray Back cannot lose it.
+        Screen.CHILD_LESSON -> BackAction.CONFIRM_LEAVE_LESSON
         Screen.PARENT_SUB ->
             if (hasPreviousPage) BackAction.TO_PREVIOUS_PAGE
             else BackAction.TO_PARENT_HOME_KEEP_CHILD

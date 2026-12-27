@@ -1,0 +1,4 @@
+{
+  "comment": "공부하기 탭 레슨 목록. 피클 제작 파일이 오면 lessons 배열에 id/title/file을 채운다. id는 g2s2_u{단원}_l{편}, file은 assets/lessons/ 아래 파일명. 목록에 없으면 lessons/{id}.html 기본 규칙을 쓴다.",
+  "lessons": []
+}
