@@ -207,7 +207,7 @@ class MainActivity : Activity() {
     private val parentLocationListeners =
         mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
     /** Parent-home 기기 정보 card: installed list + 앱별 사용시간 per device. */
-    private var parentDevicePolicies: Map<String, DeviceAppPolicy> = emptyMap()
+    internal var parentDevicePolicies: Map<String, DeviceAppPolicy> = emptyMap()
     private var deviceAppSettingsGeneration = 0
     private var deviceAppSearchQuery = ""
     private val parentDevicePolicyListeners =
@@ -219,6 +219,10 @@ class MainActivity : Activity() {
     /** 홈 기기 정보 주소 캐시: 약 100m 격자별 (기기 여러 대 대응). */
     private val homeAddressCache = mutableMapOf<String, String>()
     private val homeAddressPending = mutableSetOf<String>()
+    internal var historyChildId = ""
+    internal var historyDay: String? = null
+    internal var historyShowAll = false
+    internal var historyFilter = RecordFilter.QUIZ
     /** 기록 탭 위치 하위탭: 입출입 이벤트 (2026-12-26 이동). */
     private var historyPlaceEvents: List<LocationSync.PlaceEvent> = emptyList()
     private var historyPlaceListener:
@@ -2380,7 +2384,7 @@ class MainActivity : Activity() {
             .setTitle("위치 공유를 허용할까요?")
             .setMessage(
                 "부모가 위치 탭에서 이 기기 수집을 켠 경우에만 위치가 " +
-                    "기록돼요. 달토끼 동선 기준(정지 15분·도보 2분·차량 1분)으로 날짜별 " +
+                    "기록돼요. 머물 때는 15분·걸을 때는 2분·차량 이동 중에는 1분 간격으로 날짜별 " +
                     "경로가 쌓이고, 부모의 실시간 요청에도 응답해요.\n\n" +
                     "다음 화면에서 위치 권한을 허용하고, 앱을 닫아도 " +
                     "기록되려면 '항상 허용'을 골라 주세요.",
@@ -4821,7 +4825,7 @@ class MainActivity : Activity() {
     }
 
     /** P06 minimum: this child's ledger history + penalty entry. */
-    private fun showChildHistory(
+    internal fun showChildHistory(
         childId: String,
         selectedDay: String? = null,
         showAll: Boolean = false,
@@ -4830,6 +4834,8 @@ class MainActivity : Activity() {
         navTab = "history"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
+        historyChildId = childId; historyDay = selectedDay
+        historyShowAll = showAll; historyFilter = filter
         val family = familyAdmin()
         val child = family.child(childId) ?: run { showParentHome(); return }
         val layout = screenLayout()
@@ -4941,17 +4947,10 @@ class MainActivity : Activity() {
             }
             .sumOf { it.creditedMinutes }
         val quizCount = allEntries.count { it.totalQuestions > 0 }
-        // 요약 줄: 박스 없이 글자 3열 + 얇은 세로 구분선.
-        layout.addView(
-            infoColumns(
-                listOf(
-                    "받은 시간" to "+${earnedMin}분",
-                    "사용·벌점" to "-${usedMin}분",
-                    "문제풀이" to "${quizCount}회",
-                ),
-            ),
+        addHistorySummary(
+            layout, family, childId, day, showAll, activeFilter,
+            earnedMin, usedMin, quizCount,
         )
-        layout.addView(dividerView())
         // 정책 변경·보너스 지급 기록도 이력 탭에서 다 본다
         // (2026-12-24 사용자: 보상 탭 변경 이력 삭제). 별도 섹션으로
         // 아래에 묻지 않고, 같은 날짜 기준(전체/날짜별)으로 최근
@@ -4962,15 +4961,22 @@ class MainActivity : Activity() {
         } else {
             emptyList()
         }
-        layout.addView(sectionLabel("최근 기록"))
-        if (entries.isEmpty() && policyEntries.isEmpty()) {
+        val timelineEntries = if (activeFilter == RecordFilter.USAGE) {
+            entries.filter { it.kind != RewardEntryKind.SPEND }
+        } else entries
+        if (activeFilter != RecordFilter.USAGE ||
+            timelineEntries.isNotEmpty()
+        ) layout.addView(sectionLabel("최근 기록"))
+        if (timelineEntries.isEmpty() && policyEntries.isEmpty() &&
+            activeFilter != RecordFilter.USAGE
+        ) {
             layout.addView(
                 text("아직 기록이 없어요.", 15f, COLOR_MUTED)
                     .withBottomMargin(8),
             )
         } else {
             val rows = mutableListOf<Pair<Long, View>>()
-            for (entry in entries) {
+            for (entry in timelineEntries) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
                     .format(Date(entry.createdAtMs))
                 val (kind, pillFill, pillInk) = when {
@@ -10745,7 +10751,7 @@ class MainActivity : Activity() {
 
 
     /** 확정 시안 흰 카드: radius 26, 옅은 테두리 (큰 섹션 1장). */
-    private fun homeCard(): LinearLayout =
+    internal fun homeCard(): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(0xFFFFFFFF.toInt(), COLOR_BORDER, 26)
@@ -10940,7 +10946,7 @@ class MainActivity : Activity() {
     }
 
     /** 부모 홈 기기 정보 카드용 기기 문서 구독 (허용 앱·앱별 사용시간). */
-    private fun ensureParentDevicePolicyListeners(deviceIds: List<String>) {
+    internal fun ensureParentDevicePolicyListeners(deviceIds: List<String>) {
         val wanted = deviceIds.toSet()
         parentDevicePolicyListeners.keys.filter { it !in wanted }
             .forEach { id ->
@@ -10955,7 +10961,7 @@ class MainActivity : Activity() {
                     parentDevicePolicies = parentDevicePolicies + (id to policy)
                     if (prev != policy && screen == Screen.PARENT_HOME) {
                         showParentHome()
-                    }
+                    } else redrawUsageHistoryIfLabelsChanged(prev, policy)
                 }
         }
     }

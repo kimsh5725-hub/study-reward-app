@@ -563,8 +563,8 @@ class ParentLocationActivity : Activity() {
         )
         box.addView(
             text(
-                "오늘의 동선과 같은 기본 주기예요. 체류 중에는 이 " +
-                    "주기로, 도보 2분·차량 1분(충전 중 30초)은 그대로예요.",
+                "한곳에 머물 때는 이 주기로 위치를 확인해요. " +
+                    "걸을 때는 2분, 차량 이동 중에는 1분(충전 중 30초) 간격이에요.",
                 13f, color = tokens.muted,
             ).withBottom(6),
         )

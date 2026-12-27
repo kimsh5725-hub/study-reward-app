@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.107",
+            date = "2026-12-27",
+            items = listOf(
+                "[기록] 앱·사용 기록이 1분씩 줄줄이 뜨지 않고 세션으로 묶여 보여요. 맨 위 오늘 총 사용 기록을 누르면 오늘 전체 앱별 사용 이력이, 세션을 누르면 그 세션의 앱별 내역이 펼쳐져요.",
+                "[위치] 위치 설정 설명에서 내부 기준 표현을 지우고 쉬운 말로 바꿨어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.106",
             date = "2026-12-27",
             items = listOf(
