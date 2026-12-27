@@ -8645,10 +8645,10 @@ class MainActivity : Activity() {
                 it.packageName
             } + "|" + policy.allowedPackages.sorted().joinToString(",") +
                 "|" + policy.appUsageSec.entries.sortedBy { it.key }
-                    .joinToString(",") { "${it.key}:${it.value / 60}" }
-                + "|bat:" + policy.batteryLevel + ":" +
-                policy.batteryCharging + ":" + policy.batteryUpdatedAtMs
-                + "|err:" + policy.installedAppsPublishError + ":" +
+                    .joinToString(",") { "${it.key}:${it.value / 60}" } +
+                "|bat:" + policy.batteryLevel + ":" +
+                policy.batteryCharging + ":" + policy.batteryUpdatedAtMs +
+                "|err:" + policy.installedAppsPublishError + ":" +
                 policy.installedAppsPublishErrorAtMs
             if (signature == lastSignature) return@listen
             lastSignature = signature
@@ -9497,7 +9497,6 @@ class MainActivity : Activity() {
         }
         val sampleRenderers = mutableListOf<() -> Unit>()
         val sampleIndexByUnit = mutableMapOf<String, Int>()
-
         fun refreshSummary() {
             val unitPool = if (checkedUnits.isEmpty()) {
                 questions

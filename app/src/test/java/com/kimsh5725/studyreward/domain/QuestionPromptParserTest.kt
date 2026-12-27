@@ -217,6 +217,23 @@ class QuestionPromptParserTest {
     }
 
     @Test
+    fun `쉼표로 나열한 제외 키워드도 전부 제외된다`() {
+        val rules = QuestionPromptParser.parse("분수, 분자, 분모 제외해줘", catalog)
+        assertEquals(listOf("분수", "분자", "분모"), rules.excludeKeywords)
+        assertTrue(rules.keywords.isEmpty())
+    }
+
+    @Test
+    fun `부정 어휘는 일반 키워드에 남지 않는다`() {
+        val rules = QuestionPromptParser.parse("분수 빼줘", catalog)
+        assertEquals(listOf("분수"), rules.excludeKeywords)
+        assertTrue(rules.keywords.isEmpty())
+        val noShow = QuestionPromptParser.parse("분수 나오지 않게 해줘", catalog)
+        assertEquals(listOf("분수"), noShow.excludeKeywords)
+        assertTrue(noShow.keywords.isEmpty())
+    }
+
+    @Test
     fun `구버전 반영 대기 규칙은 프롬프트 원문으로 다시 해석한다`() {
         val oldRules = QuestionPromptRules(
             keywords = listOf("분수", "제외해줘", "분자", "분모"),

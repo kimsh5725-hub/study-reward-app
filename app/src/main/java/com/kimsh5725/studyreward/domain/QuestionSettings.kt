@@ -424,6 +424,11 @@ object QuestionPromptParser {
         "규칙 찾기" to listOf("규칙 찾기", "규칙찾기"),
     )
 
+    /** 부정 표현으로 시작하는 토큰은 일반 키워드(가점)가 되면 안 된다. */
+    private val NEGATION_PREFIXES: List<String> = listOf(
+        "제외", "빼고", "빼줘", "빼주세요", "말고", "없이", "나오지", "내지", "금지",
+    )
+
     private val STOP_WORDS: Set<String> = setOf(
         "문제", "문항", "출제", "해줘", "해주세요", "해요", "좋아", "좋아요", "아이", "자녀", "우리",
         "학년", "학기", "단원", "난이도", "유형", "종류", "수준", "범위", "느낌", "정도",
@@ -432,7 +437,7 @@ object QuestionPromptParser {
         "생활", "생활문장", "단위칸", "단위",
         "골고루", "섞어", "섞어서", "무작위", "랜덤", "다양", "다양하게", "전체", "모두",
         "위주", "위주로", "중심", "중심으로", "주로", "많이", "조금", "적게", "너무", "아주", "좀", "더",
-        "빼고", "빼", "제외", "말고", "없이", "아니라", "아니고", "아닌", "않게", "않고",
+        "빼고", "빼", "빼줘", "빼주세요", "제외", "제외해줘", "말고", "없이", "나오지", "내지", "금지", "아니라", "아니고", "아닌", "않게", "않고",
         "않아", "않지", "않다", "싶지", "별로", "그리고", "또는", "이나", "하고", "있는", "있는지", "없는",
         "배운", "배우지", "않은", "아직", "알맞은", "맞는", "맞춰", "맞춤", "설정",
         "초", "초등", "1학기", "2학기", "1학년", "2학년", "3학년", "4학년", "5학년", "6학년",
@@ -582,8 +587,7 @@ object QuestionPromptParser {
                     !token.matches(Regex("^(?:(?:초|초등)?[1-6]|\\d+(?:학년|학기|번|개|분|점|문제))$")) &&
                     !containsAny(token, EASY_WORDS + HARD_WORDS + MEDIUM_WORDS + UNIFORM_WORDS) &&
                     token !in excludeKeywords &&
-                    !token.startsWith("제외") && !token.startsWith("빼고") &&
-                    !token.startsWith("말고")
+                    NEGATION_PREFIXES.none { token.startsWith(it) }
             }
             .distinct()
             .take(8)
@@ -617,12 +621,35 @@ object QuestionPromptParser {
         val kindWords = KIND_WORDS.values.flatten() + WORD_PROBLEM_WORDS
         val found = linkedSetOf<String>()
         for (match in negation.findAll(text)) {
-            val clauseStart = maxOf(
-                text.lastIndexOf(',', match.range.first - 1),
+            var clauseStart = maxOf(
                 text.lastIndexOf('.', match.range.first - 1),
                 text.lastIndexOf(';', match.range.first - 1),
                 text.lastIndexOf('。', match.range.first - 1),
             ) + 1
+            // 쉼표 나열("분수, 분자, 분모 제외")은 마지막 쉼표 뒤만 보면
+            // 앞 토큰이 일반 키워드로 남아 +50 가점이 붙는다(제미나이 지적).
+            // 부정어가 든 절에서 쉼표로 거슬러 올라가되, 앞 조각이
+            // 불용어 없는 짧은 명사 나열일 때만 같은 제외 목록으로 본다.
+            // "받아올림이 있는 문제, 분수 문제 빼고"의 앞 조각은
+            // 있는·문제 같은 불용어를 품은 긍정 절이라 끌어오지 않는다.
+            val segments = text.substring(clauseStart, match.range.first)
+                .split(',')
+            var keepFrom = segments.lastIndex
+            while (keepFrom > 0) {
+                val prevTokens = Regex("[\\p{L}\\p{N}]+")
+                    .findAll(segments[keepFrom - 1])
+                    .map { stripTrailingParticle(it.value.trim()) }
+                    .toList()
+                val bareList = prevTokens.isNotEmpty() &&
+                    prevTokens.size <= 3 &&
+                    prevTokens.none { it in STOP_WORDS }
+                if (!bareList) break
+                keepFrom--
+            }
+            if (keepFrom > 0) {
+                clauseStart += segments.take(keepFrom)
+                    .sumOf { it.length + 1 }
+            }
             val clause = text.substring(clauseStart, match.range.first)
             // 절 안 토큰의 원본 위치를 알아야 단원 별칭 소비 구간을 건너뛸 수 있다.
             for (tokenMatch in Regex("[\\p{L}\\p{N}]+").findAll(clause)) {
@@ -797,8 +824,9 @@ data class QuestionSettings(
             // 규칙은 프롬프트 원문으로 다시 해석해 제외 키워드로 바로잡는다.
             val rules = if (promptText.isNotBlank() &&
                 storedRules.excludeKeywords.isEmpty() &&
-                storedRules.keywords.any {
-                    it.startsWith("제외") || it.startsWith("빼고") || it.startsWith("말고")
+                storedRules.keywords.any { keyword ->
+                    listOf("제외", "빼고", "빼줘", "말고", "나오지", "내지")
+                        .any { keyword.startsWith(it) }
                 }
             ) {
                 QuestionPromptParser.parse(promptText)
