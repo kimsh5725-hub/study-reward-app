@@ -1,10 +1,6 @@
 package com.kimsh5725.studyreward.location
 
 import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -21,12 +17,13 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.firestore.ListenerRegistration
-import com.kimsh5725.studyreward.MainActivity
-import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.domain.LocationPolicy
+import com.kimsh5725.studyreward.guard.ActiveProfileResolver
+import com.kimsh5725.studyreward.guard.GuardState
+import com.kimsh5725.studyreward.guard.RemainingTimeNotification
+import com.kimsh5725.studyreward.guard.UsageMeter
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
@@ -281,6 +278,14 @@ class LocationCollectorService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        // #251: merged notification drops the 위치 공유 중 line;
+        // refresh so the shade text follows immediately. Guarded:
+        // refresh() no-ops without a paired profile.
+        RemainingTimeNotification.setLocationSharing(this, false)
+        try {
+            RemainingTimeNotification.refresh(this)
+        } catch (_: Exception) {
+        }
         // L10: 종료 뒤 20초 타이머가 maybeUpload를 돌리지 않게 해제.
         timeouts.forEach { mainHandler.removeCallbacks(it) }
         timeouts.clear()
@@ -723,50 +728,47 @@ class LocationCollectorService : Service(), LocationListener {
     }
 
     private fun startForegroundWithNotification() {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager?.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "위치 공유",
-                    NotificationManager.IMPORTANCE_MIN,
-                ).apply {
-                    description = "부모가 켠 위치 수집이 동작 중일 때 보여요."
-                },
-            )
+        // #251 choice ② (2026-12-28): no separate location
+        // notification. The foreground service rides the
+        // remaining-time notification (same id + builder), whose
+        // text gains a 위치 공유 중 line while collecting; the
+        // guard tick keeps the countdown fresh via notify() on
+        // the same id, which keeps the FGS notification in place.
+        RemainingTimeNotification.setLocationSharing(this, true)
+        val profile = ActiveProfileResolver.resolve(this)
+        val totalSec = if (profile != null) {
+            try {
+                val snap = UsageMeter.snapshot(this)
+                UsageMeter.displayRemainingSec(
+                    snap, profile.childId, profile.deviceId,
+                    GuardState.meterRemainderSec(this),
+                )
+            } catch (_: Exception) {
+                0
+            }
+        } else {
+            0
         }
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val notification = RemainingTimeNotification.build(
+            this, totalSec, GuardState.isLocked(this),
         )
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_dapulgo_location_tint)
-            .setContentTitle("다풀고 위치 공유 중")
-            .setContentText("부모가 켠 위치 수집이 동작 중이에요.")
-            .setContentIntent(openIntent)
-            .setOngoing(true)
-            .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                NOTIFICATION_ID,
+                RemainingTimeNotification.NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(
+                RemainingTimeNotification.NOTIFICATION_ID,
+                notification,
+            )
         }
     }
 
     companion object {
-        // #251: IMPORTANCE_MIN needs a fresh channel id — Android
-        // locks a channel's importance after first creation, so
-        // reusing "location_sharing" would keep the old LOW level
-        // on already-installed phones.
-        private const val CHANNEL_ID = "location_sharing_min"
-        private const val NOTIFICATION_ID = 7101
+        // #251: the old location_sharing / location_sharing_min
+        // channels are deleted by RemainingTimeNotification.build
+        // when the merged notification is first built.
     }
 }

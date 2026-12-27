@@ -488,6 +488,37 @@ data class TimeWalletState(
         return state to applied
     }
 
+    /**
+     * Adopt the child device's carried balance for today (#256).
+     * Settlement runs per device on local snapshots, so a parent
+     * that settled before yesterday's usage deltas arrived keeps
+     * an inflated carried pool that late deltas cannot fix (they
+     * are recorded without touching today's pools). The child
+     * device publishes its carried seconds; the parent copies
+     * them verbatim for the same reward day. Other days and
+     * unknown children are ignored, so a stale publish can never
+     * resurrect yesterday's balance.
+     */
+    fun withRemoteCarried(
+        childId: String,
+        dayKey: String,
+        carriedSec: Int,
+    ): TimeWalletState {
+        val child = child(childId) ?: return this
+        if (child.dayKey != dayKey) return this
+        val adopted = carriedSec.coerceAtLeast(0)
+        if (child.carriedRemainingSec == adopted) return this
+        return copy(
+            children = children.map {
+                if (it.childId == childId) {
+                    it.copy(carriedRemainingSec = adopted)
+                } else {
+                    it
+                }
+            },
+        )
+    }
+
     /** Per-pool seconds one penalty deducted (#181). */
     data class PenaltyBreakdown(
         val baseSec: Int = 0,

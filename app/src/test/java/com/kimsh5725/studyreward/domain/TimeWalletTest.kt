@@ -428,6 +428,39 @@ class TimeWalletTest {
     }
 
     @Test
+    fun remoteCarriedAdoptionFixesParentSettlementDrift() {
+        // #256: parent settled with an inflated carried pool
+        // (64분) while the child device holds 32분; adopting the
+        // child's published balance for the same day aligns them.
+        val wallet = seeded(family(baseMin = 60)).let {
+            it.copy(
+                children = it.children.map { c ->
+                    c.copy(carriedRemainingSec = 64 * 60)
+                },
+            )
+        }
+        val adopted = wallet.withRemoteCarried(
+            "child-1", "2026-12-23", 32 * 60,
+        )
+        assertEquals(32 * 60, adopted.child("child-1")!!.carriedRemainingSec)
+        // A stale publish for another day never resurrects it.
+        val stale = adopted.withRemoteCarried(
+            "child-1", "2026-12-22", 64 * 60,
+        )
+        assertEquals(32 * 60, stale.child("child-1")!!.carriedRemainingSec)
+        // Unknown child and negative values are safe.
+        assertEquals(
+            adopted,
+            adopted.withRemoteCarried("nobody", "2026-12-23", 10),
+        )
+        assertEquals(
+            0,
+            adopted.withRemoteCarried("child-1", "2026-12-23", -5)
+                .child("child-1")!!.carriedRemainingSec,
+        )
+    }
+
+    @Test
     fun oldSerializedWalletWithoutCarriedPoolStillLoads() {
         val old = "S|2\nC|child-1|2026-12-23|1500|1500|600|0|0|0\n" +
             "D|device-1|1800|1\n" +

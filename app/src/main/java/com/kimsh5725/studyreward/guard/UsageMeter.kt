@@ -324,6 +324,36 @@ object UsageMeter {
         return fresh
     }
 
+    /**
+     * Parent: adopt the child device's published carried balance
+     * (#256). Monotonic per child: an older publish arriving late
+     * (listener replay, offline cache) must not roll the balance
+     * back over a newer one. Returns true when the wallet changed
+     * so the caller can redraw.
+     */
+    @Synchronized
+    fun applyRemoteCarried(
+        context: Context,
+        childId: String,
+        dayKey: String,
+        carriedSec: Int,
+        updatedAtMs: Long,
+    ): Boolean {
+        if (childId.isBlank() || dayKey.isBlank() || updatedAtMs <= 0L) {
+            return false
+        }
+        val prefs = prefs(context)
+        val adoptedKey = "carried_adopted_ms_$childId"
+        if (updatedAtMs <= prefs.getLong(adoptedKey, 0L)) return false
+        val snap = snapshot(context)
+        if (snap.dayKey != dayKey) return false
+        val wallet = snap.wallet.withRemoteCarried(childId, dayKey, carriedSec)
+        prefs.edit().putLong(adoptedKey, updatedAtMs).apply()
+        if (wallet == snap.wallet) return false
+        save(context, wallet, snap.ledger)
+        return true
+    }
+
     data class PenaltyOutcome(
         /** Seconds actually deducted (clamped to the total left). */
         val appliedSec: Int,

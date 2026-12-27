@@ -15,16 +15,44 @@ import com.kimsh5725.studyreward.sync.FamilyAuth
  * v0.10.39) with a seconds-exact remaining time. */
 object RemainingTimeNotification {
     private const val CHANNEL_ID = "remaining_time"
-    private const val NOTIFICATION_ID = 4104
+
+    /**
+     * One ongoing notification for child mode (#251 choice ②,
+     * 2026-12-28): the location foreground service reuses this id
+     * and builder, so the shade shows a single remaining-time
+     * notification that also says 위치 공유 중 while collecting,
+     * instead of a second location notification.
+     */
+    const val NOTIFICATION_ID = 4104
+    private const val PREFS = "remaining_time_notification"
+    private const val KEY_LOCATION_SHARING = "location_sharing"
     private const val BONUS_CHANNEL_ID = "bonus_penalty"
     private const val BONUS_NOTIFICATION_BASE = 4200
 
-    fun update(context: Context, childName: String, totalSec: Int, locked: Boolean = false) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= 26) {
+    /** Location service marks itself so the merged text can say so. */
+    fun setLocationSharing(context: Context, sharing: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_LOCATION_SHARING, sharing).apply()
+    }
+
+    fun isLocationSharing(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_LOCATION_SHARING, false)
+
+    fun build(
+        context: Context,
+        totalSec: Int,
+        locked: Boolean = false,
+    ): android.app.Notification {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && manager != null) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "남은 시간", NotificationManager.IMPORTANCE_LOW),
             )
+            // #251: the separate location channels are retired;
+            // delete them so settings does not keep dead entries.
+            manager.deleteNotificationChannel("location_sharing")
+            manager.deleteNotificationChannel("location_sharing_min")
         }
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -43,15 +71,27 @@ object RemainingTimeNotification {
             // left, e.g. "1시 59분 20초 남음"; body text unchanged.
             .setContentTitle(remainingTitle(totalSec))
             .setContentText(
-                if (locked) "잠금 중 · 문제를 풀면 시간이 늘어나요."
-                else "다풀고에서 문제를 풀면 시간이 늘어나요.",
+                buildString {
+                    append(
+                        if (locked) "잠금 중 · 문제를 풀면 시간이 늘어나요."
+                        else "다풀고에서 문제를 풀면 시간이 늘어나요.",
+                    )
+                    if (isLocationSharing(context)) {
+                        append(" 위치 공유 중이에요.")
+                    }
+                },
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pending)
             .build()
+        return notification
+    }
+
+    fun update(context: Context, childName: String, totalSec: Int, locked: Boolean = false) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         try {
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(NOTIFICATION_ID, build(context, totalSec, locked))
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted yet; child home still works.
         }
@@ -152,6 +192,11 @@ object RemainingTimeNotification {
     }
 
     fun cancel(context: Context) {
+        // #251: while location collection rides this notification
+        // as its foreground-service notification, cancelling it
+        // (parent preview -> parent home) would strip the FGS
+        // notice; the service refreshes/clears it on destroy.
+        if (isLocationSharing(context)) return
         context.getSystemService(NotificationManager::class.java)
             ?.cancel(NOTIFICATION_ID)
     }

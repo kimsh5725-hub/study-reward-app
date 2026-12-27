@@ -14,8 +14,10 @@ import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.DeviceAppPolicy
 import com.kimsh5725.studyreward.domain.InstalledApp
 import com.kimsh5725.studyreward.domain.RewardDayKey
+import com.kimsh5725.studyreward.guard.ActiveProfileResolver
 import com.kimsh5725.studyreward.guard.AppUsageStore
 import com.kimsh5725.studyreward.guard.GuardState
+import com.kimsh5725.studyreward.guard.UsageMeter
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -277,6 +279,7 @@ object DeviceAppPolicySync {
                     }
             }
             publishBattery(context, ref, prefs, now)
+            publishWallet(context, ref, prefs, now)
             ref.get()
                 .addOnSuccessListener { doc ->
                     if (!doc.exists()) return@addOnSuccessListener
@@ -345,6 +348,54 @@ object DeviceAppPolicySync {
                 code = e.javaClass.simpleName,
             )
         }
+    }
+
+    /**
+     * Child device: publish the carried-time balance (#256). The
+     * parent adopts this verbatim for the same reward day instead
+     * of trusting its own settlement, which can overstate carried
+     * time when yesterday's usage deltas arrive after it settled.
+     * Snapshot first so a just-crossed 06:00 settlement is already
+     * reflected. Throttled like battery: on change, or 5 minutes.
+     */
+    private fun publishWallet(
+        context: Context,
+        ref: com.google.firebase.firestore.DocumentReference,
+        prefs: android.content.SharedPreferences,
+        now: Long,
+    ) {
+        val profile = ActiveProfileResolver.resolve(context) ?: return
+        val snap = UsageMeter.snapshot(context)
+        val child = snap.wallet.child(profile.childId) ?: return
+        val dayKey = child.dayKey
+        val carriedSec = child.carriedRemainingSec.coerceAtLeast(0)
+        val due = prefs.getString("wallet_child_id", null) != profile.childId ||
+            prefs.getString("wallet_day", null) != dayKey ||
+            prefs.getInt("wallet_carried_sec", -1) != carriedSec ||
+            now - prefs.getLong("wallet_published_at_ms", 0L) > 5 * 60_000L
+        if (!due) return
+        val fields = mapOf<String, Any>(
+            "walletChildId" to profile.childId,
+            "walletDayKey" to dayKey,
+            "walletCarriedSec" to carriedSec,
+            "walletUpdatedAtMs" to now,
+            "walletUpdatedAt" to FieldValue.serverTimestamp(),
+        )
+        ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
+            .addOnSuccessListener {
+                prefs.edit()
+                    .putString("wallet_child_id", profile.childId)
+                    .putString("wallet_day", dayKey)
+                    .putInt("wallet_carried_sec", carriedSec)
+                    .putLong("wallet_published_at_ms", System.currentTimeMillis())
+                    .apply()
+            }
+            .addOnFailureListener { e ->
+                DiagLog.log(
+                    "device_wallet_publish_fail", role = "child",
+                    code = e.javaClass.simpleName,
+                )
+            }
     }
 
     /** (percent, charging) from the sticky battery broadcast. */
@@ -544,6 +595,13 @@ object DeviceAppPolicySync {
                 (data["installedAppsPublishError"] as? String)?.take(60) ?: "",
             installedAppsPublishErrorAtMs =
                 (data["installedAppsPublishErrorAtMs"] as? Number)?.toLong() ?: 0L,
+            walletChildId = data["walletChildId"] as? String ?: "",
+            walletDayKey = data["walletDayKey"] as? String ?: "",
+            walletCarriedSec =
+                ((data["walletCarriedSec"] as? Number)?.toInt() ?: 0)
+                    .coerceAtLeast(0),
+            walletUpdatedAtMs =
+                (data["walletUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

@@ -242,7 +242,10 @@ service cloud.firestore {
                          'lastHeartbeatAt', 'heartbeatReason',
                          'heartbeatIntervalMinutes', 'appVersion',
                          'versionCode', 'locationConsent',
-                         'locationPermission'])
+                         'locationPermission',
+                         'walletChildId', 'walletDayKey',
+                         'walletCarriedSec', 'walletUpdatedAtMs',
+                         'walletUpdatedAt'])
           && (!('installedApps' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.installedApps is list
               && request.resource.data.installedApps.size() <= 300))
@@ -307,7 +310,26 @@ service cloud.firestore {
             || request.resource.data.locationConsent is bool)
           && (!('locationPermission' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.locationPermission
-               in ['always', 'foreground', 'none']);
+               in ['always', 'foreground', 'none'])
+          // Carried-time balance (#256, 2026-12-28): the bound child
+          // publishes its carried seconds for the reward day; the
+          // parent adopts it so both screens show the same
+          // remaining time.
+          && (!('walletChildId' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.walletChildId is string
+              && request.resource.data.walletChildId.size() <= 64))
+          && (!('walletDayKey' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.walletDayKey is string
+              && request.resource.data.walletDayKey.size() <= 16))
+          && (!('walletCarriedSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.walletCarriedSec is int
+              && request.resource.data.walletCarriedSec >= 0
+              && request.resource.data.walletCarriedSec <= 604800))
+          && (!('walletUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.walletUpdatedAtMs is int
+              && request.resource.data.walletUpdatedAtMs > 0))
+          && (!('walletUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.walletUpdatedAt == request.time);
         // #197: archived devices (left childless by archiving) may
         // be hard-deleted with their archived child.
         allow delete: if isParent(familyId)

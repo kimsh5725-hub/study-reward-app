@@ -11072,6 +11072,19 @@ class MainActivity : Activity() {
                 DeviceAppPolicySync.listen(this, id) { policy ->
                     val prev = parentDevicePolicies[id]
                     parentDevicePolicies = parentDevicePolicies + (id to policy)
+                    // #256: the child device's carried balance is
+                    // authoritative; adopt it so parent and child
+                    // remaining time cannot drift apart at the
+                    // 06:00 settlement.
+                    if (policy.walletChildId.isNotBlank()) {
+                        UsageMeter.applyRemoteCarried(
+                            this,
+                            policy.walletChildId,
+                            policy.walletDayKey,
+                            policy.walletCarriedSec,
+                            policy.walletUpdatedAtMs,
+                        )
+                    }
                     if (prev != policy && screen == Screen.PARENT_HOME) {
                         showParentHome()
                     } else redrawUsageHistoryIfLabelsChanged(prev, policy)

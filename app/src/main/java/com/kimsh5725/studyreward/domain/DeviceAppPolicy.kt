@@ -51,6 +51,20 @@ data class DeviceAppPolicy(
      */
     val installedAppsPublishError: String = "",
     val installedAppsPublishErrorAtMs: Long = 0L,
+    /**
+     * Carried-time (이월) balance published by the child device
+     * (#256, 2026-12-28). The wallet is local-only and each device
+     * ran the 06:00 settlement on its own snapshot, so the parent
+     * could overstate carried time when yesterday's usage deltas
+     * had not arrived before it settled (parent 2시간2분 vs child
+     * 1시간29분). The child device owns the real draw, so its
+     * carried balance for [walletDayKey] is authoritative and the
+     * parent adopts it. Empty child id = nothing published yet.
+     */
+    val walletChildId: String = "",
+    val walletDayKey: String = "",
+    val walletCarriedSec: Int = 0,
+    val walletUpdatedAtMs: Long = 0L,
 ) {
     /** Labels for usage display: installed list first, then published. */
     fun usageLabels(): Map<String, String> =
