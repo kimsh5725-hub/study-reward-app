@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- In-app update: check/download the latest GitHub Release APK. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -37,7 +38,12 @@
         </intent>
     </queries>
 
+    <!-- Compressed native-library packaging (v0.10.99): libraries are
+         extracted at install time, so extractNativeLibs must be true
+         even if a library manifest (Naver Map SDK) declares false. -->
     <application
+        android:extractNativeLibs="true"
+        tools:replace="android:extractNativeLibs"
         android:label="다풀고"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
