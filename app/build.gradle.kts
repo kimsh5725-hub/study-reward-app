@@ -40,15 +40,8 @@ android {
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 107
-        versionName = "0.10.97"
-        // 2026-12-27 user choice: arm64-v8a only. The Naver Map SDK
-        // ships native .so for 4 ABIs; keeping all of them made the
-        // APK ~105MB and every update a full re-download. Family
-        // devices are 64-bit ARM, so drop armeabi-v7a/x86/x86_64.
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
+        versionCode = 108
+        versionName = "0.10.98"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI

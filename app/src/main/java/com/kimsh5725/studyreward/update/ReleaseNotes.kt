@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.98",
+            date = "2026-12-27",
+            items = listOf(
+                "[업데이트] 업데이트를 받는 중에 앱을 껐다 다시 열어도, 다운로드가 끝나면 설치 화면이 열려요.",
+            ),
+        ),
+        Entry(
             version = "0.10.97",
             date = "2026-12-27",
             items = listOf(

@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -85,7 +86,20 @@ object AppUpdater {
                 CheckResult.Failed(e.message ?: e.javaClass.simpleName)
             }
             activity.runOnUiThread {
-                if (!activity.isFinishing && !activity.isDestroyed) callback(result)
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    // Restart recovery (Gemini review 2026-12-27): if
+                    // this version is already downloading, onDestroy
+                    // dropped the install receiver, so re-arm it here
+                    // or the finished download never opens the
+                    // installer. MainActivity only suppresses the
+                    // duplicate dialog in that state.
+                    if (result is CheckResult.Available) {
+                        ensureWatching(activity, result.info) { message ->
+                            Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    callback(result)
+                }
             }
         }.start()
     }
@@ -172,6 +186,37 @@ object AppUpdater {
             DownloadManager.STATUS_PAUSED -> true
             else -> false
         }
+    }
+
+    /**
+     * Re-arm the install wait for an in-flight download of [info]
+     * (app restart during download). Returns true when a download
+     * of this version is in progress and now watched. A download
+     * that completed in the gap before re-registering opens the
+     * installer immediately instead of waiting for a broadcast
+     * that already fired.
+     */
+    fun ensureWatching(activity: Activity, info: UpdateInfo, onError: (String) -> Unit): Boolean {
+        val id = storedDownload(activity, info) ?: return false
+        val downloadManager =
+            activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        when (downloadStatus(downloadManager, id)) {
+            DownloadManager.STATUS_PENDING,
+            DownloadManager.STATUS_RUNNING,
+            DownloadManager.STATUS_PAUSED -> Unit
+            else -> return false
+        }
+        watchDownload(activity, downloadManager, id, onError)
+        if (downloadStatus(downloadManager, id) == DownloadManager.STATUS_SUCCESSFUL) {
+            cancelPendingReceiver()
+            val uri = downloadManager.getUriForDownloadedFile(id)
+            if (uri != null) {
+                openInstaller(activity, uri, onError)
+            } else {
+                onError("다운로드가 끝나지 않았어요. 알림창에서 상태를 확인해 주세요.")
+            }
+        }
+        return true
     }
 
     private fun openInstaller(context: Context, uri: Uri, onError: (String) -> Unit) {
