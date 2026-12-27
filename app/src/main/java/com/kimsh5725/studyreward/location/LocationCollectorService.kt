@@ -597,8 +597,6 @@ class LocationCollectorService : Service(), LocationListener {
             source = source,
             mode = mode.name.lowercase(),
             recordPoint = recordPoint,
-            batteryLevel = batteryLevelPercent(),
-            batteryCharging = isCharging(),
         ) { result ->
             if (result.ok && recordPoint) {
                 LocationConsent.rememberMode(this, mode)

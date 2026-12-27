@@ -603,8 +603,6 @@ object LocationSync {
         source: String,
         mode: String = "stop",
         recordPoint: Boolean = true,
-        batteryLevel: Int? = null,
-        batteryCharging: Boolean = false,
         onDone: (Result) -> Unit = {},
     ) {
         val latest = latestDoc(context, deviceId)
@@ -629,13 +627,14 @@ object LocationSync {
         if (accuracyM != null && accuracyM >= 0.0) {
             base["accuracyM"] = accuracyM
         }
+        // Battery is NOT carried here anymore (2026-12-27 user:
+        // 위치와 배터리는 분리): DeviceAppPolicySync publishes it on
+        // the device doc, so an indoor/stationary stretch with no
+        // acceptable fix cannot freeze the parent battery line.
+        // Latest.battery* stays as a read fallback for docs written
+        // by older child builds.
         val latestData = HashMap(base).apply {
             put("childIds", childIds)
-            // 배터리는 최신 상태에만 싣는다 (동선 점마다 쌓지 않음).
-            if (batteryLevel != null && batteryLevel in 0..100) {
-                put("batteryLevel", batteryLevel)
-                put("batteryCharging", batteryCharging)
-            }
         }
         latest.set(latestData)
             .addOnSuccessListener {

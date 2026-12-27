@@ -2,6 +2,8 @@ package com.kimsh5725.studyreward.sync
 
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.pm.PackageManager
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -25,6 +27,8 @@ import com.kimsh5725.studyreward.guard.GuardState
  *   installedAppsUpdatedAtMs
  *   appUsageDayKey/appUsageSec/appUsageLabels      (child publishes)
  *   appUsageUpdatedAtMs
+ *   batteryLevel/batteryCharging/batteryUpdatedAtMs (child publishes,
+ *     separate from location so a stale/indoor fix never freezes it)
  *   allowedPackages        [packageName]           (parent writes)
  *   appPolicyUpdatedAtMs
  *
@@ -159,6 +163,7 @@ object DeviceAppPolicySync {
                         )
                     }
             }
+            publishBattery(context, ref, prefs, now)
             ref.get()
                 .addOnSuccessListener { doc ->
                     if (!doc.exists()) return@addOnSuccessListener
@@ -177,6 +182,70 @@ object DeviceAppPolicySync {
                     }
                 }
         }
+    }
+
+    /**
+     * Battery on the device doc, written separately from the
+     * installed/usage fields (2026-12-27): location uploads used to
+     * carry it, so an indoor/stationary device froze the parent
+     * battery line at the last good fix. This rides the same
+     * publishAndApply calls (guard connect, screen-on, heartbeat),
+     * so no new timer or GPS is involved. A separate set() also
+     * means a rules deploy that has not landed yet can only reject
+     * this write, never the installed/usage publish. Throttled:
+     * on change, or every 5 minutes so the parent timestamp stays
+     * fresh while the level sits still.
+     */
+    private fun publishBattery(
+        context: Context,
+        ref: com.google.firebase.firestore.DocumentReference,
+        prefs: android.content.SharedPreferences,
+        now: Long,
+    ) {
+        val (level, charging) = batteryState(context) ?: return
+        val due = prefs.getInt("battery_level", -1) != level ||
+            prefs.getBoolean("battery_charging", false) != charging ||
+            now - prefs.getLong("battery_published_at_ms", 0L) > 5 * 60_000L
+        if (!due) return
+        ref.set(
+            mapOf(
+                "batteryLevel" to level,
+                "batteryCharging" to charging,
+                "batteryUpdatedAtMs" to now,
+                "batteryUpdatedAt" to FieldValue.serverTimestamp(),
+            ),
+            SetOptions.mergeFields(
+                listOf(
+                    "batteryLevel", "batteryCharging",
+                    "batteryUpdatedAtMs", "batteryUpdatedAt",
+                ),
+            ),
+        ).addOnSuccessListener {
+            prefs.edit()
+                .putInt("battery_level", level)
+                .putBoolean("battery_charging", charging)
+                .putLong("battery_published_at_ms", System.currentTimeMillis())
+                .apply()
+        }.addOnFailureListener { e ->
+            DiagLog.log(
+                "device_battery_publish_fail", role = "child",
+                code = e.javaClass.simpleName,
+            )
+        }
+    }
+
+    /** (percent, charging) from the sticky battery broadcast. */
+    private fun batteryState(context: Context): Pair<Int, Boolean>? {
+        val battery = context.registerReceiver(
+            null, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+        ) ?: return null
+        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return null
+        val status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        return (level * 100 / scale).coerceIn(0, 100) to charging
     }
 
     /** Launcher labels for usage packages; package name as fallback. */
@@ -334,6 +403,11 @@ object DeviceAppPolicySync {
             }.toMap(),
             appUsageUpdatedAtMs =
                 (data["appUsageUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
+            batteryLevel = (data["batteryLevel"] as? Number)?.toInt()
+                ?.takeIf { it in 0..100 },
+            batteryCharging = data["batteryCharging"] as? Boolean ?: false,
+            batteryUpdatedAtMs =
+                (data["batteryUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

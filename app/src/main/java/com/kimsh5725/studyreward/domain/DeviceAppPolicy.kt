@@ -34,6 +34,15 @@ data class DeviceAppPolicy(
     val appUsageLabels: Map<String, String> = emptyMap(),
     /** When the child device last published usage. */
     val appUsageUpdatedAtMs: Long = 0L,
+    /**
+     * Battery percent published on the device doc, separate from
+     * location (2026-12-27 user: 위치와 배터리는 분리). Null until
+     * the child build that publishes it has run once.
+     */
+    val batteryLevel: Int? = null,
+    val batteryCharging: Boolean = false,
+    /** When the child device last published battery. */
+    val batteryUpdatedAtMs: Long = 0L,
 ) {
     /** Labels for usage display: installed list first, then published. */
     fun usageLabels(): Map<String, String> =

@@ -4239,9 +4239,44 @@ class MainActivity : Activity() {
         }
         linked.forEach { linkedDevice ->
             val fix = parentLocationLatest[linkedDevice.id]
+            // Battery comes from the device doc now (separate from
+            // location, 2026-12-27); the location doc's copy is only
+            // a fallback for a child build that predates the split.
+            val devicePolicy = parentDevicePolicies[linkedDevice.id]
+            val batteryLevel = devicePolicy?.batteryLevel
+                ?: fix?.batteryLevel
+            val batteryCharging = if (devicePolicy?.batteryLevel != null) {
+                devicePolicy.batteryCharging
+            } else {
+                fix?.batteryCharging ?: false
+            }
+            val batteryAtMs = devicePolicy?.batteryUpdatedAtMs
+                ?.takeIf { devicePolicy.batteryLevel != null && it > 0L }
+                ?: fix?.recordedAtMs ?: 0L
+            val batteryText = batteryLevel?.let { level ->
+                val at = if (batteryAtMs > 0L) {
+                    " · " + SimpleDateFormat(
+                        if (LocationPolicy.dayKey(batteryAtMs) ==
+                            LocationPolicy.dayKey(
+                                System.currentTimeMillis(),
+                            )
+                        ) {
+                            "HH:mm"
+                        } else {
+                            "MM/dd HH:mm"
+                        },
+                        Locale.KOREAN,
+                    ).format(Date(batteryAtMs)) + " 확인"
+                } else {
+                    ""
+                }
+                "배터리 $level%" +
+                    (if (batteryCharging) " (충전 중)" else "") + at
+            }
             val line = if (fix == null) {
                 "${linkedDevice.name}\n" +
-                    "아직 확인된 위치·배터리가 없어요 " +
+                    (batteryText?.let { "$it · " } ?: "") +
+                    "아직 확인된 위치가 없어요 " +
                     "(자녀 앱 업데이트와 위치 수집을 확인해 주세요)"
             } else {
                 val sameDay = LocationPolicy.dayKey(fix.recordedAtMs) ==
@@ -4261,16 +4296,14 @@ class MainActivity : Activity() {
                 val where = placeName
                     ?: homeAddressFor(fix.lat, fix.lng)
                     ?: "주소 확인 중"
-                val battery = fix.batteryLevel?.let { level ->
-                    "배터리 $level%" +
-                        if (fix.batteryCharging) " (충전 중)" else ""
-                } ?: "배터리 아직 없음"
                 "${linkedDevice.name}\n" +
-                    "위치 $where · $battery · $time 확인"
+                    "위치 $where · $time 확인" +
+                    (batteryText?.let { "\n$it" }
+                        ?: "\n배터리 아직 없음")
             }
             deviceCard.addView(
                 text(line, 13f, COLOR_MUTED).apply {
-                    maxLines = 2
+                    maxLines = 3
                     layoutParams = LinearLayout.LayoutParams(-1, -2)
                         .apply { topMargin = dp(8) }
                 },
@@ -4281,11 +4314,15 @@ class MainActivity : Activity() {
                 AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 3)
             }.orEmpty()
             if (topUsage.isNotEmpty()) {
+                val totalSec = policy?.appUsageSec?.values?.sum() ?: 0L
                 deviceCard.addView(
                     text(
-                        "앱별 사용 " + topUsage.joinToString(" · ") {
-                            "${it.label} ${AppUsage.durationLabel(it.seconds)}"
-                        },
+                        "앱별 사용 합계 " +
+                            AppUsage.durationLabel(totalSec) + " · " +
+                            topUsage.joinToString(" · ") {
+                                "${it.label} " +
+                                    AppUsage.durationLabel(it.seconds)
+                            },
                         12f, COLOR_MUTED,
                     ).apply {
                         maxLines = 2
@@ -8542,6 +8579,24 @@ class MainActivity : Activity() {
 
         fun renderUsage(policy: DeviceAppPolicy?) {
             usageBox.removeAllViews()
+            // Battery (separate from location, 2026-12-27) above usage.
+            policy?.batteryLevel?.let { level ->
+                val at = policy.batteryUpdatedAtMs.takeIf { it > 0L }?.let {
+                    " · " + SimpleDateFormat("HH:mm", Locale.KOREAN)
+                        .format(Date(it)) + " 확인"
+                } ?: ""
+                usageBox.addView(
+                    text(
+                        "배터리 $level%" +
+                            (if (policy.batteryCharging) " (충전 중)" else "") +
+                            at,
+                        15f, COLOR_MUTED,
+                    ).apply {
+                        layoutParams = LinearLayout.LayoutParams(-1, -2)
+                            .apply { bottomMargin = dp(8) }
+                    },
+                )
+            }
             val top = policy?.let {
                 AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 10)
             }.orEmpty()
@@ -8594,6 +8649,8 @@ class MainActivity : Activity() {
             } + "|" + policy.allowedPackages.sorted().joinToString(",") +
                 "|" + policy.appUsageSec.entries.sortedBy { it.key }
                     .joinToString(",") { "${it.key}:${it.value / 60}" }
+                + "|bat:" + policy.batteryLevel + ":" +
+                policy.batteryCharging + ":" + policy.batteryUpdatedAtMs
             if (signature == lastSignature) return@listen
             lastSignature = signature
             renderUsage(policy)

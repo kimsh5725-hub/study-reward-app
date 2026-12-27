@@ -231,6 +231,8 @@ service cloud.firestore {
                          'installedAppsUpdatedAt',
                          'appUsageDayKey', 'appUsageSec', 'appUsageLabels',
                          'appUsageUpdatedAtMs', 'appUsageUpdatedAt',
+                         'batteryLevel', 'batteryCharging',
+                         'batteryUpdatedAtMs', 'batteryUpdatedAt',
                          'lastHeartbeatAtMs',
                          'lastHeartbeatAt', 'heartbeatReason',
                          'heartbeatIntervalMinutes', 'appVersion',
@@ -256,6 +258,20 @@ service cloud.firestore {
             || request.resource.data.appUsageUpdatedAtMs is int)
           && (!('appUsageUpdatedAt' in request.resource.data)
             || request.resource.data.appUsageUpdatedAt == request.time)
+          // 배터리 분리 (2026-12-27): the bound child publishes
+          // battery on its device doc, not on the location doc, so
+          // a stale indoor fix cannot freeze the parent battery line.
+          && (!('batteryLevel' in request.resource.data)
+            || (request.resource.data.batteryLevel is int
+              && request.resource.data.batteryLevel >= 0
+              && request.resource.data.batteryLevel <= 100))
+          && (!('batteryCharging' in request.resource.data)
+            || request.resource.data.batteryCharging is bool)
+          && (!('batteryUpdatedAtMs' in request.resource.data)
+            || (request.resource.data.batteryUpdatedAtMs is int
+              && request.resource.data.batteryUpdatedAtMs > 0))
+          && (!('batteryUpdatedAt' in request.resource.data)
+            || request.resource.data.batteryUpdatedAt == request.time)
           && (!('lastHeartbeatAtMs' in request.resource.data)
             || (request.resource.data.lastHeartbeatAtMs is int
               && request.resource.data.lastHeartbeatAtMs > 0))

@@ -126,6 +126,7 @@ class ParentLocationActivity : Activity() {
 
     private lateinit var statusView: TextView
     private lateinit var dayView: TextView
+    private var nextDayArrow: TextView? = null
     private lateinit var routeList: LinearLayout
     private lateinit var switchesBox: LinearLayout
     private lateinit var placesBox: LinearLayout
@@ -196,24 +197,55 @@ class ParentLocationActivity : Activity() {
             )
         }
 
+        // 기록 탭 날짜 줄과 같은 모양 (2026-12-27 user: 네모 버튼
+        // 싫고 기록 탭과 통일감 없음): 배경 없이 ‹ yyyy-MM-dd ›,
+        // 우측 작은 오늘 텍스트. 날짜를 누르면 달력.
         val dayRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        // L12: 날짜 줄 버튼은 한 줄·같은 높이로 작게.
-        dayRow.addView(smallButton("◀ 전날") { shiftDay(-1) }.weighted(0.85f))
-        dayView = text(shortDay(dayKey), 15f, bold = true, center = true).apply {
+        fun dayArrow(label: String, desc: String, action: () -> Unit) =
+            text(label, 22f, bold = true, center = true).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = desc
+                setOnClickListener { action() }
+            }
+        // Left spacer balances the 오늘 button so the date group
+        // sits in the middle, same as the 기록 date bar.
+        dayRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(72), 1)
+        })
+        dayRow.addView(dayArrow("‹", "전날 위치 보기") { shiftDay(-1) })
+        dayView = text(dayKey, 17f, bold = true, center = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            gravity = Gravity.CENTER
+            maxLines = 1
             isClickable = true
-            setSingleLine(true)
-            contentDescription = "날짜 고르기"
+            isFocusable = true
+            contentDescription = "날짜를 눌러 달력에서 고르기"
             setOnClickListener { pickDay() }
         }
-        dayRow.addView(dayView.weighted(0.9f))
-        dayRow.addView(smallButton("다음날 ▶") { shiftDay(1) }.weighted(0.85f))
-        dayRow.addView(smallButton("오늘") {
-            dayKey = LocationPolicy.dayKey(System.currentTimeMillis())
-            refreshRoute()
-        }.weighted(0.6f))
+        dayRow.addView(dayView)
+        nextDayArrow = dayArrow("›", "다음날 위치 보기") { shiftDay(1) }
+        dayRow.addView(nextDayArrow)
+        dayRow.addView(
+            text("오늘", 14f, center = true, color = tokens.muted).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(72), dp(44))
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = "오늘 위치 보기"
+                setOnClickListener {
+                    dayKey = LocationPolicy.dayKey(
+                        System.currentTimeMillis(),
+                    )
+                    refreshRoute()
+                }
+            },
+        )
         // L17: 실시간 위치 찾기는 날짜 줄이 아니라 지도 위 플로팅
         // 버튼으로 옮겼다 (addMapView).
         if (!settingsMode) root.addView(dayRow.withBottom(10))
@@ -989,14 +1021,16 @@ class ParentLocationActivity : Activity() {
         }
     }
 
-    private fun shortDay(key: String): String =
-        key.substringAfter("-", key).replace("-", "/")
-
     private fun refreshRoute() {
         cameraMoveRequested = true
         // 날짜를 바꾸면 실패했던 주소도 다시 시도한다.
         stayAddressCache.entries.removeAll { it.value.isEmpty() }
-        dayView.text = shortDay(dayKey)
+        dayView.text = dayKey
+        // 기록 탭처럼 오늘에서는 다음날 화살표를 흐리게.
+        val isToday = dayKey ==
+            LocationPolicy.dayKey(System.currentTimeMillis())
+        nextDayArrow?.alpha = if (isToday) 0.3f else 1f
+        nextDayArrow?.isClickable = !isToday
         if (childId.isBlank()) return
         statusView.text = "$dayKey 경로를 불러오는 중…"
         LocationSync.fetchRoute(this, childId, dayKey) { points, error ->
@@ -1444,8 +1478,9 @@ class ParentLocationActivity : Activity() {
             }
             markers += Marker().apply {
                 position = center
+                // No iconTintColor: tinting MarkerIcons rendered
+                // the pin white on the map (2026-12-27 report).
                 icon = MarkerIcons.BLUE
-                iconTintColor = tokens.primary
                 captionText = place.name
                 captionTextSize = 11f
                 captionColor = tokens.ink
@@ -1457,8 +1492,7 @@ class ParentLocationActivity : Activity() {
         pendingCoord?.let { coord ->
             markers += Marker().apply {
                 position = coord
-                icon = MarkerIcons.BLUE
-                iconTintColor = tokens.primary
+                icon = MarkerIcons.YELLOW
                 captionText = "고른 위치"
                 captionTextSize = 11f
                 captionColor = tokens.ink
@@ -1508,12 +1542,11 @@ class ParentLocationActivity : Activity() {
                 // 거점에서만 서브캡션으로 보여준다. 평소 핀
                 // 아래 시간·장소명 캡션은 겹쳐서 지웠다
                 // (2026-12-27 user report).
-                icon = if (selected) MarkerIcons.RED else MarkerIcons.BLUE
-                iconTintColor = if (selected) {
-                    tokens.danger
-                } else {
-                    tokens.primary
-                }
+                // Saturated built-in red, no tint: the tinted pin
+                // came out white against the pale map and was
+                // nearly invisible (2026-12-27 report). Selected
+                // stays red too and reads by its bigger size.
+                icon = MarkerIcons.RED
                 captionText = if (number > 0) number.toString() else ""
                 captionTextSize = if (selected) 13f else 11f
                 captionColor = tokens.ink
@@ -1554,8 +1587,7 @@ class ParentLocationActivity : Activity() {
         if (focus != null && moving) {
             markers += Marker().apply {
                 position = focus
-                icon = MarkerIcons.BLUE
-                iconTintColor = tokens.primary
+                icon = MarkerIcons.RED
                 captionText = "현재 위치"
                 captionTextSize = 11f
                 captionColor = tokens.ink
@@ -1803,6 +1835,7 @@ class ParentLocationActivity : Activity() {
             if (coord != null) {
                 marker = Marker().apply {
                     position = coord
+                    icon = MarkerIcons.RED
                     captionText = "새 장소"
                     applyPlacePinSize(this)
                     this.map = map
