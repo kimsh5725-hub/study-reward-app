@@ -2516,7 +2516,7 @@ class MainActivity : Activity() {
             .setTitle("위치 공유를 허용할까요?")
             .setMessage(
                 "부모가 위치 탭에서 이 기기 수집을 켠 경우에만 위치가 " +
-                    "기록돼요. 머물 때는 15분·걸을 때는 2분·차량 이동 중에는 1분 간격으로 날짜별 " +
+                    "기록돼요. 머물 때는 15분·걸을 때는 2분·차량 이동 중에는 1분·충전 중 차량은 30초 간격으로 날짜별 " +
                     "경로가 쌓이고, 부모의 실시간 요청에도 응답해요.\n\n" +
                     "다음 화면에서 위치 권한을 허용하고, 앱을 닫아도 " +
                     "기록되려면 '항상 허용'을 골라 주세요.",
@@ -5026,12 +5026,21 @@ class MainActivity : Activity() {
             emptyList()
         }
         val timelineEntries = if (activeFilter == RecordFilter.USAGE) {
-            entries.filter { it.kind != RewardEntryKind.SPEND }
+            allEntries.filter { it.kind != RewardEntryKind.SPEND }
+                .take(30)
         } else entries
+        // #204: 1분씩 쌓인 사용 행은 연속 구간 카드 하나로 합쳐
+        // 시간 범위·합계로 보여준다 (원장 자체는 그대로).
+        val spendRanges = if (activeFilter == RecordFilter.USAGE) {
+            UsageSessions.spendRanges(allEntries).take(30)
+        } else {
+            emptyList()
+        }
         if (activeFilter != RecordFilter.USAGE ||
-            timelineEntries.isNotEmpty()
+            timelineEntries.isNotEmpty() || spendRanges.isNotEmpty()
         ) layout.addView(sectionLabel("최근 기록"))
         if (timelineEntries.isEmpty() && policyEntries.isEmpty() &&
+            spendRanges.isEmpty() &&
             activeFilter != RecordFilter.USAGE
         ) {
             layout.addView(
@@ -5144,6 +5153,9 @@ class MainActivity : Activity() {
                     }
                 }
                 rows += entry.createdAtMs to row
+            }
+            for (range in spendRanges) {
+                rows += range.endMs to spendRangeRow(range)
             }
             for (entry in policyEntries) {
                 val whenText = SimpleDateFormat("MM/dd HH:mm", Locale.KOREAN)
@@ -7502,10 +7514,6 @@ class MainActivity : Activity() {
                 saveRewardLedger(outcome.ledger)
                 WidgetUpdater.refreshAll(this)
                 LockReconciler.reconcile(this)
-                // Study credit must reach the parent phone without
-                // a manual sync button (v0.10.31 P0).
-                lastAutoSyncMs = 0L
-                autoSyncNow("study")
             }
             outcome.entry
         }
@@ -7530,11 +7538,19 @@ class MainActivity : Activity() {
                         firstAnswers = current.firstAnswersSnapshot(),
                         retryAnswers = current.retryAnswersSnapshot(),
                         questionIds = current.questions.map { it.id },
-                        noteStrokes = sessionNotes.toMap(),
+                        // 이 세션 문항의 노트만, 문항 id 키로 (#204).
+                        noteStrokes = sessionNotes.filterKeys { key ->
+                            current.questions.any { it.id == key }
+                        },
                         durationSeconds = currentSessionElapsedSeconds(),
                     ),
                 ),
             )
+            // 기록(풀이노트 포함)을 먼저 저장한 뒤 동기화해야
+            // 부모 기기에 문항별 기록이 함께 간다 (#204: 예전에는
+            // 원장만 먼저 올라가 부모 이력에 노트가 안 보였다).
+            lastAutoSyncMs = 0L
+            autoSyncNow("study")
         }
 
         val layout = screenLayout()

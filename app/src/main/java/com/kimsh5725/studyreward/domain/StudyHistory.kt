@@ -86,6 +86,10 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
             .distinctBy { it.sessionId }
         // Parent marks (정답 처리/신고) union in from either side so a
         // mark made on the parent phone shows on the child phone too.
+        // 풀이노트·문항 순서·소요시간도 같은 방식으로 채운다 (#204):
+        // 부모 기기가 노트 없는 기록을 먼저 받아 두면, 나중에 노트가
+        // 담긴 같은 세션이 와도 로컬이 이겨 노트가 영영 안 보였다.
+        // 빈 칸만 원격 값으로 채우고, 있는 값은 로컬을 유지한다.
         val remoteById = remote.associateBy { it.sessionId }
         var marksChanged = 0
         val upgraded = records.map { record ->
@@ -94,8 +98,28 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
                 other.parentCorrectQuestionIds).distinct()
             val reported = (record.reportedQuestionIds +
                 other.reportedQuestionIds).distinct()
+            val notes = other.noteStrokes + record.noteStrokes
+            val firstAnswers = other.firstAnswers + record.firstAnswers
+            val retryAnswers = other.retryAnswers + record.retryAnswers
+            val questionIds = record.questionIds.ifEmpty {
+                other.questionIds
+            }
+            val wrongIds = record.wrongQuestionIds.ifEmpty {
+                other.wrongQuestionIds
+            }
+            val duration = if (record.durationSeconds > 0L) {
+                record.durationSeconds
+            } else {
+                other.durationSeconds
+            }
             if (correct == record.parentCorrectQuestionIds &&
-                reported == record.reportedQuestionIds
+                reported == record.reportedQuestionIds &&
+                notes == record.noteStrokes &&
+                firstAnswers == record.firstAnswers &&
+                retryAnswers == record.retryAnswers &&
+                questionIds == record.questionIds &&
+                wrongIds == record.wrongQuestionIds &&
+                duration == record.durationSeconds
             ) {
                 record
             } else {
@@ -103,6 +127,12 @@ data class StudyHistory(val records: List<StudyRecord> = emptyList()) {
                 record.copy(
                     parentCorrectQuestionIds = correct,
                     reportedQuestionIds = reported,
+                    noteStrokes = notes,
+                    firstAnswers = firstAnswers,
+                    retryAnswers = retryAnswers,
+                    questionIds = questionIds,
+                    wrongQuestionIds = wrongIds,
+                    durationSeconds = duration,
                 )
             }
         }

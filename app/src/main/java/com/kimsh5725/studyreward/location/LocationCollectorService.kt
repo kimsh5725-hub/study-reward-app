@@ -497,7 +497,8 @@ class LocationCollectorService : Service(), LocationListener {
             }
         } else if (lastKnown != null) {
             maybeUpload(lastKnown, source, force, onDone)
-        } else {            onDone(false, "지금 위치를 찾지 못했어요.")
+        } else {
+            onDone(false, "지금 위치를 찾지 못했어요.")
         }
     }
 

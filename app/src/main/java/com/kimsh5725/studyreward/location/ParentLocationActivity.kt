@@ -179,14 +179,8 @@ class ParentLocationActivity : Activity() {
             // 탭 줄 높이가 다른 분류와 틀어졌다.
             root.addView(settingsHeader())
             root.addView(settingsTopTabs())
-            root.addView(
-                text(
-                    "수집·장소·입출입 알림 설정이에요. " +
-                        "지도와 동선은 위치 탭에서 봐요.",
-                    13f,
-                    color = tokens.muted,
-                ).withBottom(12),
-            )
+            // 설명은 다른 설정 탭처럼 ? 아이콘을 눌렀을 때만
+            // 보여준다 (#247). 메뉴에는 제목·스위치만 남긴다.
         } else {
             // 기록·설정 탭과 같은 가운데 타이틀 (2026-12-27:
             // 위치만 왼쪽 큰 제목이라 달라 보였고, 문구도
@@ -273,23 +267,43 @@ class ParentLocationActivity : Activity() {
             }
         }
 
-        if (settingsMode) root.addView(text("기기별 위치 수집", 18f, bold = true).withBottom(6))
+        if (settingsMode) root.addView(
+            sectionTitleWithHelp(
+                "기기별 위치 수집",
+                "기기별 위치 수집",
+                "기기마다 수집을 켜고 끌 수 있어요. 부모가 여기서 " +
+                    "켜고, 자녀 기기 설정에서 위치 공유도 허용해야 " +
+                    "기록이 쌓여요. 둘 중 하나라도 끄면 수집이 " +
+                    "멈춰요.\n\n" +
+                    "위치는 머물 때 기본 15분, 걸을 때 2분, 차량 " +
+                    "이동 중 1분, 충전 중 차량은 30초 간격으로 " +
+                    "기록돼요. 머물 때 간격은 기기별 조회 주기에서 " +
+                    "바꿀 수 있어요.",
+            ),
+        )
         switchesBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (settingsMode) View.VISIBLE else View.GONE
         }
         root.addView(switchesBox.withBottom(14))
 
-        if (settingsMode) root.addView(text("장소 · 입출입 알림", 18f, bold = true).withBottom(6))
         if (settingsMode) root.addView(
-            text(
-                "'+ 장소 추가'를 누르면 팝업 지도가 열려요. 거기서 좌표를 " +
-                    "찍고 반경·이름과 입문·출문 알림, 가족 장소를 " +
-                    "ON/OFF로 정해 등록하세요. 표에는 현재 설정만 " +
-                    "ON(초록)/OFF(빨강)로 보여요.",
-                14f,
-                color = tokens.muted,
-            ).withBottom(8),
+            sectionTitleWithHelp(
+                "장소 · 입출입 알림",
+                "장소 · 입출입 알림",
+                "'+ 장소 추가'를 누르면 팝업 지도가 열려요. 거기서 " +
+                    "좌표를 찍고 반경·이름과 입문·출문 알림을 정해 " +
+                    "등록하세요. 표의 행을 누르면 수정할 수 있고, " +
+                    "현재 설정은 ON(초록)/OFF(빨강)로 보여요.\n\n" +
+                    "가족 장소: 켜면 모든 자녀에게 함께 추가돼, " +
+                    "어느 자녀든 그 장소에 도착·출발하면 부모 모두 " +
+                    "알림 대상이 돼요. 끄면 지금 보고 있는 자녀만 " +
+                    "대상이에요. 집처럼 자녀 모두에게 같은 장소에 " +
+                    "쓰면 편해요.\n\n" +
+                    "입출입 알림 받기는 부모 각자의 개인 설정이에요. " +
+                    "기본으로 켜져 있고, 한쪽 부모가 꺼도 다른 쪽 " +
+                    "알림에는 영향이 없어요.",
+            ),
         )
         val alertRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -298,10 +312,19 @@ class ParentLocationActivity : Activity() {
             background = rounded(tokens.card)
         }
         alertRow.addView(
-            text(
-                "입출입 알림 받기 (부모 모두 기본 켜짐)",
-                16f,
-            ).weighted(1f),
+            text("입출입 알림 받기", 16f).weighted(1f),
+        )
+        alertRow.addView(
+            helpIcon(
+                "입출입 알림 받기",
+                "등록한 장소에 자녀가 도착·출발하면 이 기기로 " +
+                    "알림을 받아요. 부모 각자의 개인 설정이라 " +
+                    "기본으로 켜져 있고, 한쪽 부모가 꺼도 다른 쪽 " +
+                    "알림에는 영향이 없어요.",
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                    .apply { rightMargin = dp(8) }
+            },
         )
         val alertToggle = Switch(this).apply {
             themeSwitch(this)
@@ -349,7 +372,19 @@ class ParentLocationActivity : Activity() {
         }
         root.addView(eventsBox)
 
-        if (!settingsMode) root.addView(text("위치 로그", 18f, bold = true).withBottom(6))
+        if (!settingsMode) root.addView(
+            sectionTitleWithHelp(
+                "위치 로그",
+                "위치 로그",
+                "위치는 머물 때 기본 15분, 걸을 때 2분, 차량 " +
+                    "이동 중 1분, 충전 중 차량은 30초 간격으로 " +
+                    "기록돼요. 머물 때 간격은 설정-위치의 기기별 " +
+                    "조회 주기에서 바꿀 수 있어요.\n\n" +
+                    "15분 이상 머문 곳은 번호 핀으로 표시되고, " +
+                    "아래 목록에서 구간을 누르면 지도가 그 위치로 " +
+                    "이동해요.",
+            ),
+        )
         routeList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (settingsMode) View.GONE else View.VISIBLE
@@ -558,15 +593,15 @@ class ParentLocationActivity : Activity() {
             }
         }
         box.addView(
-            text("자녀 위치 조회 주기", 15f, bold = true)
-                .apply { setPadding(0, dp(12), 0, dp(2)) },
-        )
-        box.addView(
-            text(
-                "한곳에 머물 때는 이 주기로 위치를 확인해요. " +
-                    "걸을 때는 2분, 차량 이동 중에는 1분(충전 중 30초) 간격이에요.",
-                13f, color = tokens.muted,
-            ).withBottom(6),
+            sectionTitleWithHelp(
+                "자녀 위치 조회 주기",
+                "자녀 위치 조회 주기",
+                "한곳에 머물 때 위치를 확인하는 간격이에요. " +
+                    "기본은 15분이고, 여기서 바꿀 수 있어요. " +
+                    "걸을 때는 2분, 차량 이동 중에는 1분, 충전 중 " +
+                    "차량은 30초 간격으로 기록돼요.",
+                size = 15f,
+            ).apply { setPadding(0, dp(12), 0, dp(6)) },
         )
         box.addView(
             choiceRow(
@@ -592,14 +627,19 @@ class ParentLocationActivity : Activity() {
         batteryLabelBox.addView(
             text("배터리 잔량 기반 조절", 15f, bold = true),
         )
-        batteryLabelBox.addView(
-            text(
-                "잔량이 기준 이하이고 충전 중이 아니면 기본 주기를 " +
-                    "아래 값으로 늘려요.",
-                13f, color = tokens.muted,
-            ),
-        )
         batteryRow.addView(batteryLabelBox.weighted(1f))
+        batteryRow.addView(
+            helpIcon(
+                "배터리 잔량 기반 조절",
+                "자녀 기기 배터리 잔량이 기준 이하이고 충전 중이 " +
+                    "아니면, 머물 때 조회 주기를 아래 값으로 " +
+                    "늘려 배터리를 아껴요. 걸을 때 2분·차량 1분·" +
+                    "충전 중 차량 30초 간격은 그대로예요.",
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                    .apply { rightMargin = dp(8) }
+            },
+        )
         val batteryToggle = Switch(this).apply {
             themeSwitch(this)
             setTextColor(tokens.ink)
@@ -810,14 +850,6 @@ class ParentLocationActivity : Activity() {
         }
         table.addView(placeTableHeader())
         places.forEach { place -> table.addView(placeTableRow(place)) }
-        table.addView(
-            text(
-                "행을 누르면 수정할 수 있어요. 입문·출문·가족 " +
-                    "ON/OFF는 수정 팝업에서 바꿔요.",
-                12f,
-                color = tokens.muted,
-            ).apply { setPadding(0, dp(8), 0, 0) },
-        )
         placesBox.addView(table.withBottom(8))
     }
 
@@ -2553,6 +2585,60 @@ class ParentLocationActivity : Activity() {
             "MM/dd HH:mm"
         }
         return SimpleDateFormat(pattern, Locale.KOREAN).format(Date(ms))
+    }
+
+    /**
+     * Small "?" that opens an explanation popup (#247: 위치 설명은
+     * 다른 설정 탭처럼 ?를 눌렀을 때만, 메뉴는 깔끔하게).
+     * MainActivity.helpIcon과 같은 모양.
+     */
+    private fun helpIcon(title: String, body: String): TextView =
+        TextView(this).apply {
+            text = "?"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(tokens.primaryDark)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(tokens.selectedBg)
+                setStroke(dp(1), tokens.border)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            contentDescription = "$title 설명 보기"
+            isClickable = true
+            setOnClickListener {
+                AlertDialog.Builder(
+                    this@ParentLocationActivity,
+                    R.style.DapulgoDialog,
+                )
+                    .setTitle(title)
+                    .setMessage(body)
+                    .setPositiveButton("알겠어요", null)
+                    .show()
+                    .also { themeDialogButtons(it) }
+            }
+        }
+
+    /** Section title row with a trailing "?" help icon. */
+    private fun sectionTitleWithHelp(
+        title: String,
+        helpTitle: String,
+        helpBody: String,
+        size: Float = 18f,
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(6)
+        }
+        addView(
+            text(title, size, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            },
+        )
+        addView(helpIcon(helpTitle, helpBody))
     }
 
     private fun dp(value: Int): Int =

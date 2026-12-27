@@ -528,7 +528,8 @@ internal fun MainActivity.todayStudyCard(childId: String, ledger: RewardLedger):
                 text(
                     "${timeFormat.format(Date(record.createdAtMs))} · " +
                         "${record.score}점 · +${record.creditedMinutes}분",
-                    14f, MainActivity.COLOR_MUTED,                ).apply { maxLines = 1 }.withBottomMargin(4),
+                    14f, MainActivity.COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(4),
             )
         }
     }

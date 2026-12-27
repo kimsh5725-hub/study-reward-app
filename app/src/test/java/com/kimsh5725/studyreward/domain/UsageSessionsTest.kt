@@ -75,6 +75,65 @@ class UsageSessionsTest {
         assertEquals(60L, sessions[2].totalSec)
     }
 
+    private fun spend(
+        createdAtMs: Long,
+        minutes: Int = 1,
+        childId: String = "child-1",
+        dayKey: String = "2026-12-27",
+        kind: RewardEntryKind = RewardEntryKind.SPEND,
+    ) = RewardEntry(
+        sessionId = "spend-$createdAtMs-$childId-$dayKey",
+        childId = childId,
+        creditedMinutes = minutes,
+        computedMinutes = minutes,
+        score = 0, totalQuestions = 0, firstCorrect = 0,
+        retryCorrect = 0, practice = false,
+        createdAtMs = createdAtMs, dayKey = dayKey, kind = kind,
+    )
+
+    @Test
+    fun consecutiveSpendMinutesFormOneRangeCard() {
+        val t0 = 1_000_000L
+        // Five 1-minute rows, one 10-minute break, two more rows;
+        // a CREDIT row in between never joins a range.
+        val entries = (1..5).map { spend(t0 + it * 60_000L) } +
+            spend(t0 + 6 * 60_000L, kind = RewardEntryKind.CREDIT) +
+            listOf(
+                spend(t0 + 16 * 60_000L),
+                spend(t0 + 17 * 60_000L),
+            )
+        val ranges = UsageSessions.spendRanges(entries)
+        assertEquals(2, ranges.size)
+        // Newest first, with 시간 범위·합계.
+        assertEquals(2, ranges[0].totalMinutes)
+        assertEquals(t0 + 15 * 60_000L, ranges[0].startMs)
+        assertEquals(t0 + 17 * 60_000L, ranges[0].endMs)
+        assertEquals(5, ranges[1].totalMinutes)
+        assertEquals(5, ranges[1].rowCount)
+        assertEquals(t0, ranges[1].startMs)
+        assertEquals(t0 + 5 * 60_000L, ranges[1].endMs)
+    }
+
+    @Test
+    fun spendRangesNeverCrossChildOrDay() {
+        val t0 = 1_000_000L
+        val ranges = UsageSessions.spendRanges(
+            listOf(
+                spend(t0 + 60_000L),
+                spend(t0 + 120_000L, childId = "child-2"),
+                spend(t0 + 180_000L, dayKey = "2026-12-28"),
+                // One missed minute still continues the range.
+                spend(t0 + 240_000L),
+            ),
+        )
+        assertEquals(3, ranges.size)
+        assertEquals(
+            2,
+            ranges.single { it.childId == "child-1" &&
+                it.dayKey == "2026-12-27" }.totalMinutes,
+        )
+    }
+
     @Test
     fun deviceOpenSecondsAndOtherDevicesDoNotMerge() {
         val t0 = 1_000_000L

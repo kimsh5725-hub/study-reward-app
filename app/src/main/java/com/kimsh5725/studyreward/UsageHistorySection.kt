@@ -265,3 +265,56 @@ private fun MainActivity.addUsageSessionSection(
         layout.addView(dividerView())
     }
 }
+
+/**
+ * #204: 연속된 1분 사용(SPEND) 원장 행들을 한 구간 카드로.
+ * 원장은 그대로 두고 표시만 시간 범위·합계로 합친다. 앱별
+ * 세션(델타 기준)과 달리 이 카드는 원장 차감분 기준이라,
+ * 델타가 없는 날짜에도 사용 구간이 보인다.
+ */
+internal fun MainActivity.spendRangeRow(
+    range: UsageSessions.SpendRange,
+): LinearLayout {
+    val dateFmt = SimpleDateFormat("MM/dd", Locale.KOREAN)
+    val timeFmt = SimpleDateFormat("HH:mm", Locale.KOREAN)
+    val sameDate = dateFmt.format(Date(range.startMs)) ==
+        dateFmt.format(Date(range.endMs))
+    val rangeText = if (sameDate) {
+        dateFmt.format(Date(range.startMs)) + " " +
+            timeFmt.format(Date(range.startMs)) + "~" +
+            timeFmt.format(Date(range.endMs))
+    } else {
+        dateFmt.format(Date(range.startMs)) + " " +
+            timeFmt.format(Date(range.startMs)) + " ~ " +
+            dateFmt.format(Date(range.endMs)) + " " +
+            timeFmt.format(Date(range.endMs))
+    }
+    val row = plainSection()
+    val rowTop = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    rowTop.addView(
+        statusPill(
+            "사용", MainActivity.COLOR_PINK_BG,
+            MainActivity.COLOR_DANGER,
+        ),
+    )
+    rowTop.addView(
+        text(
+            "-${range.totalMinutes}분", 18f,
+            MainActivity.COLOR_INK, bold = true,
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            gravity = Gravity.END
+        },
+    )
+    row.addView(rowTop)
+    row.addView(
+        text(
+            rangeText + " · 연속 사용 ${range.totalMinutes}분",
+            14f, MainActivity.COLOR_MUTED,
+        ).withBottomMargin(6),
+    )
+    return row
+}

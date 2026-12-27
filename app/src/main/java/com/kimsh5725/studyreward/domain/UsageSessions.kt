@@ -79,6 +79,64 @@ object UsageSessions {
         return out.sortedByDescending { it.endMs }
     }
 
+    /**
+     * One continuous run of 1-minute SPEND ledger rows (#204): the
+     * parent 이력 used to show every row as its own -1분 card. The
+     * ledger itself stays untouched; only the display groups rows
+     * whose timestamps are at most [SPEND_GAP_MS] apart (rows land
+     * once a minute, so this tolerates one missed minute) into one
+     * 시간 범위·합계 card. Grouping never crosses child or day.
+     */
+    data class SpendRange(
+        val childId: String,
+        val dayKey: String,
+        val startMs: Long,
+        val endMs: Long,
+        val totalMinutes: Int,
+        val rowCount: Int,
+    )
+
+    const val SPEND_GAP_MS = 180_000L
+
+    /** Group SPEND [entries] into ranges, newest first. */
+    fun spendRanges(entries: List<RewardEntry>): List<SpendRange> {
+        val spends = entries.filter {
+            it.kind == RewardEntryKind.SPEND && it.creditedMinutes > 0
+        }
+        val out = mutableListOf<SpendRange>()
+        for ((_, group) in spends.groupBy { it.childId to it.dayKey }) {
+            val sorted = group.sortedBy { it.createdAtMs }
+            var current = mutableListOf<RewardEntry>()
+            fun flush() {
+                if (current.isEmpty()) return
+                val first = current.first()
+                out += SpendRange(
+                    childId = first.childId,
+                    dayKey = first.dayKey,
+                    // A row stamped at the end of its charged
+                    // minute(s); the range starts that far back.
+                    startMs = first.createdAtMs -
+                        first.creditedMinutes * 60_000L,
+                    endMs = current.last().createdAtMs,
+                    totalMinutes = current.sumOf { it.creditedMinutes },
+                    rowCount = current.size,
+                )
+                current = mutableListOf()
+            }
+            for (entry in sorted) {
+                val prev = current.lastOrNull()
+                if (prev != null &&
+                    entry.createdAtMs - prev.createdAtMs > SPEND_GAP_MS
+                ) {
+                    flush()
+                }
+                current += entry
+            }
+            flush()
+        }
+        return out.sortedByDescending { it.endMs }
+    }
+
     /** Per-app seconds over [deltas], heaviest first. */
     fun appTotals(deltas: List<UsageDelta>): List<AppUse> =
         deltas.filter { chargedSec(it) > 0L }
