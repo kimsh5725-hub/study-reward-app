@@ -643,7 +643,7 @@ internal fun MainActivity.subHeader(
                 },
             )
         } else {
-            addView(View(this@MainActivity).apply {
+            addView(View(this@subHeader).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             })
         }
@@ -653,7 +653,7 @@ internal fun MainActivity.subHeader(
                 maxLines = 1
             },
         )
-        addView(View(this@MainActivity).apply {
+        addView(View(this@subHeader).apply {
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         })
     }
