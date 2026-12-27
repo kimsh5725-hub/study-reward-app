@@ -26,7 +26,19 @@ data class DeviceAppPolicy(
     val installedAppsUpdatedAtMs: Long = 0L,
     /** When a parent last changed the allowed list. */
     val policyUpdatedAtMs: Long = 0L,
+    /** Reward day the usage map belongs to (yyyy-MM-dd, 06:00 rollover). */
+    val appUsageDayKey: String = "",
+    /** Today foreground seconds per package, published by the child. */
+    val appUsageSec: Map<String, Long> = emptyMap(),
+    /** Display labels for usage packages not in [installedApps]. */
+    val appUsageLabels: Map<String, String> = emptyMap(),
+    /** When the child device last published usage. */
+    val appUsageUpdatedAtMs: Long = 0L,
 ) {
+    /** Labels for usage display: installed list first, then published. */
+    fun usageLabels(): Map<String, String> =
+        appUsageLabels + installedApps.associate { it.packageName to it.label }
+
     /**
      * Allowed entries that are no longer installed on this device are
      * dropped from display, but kept out of the effective set so a

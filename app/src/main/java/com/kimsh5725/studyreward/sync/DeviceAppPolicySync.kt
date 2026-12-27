@@ -5,9 +5,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.DeviceAppPolicy
 import com.kimsh5725.studyreward.domain.InstalledApp
+import com.kimsh5725.studyreward.domain.RewardDayKey
+import com.kimsh5725.studyreward.guard.AppUsageStore
 import com.kimsh5725.studyreward.guard.GuardState
 
 /**
@@ -18,8 +23,16 @@ import com.kimsh5725.studyreward.guard.GuardState
  * Storage: families/{familyId}/devices/{deviceId}
  *   installedApps          [{label, packageName}]  (child publishes)
  *   installedAppsUpdatedAtMs
+ *   appUsageDayKey/appUsageSec/appUsageLabels      (child publishes)
+ *   appUsageUpdatedAtMs
  *   allowedPackages        [packageName]           (parent writes)
  *   appPolicyUpdatedAtMs
+ *
+ * Publishing must not depend on the child opening the app home
+ * (2026-12-27: parent saw "아직 이 기기의 앱 목록이 올라오지
+ * 않았어요" for a paired device): the guard service also calls
+ * [publishAndApply] on connect, screen-on and its heartbeat poll,
+ * and a failed write is logged instead of swallowed.
  *
  * firestore.rules lets the bound child device update only the
  * installedApps fields of its own device doc; the allowed list stays
@@ -72,33 +85,67 @@ object DeviceAppPolicySync {
         val ref = deviceRef(context, deviceId) ?: return
         FirebaseSync.ensureAnonymousAuth(context) { uid ->
             if (uid == null) return@ensureAnonymousAuth
+            val now = System.currentTimeMillis()
             val apps = localInstalledApps(context)
-            // Throttle the write: only when the list changed or
-            // 30 minutes passed. The policy read below still runs,
-            // so a parent change applies on the next child-home visit.
             val prefs = context.getSharedPreferences("device_app_policy", Context.MODE_PRIVATE)
+            // Throttle the installed-list write: only when the list
+            // changed or 30 minutes passed. Usage is fresher (the
+            // parent watches it today): publish when it changed and
+            // 5 minutes passed, or the reward day rolled over.
             val fingerprint = apps.joinToString(",") { it.packageName }.hashCode()
-            val lastAt = prefs.getLong("published_at_ms", 0L)
-            val changed = prefs.getInt("published_fingerprint", 0) != fingerprint
-            if (changed || System.currentTimeMillis() - lastAt > 30 * 60_000L) {
-                ref.set(
-                    mapOf(
-                        "installedApps" to apps.map {
-                            mapOf("label" to it.label, "packageName" to it.packageName)
-                        },
-                        "installedAppsUpdatedAtMs" to System.currentTimeMillis(),
-                        "installedAppsUpdatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                    SetOptions.merge(),
-                ).addOnSuccessListener {
-                    // Record the throttle only after the write lands (#8
-                    // P1-4): a failed upload used to block retries for
-                    // 30 minutes. Failure simply retries next visit.
-                    prefs.edit()
-                        .putInt("published_fingerprint", fingerprint)
-                        .putLong("published_at_ms", System.currentTimeMillis())
-                        .apply()
+            val installedDue = prefs.getInt("published_fingerprint", 0) != fingerprint ||
+                now - prefs.getLong("published_at_ms", 0L) > 30 * 60_000L
+            val (usageDay, usageSec) = AppUsageStore.snapshot(context)
+            val usageFingerprint = usageSec.entries
+                .sortedBy { it.key }
+                .joinToString(",") { "${it.key}:${it.value / 60}" }
+                .hashCode()
+            val usageDue = usageSec.isNotEmpty() &&
+                (prefs.getString("usage_day", null) != usageDay ||
+                    (prefs.getInt("usage_fingerprint", 0) != usageFingerprint &&
+                        now - prefs.getLong("usage_published_at_ms", 0L) > 5 * 60_000L))
+            if (installedDue || usageDue) {
+                val fields = mutableMapOf<String, Any>()
+                if (installedDue) {
+                    fields["installedApps"] = apps.map {
+                        mapOf("label" to it.label, "packageName" to it.packageName)
+                    }
+                    fields["installedAppsUpdatedAtMs"] = now
+                    fields["installedAppsUpdatedAt"] = FieldValue.serverTimestamp()
                 }
+                if (usageDue) {
+                    fields["appUsageDayKey"] = usageDay
+                    fields["appUsageSec"] = usageSec
+                    fields["appUsageLabels"] = usageLabels(context, usageSec.keys)
+                    fields["appUsageUpdatedAtMs"] = now
+                    fields["appUsageUpdatedAt"] = FieldValue.serverTimestamp()
+                }
+                ref.set(fields, SetOptions.merge())
+                    .addOnSuccessListener {
+                        // Record the throttles only after the write
+                        // lands (#8 P1-4): a failed upload used to
+                        // block retries. Failure retries next call.
+                        val editor = prefs.edit()
+                        if (installedDue) {
+                            editor.putInt("published_fingerprint", fingerprint)
+                                .putLong("published_at_ms", System.currentTimeMillis())
+                        }
+                        if (usageDue) {
+                            editor.putString("usage_day", usageDay)
+                                .putInt("usage_fingerprint", usageFingerprint)
+                                .putLong("usage_published_at_ms", System.currentTimeMillis())
+                        }
+                        editor.apply()
+                    }
+                    .addOnFailureListener { e ->
+                        // Never swallow: a bound-device/rules/auth
+                        // mismatch otherwise looks exactly like "the
+                        // child never opened the app" on the parent.
+                        DiagLog.log(
+                            "device_apps_publish_fail", role = "child",
+                            code = e.javaClass.simpleName,
+                        )
+                    }
             }
             ref.get()
                 .addOnSuccessListener { doc ->
@@ -120,6 +167,22 @@ object DeviceAppPolicySync {
         }
     }
 
+    /** Launcher labels for usage packages; package name as fallback. */
+    private fun usageLabels(
+        context: Context,
+        packages: Set<String>,
+    ): Map<String, String> {
+        val pm = context.packageManager
+        return packages.associateWith { pkg ->
+            try {
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                    .take(60).ifBlank { pkg }
+            } catch (e: Exception) {
+                pkg
+            }
+        }
+    }
+
     /** Parent: read one device's installed list + allowed policy. */
     fun load(context: Context, deviceId: String, onDone: (LoadResult) -> Unit) {
         if (!FirebaseSync.isConfigured(context)) {
@@ -131,7 +194,10 @@ object DeviceAppPolicySync {
             onDone(LoadResult(false, null, "가족 연결이 아직 없어요."))
             return
         }
-        ref.get()
+        // Server first: a cached empty doc must not mask a list the
+        // child just published (2026-12-27 조회 안 됨). Offline
+        // falls back to the cache instead of failing outright.
+        ref.get(Source.SERVER)
             .addOnSuccessListener { doc ->
                 if (!doc.exists()) {
                     onDone(
@@ -144,9 +210,37 @@ object DeviceAppPolicySync {
                     onDone(LoadResult(true, parse(doc.data), ""))
                 }
             }
-            .addOnFailureListener { e ->
-                onDone(LoadResult(false, null, "불러오지 못했어요: ${e.message}"))
+            .addOnFailureListener {
+                ref.get(Source.CACHE)
+                    .addOnSuccessListener { doc ->
+                        onDone(LoadResult(true, parse(doc.data), ""))
+                    }
+                    .addOnFailureListener { e ->
+                        onDone(
+                            LoadResult(
+                                false, null,
+                                "불러오지 못했어요: ${e.message}",
+                            ),
+                        )
+                    }
             }
+    }
+
+    /**
+     * Parent: live device doc (installed list + usage + allowed).
+     * The settings screen and home device card use this so a child
+     * publish appears without leaving and re-entering the screen.
+     */
+    fun listen(
+        context: Context,
+        deviceId: String,
+        onChange: (DeviceAppPolicy) -> Unit,
+    ): ListenerRegistration? {
+        if (!FirebaseSync.isConfigured(context)) return null
+        val ref = deviceRef(context, deviceId) ?: return null
+        return ref.addSnapshotListener { doc, _ ->
+            if (doc != null) onChange(parse(doc.data))
+        }
     }
 
     /** Parent: save the allowed list for one device. */
@@ -185,6 +279,10 @@ object DeviceAppPolicySync {
             )
         }
         val allowed = (data["allowedPackages"] as? List<String>)?.toSet() ?: emptySet()
+        val usageDay = data["appUsageDayKey"] as? String ?: ""
+        val today = RewardDayKey.of(System.currentTimeMillis())
+        val rawUsage = data["appUsageSec"] as? Map<String, Any?> ?: emptyMap()
+        val rawLabels = data["appUsageLabels"] as? Map<String, Any?> ?: emptyMap()
         return DeviceAppPolicy(
             installedApps = apps,
             allowedPackages = allowed,
@@ -192,6 +290,21 @@ object DeviceAppPolicySync {
                 (data["installedAppsUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
             policyUpdatedAtMs =
                 (data["appPolicyUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
+            appUsageDayKey = usageDay,
+            // Yesterday's map must never render as today's usage.
+            appUsageSec = if (usageDay == today) {
+                rawUsage.mapNotNull { (pkg, sec) ->
+                    (sec as? Number)?.toLong()?.takeIf { it > 0L }
+                        ?.let { pkg to it }
+                }.toMap()
+            } else {
+                emptyMap()
+            },
+            appUsageLabels = rawLabels.mapNotNull { (pkg, label) ->
+                (label as? String)?.takeIf { it.isNotBlank() }?.let { pkg to it }
+            }.toMap(),
+            appUsageUpdatedAtMs =
+                (data["appUsageUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

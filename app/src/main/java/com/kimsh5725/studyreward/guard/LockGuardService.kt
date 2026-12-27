@@ -19,6 +19,7 @@ import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.widget.WidgetUpdater
+import com.kimsh5725.studyreward.sync.DeviceAppPolicySync
 import com.kimsh5725.studyreward.sync.DeviceCommands
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
@@ -117,6 +118,12 @@ class LockGuardService : AccessibilityService() {
     private val heartbeatPoll = object : Runnable {
         override fun run() {
             maybeSendRemoteHeartbeat(System.currentTimeMillis())
+            // Installed list + 앱별 사용시간 publish must not wait
+            // for the child to open the app home (2026-12-27);
+            // throttled inside publishAndApply.
+            FamilyAuth.pairedDeviceId(this@LockGuardService)?.let { pairedId ->
+                DeviceAppPolicySync.publishAndApply(this@LockGuardService, pairedId)
+            }
             handler.postDelayed(this, REMOTE_HEARTBEAT_MS)
         }
     }
@@ -206,6 +213,9 @@ class LockGuardService : AccessibilityService() {
         // checked against the lock immediately, not next poll.
         lastForegroundPkg = null
         handler.removeCallbacks(poll)
+        FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+            DeviceAppPolicySync.publishAndApply(this, pairedId)
+        }
         if (wasOff) DiagLog.log("screen_on_resume", role = "child")
         tick(forceHeartbeat = true)
         handler.postDelayed(poll, Policy.DEFAULT_CONFIG.pollMs)
@@ -292,6 +302,9 @@ class LockGuardService : AccessibilityService() {
         handler.post(poll)
         handler.removeCallbacks(heartbeatPoll)
         maybeSendRemoteHeartbeat(System.currentTimeMillis(), force = true)
+        FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+            DeviceAppPolicySync.publishAndApply(this, pairedId)
+        }
         handler.postDelayed(heartbeatPoll, REMOTE_HEARTBEAT_MS)
     }
 
@@ -471,17 +484,6 @@ class LockGuardService : AccessibilityService() {
             meterCarryMs = 0L
             return
         }
-        // #3 P0-3: metering continues while locked for restricted
-        // apps (clamped at 0). Lock-allowed apps are free only
-        // while locked; while time remains they consume it like
-        // any other app (v0.10.39 P0: allowed-app use never
-        // decreased the remaining time at all).
-        if (GuardState.isLocked(this) &&
-            chargePkg in GuardState.effectiveAllowedPackages(this)
-        ) {
-            meterCarryMs = 0L
-            return
-        }
         val rawElapsedMs = (elapsedNowMs - previousElapsed + meterCarryMs)
             .coerceAtLeast(0L)
         val rawElapsedSec = (rawElapsedMs / 1000).toInt()
@@ -493,6 +495,22 @@ class LockGuardService : AccessibilityService() {
             maxCatchUp
         } else {
             rawElapsedSec
+        }
+        // 앱별 사용시간 (2026-12-27): every foreground interval
+        // counts as usage, including lock-allowed apps while locked
+        // (free of charge, but still used). Own package returned
+        // above; charging below is unchanged.
+        AppUsageStore.record(this, chargePkg, elapsedSec.toLong())
+        // #3 P0-3: metering continues while locked for restricted
+        // apps (clamped at 0). Lock-allowed apps are free only
+        // while locked; while time remains they consume it like
+        // any other app (v0.10.39 P0: allowed-app use never
+        // decreased the remaining time at all).
+        if (GuardState.isLocked(this) &&
+            chargePkg in GuardState.effectiveAllowedPackages(this)
+        ) {
+            meterCarryMs = 0L
+            return
         }
         var remainder = GuardState.meterRemainderSec(this) + elapsedSec
         while (remainder > 0) {

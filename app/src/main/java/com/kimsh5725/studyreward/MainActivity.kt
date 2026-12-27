@@ -198,6 +198,12 @@ class MainActivity : Activity() {
         emptyMap()
     private val parentLocationListeners =
         mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
+    /** Parent-home 기기 정보 card: installed list + 앱별 사용시간 per device. */
+    private var parentDevicePolicies: Map<String, DeviceAppPolicy> = emptyMap()
+    private var deviceAppSettingsGeneration = 0
+    private var deviceAppSearchQuery = ""
+    private val parentDevicePolicyListeners =
+        mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
     /** Stage 2 common places, for naming the parent-home fix. */
     private var parentPlaces: List<LocationSync.Place> = emptyList()
     private var parentPlacesListener:
@@ -378,7 +384,11 @@ class MainActivity : Activity() {
             KEY_MODE -> childPrefString(
                 key, childId, RewardCalculator.RewardMode.PER_POINT.name,
             ) ?: RewardCalculator.RewardMode.PER_POINT.name
-            else -> childPrefString(key, childId, "") ?: ""
+            // 필수 보상값은 기본값으로 채워 읽는다 (2026-12-27):
+            // 새 자녀·빈칸 저장 자녀 모두 경고 없이 기본값이 보인다.
+            else -> RewardDefaults.withDefault(
+                key, childPrefString(key, childId, ""),
+            )
         }
     /** Code whose completion already ran; a second answer for it is ignored. */
     private var pairingFinishedCode: String? = null
@@ -1019,6 +1029,8 @@ class MainActivity : Activity() {
         parentRequestListener?.remove(); parentRequestListener = null
         parentLocationListeners.values.forEach { it?.remove() }
         parentLocationListeners.clear()
+        parentDevicePolicyListeners.values.forEach { it?.remove() }
+        parentDevicePolicyListeners.clear()
         parentPlacesListener?.remove(); parentPlacesListener = null
         childRequestListener?.remove(); childRequestListener = null
         ringListener?.remove(); ringListener = null
@@ -3452,8 +3464,8 @@ class MainActivity : Activity() {
         return AllowanceSettings(
             enabled = childPrefBoolean(KEY_ALLOWANCE_ENABLED, childId, false),
             mode = AllowanceSettings.AllowanceMode.PER_POINT,
-            wonPerPoint = childPrefString(KEY_ALLOWANCE_WON_PER_POINT, childId, "")
-                ?.toDoubleOrNull()?.takeIf { it >= 0 },
+            wonPerPoint = savedRewardValue(KEY_ALLOWANCE_WON_PER_POINT, childId)
+                .toDoubleOrNull()?.takeIf { it >= 0 },
             capWonPerAttempt = childPrefString(KEY_ALLOWANCE_CAP, childId, "")
                 ?.toIntOrNull()?.takeIf { it >= 0 },
         )
@@ -3970,6 +3982,7 @@ class MainActivity : Activity() {
             null
         }
         ensureParentLocationListeners(linked.map { it.id })
+        ensureParentDevicePolicyListeners(linked.map { it.id })
 
         val headerCard = homeCard()
         val headerRow = LinearLayout(this).apply {
@@ -4166,10 +4179,8 @@ class MainActivity : Activity() {
         cardBox.addView(historyBox)
 
         // Box 3: {자녀} 기기 정보 카드 (2026-12-26 사용자 제안).
-        // 연결 기기마다 현재 위치(장소 안이면 장소명, 밖이면 동
-        // 단위 주소)와 배터리 잔량·충전 여부를 함께 보여준다.
-        // 앱별 사용시간·기기별 기본시간은 이 카드에 다음 단계로
-        // 붙인다 (총 기본시간을 기기별로 나눠 쓰는 구조 대비).
+        // 연결 기기마다 현재 위치·배터리, 벨소리 울리기 버튼
+        // (2026-12-27)과 오늘 앱별 사용시간 상위 앱을 보여준다.
         val deviceCard = homeCard()
         val deviceHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4236,14 +4247,48 @@ class MainActivity : Activity() {
                         .apply { topMargin = dp(8) }
                 },
             )
+            // 오늘 앱별 사용시간 (자녀 기기가 올린 값, 상위 3개).
+            val policy = parentDevicePolicies[linkedDevice.id]
+            val topUsage = policy?.let {
+                AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 3)
+            }.orEmpty()
+            if (topUsage.isNotEmpty()) {
+                deviceCard.addView(
+                    text(
+                        "앱별 사용 " + topUsage.joinToString(" · ") {
+                            "${it.label} ${AppUsage.durationLabel(it.seconds)}"
+                        },
+                        12f, COLOR_MUTED,
+                    ).apply {
+                        maxLines = 2
+                        layoutParams = LinearLayout.LayoutParams(-1, -2)
+                            .apply { topMargin = dp(4) }
+                    },
+                )
+            }
+            if (linkedDevice.isPaired) {
+                deviceCard.addView(
+                    compactButton("벨소리 울리기", heightDp = 40) {
+                        ringDeviceDialog(linkedDevice)
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(-1, dp(40))
+                            .apply { topMargin = dp(8) }
+                    },
+                )
+            }
         }
-        // 오늘 사용 요약은 이미 동기화되는 usedTodaySec로 바로
-        // 보여준다. 앱별 사용시간은 자녀 기기 수집 자체가 아직
-        // 없어 다음 단계로 남긴다 (없는 데이터를 지어내지 않음).
         deviceCard.addView(
             text(
                 "오늘 사용 ${minuteLabel(usedTodaySec)}" +
-                    " · 앱별 사용시간은 아직 수집하지 않아요.",
+                    if (linked.any {
+                            parentDevicePolicies[it.id]
+                                ?.appUsageSec?.isNotEmpty() == true
+                        }
+                    ) {
+                        ""
+                    } else {
+                        " · 앱별 사용시간은 자녀 기기 업데이트 후 쌓여요."
+                    },
                 12f, COLOR_MUTED,
             ).apply {
                 maxLines = 1
@@ -8292,6 +8337,10 @@ class MainActivity : Activity() {
         val box = card()
         box.addView(text("이 기기의 앱 목록을 불러오는 중…", 15f, COLOR_MUTED))
         layout.addView(box)
+        layout.addView(sectionLabel("오늘 앱별 사용시간"))
+        val usageBox = card()
+        usageBox.addView(text("불러오는 중…", 15f, COLOR_MUTED))
+        layout.addView(usageBox)
         if (FamilyAuth.pairedDeviceId(this) == device.id) {
             layout.addView(secondaryButton("이 기기 잠금·권한·타임라인") {
                 startActivity(Intent(this, GuardSettingsActivity::class.java))
@@ -8318,10 +8367,15 @@ class MainActivity : Activity() {
                 box.addView(
                     text(
                         "아직 이 기기의 앱 목록이 올라오지 않았어요. " +
-                            "자녀 기기에서 다풀고를 한 번 열면 설치된 앱 목록이 올라와요.",
+                            "자녀 기기를 최신 버전으로 업데이트하면 앱을 " +
+                            "열지 않아도 목록이 올라와요. 이 화면은 자동으로 " +
+                            "새로고침돼요.",
                         15f, COLOR_MUTED,
-                    ),
+                    ).withBottomMargin(8),
                 )
+                box.addView(secondaryButton("다시 불러오기") {
+                    showDeviceAppSettings(device)
+                })
                 return
             }
             fun save() {
@@ -8391,6 +8445,10 @@ class MainActivity : Activity() {
                 hint = "앱 검색해서 추가"
                 textSize = 16f
                 setSingleLine(true)
+                if (deviceAppSearchQuery.isNotEmpty()) {
+                    setText(deviceAppSearchQuery)
+                    setSelection(deviceAppSearchQuery.length)
+                }
                 layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply {
                     topMargin = dp(10)
                 }
@@ -8442,16 +8500,73 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                     renderResults(s?.toString().orEmpty())
                 }
-                override fun afterTextChanged(s: Editable?) {}
+                override fun afterTextChanged(s: Editable?) {
+                    deviceAppSearchQuery = s?.toString().orEmpty()
+                }
             })
+            if (deviceAppSearchQuery.isNotEmpty()) {
+                renderResults(deviceAppSearchQuery)
+            }
         }
 
-        DeviceAppPolicySync.load(this, device.id) { result ->
-            val policy = result.policy
+        fun renderUsage(policy: DeviceAppPolicy?) {
+            usageBox.removeAllViews()
+            val top = policy?.let {
+                AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 10)
+            }.orEmpty()
+            if (top.isEmpty()) {
+                usageBox.addView(
+                    text(
+                        "아직 오늘 사용 기록이 올라오지 않았어요. 자녀 기기를 " +
+                            "업데이트하면 앱을 쓸 때마다 사용시간이 쌓여요.",
+                        15f, COLOR_MUTED,
+                    ),
+                )
+                return
+            }
+            for (entry in top) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                }
+                row.addView(
+                    text(entry.label, 16f, COLOR_INK).apply {
+                        maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    },
+                )
+                row.addView(
+                    text(
+                        AppUsage.durationLabel(entry.seconds),
+                        15f, COLOR_MUTED,
+                    ),
+                )
+                usageBox.addView(row)
+            }
+        }
+
+        // Realtime: a child publish (installed list / usage) shows
+        // up on this screen without re-entering it. The listener is
+        // dropped when another screen replaces this one via the
+        // generation check below.
+        val generation = ++deviceAppSettingsGeneration
+        var lastSignature: String? = null
+        DeviceAppPolicySync.listen(this, device.id) { policy ->
+            if (generation != deviceAppSettingsGeneration ||
+                screen != Screen.PARENT_SUB
+            ) {
+                return@listen
+            }
+            val signature = policy.installedApps.joinToString(",") {
+                it.packageName
+            } + "|" + policy.allowedPackages.sorted().joinToString(",") +
+                "|" + policy.appUsageSec.entries.sortedBy { it.key }
+                    .joinToString(",") { "${it.key}:${it.value / 60}" }
+            if (signature == lastSignature) return@listen
+            lastSignature = signature
+            renderUsage(policy)
             when {
-                // This-device branch must come first (#9 P1-5): the old
-                // order sent a child device with a published app list
-                // down the remote path even before checking isThisDevice.
                 isThisDevice -> {
                     DeviceAppPolicySync.publishAndApply(this, device.id)
                     render(
@@ -8466,21 +8581,19 @@ class MainActivity : Activity() {
                         },
                     )
                 }
-                result.ok && policy != null && policy.installedApps.isNotEmpty() ->
+                policy.installedApps.isNotEmpty() ->
                     render(
                         policy.installedApps,
                         policy.prunedToInstalled().allowedPackages.toMutableSet(),
                         localOnly = false,
                         note = null,
                     )
-                result.ok ->
-                    render(emptyList(), mutableSetOf(), localOnly = false, note = null)
                 else ->
-                    render(
-                        emptyList(), mutableSetOf(), localOnly = false,
-                        note = result.message,
-                    )
+                    render(emptyList(), mutableSetOf(), localOnly = false, note = null)
             }
+        } ?: run {
+            render(emptyList(), mutableSetOf(), localOnly = false, note = "가족 연결이 아직 없어요.")
+            renderUsage(null)
         }
     }
 
@@ -9949,7 +10062,7 @@ class MainActivity : Activity() {
         } catch (e: IllegalArgumentException) {
             RewardCalculator.RewardMode.PER_POINT
         }
-        val bands = (childPrefString(KEY_SCORE_BANDS, childId, "") ?: "")
+        val bands = savedRewardValue(KEY_SCORE_BANDS, childId)
             .split(",")
             .mapNotNull { entry ->
                 val parts = entry.trim().split(":")
@@ -9967,12 +10080,12 @@ class MainActivity : Activity() {
             }
         return ParentRewardSettings(
             mode = mode,
-            minutesPerPoint = childPrefString(KEY_MINUTES_PER_POINT, childId, "")
-                ?.toDoubleOrNull()?.takeIf { it >= 0 },
-            thresholdScore = childPrefString(KEY_THRESHOLD_SCORE, childId, "")
-                ?.toIntOrNull()?.takeIf { it >= 0 },
-            thresholdMinutes = childPrefString(KEY_THRESHOLD_MINUTES, childId, "")
-                ?.toIntOrNull()?.takeIf { it >= 0 },
+            minutesPerPoint = savedRewardValue(KEY_MINUTES_PER_POINT, childId)
+                .toDoubleOrNull()?.takeIf { it >= 0 },
+            thresholdScore = savedRewardValue(KEY_THRESHOLD_SCORE, childId)
+                .toIntOrNull()?.takeIf { it >= 0 },
+            thresholdMinutes = savedRewardValue(KEY_THRESHOLD_MINUTES, childId)
+                .toIntOrNull()?.takeIf { it >= 0 },
             scoreBands = bands,
             capMinutesPerAttempt = childPrefString(KEY_CAP_MINUTES, childId, "")
                 ?.toIntOrNull()?.takeIf { it >= 0 },
@@ -10729,6 +10842,27 @@ class MainActivity : Activity() {
                     val prev = parentLocationLatest[id]
                     parentLocationLatest = parentLocationLatest + (id to latest)
                     if (prev != latest && screen == Screen.PARENT_HOME) {
+                        showParentHome()
+                    }
+                }
+        }
+    }
+
+    /** 부모 홈 기기 정보 카드용 기기 문서 구독 (허용 앱·앱별 사용시간). */
+    private fun ensureParentDevicePolicyListeners(deviceIds: List<String>) {
+        val wanted = deviceIds.toSet()
+        parentDevicePolicyListeners.keys.filter { it !in wanted }
+            .forEach { id ->
+                parentDevicePolicyListeners.remove(id)?.remove()
+                parentDevicePolicies = parentDevicePolicies - id
+            }
+        for (id in wanted) {
+            if (id in parentDevicePolicyListeners) continue
+            parentDevicePolicyListeners[id] =
+                DeviceAppPolicySync.listen(this, id) { policy ->
+                    val prev = parentDevicePolicies[id]
+                    parentDevicePolicies = parentDevicePolicies + (id to policy)
+                    if (prev != policy && screen == Screen.PARENT_HOME) {
                         showParentHome()
                     }
                 }

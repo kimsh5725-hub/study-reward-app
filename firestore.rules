@@ -228,7 +228,10 @@ service cloud.firestore {
         allow update: if isBoundDevice(familyId, deviceId)
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['installedApps', 'installedAppsUpdatedAtMs',
-                         'installedAppsUpdatedAt', 'lastHeartbeatAtMs',
+                         'installedAppsUpdatedAt',
+                         'appUsageDayKey', 'appUsageSec', 'appUsageLabels',
+                         'appUsageUpdatedAtMs', 'appUsageUpdatedAt',
+                         'lastHeartbeatAtMs',
                          'lastHeartbeatAt', 'heartbeatReason',
                          'heartbeatIntervalMinutes', 'appVersion',
                          'versionCode', 'locationConsent',
@@ -238,6 +241,21 @@ service cloud.firestore {
               && request.resource.data.installedApps.size() <= 300))
           && (!('installedAppsUpdatedAtMs' in request.resource.data)
             || request.resource.data.installedAppsUpdatedAtMs is int)
+          // 앱별 사용시간 (2026-12-27): the bound child publishes
+          // today's per-package foreground seconds + labels.
+          && (!('appUsageDayKey' in request.resource.data)
+            || (request.resource.data.appUsageDayKey is string
+              && request.resource.data.appUsageDayKey.size() <= 16))
+          && (!('appUsageSec' in request.resource.data)
+            || (request.resource.data.appUsageSec is map
+              && request.resource.data.appUsageSec.size() <= 50))
+          && (!('appUsageLabels' in request.resource.data)
+            || (request.resource.data.appUsageLabels is map
+              && request.resource.data.appUsageLabels.size() <= 50))
+          && (!('appUsageUpdatedAtMs' in request.resource.data)
+            || request.resource.data.appUsageUpdatedAtMs is int)
+          && (!('appUsageUpdatedAt' in request.resource.data)
+            || request.resource.data.appUsageUpdatedAt == request.time)
           && (!('lastHeartbeatAtMs' in request.resource.data)
             || (request.resource.data.lastHeartbeatAtMs is int
               && request.resource.data.lastHeartbeatAtMs > 0))
