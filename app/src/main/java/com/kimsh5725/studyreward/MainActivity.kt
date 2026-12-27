@@ -122,10 +122,10 @@ class MainActivity : Activity() {
         return (sessionElapsedBaseSeconds + segment).coerceAtLeast(0L)
     }
     /** 풀이노트 strokes of the running session, by question id. */
-    private val sessionNotes = mutableMapOf<String, String>()
+    internal val sessionNotes = mutableMapOf<String, String>()
     /** 풀이노트 접기/크게보기 상태는 문제 사이에서도 유지한다. */
-    private var noteCollapsed = false
-    private var noteExpanded = false
+    internal var noteCollapsed = false
+    internal var noteExpanded = false
     private var queue: List<Question> = emptyList()
     private var queueIndex = 0
     private var retryPhase = false
@@ -191,6 +191,8 @@ class MainActivity : Activity() {
         next()
     }
     internal var previewChildId: String? = null
+    /** Quiz-notification session whose 문항별 상세 is loading. */
+    private var pendingQuizDetailSessionId: String? = null
     /** Parent temporarily in settings on a child device (PIN-gated). */
     private var parentSessionOnChildDevice = false
     private var activeChildId: String = SampleFamily.children[0].id
@@ -823,6 +825,24 @@ class MainActivity : Activity() {
      * leaks into a child screen. Returns true when handled.
      */
     private fun handleWidgetIntent(intent: Intent?): Boolean {
+        // Parent notification deep links (2026-12-27 user report):
+        // the quiz/place notifications always carried a
+        // dapulgo:// URI, but nothing parsed intent.data, so a tap
+        // just brought the current screen (e.g. the child preview)
+        // forward. Route them before the widget extras.
+        when (val link = NotificationDeepLinks.parse(
+            intent?.data?.toString(),
+        )) {
+            is NotificationDeepLink.QuizResult -> {
+                openQuizResultDetail(link.sessionId)
+                return true
+            }
+            is NotificationDeepLink.PlaceEvent -> {
+                openPlaceEvent(link.eventId)
+                return true
+            }
+            null -> Unit
+        }
         val childId = intent?.getStringExtra(WidgetUpdater.EXTRA_CHILD_ID)
         // #213: 위치 화면 하단 탭에서 돌아온 경우.
         val openTab = intent?.getStringExtra(
@@ -893,6 +913,113 @@ class MainActivity : Activity() {
                 true
             }
             else -> false
+        }
+    }
+
+    /**
+     * Quiz notification tap (2026-12-27 user): open that session's
+     * 문항별 상세 in parent mode so the parent sees which questions
+     * were wrong right away — never the child preview/home that
+     * happened to be on screen. On a child device the parent area
+     * stays behind the PIN gate, same as the widget parent link.
+     */
+    private fun openQuizResultDetail(sessionId: String) {
+        if (isChildDevice()) {
+            showChildHome()
+            parentGate {
+                parentSessionOnChildDevice = true
+                showQuizResultDetail(sessionId)
+            }
+        } else {
+            showQuizResultDetail(sessionId)
+        }
+    }
+
+    private fun showQuizResultDetail(sessionId: String) {
+        previewChildId = null
+        val record = loadStudyHistory().records
+            .firstOrNull { it.sessionId == sessionId }
+        if (record != null) {
+            pendingQuizDetailSessionId = null
+            if (familyAdmin().child(record.childId) != null) {
+                prefs().edit()
+                    .putString(KEY_LAST_SELECTED_CHILD, record.childId)
+                    .apply()
+            }
+            // Back from the detail lands on that child's 기록 for
+            // the session's day, not on the preview/home we came from.
+            backStack.clear()
+            backStack.add {
+                showChildHistory(record.childId, record.dayKey)
+            }
+            showRecordDetail(record, parentMode = true)
+            return
+        }
+        // The ledger entry that triggered the notification can land
+        // before the 문항별 기록 itself syncs. Show a loading page
+        // (still parent 기록, never the child preview) and open the
+        // detail as soon as the fetch returns it; if it never does,
+        // fall back to that child's 기록 list.
+        val entryChildId = loadRewardLedger().entries
+            .firstOrNull { it.sessionId == sessionId }?.childId
+        val fallbackChildId = entryChildId
+            ?: prefs().getString(KEY_LAST_SELECTED_CHILD, null)
+        screen = Screen.PARENT_SUB
+        navTab = "history"
+        stopSpeaking(); onHome = false
+        backStack.clear()
+        backStack.add { showParentHome() }
+        val layout = screenLayout()
+        layout.addView(subHeader("문항별 상세"))
+        layout.addView(
+            text(
+                "문항별 기록을 불러오고 있어요…",
+                15f, COLOR_MUTED, center = true,
+            ).withBottomMargin(12),
+        )
+        setContentView(screenWithBottom(layout, null))
+        // After setContentView: any later screen change clears this
+        // (setContentView override), so a late fetch never yanks the
+        // parent back from wherever they navigated meanwhile.
+        pendingQuizDetailSessionId = sessionId
+        FirebaseSync.fetchStudyHistory(this) { remote ->
+            if (pendingQuizDetailSessionId != sessionId) return@fetchStudyHistory
+            pendingQuizDetailSessionId = null
+            if (remote.isNotEmpty()) {
+                val (merged, fresh) = loadStudyHistory().mergedWith(remote)
+                if (fresh > 0) saveStudyHistory(merged)
+            }
+            val fetched = loadStudyHistory().records
+                .firstOrNull { it.sessionId == sessionId }
+            when {
+                fetched != null -> showQuizResultDetail(sessionId)
+                fallbackChildId != null &&
+                    familyAdmin().child(fallbackChildId) != null -> {
+                    Toast.makeText(
+                        this,
+                        "문항별 기록은 자녀 기기에서 동기화되면 볼 수 있어요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    showChildHistory(fallbackChildId)
+                }
+                else -> showParentHome()
+            }
+        }
+    }
+
+    /** Place notification tap: the location tab, not the current screen. */
+    private fun openPlaceEvent(@Suppress("UNUSED_PARAMETER") eventId: String) {
+        fun open() {
+            previewChildId = null
+            showParentLocation(
+                prefs().getString(KEY_LAST_SELECTED_CHILD, null),
+            )
+        }
+        if (isChildDevice()) {
+            showChildHome()
+            parentGate { parentSessionOnChildDevice = true; open() }
+        } else {
+            open()
         }
     }
 
@@ -1014,6 +1141,9 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         isResumed = false
+        // Leaving mid-lesson/mid-quiz must not keep TTS speaking
+        // over other apps (2026-12-27 Gemini review point).
+        stopSpeaking()
         stopChildHomeTick()
         stopParentHomeTick()
         deletionProtectionAtPause = deletionProtectionOn()
@@ -1037,6 +1167,7 @@ class MainActivity : Activity() {
      * here (v0.10.36); waiting screens re-arm after setContentView.
      */
     override fun setContentView(view: View) {
+        pendingQuizDetailSessionId = null
         stopChildHomeTick()
         stopParentHomeTick()
         stopPairingWatch()
@@ -4020,12 +4151,17 @@ class MainActivity : Activity() {
                 ).withBottomMargin(12),
             )
         }
+        // #244 (2026-12-27 user): remaining time is one card with
+        // its four deducting parts; today's received bonus is a
+        // separate cumulative card below, so "남은 보너스" and
+        // "오늘 받은 보너스" never get read as the same number.
         val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
         info.addView(
             infoColumns(
                 listOf(
                     "기본시간" to minuteLabel(breakdown.baseSec),
                     "보너스" to minuteLabel(breakdown.bonusSec),
+                    "이월" to minuteLabel(breakdown.carriedSec, ceil = true),
                     "오늘 벌점" to if (todayPenaltySec > 0) {
                         "-${minuteLabel(todayPenaltySec)}"
                     } else {
@@ -4034,27 +4170,6 @@ class MainActivity : Activity() {
                 ),
             ),
         )
-        // 보너스 상세 1줄 고정 4열 (0분 포함, 확정 시안 추가):
-        // 문제 | 부모 | 도전 | 기타
-        val bonusParts = bonusSourceMinutes(managed.id, ledger, walletChild)
-        info.addView(
-            infoColumns(
-                listOf(
-                    "문제" to "${bonusParts[0]}분",
-                    "부모" to "${bonusParts[1]}분",
-                    "도전" to "${bonusParts[2]}분",
-                    "기타" to "${bonusParts[3]}분",
-                ),
-            ),
-        )
-        if (breakdown.carriedSec > 0) {
-            info.addView(
-                text(
-                    "지난번 남은 ${minuteLabel(breakdown.carriedSec, ceil = true)} 포함",
-                    13f, COLOR_MUTED,
-                ).apply { maxLines = 1 }.withBottomMargin(8),
-            )
-        }
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
             info.addView(
@@ -4091,8 +4206,41 @@ class MainActivity : Activity() {
                 showChildHome()
             }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
-        info.addView(infoButtons)
         cardBox.addView(info)
+
+        // 오늘 받은 보너스 카드 (#244): cumulative credits today by
+        // source (spending does not lower it), buttons live here.
+        val todayBonus = BonusSources.creditedOnBySource(
+            ledger.entries, managed.id, todayKey(),
+        )
+        val bonusCard = homeCard()
+        val bonusHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bonusHead.addView(
+            text("오늘 받은 보너스", 16f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                maxLines = 1
+            },
+        )
+        bonusHead.addView(
+            text("+${todayBonus.sum()}분", 16f, COLOR_PRIMARY_DARK, bold = true)
+                .apply { maxLines = 1 },
+        )
+        bonusCard.addView(bonusHead.withBottomMargin(10))
+        bonusCard.addView(
+            infoColumns(
+                listOf(
+                    "공부·문제" to "${todayBonus[0]}분",
+                    "부모" to "${todayBonus[1]}분",
+                    "도전" to "${todayBonus[2]}분",
+                    "기타" to "${todayBonus[3]}분",
+                ),
+            ),
+        )
+        bonusCard.addView(infoButtons)
+        cardBox.addView(bonusCard)
 
         // Box 2: 오늘 문제풀이 카드 (확정 시안).
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
@@ -10761,29 +10909,17 @@ class MainActivity : Activity() {
         ledger: RewardLedger,
         walletChild: ChildWallet?,
     ): List<Int> {
-        val ledgerBalanceMin = ledger.balanceMinutes(childId)
-            .coerceAtLeast(0)
-        val challengeMin = minOf(
-            ledger.entries.filter {
-                it.childId == childId &&
-                    it.kind == RewardEntryKind.CREDIT &&
-                    it.sessionId.startsWith("challenge-")
-            }.sumOf { it.creditedMinutes },
-            ledgerBalanceMin,
-        )
-        val parentMin = minOf(
-            ledger.entries.filter {
-                it.childId == childId &&
-                    it.kind == RewardEntryKind.CREDIT &&
-                    it.sessionId.startsWith("bonus-")
-            }.sumOf { it.creditedMinutes },
-            (ledgerBalanceMin - challengeMin).coerceAtLeast(0),
-        )
-        val quizMin = ledgerBalanceMin - challengeMin - parentMin
+        // FIFO attribution (#243): past parent/challenge credits
+        // that were already spent must not be re-attributed to the
+        // current balance.
+        val fifo = BonusSources.remainingBySource(ledger.entries, childId)
         val otherSec = (walletChild?.childWideBonusSec ?: 0)
             .coerceAtLeast(0) +
             (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
-        return listOf(quizMin, parentMin, challengeMin, (otherSec + 59) / 60)
+        return listOf(
+            fifo[0], fifo[1], fifo[2],
+            fifo[3] + (otherSec + 59) / 60,
+        )
     }
 
     /** 자녀 홈 칩 라벨: 0분 출처는 뺀다. */
@@ -11278,237 +11414,13 @@ class MainActivity : Activity() {
         ledger: RewardLedger,
         walletChild: ChildWallet?,
     ): String {
-        val ledgerBalanceMin = ledger.balanceMinutes(childId)
-            .coerceAtLeast(0)
-        val challengeCreditedMin = ledger.entries
-            .filter {
-                it.childId == childId &&
-                    it.kind == RewardEntryKind.CREDIT &&
-                    it.sessionId.startsWith("challenge-")
-            }
-            .sumOf { it.creditedMinutes }
-        val challengeMin = minOf(challengeCreditedMin, ledgerBalanceMin)
-        // Direct parent grants ride the ledger as bonus-* CREDIT
-        // since v0.10.31 so they sync to the child device.
-        val parentBonusMin = minOf(
-            ledger.entries.filter {
-                it.childId == childId &&
-                    it.kind == RewardEntryKind.CREDIT &&
-                    it.sessionId.startsWith("bonus-")
-            }.sumOf { it.creditedMinutes },
-            (ledgerBalanceMin - challengeMin).coerceAtLeast(0),
-        )
-        val quizMin = ledgerBalanceMin - challengeMin - parentBonusMin
-        val otherSec = (walletChild?.childWideBonusSec ?: 0)
-            .coerceAtLeast(0) +
-            (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
-        // 0분 생략 (자녀 홈 4원칙): only sources that paid anything.
-        val parts = mutableListOf<String>()
-        if (quizMin > 0) parts += "문제풀이 ${quizMin}분"
-        if (challengeMin > 0) parts += "도전문제 ${challengeMin}분"
-        if (parentBonusMin > 0) parts += "부모 지급 ${parentBonusMin}분"
-        if (otherSec > 0) parts += "기타 ${TimePools.format(otherSec)}"
-        return if (parts.isEmpty()) "아직 없어요" else parts.joinToString(" · ")
-    }
-
-    /**
-     * 풀이노트 section (2026-12-24): 접어두기/펼치기 + 크게보기/
-     * 작게보기 toggles, inline height growth (no popup), pen /
-     * 일부 지우개 mode toggle and 전체 지우기. Shared by the quiz
-     * and 도전 문제 screens; strokes live in [sessionNotes].
-     */
-    private fun solutionNoteSection(noteKey: String): LinearLayout {
-        val section = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        val noteView = SolutionNoteView(
-            this, sessionNotes[noteKey] ?: "", readOnly = false,
-        ) { encoded ->
-            if (encoded.isBlank()) sessionNotes.remove(noteKey)
-            else sessionNotes[noteKey] = encoded
-        }
-        noteView.background = rounded(COLOR_CARD, COLOR_BORDER, 16)
-
-        // Scroll rail beside the canvas: the canvas itself eats
-        // every drag (drawing), so without a non-drawing strip the
-        // page cannot be scrolled while the note fills the viewport
-        // (2026-12-24 user report). Dragging this strip scrolls.
-        val scrollRail = text("↕\n스\n크\n롤", 13f, COLOR_MUTED, bold = true, center = true)
-            .apply {
-                gravity = Gravity.CENTER
-                background = rounded(COLOR_MINT_BG, COLOR_BORDER, 16)
-                contentDescription = "이 영역을 위아래로 밀면 화면이 스크롤돼요"
-                layoutParams = LinearLayout.LayoutParams(dp(36), -1)
-                    .apply { leftMargin = dp(8) }
-            }
-        val noteRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        noteRow.addView(noteView)
-        noteRow.addView(scrollRail)
-
-        val toolRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        lateinit var penButton: Button
-        lateinit var eraserButton: Button
-        fun styleTools() {
-            penButton.alpha = if (noteView.eraserMode) 0.45f else 1f
-            eraserButton.alpha = if (noteView.eraserMode) 1f else 0.45f
-        }
-        penButton = compactButton(" 펜", heightDp = 44) {
-            noteView.eraserMode = false; styleTools()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-                .apply { rightMargin = dp(6) }
-        }
-        eraserButton = compactButton(" 일부 지우개", heightDp = 44) {
-            noteView.eraserMode = true; styleTools()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-                .apply { rightMargin = dp(6) }
-        }
-        toolRow.addView(penButton)
-        toolRow.addView(eraserButton)
-        toolRow.addView(
-            compactButton("전체 지우기", heightDp = 44) {
-                noteView.clear()
-                sessionNotes.remove(noteKey)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-            },
-        )
-        styleTools()
-
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(
-            text("풀이노트", 16f, COLOR_INK, bold = true).apply {
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            },
-        )
-        lateinit var collapseButton: Button
-        lateinit var expandButton: Button
-        fun renderNote() {
-            collapseButton.text = if (noteCollapsed) "펼치기" else "접어두기"
-            expandButton.text = if (noteExpanded) "작게보기" else "크게보기"
-            expandButton.isEnabled = !noteCollapsed
-            expandButton.alpha = if (noteCollapsed) 0.35f else 1f
-            noteRow.visibility = if (noteCollapsed) View.GONE else View.VISIBLE
-            toolRow.visibility = if (noteCollapsed) View.GONE else View.VISIBLE
-            // 크게보기 height is capped by screen height: at a fixed
-            // 520dp the canvas alone was taller than the scroll
-            // viewport under the sticky prompt, so the tool row and
-            // answer input below could never be reached by dragging
-            // (2026-12-24 user report). The cap keeps part of what
-            // follows visible as a scroll surface on any screen.
-            val screenHeightDp = (resources.displayMetrics.heightPixels /
-                resources.displayMetrics.density).toInt()
-            val expandedDp = minOf(520, maxOf(300, screenHeightDp * 42 / 100))
-            val noteHeightDp = if (noteExpanded) expandedDp else 220
-            noteView.layoutParams = LinearLayout.LayoutParams(
-                0,
-                dp(noteHeightDp),
-                1f,
-            )
-            scrollRail.layoutParams = LinearLayout.LayoutParams(
-                dp(36),
-                dp(noteHeightDp),
-            ).apply { leftMargin = dp(8) }
-            noteRow.layoutParams = LinearLayout.LayoutParams(-1, -2)
-                .apply { bottomMargin = dp(8) }
-        }
-        collapseButton = compactButton("접어두기", heightDp = 40) {
-            noteCollapsed = !noteCollapsed; renderNote()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(92), dp(40))
-                .apply { rightMargin = dp(6) }
-        }
-        expandButton = compactButton("크게보기", heightDp = 40) {
-            noteExpanded = !noteExpanded; renderNote()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(92), dp(40))
-        }
-        head.addView(collapseButton)
-        head.addView(expandButton)
-        section.addView(head.withBottomMargin(8))
-        section.addView(noteRow)
-        section.addView(toolRow.withBottomMargin(12))
-        renderNote()
-        return section
-    }
-
-    /**
-     * Big in-app numeric keypad (Todo Math style) so the system keyboard
-     * never covers the unit boxes. Taps go to whichever input is focused.
-     */
-    private fun numericKeypad(target: () -> EditText?): LinearLayout {
-        val pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val rows = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf(".", "0", "⌫"),
-        )
-        for (rowKeys in rows) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                    bottomMargin = dp(10)
-                }
-            }
-            for ((index, key) in rowKeys.withIndex()) {
-                if (index > 0) {
-                    row.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(10), -2)
-                    })
-                }
-                val keyView = TextView(this).apply {
-                    text = key
-                    textSize = 26f
-                    setTextColor(if (key == "⌫") COLOR_PRIMARY_DARK else COLOR_INK)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.CENTER
-                    background = ripple(COLOR_CARD, COLOR_BORDER, 20)
-                    elevation = dp(2).toFloat()
-                    isClickable = true
-                    isFocusable = false
-                    layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f)
-                    setOnClickListener { keyView ->
-                        keyView.performHapticFeedback(
-                            HapticFeedbackConstants.KEYBOARD_TAP,
-                        )
-                        val input = target() ?: return@setOnClickListener
-                        val current = input.text.toString()
-                        input.setText(
-                            when {
-                                key == "⌫" -> current.dropLast(1)
-                                key == "." && current.contains('.') -> current
-                                key == "." && current.isEmpty() -> "0."
-                                else -> current + key
-                            },
-                        )
-                        input.setSelection(input.text.length)
-                        saveQuizDraft()
-                    }
-                }
-                row.addView(keyView)
-            }
-            pad.addView(row)
-        }
-        return pad
-    }
-
-    /** Focused answer box gets a coral border; system keyboard stays away. */
-    private fun styleAnswerInput(input: EditText, focused: Boolean) {
-        input.background = rounded(
-            if (focused) COLOR_SELECTED_BG else COLOR_CARD,
-            if (focused) COLOR_PRIMARY else COLOR_BORDER,
-            20,
-            strokeDp = 2,
-        )
+        val parts = bonusSourceMinutes(childId, ledger, walletChild)
+        val labels = listOf("문제풀이", "부모 지급", "도전문제", "기타")
+        val shown = labels.zip(parts)
+            .filter { it.second > 0 }
+            .map { "${it.first} ${it.second}분" }
+        return if (shown.isEmpty()) "아직 없어요"
+        else shown.joinToString(" · ")
     }
 
     companion object {
