@@ -221,7 +221,10 @@ service cloud.firestore {
           && request.resource.data.childIds is list
           && (!('authUid' in request.resource.data)
             || request.resource.data.authUid is string);
-        // Per-device allowed apps (2026-12-24): the bound child
+        // Per-device allowed apps (2026-12-24, validation narrowed
+        // 2026-12-28 to affected keys only so a stale oversized value
+        // already on the doc cannot reject every later publish of
+        // installedApps/usage/battery): the bound child
         // device may publish only its own installed-app list.
         // allowedPackages stays parent-only, so a child can never
         // allow its own apps, and childIds/authUid are immutable here.
@@ -240,69 +243,69 @@ service cloud.firestore {
                          'heartbeatIntervalMinutes', 'appVersion',
                          'versionCode', 'locationConsent',
                          'locationPermission'])
-          && (!('installedApps' in request.resource.data)
+          && (!('installedApps' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.installedApps is list
               && request.resource.data.installedApps.size() <= 300))
-          && (!('installedAppsUpdatedAtMs' in request.resource.data)
+          && (!('installedAppsUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.installedAppsUpdatedAtMs is int)
-          && (!('installedAppsPublishError' in request.resource.data)
+          && (!('installedAppsPublishError' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.installedAppsPublishError is string
               && request.resource.data.installedAppsPublishError.size() <= 60))
-          && (!('installedAppsPublishErrorAtMs' in request.resource.data)
+          && (!('installedAppsPublishErrorAtMs' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.installedAppsPublishErrorAtMs is int)
           // 앱별 사용시간 (2026-12-27): the bound child publishes
           // today's per-package foreground seconds + labels.
-          && (!('appUsageDayKey' in request.resource.data)
+          && (!('appUsageDayKey' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.appUsageDayKey is string
               && request.resource.data.appUsageDayKey.size() <= 16))
-          && (!('appUsageSec' in request.resource.data)
+          && (!('appUsageSec' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.appUsageSec is map
               && request.resource.data.appUsageSec.size() <= 50))
-          && (!('appUsageLabels' in request.resource.data)
+          && (!('appUsageLabels' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.appUsageLabels is map
               && request.resource.data.appUsageLabels.size() <= 50))
-          && (!('appUsageUpdatedAtMs' in request.resource.data)
+          && (!('appUsageUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.appUsageUpdatedAtMs is int)
-          && (!('appUsageUpdatedAt' in request.resource.data)
+          && (!('appUsageUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.appUsageUpdatedAt == request.time)
           // 배터리 분리 (2026-12-27): the bound child publishes
           // battery on its device doc, not on the location doc, so
           // a stale indoor fix cannot freeze the parent battery line.
-          && (!('batteryLevel' in request.resource.data)
+          && (!('batteryLevel' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.batteryLevel is int
               && request.resource.data.batteryLevel >= 0
               && request.resource.data.batteryLevel <= 100))
-          && (!('batteryCharging' in request.resource.data)
+          && (!('batteryCharging' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.batteryCharging is bool)
-          && (!('batteryUpdatedAtMs' in request.resource.data)
+          && (!('batteryUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.batteryUpdatedAtMs is int
               && request.resource.data.batteryUpdatedAtMs > 0))
-          && (!('batteryUpdatedAt' in request.resource.data)
+          && (!('batteryUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.batteryUpdatedAt == request.time)
-          && (!('lastHeartbeatAtMs' in request.resource.data)
+          && (!('lastHeartbeatAtMs' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.lastHeartbeatAtMs is int
               && request.resource.data.lastHeartbeatAtMs > 0))
-          && (!('lastHeartbeatAt' in request.resource.data)
+          && (!('lastHeartbeatAt' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.lastHeartbeatAt == request.time)
-          && (!('heartbeatReason' in request.resource.data)
+          && (!('heartbeatReason' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.heartbeatReason is string
               && request.resource.data.heartbeatReason.size() <= 24))
-          && (!('heartbeatIntervalMinutes' in request.resource.data)
+          && (!('heartbeatIntervalMinutes' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.heartbeatIntervalMinutes is int
               && request.resource.data.heartbeatIntervalMinutes >= 5
               && request.resource.data.heartbeatIntervalMinutes <= 1440))
           // L10 (2026-12-26): installed version + location state for
           // backward-compat checks. Optional so old builds (no
           // fields) and new builds (fields) both pass.
-          && (!('appVersion' in request.resource.data)
+          && (!('appVersion' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.appVersion is string
               && request.resource.data.appVersion.size() <= 20))
-          && (!('versionCode' in request.resource.data)
+          && (!('versionCode' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.versionCode is int
               && request.resource.data.versionCode >= 0))
-          && (!('locationConsent' in request.resource.data)
+          && (!('locationConsent' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.locationConsent is bool)
-          && (!('locationPermission' in request.resource.data)
+          && (!('locationPermission' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.locationPermission
                in ['always', 'foreground', 'none']);
         // #197: archived devices (left childless by archiving) may
@@ -497,8 +500,7 @@ service cloud.firestore {
           && childArchived(familyId, resource.data.childId);
       }
 
-      // Device finder ring (#191): one command document per device,
-      // overwritten by a parent. Only a parent can request/stop a
+      // Device finder ring (#191): one command document per device,      // overwritten by a parent. Only a parent can request/stop a
       // ring; the bound child device may only ack and report its
       // local stop/timeout, never create a request or ring another
       // device. requestedAtMs bounds staleness on the child.

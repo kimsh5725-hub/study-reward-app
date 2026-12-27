@@ -8271,7 +8271,16 @@ class MainActivity : Activity() {
      * or stopped — so an offline device is distinguishable from a
      * ringing one. Stoppable from here; auto-stops after 1 minute.
      */
+    /** #250 벨소리 확인. */
     private fun ringDeviceDialog(device: ManagedDevice) {
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle("${device.name} 벨소리 울리기")
+            .setMessage("${device.name} 기기에서 가장 큰 소리로 울려요. 울릴까요?")
+            .setPositiveButton("울리기") { _, _ -> startRingDeviceDialog(device) }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun startRingDeviceDialog(device: ManagedDevice) {
         val statusView = text(
             "벨소리를 보내는 중이에요…", 15f, COLOR_INK,
         ).apply { setPadding(dp(20), dp(8), dp(20), 0) }
@@ -10881,8 +10890,9 @@ class MainActivity : Activity() {
                 parentLocationLatest = parentLocationLatest - id
             }
         for (id in wanted) {
-            if (id in parentLocationListeners) continue
-            parentLocationListeners[id] =
+            // Null 등록을 저장하면 재시도가 막혀 카드가 빈다(#253).
+            if (parentLocationListeners[id] != null) continue
+            val registration =
                 LocationSync.listenLatest(this, id) { latest ->
                     val prev = parentLocationLatest[id]
                     parentLocationLatest = parentLocationLatest + (id to latest)
@@ -10890,6 +10900,8 @@ class MainActivity : Activity() {
                         showParentHome()
                     }
                 }
+            if (registration != null) parentLocationListeners[id] = registration
+            else parentLocationListeners.remove(id)
         }
     }
 
@@ -10902,8 +10914,9 @@ class MainActivity : Activity() {
                 parentDevicePolicies = parentDevicePolicies - id
             }
         for (id in wanted) {
-            if (id in parentDevicePolicyListeners) continue
-            parentDevicePolicyListeners[id] =
+            // Null 등록 저장 금지: 배터리·탑3·허용앱이 빈다(#252~255).
+            if (parentDevicePolicyListeners[id] != null) continue
+            val registration =
                 DeviceAppPolicySync.listen(this, id) { policy ->
                     val prev = parentDevicePolicies[id]
                     parentDevicePolicies = parentDevicePolicies + (id to policy)
@@ -10911,18 +10924,11 @@ class MainActivity : Activity() {
                         showParentHome()
                     } else redrawUsageHistoryIfLabelsChanged(prev, policy)
                 }
+            if (registration != null) parentDevicePolicyListeners[id] = registration
+            else parentDevicePolicyListeners.remove(id)
         }
     }
 
-    /**
-     * Weekday base-time sheet (design opt1): slider in 10-minute
-     * steps over 0..240 minutes (a 24h slider pinned 60 minutes
-     * to the left edge, user screenshot 2026-12-24), 60/90/120
-     * presets with the current one filled, -/+ fine tune. A
-     * stored value over 240 stays intact: the slider only shows
-     * it clamped at the right end and +10 keeps raising it.
-     * Confirming returns the value, cancelling keeps the row.
-     */
     private fun weekdayMinutesSheet(
         dayLabel: String,
         initial: Int,

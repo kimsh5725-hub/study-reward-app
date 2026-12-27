@@ -311,12 +311,36 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
     }
     val bonus = loadStudyBonusSettings(child.id)
     val allowanceEnabled = loadAllowanceSettings(child.id).enabled
+    // A completion recorded while the reward was 0 minutes must not
+    // consume the one-time reward (2026-12-28 제보): once the parent
+    // sets a reward, finishing the same lesson again pays it via a
+    // "-reward" entry. Already-paid lessons stay one-time.
+    val entryId = LessonCatalog.completionEntryId(child.id, lesson.id)
+    val rewardEntryId = "$entryId-reward"
+    val existing = ledgerBefore.entries.firstOrNull {
+        it.sessionId == entryId
+    }
+    val alreadyRewarded =
+        (existing?.creditedMinutes ?: 0) > 0 ||
+            ledgerBefore.entries.any { it.sessionId == rewardEntryId } ||
+            loadStudyHistory().records.any {
+                (it.sessionId == entryId ||
+                    it.sessionId == rewardEntryId) &&
+                    it.allowanceWon > 0
+            }
     val reward = bonus.completionReward(
-        firstCompletion = lesson.id !in completedBefore,
+        firstCompletion = !alreadyRewarded &&
+            (lesson.id !in completedBefore || existing != null),
         allowanceEnabled = allowanceEnabled,
     )
     val outcome = ledgerBefore.credit(
-        sessionId = LessonCatalog.completionEntryId(child.id, lesson.id),
+        sessionId = if (existing != null &&
+            (reward.minutes > 0 || reward.won > 0)
+        ) {
+            rewardEntryId
+        } else {
+            entryId
+        },
         childId = child.id,
         computedMinutes = reward.minutes,
         score = 0,
@@ -333,9 +357,7 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
             saveStudyHistory(
                 loadStudyHistory().add(
                     StudyRecord(
-                        sessionId = LessonCatalog.completionEntryId(
-                            child.id, lesson.id,
-                        ),
+                        sessionId = outcome.entry.sessionId,
                         childId = child.id,
                         dayKey = todayKey(),
                         createdAtMs = System.currentTimeMillis(),
@@ -365,7 +387,8 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
         Toast.makeText(
             this,
             if (parts.isEmpty()) {
-                "레슨 완료! 잘했어요."
+                "레슨 완료! 공부 완료 보상이 0분으로 설정돼 있어 " +
+                    "시간은 추가되지 않았어요."
             } else {
                 "레슨 완료! " + parts.joinToString(" · ") + " 받았어요."
             },
@@ -374,7 +397,15 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
     } else {
         Toast.makeText(
             this,
-            "다시 보기 완료! 보상은 처음 한 번만 받아요.",
+            if (reward.minutes <= 0 && reward.won <= 0 &&
+                !alreadyRewarded
+            ) {
+                "레슨 완료! 공부 완료 보상이 0분으로 설정돼 있어 " +
+                    "시간은 추가되지 않았어요. 보상 시간을 정한 뒤 " +
+                    "다시 마치면 그때 받아요."
+            } else {
+                "다시 보기 완료! 보상은 처음 한 번만 받아요."
+            },
             Toast.LENGTH_LONG,
         ).show()
     }
@@ -497,11 +528,9 @@ internal fun MainActivity.todayStudyCard(childId: String, ledger: RewardLedger):
                 text(
                     "${timeFormat.format(Date(record.createdAtMs))} · " +
                         "${record.score}점 · +${record.creditedMinutes}분",
-                    14f, MainActivity.COLOR_MUTED,
-                ).apply { maxLines = 1 }.withBottomMargin(4),
+                    14f, MainActivity.COLOR_MUTED,                ).apply { maxLines = 1 }.withBottomMargin(4),
             )
         }
     }
     return card
 }
-

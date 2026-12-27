@@ -185,6 +185,36 @@ object DeviceAppPolicySync {
                             "device_apps_publish_fail", role = "child",
                             code = e.javaClass.simpleName,
                         )
+                        // A stale deployed ruleset may not know the
+                        // publish-error fields yet and reject the whole
+                        // write (#252~255). Retry once with only the
+                        // long-standing installed-list fields before
+                        // recording the failure.
+                        val retryFields = mapOf<String, Any>(
+                            "installedApps" to apps.map {
+                                mapOf(
+                                    "label" to it.label,
+                                    "packageName" to it.packageName,
+                                )
+                            },
+                            "installedAppsUpdatedAtMs" to now,
+                            "installedAppsUpdatedAt" to
+                                FieldValue.serverTimestamp(),
+                        )
+                        ref.set(
+                            retryFields,
+                            SetOptions.mergeFields(retryFields.keys.toList()),
+                        ).addOnSuccessListener {
+                            prefs.edit()
+                                .putInt("published_fingerprint", fingerprint)
+                                .putLong(
+                                    "published_at_ms",
+                                    System.currentTimeMillis(),
+                                )
+                                .putLong("published_version_code", versionCode)
+                                .apply()
+                            complete()
+                        }.addOnFailureListener {
                         // Surface the failure on the device doc so the
                         // parent screen can say why the list is missing
                         // instead of a bare "아직 안 올라왔어요". Best
@@ -206,16 +236,25 @@ object DeviceAppPolicySync {
                         )
                             .addOnSuccessListener { complete() }
                             .addOnFailureListener { complete() }
+                        }
                     }
             } else {
                 // Nothing to publish; do not hold a receiver open.
                 complete()
             }
             if (usageDue) {
+                // firestore.rules caps appUsageSec/Labels at 50 keys;
+                // a busy day easily passes that and the whole write
+                // was rejected, so the parent top-3 stayed empty
+                // (#254). Publish the 50 longest-used apps only.
+                val cappedUsage = usageSec.entries
+                    .sortedByDescending { it.value }
+                    .take(50)
+                    .associate { it.key to it.value }
                 val fields = mapOf<String, Any>(
                     "appUsageDayKey" to usageDay,
-                    "appUsageSec" to usageSec,
-                    "appUsageLabels" to usageLabels(context, usageSec.keys),
+                    "appUsageSec" to cappedUsage,
+                    "appUsageLabels" to usageLabels(context, cappedUsage.keys),
                     "appUsageUpdatedAtMs" to now,
                     "appUsageUpdatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -322,19 +361,29 @@ object DeviceAppPolicySync {
         return (level * 100 / scale).coerceIn(0, 100) to charging
     }
 
-    /** Launcher labels for usage packages; package name as fallback. */
+    /**
+     * Launcher labels for usage packages; package name as fallback.
+     * The launcher list is tried first (#252): getApplicationInfo
+     * fails package-visibility for some apps (e.g. Morphe YouTube)
+     * and the parent then saw the raw package name, while the
+     * launcher query already carries the real label.
+     */
     private fun usageLabels(
         context: Context,
         packages: Set<String>,
     ): Map<String, String> {
         val pm = context.packageManager
+        val launcherLabels = localInstalledApps(context)
+            .associate { it.packageName to it.label }
         return packages.associateWith { pkg ->
-            try {
-                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-                    .take(60).ifBlank { pkg }
-            } catch (e: Exception) {
-                pkg
-            }
+            launcherLabels[pkg]?.takeIf { it.isNotBlank() && it != pkg }
+                ?: try {
+                    pm.getApplicationLabel(
+                        pm.getApplicationInfo(pkg, 0),
+                    ).toString().take(60).ifBlank { pkg }
+                } catch (e: Exception) {
+                    pkg
+                }
         }
     }
 
@@ -410,8 +459,17 @@ object DeviceAppPolicySync {
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
         val ref = deviceRef(context, deviceId) ?: return null
-        return ref.addSnapshotListener { doc, _ ->
-            if (doc != null) onChange(parse(doc.data))
+        return ref.addSnapshotListener { doc, error ->
+            if (error != null) {
+                // A dead listener used to be silent, leaving the
+                // parent card empty with no trace (#253).
+                DiagLog.log(
+                    "device_policy_listen_fail", role = "parent",
+                    code = error.code.name,
+                )
+            } else if (doc != null) {
+                onChange(parse(doc.data))
+            }
         }
     }
 
