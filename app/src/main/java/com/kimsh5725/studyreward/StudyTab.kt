@@ -347,7 +347,7 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
  * window.DapulgoBridge.speak(text) / stopSpeak() /
  * onLessonComplete(lessonId).
  */
-internal inner class LessonBridge(private val activity: MainActivity)
+internal class LessonBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun speak(text: String?) {
         val spoken = text?.trim()?.take(500).orEmpty()
