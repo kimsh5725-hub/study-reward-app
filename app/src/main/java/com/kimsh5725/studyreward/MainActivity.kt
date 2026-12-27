@@ -4250,9 +4250,12 @@ class MainActivity : Activity() {
             } else {
                 fix?.batteryCharging ?: false
             }
-            val batteryAtMs = devicePolicy?.batteryUpdatedAtMs
-                ?.takeIf { devicePolicy.batteryLevel != null && it > 0L }
-                ?: fix?.recordedAtMs ?: 0L
+            val batteryAtMs = if (devicePolicy?.batteryLevel != null) {
+                devicePolicy.batteryUpdatedAtMs.takeIf { it > 0L }
+                    ?: fix?.recordedAtMs ?: 0L
+            } else {
+                fix?.recordedAtMs ?: 0L
+            }
             val batteryText = batteryLevel?.let { level ->
                 val at = if (batteryAtMs > 0L) {
                     " · " + SimpleDateFormat(
@@ -8580,15 +8583,21 @@ class MainActivity : Activity() {
         fun renderUsage(policy: DeviceAppPolicy?) {
             usageBox.removeAllViews()
             // Battery (separate from location, 2026-12-27) above usage.
-            policy?.batteryLevel?.let { level ->
-                val at = policy.batteryUpdatedAtMs.takeIf { it > 0L }?.let {
+            val batteryPolicy = policy?.takeIf { it.batteryLevel != null }
+            batteryPolicy?.batteryLevel?.let { level ->
+                val at = batteryPolicy.batteryUpdatedAtMs
+                    .takeIf { it > 0L }?.let {
                     " · " + SimpleDateFormat("HH:mm", Locale.KOREAN)
                         .format(Date(it)) + " 확인"
                 } ?: ""
                 usageBox.addView(
                     text(
                         "배터리 $level%" +
-                            (if (policy.batteryCharging) " (충전 중)" else "") +
+                            (if (batteryPolicy.batteryCharging) {
+                                " (충전 중)"
+                            } else {
+                                ""
+                            }) +
                             at,
                         15f, COLOR_MUTED,
                     ).apply {

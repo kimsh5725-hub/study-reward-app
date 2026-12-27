@@ -229,8 +229,9 @@ class ParentLocationActivity : Activity() {
             setOnClickListener { pickDay() }
         }
         dayRow.addView(dayView)
-        nextDayArrow = dayArrow("›", "다음날 위치 보기") { shiftDay(1) }
-        dayRow.addView(nextDayArrow)
+        val nextArrow = dayArrow("›", "다음날 위치 보기") { shiftDay(1) }
+        nextDayArrow = nextArrow
+        dayRow.addView(nextArrow)
         dayRow.addView(
             text("오늘", 14f, center = true, color = tokens.muted).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(72), dp(44))
