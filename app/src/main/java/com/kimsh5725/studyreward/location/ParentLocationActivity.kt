@@ -131,12 +131,83 @@ class ParentLocationActivity : Activity() {
     // reads the interval for its status line and pin numbering.
     private var configsByDevice: Map<String, LocationSync.Config> =
         emptyMap()
-    // 기기별 설정 저장 큐 (2026-12-28): 저장 중 토글을 끄지
-    // 않으므로, 연속 변경은 기기별로 순서대로 저장해 완료
-    // 순서가 뒤집혀 옛 값이 마지막에 남지 않게 한다.
-    private val configSaveQueues =
-        mutableMapOf<String, ArrayDeque<() -> Unit>>()
-    private val configSaveRunning = mutableSetOf<String>()
+    // 기기별 설정 저장 직렬화 (2026-12-28): 저장 중 스위치를
+    // 비활성화하면 이동 애니메이션이 저장 끝까지 끊기고 마지막에
+    // 진동이 왔다. 비활성화 대신 저장을 한 건씩 순서대로 처리하고,
+    // 그 사이 들어온 변경은 최신 설정에 이어서 적용한다.
+    private val savingDeviceIds = mutableSetOf<String>()
+    private val pendingConfigSaves = mutableMapOf<
+        String,
+        Pair<
+            (LocationSync.Config) -> LocationSync.Config,
+            (Boolean) -> Unit,
+            >,
+        >()
+    private val revertingToggleIds = mutableSetOf<String>()
+    // 설정을 불러오는 동안 사용자가 먼저 바꾼 기기 (2026-12-28):
+    // 뒤늦게 도착한 서버값이 방금 바꾼 값을 되돌리면 안 된다.
+    private val dirtyConfigDeviceIds = mutableSetOf<String>()
+
+    /**
+     * 마지막으로 확인한 기기별 수집 설정 캐시 (2026-12-28).
+     * 서버에서 불러오기 전 기본값(꺼짐)이 먼저 그려졌다가
+     * 켜짐으로 바뀌는 깜빡임을 막으려고, 화면을 그릴 때
+     * 캐시값을 먼저 보여주고 서버값이 오면 맞춘다.
+     */
+    private fun cachedConfig(deviceId: String): LocationSync.Config? {
+        val prefs = getSharedPreferences(
+            "parent_settings", Context.MODE_PRIVATE,
+        )
+        val prefix = "location_config_cache_$deviceId"
+        if (!prefs.contains(prefix + "_enabled")) return null
+        val defaults = LocationPolicy.CollectionSettings()
+        return LocationSync.Config(
+            enabled = prefs.getBoolean(prefix + "_enabled", false),
+            settings = LocationPolicy.CollectionSettings(
+                intervalMinutes = prefs.getInt(
+                    prefix + "_interval", defaults.intervalMinutes,
+                ),
+                batterySaverEnabled = prefs.getBoolean(
+                    prefix + "_battery_saver",
+                    defaults.batterySaverEnabled,
+                ),
+                lowBatteryThresholdPercent = prefs.getInt(
+                    prefix + "_battery_threshold",
+                    defaults.lowBatteryThresholdPercent,
+                ),
+                lowBatteryIntervalMinutes = prefs.getInt(
+                    prefix + "_battery_interval",
+                    defaults.lowBatteryIntervalMinutes,
+                ),
+            ).normalized(),
+        )
+    }
+
+    private fun cacheConfig(
+        deviceId: String,
+        config: LocationSync.Config,
+    ) {
+        val prefix = "location_config_cache_$deviceId"
+        getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(prefix + "_enabled", config.enabled)
+            .putInt(
+                prefix + "_interval", config.settings.intervalMinutes,
+            )
+            .putBoolean(
+                prefix + "_battery_saver",
+                config.settings.batterySaverEnabled,
+            )
+            .putInt(
+                prefix + "_battery_threshold",
+                config.settings.lowBatteryThresholdPercent,
+            )
+            .putInt(
+                prefix + "_battery_interval",
+                config.settings.lowBatteryIntervalMinutes,
+            )
+            .apply()
+    }
     private val circles = mutableListOf<CircleOverlay>()
     private var places: List<LocationSync.Place> = emptyList()
     private var placeEvents: List<LocationSync.PlaceEvent> = emptyList()
@@ -303,15 +374,10 @@ class ParentLocationActivity : Activity() {
                     "이동 중 1분, 충전 중 차량은 30초 간격으로 " +
                     "기록돼요. 머물 때 간격은 기기별 조회 주기에서 " +
                     "바꿀 수 있어요.\n\n" +
-                    "자녀 위치 조회 주기: 한곳에 머물 때 위치를 " +
-                    "확인하는 간격이에요. 기본은 15분이고, 기기별 " +
-                    "박스 안에서 바꿀 수 있어요. 걸을 때는 2분, " +
-                    "차량 이동 중에는 1분, 충전 중 차량은 30초 " +
-                    "간격으로 기록돼요.\n\n" +
-                    "배터리 잔량 기반 조절: 자녀 기기 배터리 " +
-                    "잔량이 기준 이하이고 충전 중이 아니면, 머물 " +
-                    "때 조회 주기를 늘려 배터리를 아껴요. 걸을 때 " +
-                    "2분·차량 1분·충전 중 차량 30초 간격은 " +
+                    "배터리 잔량 기반 조절: 자녀 기기 배터리 잔량이 " +
+                    "기준 이하이고 충전 중이 아니면, 머물 때 조회 " +
+                    "주기를 아래 값으로 늘려 배터리를 아껴요. 걸을 " +
+                    "때 2분·차량 1분·충전 중 차량 30초 간격은 " +
                     "그대로예요.",
             ),
         )
@@ -334,11 +400,9 @@ class ParentLocationActivity : Activity() {
                     "알림 대상이 돼요. 끄면 지금 보고 있는 자녀만 " +
                     "대상이에요. 집처럼 자녀 모두에게 같은 장소에 " +
                     "쓰면 편해요.\n\n" +
-                    "입출입 알림 받기: 등록한 장소에 자녀가 " +
-                    "도착·출발하면 이 기기로 알림을 받아요. 부모 " +
-                    "각자의 개인 설정이라 기본으로 켜져 있고, " +
-                    "한쪽 부모가 꺼도 다른 쪽 알림에는 영향이 " +
-                    "없어요.",
+                    "입출입 알림 받기는 부모 각자의 개인 설정이에요. " +
+                    "기본으로 켜져 있고, 한쪽 부모가 꺼도 다른 쪽 " +
+                    "알림에는 영향이 없어요.",
             ),
         )
         val alertRow = LinearLayout(this).apply {
@@ -347,6 +411,8 @@ class ParentLocationActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(tokens.card)
         }
+        // ?는 박스 밖 '장소 · 입출입 알림' 제목 옆 하나로 통합
+        // (2026-12-28 사용자 지적: 박스 안 ? 누락).
         alertRow.addView(
             text("입출입 알림 받기", 16f).weighted(1f),
         )
@@ -520,15 +586,25 @@ class ParentLocationActivity : Activity() {
                 versionLabel.text = info[deviceId]
                     ?: "설치 버전 정보 없음 (새 버전에서 알려요)"
             }
-            // 실패 시 되돌리기·초기값 반영이 리스너를 다시
-            // 타서 재저장·재애니메이션되지 않게 막는다.
-            var suppressToggleListener = false
+            val cached = configsByDevice[deviceId] ?: cachedConfig(deviceId)
+            if (cached != null) {
+                configsByDevice = configsByDevice + (deviceId to cached)
+            }
             val toggle = Switch(this).apply {
                 themeSwitch(this)
                 setTextColor(tokens.ink)
-                isEnabled = false
-                // 이 토글만 애니메이션 끝 진동이 있었다
-                // (2026-12-28 상훈 지시로 애니메이션과 함께 제거).
+                // 캐시값이 있으면 처음부터 그 값으로 그리고 바로
+                // 쓸 수 있게 한다. 없으면 꺼짐 기본값을 보여주지
+                // 않도록 불러올 때까지 숨긴다 (2026-12-28).
+                isChecked = cached?.enabled ?: false
+                jumpDrawablesToCurrentState()
+                isEnabled = cached != null
+                visibility = if (cached == null) {
+                    View.INVISIBLE
+                } else {
+                    View.VISIBLE
+                }
+                // 애니메이션 끝 진동 제거 (2026-12-28 사용자 요청).
                 isHapticFeedbackEnabled = false
                 contentDescription = "${label.text} 위치 수집"
             }
@@ -540,26 +616,35 @@ class ParentLocationActivity : Activity() {
             // 더한다. 기기별로 저장돼 자녀 기기 수집에 반영된다.
             val settingsBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
+                visibility = if (cached == null) {
+                    View.GONE
+                } else {
+                    View.VISIBLE
+                }
             }
             card.addView(settingsBox)
+            if (cached != null) {
+                renderCollectionSettings(settingsBox, deviceId)
+            }
             switchesBox.addView(card.withBottom(8))
             LocationSync.fetchConfig(this, deviceId) { config ->
                 if (config == null) {
-                    toggle.isEnabled = false
+                    if (cached == null) {
+                        toggle.isEnabled = false
+                    }
                     statusView.text =
                         "수집 설정을 불러오지 못했어요. 네트워크를 확인해 주세요."
+                } else if (deviceId in dirtyConfigDeviceIds) {
+                    dirtyConfigDeviceIds.remove(deviceId)
                 } else {
+                    cacheConfig(deviceId, config)
                     configsByDevice = configsByDevice + (deviceId to config)
-                    suppressToggleListener = true
                     toggle.isChecked = config.enabled
                     toggle.jumpDrawablesToCurrentState()
-                    suppressToggleListener = false
+                    toggle.visibility = View.VISIBLE
                     toggle.isEnabled = true
                     settingsBox.visibility = View.VISIBLE
-                    renderCollectionSettings(
-                        settingsBox, deviceId, toggle,
-                    )
+                    renderCollectionSettings(settingsBox, deviceId)
                     updateLatestStatus()
                     if (routeLoaded) {
                         renderRouteList()
@@ -568,26 +653,21 @@ class ParentLocationActivity : Activity() {
                 }
             }
             toggle.setOnCheckedChangeListener { _, checked ->
-                if (suppressToggleListener) {
+                if (!toggle.isEnabled) return@setOnCheckedChangeListener
+                // 스위치 이동 애니메이션 없이 바로 바뀐다.
+                toggle.jumpDrawablesToCurrentState()
+                if (deviceId in revertingToggleIds) {
                     return@setOnCheckedChangeListener
                 }
-                if (!toggle.isEnabled) return@setOnCheckedChangeListener
-                // 기본 스위치 엄지 애니메이션을 즉시 끝낸다.
-                // 저장 중 비활성화와 겹치면 애니메이션이 저장
-                // 시간만큼 늘어져 움직임이 막혔다 (2026-12-28).
-                toggle.jumpDrawablesToCurrentState()
-                val current = configsByDevice[deviceId]
-                    ?: LocationSync.Config()
                 saveConfig(
                     deviceId,
-                    current.copy(enabled = checked),
-                    toggle,
+                    { it.copy(enabled = checked) },
                 ) { ok ->
-                    if (!ok && toggle.isChecked == checked) {
-                        suppressToggleListener = true
+                    if (!ok) {
+                        revertingToggleIds.add(deviceId)
                         toggle.isChecked = !checked
                         toggle.jumpDrawablesToCurrentState()
-                        suppressToggleListener = false
+                        revertingToggleIds.remove(deviceId)
                     }
                     if (ok) {
                         audit(
@@ -609,39 +689,45 @@ class ParentLocationActivity : Activity() {
     }
 
     /**
-     * Save one device config, keeping the switch usable.
-     * 저장 중 토글을 비활성화하지 않는다: 비활성화가 기본
-     * 스위치 애니메이션을 네트워크 시간만큼 늘려 움직임이
-     * 막히고 끝날 때 진동이 왔다 (2026-12-28 상훈 지시).
-     * 연속 변경은 기기별 큐로 순서대로 저장한다.
+     * Save one device config without disabling the switch.
+     * [transform] is applied to the latest saved config when the
+     * save actually runs, so a toggle flipped while an earlier
+     * save is in flight cannot revert 조회 주기·배터리 설정 (and
+     * vice versa). Saves for one device run one at a time; only
+     * the newest pending change is kept.
      */
     private fun saveConfig(
         deviceId: String,
-        config: LocationSync.Config,
-        toggle: Switch,
+        transform: (LocationSync.Config) -> LocationSync.Config,
         onDone: (Boolean) -> Unit = {},
     ) {
-        val queue = configSaveQueues.getOrPut(deviceId) { ArrayDeque() }
-        queue.addLast {
-            LocationSync.setConfig(this, deviceId, config) { result ->
-                if (result.ok) {
-                    configsByDevice =
-                        configsByDevice + (deviceId to config)
-                }
-                Toast.makeText(
-                    this, result.message, Toast.LENGTH_LONG,
-                ).show()
-                onDone(result.ok)
-                val next = queue.removeFirstOrNull()
-                if (next == null) {
-                    configSaveRunning.remove(deviceId)
+        dirtyConfigDeviceIds.add(deviceId)
+        if (deviceId in savingDeviceIds) {
+            pendingConfigSaves[deviceId] = transform to onDone
+            return
+        }
+        savingDeviceIds.add(deviceId)
+        val config = transform(
+            configsByDevice[deviceId] ?: LocationSync.Config(),
+        )
+        LocationSync.setConfig(this, deviceId, config) { result ->
+            savingDeviceIds.remove(deviceId)
+            if (result.ok) {
+                configsByDevice = configsByDevice + (deviceId to config)
+                cacheConfig(deviceId, config)
+            }
+            Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+            onDone(result.ok)
+            val pending = pendingConfigSaves.remove(deviceId)
+            if (pending != null) {
+                val latest = configsByDevice[deviceId]
+                    ?: LocationSync.Config()
+                if (pending.first(latest) == latest) {
+                    pending.second(true)
                 } else {
-                    next()
+                    saveConfig(deviceId, pending.first, pending.second)
                 }
             }
-        }
-        if (configSaveRunning.add(deviceId)) {
-            queue.removeFirstOrNull()?.invoke()
         }
     }
 
@@ -653,15 +739,14 @@ class ParentLocationActivity : Activity() {
     private fun renderCollectionSettings(
         box: LinearLayout,
         deviceId: String,
-        toggle: Switch,
     ) {
         box.removeAllViews()
         val config = configsByDevice[deviceId] ?: LocationSync.Config()
         val settings = config.settings
         fun save(next: LocationPolicy.CollectionSettings) {
             saveConfig(
-                deviceId, config.copy(settings = next.normalized()),
-                toggle,
+                deviceId,
+                { it.copy(settings = next.normalized()) },
             ) { ok ->
                 if (ok) {
                     val s = next.normalized()
@@ -676,15 +761,14 @@ class ParentLocationActivity : Activity() {
                             },
                     )
                 }
-                renderCollectionSettings(box, deviceId, toggle)
+                renderCollectionSettings(box, deviceId)
                 if (ok && routeLoaded) {
                     renderRouteList()
                     drawRoute()
                 }
             }
         }
-        // ?는 박스 밖 "기기별 위치 수집" 제목으로 통합했다
-        // (2026-12-28 상훈 지시: 박스 안 ? 제거).
+        // ?는 박스 밖 '기기별 위치 수집' 제목 옆 하나로 통합.
         box.addView(
             text("자녀 위치 조회 주기", 15f, bold = true)
                 .apply { setPadding(0, dp(12), 0, dp(6)) },
@@ -900,9 +984,11 @@ class ParentLocationActivity : Activity() {
 
     /**
      * 장소 목록 표 형태 (2026-12-26 사용자 제안): 한 줄에 장소
-     * 하나, 오른쪽에는 입문·출문·가족 현재 설정만 ON(초록)/
-     * OFF(빨강) 칩으로 보여준다. ON/OFF 선택은 등록·수정
-     * 팝업에서 하고, 행을 누르면 그 팝업이 열린다.
+     * 하나, 오른쪽에는 입문·출문·가족 현재 설정만 초록/빨간
+     * 동그라미 신호등으로 보여준다 (2026-12-28 사용자 정정:
+     * 자주 바꾸는 설정이 아니라 토글하지 않고 표시만 한다).
+     * 설정 변경은 등록·수정 팝업에서 하고, 행을 누르면 그
+     * 팝업이 열린다.
      */
     private fun renderPlaces() {
         if (!::placesBox.isInitialized) return
