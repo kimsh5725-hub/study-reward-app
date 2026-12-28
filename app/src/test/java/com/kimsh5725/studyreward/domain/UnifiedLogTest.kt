@@ -102,4 +102,59 @@ class UnifiedLogTest {
             UnifiedLog.filter(entries, UnifiedLog.Category.SYNC, "").size,
         )
     }
+
+    @Test
+    fun actorAndStatusFilters() {
+        val audit = listOf(
+            """{"ts":100,"actor":"아빠","category":"앱","title":"부모 홈 메뉴","detail":"","status":"정상"}""",
+            """{"ts":200,"actor":"엄마","category":"활동","title":"부모 PIN 확인 실패","detail":"","status":"차단"}""",
+            """{"ts":300,"actor":"나은","category":"활동","title":"문제 풀이 완료","detail":"90점","status":"정상"}""",
+        ).joinToString("\n")
+        val entries = UnifiedLog.merge("", emptyList(), auditText = audit)
+        assertEquals(listOf("나은", "엄마", "아빠"), UnifiedLog.actors(entries))
+        assertEquals(
+            1,
+            UnifiedLog.filter(
+                entries, UnifiedLog.Category.ALL, "", actor = "엄마",
+            ).size,
+        )
+        assertEquals(
+            1,
+            UnifiedLog.filter(
+                entries, UnifiedLog.Category.ALL, "", status = "차단",
+            ).size,
+        )
+        assertEquals(
+            2,
+            UnifiedLog.filter(
+                entries, UnifiedLog.Category.ALL, "", status = "정상",
+            ).size,
+        )
+        // 깨진 감사 줄은 버린다.
+        assertNull(UnifiedLog.parseAuditLine("nope"))
+    }
+
+    @Test
+    fun ledgerEntryNamesActor() {
+        val bonus = RewardEntry(
+            sessionId = "bonus-1", childId = "child-1",
+            creditedMinutes = 10, computedMinutes = 10,
+            score = 0, totalQuestions = 0, firstCorrect = 0,
+            retryCorrect = 0, practice = false,
+            createdAtMs = 100L, dayKey = "2026-12-28",
+            actorName = "아빠",
+        )
+        val entry = UnifiedLog.fromLedgerEntry(bonus, "나은")
+        assertEquals("아빠", entry.actor)
+        assertEquals("부모 보너스 지급", entry.title)
+        assertEquals(UnifiedLog.Category.ACTIVITY, entry.category)
+        assertTrue(entry.detail.contains("나은"))
+        assertTrue(entry.detail.contains("+10분"))
+
+        val quiz = bonus.copy(
+            sessionId = "quiz-1", actorName = "",
+            score = 90, totalQuestions = 10,
+        )
+        assertEquals("나은", UnifiedLog.fromLedgerEntry(quiz, "나은").actor)
+    }
 }

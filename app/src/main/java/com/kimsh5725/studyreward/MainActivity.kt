@@ -194,8 +194,8 @@ class MainActivity : Activity() {
     /** Quiz-notification session whose 문항별 상세 is loading. */
     private var pendingQuizDetailSessionId: String? = null
     /** Parent temporarily in settings on a child device (PIN-gated). */
-    private var parentSessionOnChildDevice = false
-    private var activeChildId: String = SampleFamily.children[0].id
+    internal var parentSessionOnChildDevice = false
+    internal var activeChildId: String = SampleFamily.children[0].id
     private var activeDeviceId: String = SampleFamily.devices[1].id
     /** Where pairing/family-id dialogs return to (P02 or P08). */
     private var afterParentDialog: (() -> Unit)? = null
@@ -518,7 +518,7 @@ class MainActivity : Activity() {
      * Existing installs are inferred once: a paired device is a child
      * device, a parent-signed-in unpaired device is a parent device.
      */
-    private fun deviceRole(): String? {
+    internal fun deviceRole(): String? {
         prefs().getString(KEY_DEVICE_ROLE, null)?.let { return it }
         val inferred = when {
             FamilyAuth.pairedDeviceId(this) != null -> ROLE_CHILD
@@ -598,7 +598,7 @@ class MainActivity : Activity() {
     }
 
     /** P01/P03/P04 local state; sample family until the parent edits it. */
-    private fun familyAdmin(): FamilyAdminState =
+    internal fun familyAdmin(): FamilyAdminState =
         FamilyAdminState.deserialize(prefs().getString(KEY_FAMILY_ADMIN, null))
 
     private fun saveFamilyAdmin(state: FamilyAdminState) {
@@ -682,6 +682,7 @@ class MainActivity : Activity() {
             "app_start",
             role = if (deviceRole() == ROLE_CHILD) "child" else "parent",
         )
+        audit("앱 시작", dedupe = true)
         applySystemBarInsets()
         applyTheme(deviceRole() != ROLE_CHILD)
         window.statusBarColor = COLOR_BG
@@ -713,6 +714,7 @@ class MainActivity : Activity() {
             "app_resume",
             role = if (deviceRole() == ROLE_CHILD) "child" else "parent",
         )
+        audit("앱 복귀", dedupe = true)
         // Sync P0 (v0.10.31): returning to the app is a sync point —
         // child heartbeat goes out immediately instead of waiting
         // for the 120-minute interval, pending records upload, and
@@ -1843,6 +1845,11 @@ class MainActivity : Activity() {
             } else {
                 val outcome = ParentPinGate.verify(this, pin)
                 if (outcome.result == ParentUnlockPolicy.Result.UNLOCKED) {
+                    audit(
+                        "부모 PIN 확인", category = "활동",
+                        actorOverride = outcome.actorName
+                            .ifBlank { "부모님" },
+                    )
                     if (outcome.actorName.isNotBlank()) {
                         Toast.makeText(
                             this, "${outcome.actorName} 확인됐어요.",
@@ -1851,6 +1858,10 @@ class MainActivity : Activity() {
                     }
                     onSuccess(); true
                 } else {
+                    audit(
+                        "부모 PIN 확인 실패", category = "활동",
+                        status = "차단", actorOverride = "부모님 확인",
+                    )
                     Toast.makeText(this, outcome.message, Toast.LENGTH_LONG).show()
                     false
                 }
@@ -1884,7 +1895,12 @@ class MainActivity : Activity() {
         }
         for (child in selectable) {
             layout.addView(primaryButton("● ${child.name} · ${child.gradeLabel}") {
-                activeChildId = child.id; showChildHome()
+                activeChildId = child.id
+                audit(
+                    "프로필 선택", category = "활동",
+                    actorOverride = child.name,
+                )
+                showChildHome()
                 // W01 must reflect the picked profile immediately.
                 WidgetUpdater.refreshAll(this)
             }.withBottomMargin(12))
@@ -1927,7 +1943,7 @@ class MainActivity : Activity() {
      * signed-in parent; on a child device the parent whose PIN
      * unlocked this session. Blank uid = local/legacy PIN, name only.
      */
-    private fun currentActor(): Pair<String, String> {
+    internal fun currentActor(): Pair<String, String> {
         val uid = FamilyAuth.parentUid(this)
         if (uid != null) {
             val kind = prefs().getString(KEY_PARENT_KIND, null)
@@ -2159,6 +2175,7 @@ class MainActivity : Activity() {
     }
 
     private fun showChildHome() {
+        audit("자녀 홈 메뉴", dedupe = true)
         // #196: no home entry until the watchdog permission is on.
         if (childPermissionBlocked()) {
             showChildPermissionGate()
@@ -2558,6 +2575,7 @@ class MainActivity : Activity() {
      * stays reachable here instead of on the home.
      */
     private fun showChildSettings() {
+        audit("자녀 설정 메뉴", dedupe = true)
         backStack.clear()
         navTab = "settings"
         screen = Screen.CHILD_SETTINGS
@@ -3065,6 +3083,7 @@ class MainActivity : Activity() {
      * Parent-only ledger/penalty entries stay on the parent 이력.
      */
     private fun showChildStudyHistory(selectedDay: String? = null, showAll: Boolean = false) {
+        audit("자녀 이력 메뉴", dedupe = true)
         backStack.clear()
         navTab = "history"
         screen = Screen.CHILD_HISTORY
@@ -3870,6 +3889,7 @@ class MainActivity : Activity() {
     }
 
     internal fun showParentHome() {
+        audit("부모 홈 메뉴", dedupe = true)
         backStack.clear()
         navTab = "home"
         RemainingTimeNotification.cancel(this)
@@ -4895,6 +4915,7 @@ class MainActivity : Activity() {
         showAll: Boolean = false,
         filter: RecordFilter = RecordFilter.QUIZ,
     ) {
+        audit("기록 메뉴", dedupe = true)
         navTab = "history"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -5260,6 +5281,7 @@ class MainActivity : Activity() {
      * 없어 준비 중 화면을 정직하게 보여준다. 공통은 기존 공통 설정.
      */
     private fun showParentSettingsHub(childId: String?) {
+        audit("부모 설정 메뉴", dedupe = true)
         // 상단 탭 방식 (2026-12-25): no list hub; 설정 opens on the
         // 시간 tab and the tab bar on each category screen switches
         // straight between 시간·문항·보상·위치·공통 (S2).
@@ -5276,6 +5298,7 @@ class MainActivity : Activity() {
      * 2단계다.
      */
     internal fun showParentLocation(childId: String?, settingsMode: Boolean = false) {
+        audit("위치 메뉴", dedupe = true)
         navTab = if (settingsMode) "settings" else "location"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -5343,6 +5366,7 @@ class MainActivity : Activity() {
     }
 
     internal fun showCommonSettings(childId: String? = null) {
+        audit("공통 설정 메뉴", dedupe = true)
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -5685,6 +5709,7 @@ class MainActivity : Activity() {
      * from everyday parent settings (user direction 2026-12-23).
      */
     internal fun showDeveloperSettings() {
+        audit("개발자 설정 메뉴", dedupe = true)
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -7515,6 +7540,11 @@ class MainActivity : Activity() {
                     count = result.total,
                     minutes = outcome.entry.creditedMinutes,
                     score = result.score,
+                )
+                audit(
+                    "문제 풀이 완료", category = "활동",
+                    detail = "${result.score}점 · " +
+                        "+${outcome.entry.creditedMinutes}분",
                 )
                 saveRewardLedger(outcome.ledger)
                 WidgetUpdater.refreshAll(this)

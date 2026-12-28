@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.kimsh5725.studyreward.diag.AuditLog
 import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.Screen
 import com.kimsh5725.studyreward.domain.UnifiedLog
@@ -32,6 +33,8 @@ internal fun MainActivity.showUnifiedLog() {
     stopSpeaking(); onHome = false
 
     var category = UnifiedLog.Category.ALL
+    var actorFilter = ""
+    var statusFilter = ""
     var query = ""
     var entries: List<UnifiedLog.Entry> = emptyList()
     var visible: List<UnifiedLog.Entry> = emptyList()
@@ -43,8 +46,10 @@ internal fun MainActivity.showUnifiedLog() {
     layout.addView(subHeader("통합 로그"))
     layout.addView(
         text(
-            "진단 로그와 잠금 이벤트를 한 목록으로 합쳐 최신순으로 보여줘요. " +
-                "이 기기에 쌓인 기록만 보이고, 답안이나 개인정보는 들어 있지 않아요.",
+            "누가 언제 어떤 메뉴·이벤트를 일으켰는지 한 목록으로 합쳐 " +
+                "최신순으로 보여줘요. 사용자·상태·종류로 걸러 볼 수 있고, " +
+                "보너스·벌점·문제풀이처럼 동기화된 기록은 다른 기기에서 " +
+                "일어난 것도 함께 보여요.",
             14f, MainActivity.COLOR_MUTED,
         ).withBottomMargin(12),
     )
@@ -58,10 +63,35 @@ internal fun MainActivity.showUnifiedLog() {
         orientation = LinearLayout.HORIZONTAL
     }
     val chipButtons = mutableMapOf<UnifiedLog.Category, android.widget.Button>()
+    val actorRow = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    val statusRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+    }
+    val statusButtons = mutableMapOf<String, android.widget.Button>()
     val listCard = card()
 
+    fun styleChip(btn: android.widget.Button, selected: Boolean) {
+        btn.background = ripple(
+            if (selected) {
+                MainActivity.COLOR_PRIMARY
+            } else {
+                MainActivity.COLOR_CARD
+            },
+            if (selected) null else MainActivity.COLOR_BORDER,
+            999,
+        )
+        btn.setTextColor(
+            if (selected) Color.WHITE else MainActivity.COLOR_PRIMARY_DARK,
+        )
+    }
+
     fun renderList() {
-        visible = UnifiedLog.filter(entries, category, query)
+        visible = UnifiedLog.filter(
+            entries, category, query,
+            actor = actorFilter, status = statusFilter,
+        )
         val errorCount = entries.count { it.isError }
         summary.text = "전체 ${entries.size}건 · 오류 ${errorCount}건" +
             if (visible.size != entries.size) {
@@ -70,19 +100,10 @@ internal fun MainActivity.showUnifiedLog() {
                 ""
             }
         for ((cat, btn) in chipButtons) {
-            val selected = cat == category
-            btn.background = ripple(
-                if (selected) {
-                    MainActivity.COLOR_PRIMARY
-                } else {
-                    MainActivity.COLOR_CARD
-                },
-                if (selected) null else MainActivity.COLOR_BORDER,
-                999,
-            )
-            btn.setTextColor(
-                if (selected) Color.WHITE else MainActivity.COLOR_PRIMARY_DARK,
-            )
+            styleChip(btn, cat == category)
+        }
+        for ((status, btn) in statusButtons) {
+            styleChip(btn, status == statusFilter)
         }
         listCard.removeAllViews()
         if (visible.isEmpty()) {
@@ -127,6 +148,8 @@ internal fun MainActivity.showUnifiedLog() {
             head.addView(chip(entry.category.label))
             row.addView(head)
             val sub = timeText(entry.atMs) +
+                (if (entry.actor.isBlank()) "" else " · ${entry.actor}") +
+                (if (entry.status == "정상") "" else " · ${entry.status}") +
                 if (entry.detail.isBlank()) "" else " · ${entry.detail}"
             row.addView(
                 text(sub, 13f, MainActivity.COLOR_MUTED).apply {
@@ -147,12 +170,48 @@ internal fun MainActivity.showUnifiedLog() {
         }
     }
 
+    fun renderActorChips() {
+        actorRow.removeAllViews()
+        val actors = listOf("") + UnifiedLog.actors(entries)
+        // Rows of four so a family of names never squeezes off-screen.
+        for (chunk in actors.chunked(4)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for ((index, actor) in chunk.withIndex()) {
+                val btn = compactButton(
+                    actor.ifBlank { "모든 사용자" }, heightDp = 36,
+                ) {
+                    actorFilter = actor
+                    renderList()
+                    renderActorChips()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+                        .apply { if (index > 0) leftMargin = dp(6) }
+                }
+                styleChip(btn, actor == actorFilter)
+                row.addView(btn)
+            }
+            // Pad a short last row so chip widths stay even.
+            repeat(4 - chunk.size) {
+                row.addView(android.view.View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+                        .apply { leftMargin = dp(6) }
+                })
+            }
+            actorRow.addView(row.withBottomMargin(6))
+        }
+    }
+
     fun reload() {
         entries = UnifiedLog.merge(
             DiagLog.exportText(this),
             GuardState.events(this),
+            auditText = AuditLog.exportText(this),
+            ledgerEntries = unifiedLogLedgerEntries(),
         )
         renderList()
+        renderActorChips()
     }
 
     for ((index, cat) in UnifiedLog.Category.values().withIndex()) {
@@ -167,7 +226,35 @@ internal fun MainActivity.showUnifiedLog() {
         chipButtons[cat] = btn
         chipRow.addView(btn)
     }
+    layout.addView(
+        text("종류", 13f, MainActivity.COLOR_MUTED, bold = true)
+            .withBottomMargin(4),
+    )
     layout.addView(chipRow.withBottomMargin(8))
+    layout.addView(
+        text("사용자", 13f, MainActivity.COLOR_MUTED, bold = true)
+            .withBottomMargin(4),
+    )
+    layout.addView(actorRow)
+    layout.addView(
+        text("상태", 13f, MainActivity.COLOR_MUTED, bold = true)
+            .withBottomMargin(4),
+    )
+    for ((index, status) in listOf("", "정상", "오류", "차단").withIndex()) {
+        val btn = compactButton(
+            status.ifBlank { "모든 상태" }, heightDp = 36,
+        ) {
+            statusFilter = status
+            renderList()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                if (index > 0) leftMargin = dp(6)
+            }
+        }
+        statusButtons[status] = btn
+        statusRow.addView(btn)
+    }
+    layout.addView(statusRow.withBottomMargin(8))
 
     val search = EditText(this).apply {
         hint = "검색 (예: 동기화, 차단, PERMISSION)"
@@ -242,5 +329,41 @@ internal fun MainActivity.showUnifiedLog() {
     setContentView(screenWithBottom(layout, null))
     reload()
 }
+
+/**
+ * Actor audit entry for the unified log (2026-12-28): who is
+ * acting on this device right now. Parent device = signed-in
+ * parent; child device = the child, unless a parent PIN session
+ * is open, in which case that parent. Menu entries pass
+ * [dedupe] so rerenders do not spam the log.
+ */
+internal fun MainActivity.audit(
+    title: String,
+    category: String = "앱",
+    status: String = "정상",
+    detail: String = "",
+    actorOverride: String? = null,
+    dedupe: Boolean = false,
+) {
+    val actor = actorOverride ?: when {
+        deviceRole() == "parent" -> currentActor().second
+        parentSessionOnChildDevice -> currentActor().second
+        else -> familyAdmin().children
+            .firstOrNull { it.id == activeChildId }?.name ?: "자녀"
+    }
+    AuditLog.log(
+        this, actor = actor, category = category, title = title,
+        detail = detail, status = status, dedupe = dedupe,
+    )
+}
+
+/** Synced ledger rows for the unified log (cross-device actors). */
+internal fun MainActivity.unifiedLogLedgerEntries(): List<UnifiedLog.Entry> {
+    val names = familyAdmin().children.associate { it.id to it.name }
+    return loadRewardLedger().entries.map { entry ->
+        UnifiedLog.fromLedgerEntry(entry, names[entry.childId].orEmpty())
+    }
+}
+
 
 private const val MAX_ROWS = 300

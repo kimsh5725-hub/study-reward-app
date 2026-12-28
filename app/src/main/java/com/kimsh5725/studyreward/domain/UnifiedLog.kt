@@ -16,6 +16,7 @@ object UnifiedLog {
         SYNC("동기화"),
         LOCK("잠금"),
         APP("앱"),
+        ACTIVITY("활동"),
     }
 
     data class Entry(
@@ -24,13 +25,17 @@ object UnifiedLog {
         val title: String,
         val detail: String,
         val isError: Boolean,
+        /** Who acted (아빠/엄마/자녀 이름/부모 기기/자녀 기기). */
+        val actor: String = "",
+        /** 정상 / 오류 / 차단 — the 상태 filter axis. */
+        val status: String = if (isError) "오류" else "정상",
     ) {
         /** One plain-text line for copy/share from the log page. */
         fun toLine(timeText: String): String =
             if (detail.isBlank()) {
-                "$timeText [${category.label}] $title"
+                "$timeText [${category.label}] $actor $title"
             } else {
-                "$timeText [${category.label}] $title · $detail"
+                "$timeText [${category.label}] $actor $title · $detail"
             }
     }
 
@@ -79,9 +84,10 @@ object UnifiedLog {
         val event = EVENT.find(line)?.groupValues?.get(1) ?: return null
         if (event !in AppLog.EVENTS) return null
         val parts = mutableListOf<String>()
-        when (ROLE.find(line)?.groupValues?.get(1)) {
-            "parent" -> parts.add("부모 기기")
-            "child" -> parts.add("자녀 기기")
+        val actor = when (ROLE.find(line)?.groupValues?.get(1)) {
+            "parent" -> "부모 기기"
+            "child" -> "자녀 기기"
+            else -> ""
         }
         CODE.find(line)?.groupValues?.get(1)?.let { parts.add(it) }
         COUNT.find(line)?.groupValues?.get(1)?.let { parts.add("${it}건") }
@@ -93,6 +99,7 @@ object UnifiedLog {
             title = diagTitle(event),
             detail = parts.joinToString(" · "),
             isError = AppLog.isError(event),
+            actor = actor,
         )
     }
 
@@ -133,6 +140,12 @@ object UnifiedLog {
             title = lockTitle(event.type),
             detail = parts.joinToString(" · "),
             isError = isError,
+            actor = "자녀 기기",
+            status = when (event.type) {
+                LockEventType.BLOCKED_APP,
+                LockEventType.SETTINGS_ATTEMPT -> "차단"
+                else -> if (isError) "오류" else "정상"
+            },
         )
     }
 
@@ -141,28 +154,115 @@ object UnifiedLog {
      * they fire on a fixed interval and would bury every real event
      * (the heartbeat success/failure diag lines already cover liveness).
      */
-    fun merge(diagText: String, lockEvents: List<LockEvent>): List<Entry> {
+    private val ACTOR = Regex(""""actor":"([^"]*)"""")
+    private val AUDIT_CATEGORY = Regex(""""category":"([^"]*)"""")
+    private val TITLE = Regex(""""title":"([^"]*)"""")
+    private val DETAIL = Regex(""""detail":"([^"]*)"""")
+    private val STATUS = Regex(""""status":"([^"]*)"""")
+
+    /** Parse one AuditLog JSONL line (actor + menu/event title). */
+    fun parseAuditLine(line: String): Entry? {
+        val atMs = TS.find(line)?.groupValues?.get(1)?.toLongOrNull()
+            ?: return null
+        val title = TITLE.find(line)?.groupValues?.get(1)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val status = STATUS.find(line)?.groupValues?.get(1)
+            ?.takeIf { it in setOf("정상", "오류", "차단") } ?: "정상"
+        val category = when (AUDIT_CATEGORY.find(line)?.groupValues?.get(1)) {
+            "오류" -> Category.ERROR
+            "동기화" -> Category.SYNC
+            "잠금" -> Category.LOCK
+            "활동" -> Category.ACTIVITY
+            else -> Category.APP
+        }
+        return Entry(
+            atMs = atMs,
+            category = if (status == "정상") category else Category.ERROR,
+            title = title,
+            detail = DETAIL.find(line)?.groupValues?.get(1).orEmpty(),
+            isError = status != "정상",
+            actor = ACTOR.find(line)?.groupValues?.get(1).orEmpty(),
+            status = status,
+        )
+    }
+
+    /**
+     * Synced reward-ledger entry as a log line: this is the
+     * cross-device part — a bonus a parent granted on their phone
+     * and a quiz a child finished on theirs both land here with
+     * the actor's name.
+     */
+    fun fromLedgerEntry(entry: RewardEntry, childName: String): Entry {
+        val title = when {
+            entry.sessionId.startsWith("lesson-") -> "공부 완료"
+            entry.sessionId.startsWith("challenge-") -> "도전문제 완료"
+            entry.sessionId.startsWith("settle-") -> "06:00 정산"
+            entry.sessionId.startsWith("bonus-") -> "부모 보너스 지급"
+            entry.sessionId.startsWith("parent-correct-") -> "부모 정답 처리"
+            entry.sessionId.startsWith("parent-report-") -> "문제 신고"
+            entry.practice -> "연습 문제 풀이"
+            entry.kind == RewardEntryKind.SPEND -> "시간 사용"
+            entry.kind == RewardEntryKind.PENALTY -> "벌점 차감"
+            else -> "문제풀이 보상"
+        }
+        val parts = mutableListOf<String>()
+        if (childName.isNotBlank()) parts.add(childName)
+        val minutes = entry.deltaMinutes
+        parts.add(if (minutes >= 0) "+${minutes}분" else "${minutes}분")
+        if (entry.totalQuestions > 0) {
+            parts.add("${entry.score}점/${entry.totalQuestions}문제")
+        }
+        return Entry(
+            atMs = entry.createdAtMs,
+            category = Category.ACTIVITY,
+            title = title,
+            detail = parts.joinToString(" · "),
+            isError = false,
+            actor = entry.actorName.ifBlank { childName },
+            status = "정상",
+        )
+    }
+
+    fun merge(
+        diagText: String,
+        lockEvents: List<LockEvent>,
+        auditText: String = "",
+        ledgerEntries: List<Entry> = emptyList(),
+    ): List<Entry> {
         val diag = diagText.lines()
             .filter { it.isNotBlank() }
             .mapNotNull { parseDiagLine(it) }
         val lock = lockEvents
             .filter { it.type != LockEventType.HEARTBEAT }
             .map { fromLockEvent(it) }
-        return (diag + lock).sortedByDescending { it.atMs }
+        val audit = auditText.lines()
+            .filter { it.isNotBlank() }
+            .mapNotNull { parseAuditLine(it) }
+        return (diag + lock + audit + ledgerEntries)
+            .sortedByDescending { it.atMs }
     }
 
     fun filter(
         entries: List<Entry>,
         category: Category,
         query: String,
+        actor: String = "",
+        status: String = "",
     ): List<Entry> {
         val q = query.trim().lowercase()
         return entries.filter { entry ->
             (category == Category.ALL || entry.category == category) &&
+                (actor.isEmpty() || entry.actor == actor) &&
+                (status.isEmpty() || entry.status == status) &&
                 (q.isEmpty() ||
                     entry.title.lowercase().contains(q) ||
                     entry.detail.lowercase().contains(q) ||
+                    entry.actor.lowercase().contains(q) ||
                     entry.category.label.contains(q))
         }
     }
+
+    /** Distinct actors present, for the 사용자 filter chips. */
+    fun actors(entries: List<Entry>): List<String> =
+        entries.map { it.actor }.filter { it.isNotBlank() }.distinct()
 }
