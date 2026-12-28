@@ -70,16 +70,11 @@ internal object LessonVoice {
         val lessonKeys: Map<String, List<String>>,
     )
 
-    /** 앞뒤 공백 제거 + 연속 공백 1칸 (피클 manifest 키 규칙). */
     internal fun normalize(text: String): String =
-        text.trim().replace(Regex("\\s+"), " ")
+        LessonVoiceKey.normalize(text)
 
-    internal fun keyFor(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-1")
-            .digest(normalize(text).toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-            .take(12)
-    }
+    internal fun keyFor(text: String): String =
+        LessonVoiceKey.keyFor(text)
 
     /**
      * AI 음성으로 대사를 읽는다. 재생할 수 없으면 [fallback]을
