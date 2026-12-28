@@ -12,7 +12,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -26,7 +25,7 @@ import java.util.concurrent.Executors
  *
  * 주소는 토큰 없는 공개 읽기 경로를 쓴다. 공개 저장소에 다운로드
  * 토큰을 넣지 않기 위해서이며, Storage 규칙에서
- * dapulgo/lessons/tts/** 읽기만 열려 있어야 동작한다. 규칙이
+ * dapulgo/lessons/tts/ 아래 읽기만 열려 있어야 동작한다. 규칙이
  * 닫혀 있으면 manifest를 못 받아 전부 기기 TTS로 폴백한다.
  */
 internal object LessonVoice {

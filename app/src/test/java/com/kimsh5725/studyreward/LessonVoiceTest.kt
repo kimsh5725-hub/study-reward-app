@@ -3,7 +3,6 @@ package com.kimsh5725.studyreward
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-@org.junit.Ignore("CI bisect 2026-12-28")
 class LessonVoiceTest {
 
     @Test
