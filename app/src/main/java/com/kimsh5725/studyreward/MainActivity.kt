@@ -4421,177 +4421,17 @@ class MainActivity : Activity() {
                 ).apply { maxLines = 1 },
             )
         }
-        linked.forEach { linkedDevice ->
-            val fix = parentLocationLatest[linkedDevice.id]
-            // Battery comes from the device doc now (separate from
-            // location, 2026-12-27); the location doc's copy is only
-            // a fallback for a child build that predates the split.
-            val devicePolicy = parentDevicePolicies[linkedDevice.id]
-            val batteryLevel = devicePolicy?.batteryLevel
-                ?: fix?.batteryLevel
-            val batteryCharging = if (devicePolicy?.batteryLevel != null) {
-                devicePolicy.batteryCharging
-            } else {
-                fix?.batteryCharging ?: false
-            }
-            val batteryAtMs = if (devicePolicy?.batteryLevel != null) {
-                devicePolicy.batteryUpdatedAtMs.takeIf { it > 0L }
-                    ?: fix?.recordedAtMs ?: 0L
-            } else {
-                fix?.recordedAtMs ?: 0L
-            }
-            val batteryText = batteryLevel?.let { level ->
-                val at = if (batteryAtMs > 0L) {
-                    " · " + SimpleDateFormat(
-                        if (LocationPolicy.dayKey(batteryAtMs) ==
-                            LocationPolicy.dayKey(
-                                System.currentTimeMillis(),
-                            )
-                        ) {
-                            "HH:mm"
-                        } else {
-                            "MM/dd HH:mm"
-                        },
-                        Locale.KOREAN,
-                    ).format(Date(batteryAtMs)) + " 확인"
-                } else {
-                    ""
-                }
-                "배터리 $level%" +
-                    (if (batteryCharging) " (충전 중)" else "") + at
-            }
-            val line = if (fix == null) {
-                "${linkedDevice.name} · " +
-                    (if (linkedDevice.deviceType == "tablet") {
-                        "태블릿"
-                    } else {
-                        "휴대폰"
-                    }) +
-                    (if (linkedDevice.isPaired) "" else " · 연결 안 됨") +
-                    "\n" +
-                    (batteryText?.let { "$it · " } ?: "") +
-                    "아직 확인된 위치가 없어요 " +
-                    "(자녀 앱 업데이트와 위치 수집을 확인해 주세요)"
-            } else {
-                val sameDay = LocationPolicy.dayKey(fix.recordedAtMs) ==
-                    LocationPolicy.dayKey(System.currentTimeMillis())
-                val time = SimpleDateFormat(
-                    if (sameDay) "HH:mm" else "MM/dd HH:mm",
-                    Locale.KOREAN,
-                ).format(Date(fix.recordedAtMs))
-                val placeName = parentPlaces.firstOrNull { place ->
-                    LocationPolicy.distanceM(
-                        place.lat, place.lng, fix.lat, fix.lng,
-                    ) <= place.radiusM
-                }?.name
-                // 장소 안이면 장소명, 밖이면 동 단위 주소. 주소는
-                // 비동기 변환이라 처음엔 '주소 확인 중'으로 두고
-                // 변환이 끝나면 홈을 다시 그린다.
-                val where = placeName
-                    ?: homeAddressFor(fix.lat, fix.lng)
-                    ?: "주소 확인 중"
-                "${linkedDevice.name} · " +
-                    (if (linkedDevice.deviceType == "tablet") {
-                        "태블릿"
-                    } else {
-                        "휴대폰"
-                    }) +
-                    (if (linkedDevice.isPaired) "" else " · 연결 안 됨") +
-                    "\n" +
-                    "위치 $where · $time 확인" +
-                    (batteryText?.let { "\n$it" }
-                        ?: "\n배터리 아직 없음")
-            }
-            deviceCard.addView(
-                text(line, 13f, COLOR_MUTED).apply {
-                    maxLines = 3
-                    layoutParams = LinearLayout.LayoutParams(-1, -2)
-                        .apply { topMargin = dp(8) }
-                },
-            )
-            // 기기별 마지막 확인(하트비트) + 설치 버전·위치 상태.
-            // 헤더 배지는 자녀 전체 합산이라 기기가 여럿이면 어느
-            // 기기가 조용한지 알 수 없었고, 설치 버전·위치 권한은
-            // 기기 문서에 올라와 있는데도 홈에 표시가 없었다.
-            val lastBeatLabel = ParentHomeModel.lastHeartbeatLabel(
-                remoteHeartbeats[linkedDevice.id],
-                System.currentTimeMillis(),
-            )
-            val deviceInfoLine = listOfNotNull(
-                if (lastBeatLabel != null) {
-                    "마지막 확인 $lastBeatLabel"
-                } else if (linkedDevice.isPaired) {
-                    "마지막 확인 기록 없음"
-                } else {
-                    null
-                },
-                remoteDeviceAppInfo[linkedDevice.id],
-            ).joinToString(" · ")
-            if (deviceInfoLine.isNotBlank()) {
-                deviceCard.addView(
-                    text(deviceInfoLine, 12f, COLOR_MUTED).apply {
-                        maxLines = 2
-                        layoutParams = LinearLayout.LayoutParams(-1, -2)
-                            .apply { topMargin = dp(4) }
-                    },
-                )
-            }
-            // 오늘 앱별 사용시간 (자녀 기기가 올린 값, 상위 3개).
-            val policy = parentDevicePolicies[linkedDevice.id]
-            val topUsage = policy?.let {
-                AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 3)
-            }.orEmpty()
-            if (topUsage.isNotEmpty()) {
-                val totalSec = policy?.appUsageSec?.values?.sum() ?: 0L
-                deviceCard.addView(
-                    text(
-                        "앱별 사용 합계 " +
-                            AppUsage.durationLabel(totalSec) + " · " +
-                            topUsage.joinToString(" · ") {
-                                "${it.label} " +
-                                    AppUsage.durationLabel(it.seconds)
-                            },
-                        12f, COLOR_MUTED,
-                    ).apply {
-                        maxLines = 2
-                        layoutParams = LinearLayout.LayoutParams(-1, -2)
-                            .apply { topMargin = dp(4) }
-                    },
-                )
-            }
-            if (linkedDevice.isPaired && pairedDevices.size != 1) {
-                deviceCard.addView(
-                    compactButton("벨소리 울리기", heightDp = 44) {
-                        ringDeviceDialog(linkedDevice)
-                    }.apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(118), dp(44))
-                            .apply {
-                                topMargin = dp(8)
-                                gravity = Gravity.END
-                            }
-                    },
-                )
-            }
-        }
-        deviceCard.addView(
-            text(
-                "오늘 사용 ${minuteLabel(usedTodaySec)}" +
-                    if (linked.any {
-                            parentDevicePolicies[it.id]
-                                ?.appUsageSec?.isNotEmpty() == true
-                        }
-                    ) {
-                        ""
-                    } else {
-                        " · 앱별 사용시간은 자녀 기기 업데이트 후 쌓여요."
-                    },
-                12f, COLOR_MUTED,
-            ).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(-1, -2)
-                    .apply { topMargin = dp(8) }
-            },
+        addHomeDeviceCardBody(
+            deviceCard = deviceCard,
+            linked = linked,
+            pairedCount = pairedDevices.size,
+            locationLatest = parentLocationLatest,
+            devicePolicies = parentDevicePolicies,
+            places = parentPlaces,
+            heartbeats = remoteHeartbeats,
+            deviceAppInfo = remoteDeviceAppInfo,
+            addressFor = ::homeAddressFor,
+            onRing = { ringDeviceDialog(it) },
         )
         cardBox.addView(deviceCard)
         layout.addView(cardBox)
@@ -5497,7 +5337,6 @@ class MainActivity : Activity() {
         )
         suppressActivityTransition(close = false)
     }
-
     /**
      * Activity 전환 애니메이션 끄기. FLAG_ACTIVITY_NO_ANIMATION만으로는
      * 기기/API에 따라 닫힐 때 애니메이션이 남을 수 있어, 시작·종료
