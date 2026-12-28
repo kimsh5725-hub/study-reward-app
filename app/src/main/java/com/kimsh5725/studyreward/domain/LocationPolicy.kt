@@ -412,7 +412,37 @@ object LocationPolicy {
             count += 1
         }
         flush()
-        return mergeNeighbourStays(segments)
+        return mergeNeighbourStays(segments, places)
+    }
+
+    /** Both stay centres inside one registered place. */
+    private fun sameRegisteredPlace(
+        a: StaySegment,
+        b: StaySegment,
+        places: List<StayPlace>,
+    ): Boolean = places.any { place ->
+        distanceM(place.lat, place.lng, a.lat, a.lng) <= place.radiusM &&
+            distanceM(place.lat, place.lng, b.lat, b.lng) <= place.radiusM
+    }
+
+    /** Same stay: centres within [STAY_RADIUS_M] or one place. */
+    private fun sameStay(
+        a: StaySegment,
+        b: StaySegment,
+        places: List<StayPlace>,
+    ): Boolean =
+        distanceM(a.lat, a.lng, b.lat, b.lng) <= STAY_RADIUS_M ||
+            sameRegisteredPlace(a, b, places)
+
+    private fun mergedStay(a: StaySegment, b: StaySegment): StaySegment {
+        val count = a.sampleCount + b.sampleCount
+        return a.copy(
+            endMs = b.endMs,
+            sampleCount = count,
+            lat = (a.lat * a.sampleCount + b.lat * b.sampleCount) / count,
+            lng = (a.lng * a.sampleCount + b.lng * b.sampleCount) / count,
+            endIndex = b.endIndex,
+        )
     }
 
     /**
@@ -424,35 +454,74 @@ object LocationPolicy {
      * last visit while it is within [STAY_RADIUS_M] of its
      * centre). Apply that same radius between consecutive
      * stay centres: centres within it are one stay, merged
-     * with the sample-weighted centre RouteLog keeps. Stays
-     * separated by another stay never merge, so returning
-     * home later still earns its own number.
+     * with the sample-weighted centre RouteLog keeps.
+     *
+     * A short spike stay between two stays at the same place
+     * is skipped and the outer stays merged (2026-12-28 user
+     * report: 미술학원 14:48~14:54 and 14:59~15:07, centres
+     * 13m apart, split by one indoor GPS jump in between, so
+     * neither half reached the 15-minute pin rule and the map
+     * pin stayed at school). The spike's own centre is left
+     * out of the merged centre. A genuine short visit
+     * elsewhere still separates the stays around it: the
+     * outer stays must be the same stay by the rule above,
+     * and returning home later still earns its own number.
      */
     private fun mergeNeighbourStays(
         segments: List<StaySegment>,
+        places: List<StayPlace> = emptyList(),
     ): List<StaySegment> {
         val merged = mutableListOf<StaySegment>()
         segments.forEach { segment ->
             val last = merged.lastOrNull()
-            if (last != null &&
-                distanceM(last.lat, last.lng, segment.lat, segment.lng) <=
-                STAY_RADIUS_M
-            ) {
-                val count = last.sampleCount + segment.sampleCount
-                merged[merged.lastIndex] = last.copy(
-                    endMs = segment.endMs,
-                    sampleCount = count,
-                    lat = (last.lat * last.sampleCount +
-                        segment.lat * segment.sampleCount) / count,
-                    lng = (last.lng * last.sampleCount +
-                        segment.lng * segment.sampleCount) / count,
-                    endIndex = segment.endIndex,
-                )
-            } else {
-                merged += segment
+            val beforeLast = merged.getOrNull(merged.lastIndex - 1)
+            when {
+                last != null && sameStay(last, segment, places) -> {
+                    merged[merged.lastIndex] = mergedStay(last, segment)
+                }
+                last != null && beforeLast != null &&
+                    last.sampleCount <= 2 &&
+                    last.endMs - last.startMs < PIN_MIN_STAY_MS &&
+                    sameStay(beforeLast, segment, places) -> {
+                    // A-[튐]-B: drop the spike, merge A and B.
+                    merged.removeAt(merged.lastIndex)
+                    merged[merged.lastIndex] =
+                        mergedStay(beforeLast, segment)
+                }
+                else -> merged += segment
             }
         }
         return merged
+    }
+
+    /** RouteLog.CARRY_MAX_GAP_MS: longest overnight gap carried. */
+    const val CARRY_MAX_GAP_MS = 12 * 60 * 60 * 1000L
+
+    /**
+     * RouteLog.carryIn (달토끼 오늘의동선, v1.0.76): when the
+     * previous day's last stay and this day's first stay are
+     * the same place (centres within [STAY_RADIUS_M], or both
+     * inside one registered place so indoor GPS jumping at
+     * home does not break it) and the gap between them is at
+     * most [CARRY_MAX_GAP_MS], the first stay started the
+     * previous day — return that start so the list shows
+     * "전날 HH:mm~HH:mm" and the stay time sums from there
+     * instead of restarting at this day's first point
+     * (2026-12-28 user report). Null when there is nothing to
+     * carry: no previous stay, a different place, overlapping
+     * times, or an abnormally large gap (device off).
+     */
+    fun carryStartMs(
+        prevStays: List<StaySegment>,
+        stays: List<StaySegment>,
+        places: List<StayPlace> = emptyList(),
+    ): Long? {
+        val prev = prevStays.lastOrNull() ?: return null
+        val first = stays.firstOrNull() ?: return null
+        if (prev.endMs >= first.startMs) return null
+        if (first.startMs - prev.endMs > CARRY_MAX_GAP_MS) return null
+        if (!sameStay(prev, first, places)) return null
+        return prev.startMs
     }
 
     /**
@@ -497,8 +566,7 @@ object LocationPolicy {
             val spaced = stay.startMs - lastKeptStart >= periodMs
             if (stayed || spaced) {
                 keep[i] = true
-                lastKeptStart = stay.startMs
-            }
+                lastKeptStart = stay.startMs            }
         }
         return keep
     }

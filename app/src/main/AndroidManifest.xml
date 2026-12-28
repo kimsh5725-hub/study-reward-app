@@ -179,6 +179,18 @@
                 android:resource="@xml/widget_parent_info" />
         </receiver>
 
+        <!-- In-app update APK install (v0.10.118): cacheDir/updates
+             only, see res/xml/file_paths.xml. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".widget.ChildWidgetConfigActivity"
             android:exported="true"

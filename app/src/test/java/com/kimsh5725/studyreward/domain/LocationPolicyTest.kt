@@ -497,8 +497,7 @@ class LocationPolicyTest {
         assertEquals(1, LocationPolicy.representativeNumber(keep, 0))
     }
 
-    @Test
-    fun dominantModeAndSessionTextFollowRoutePath() {
+    @Test    fun dominantModeAndSessionTextFollowRoutePath() {
         val min = 60_000L
         val from = LocationPolicy.StaySegment(0, 0, 1, 37.5000, 127.0)
         val far = LocationPolicy.StaySegment(
@@ -629,6 +628,89 @@ class LocationPolicyTest {
             ),
         )
         assertEquals(2, moved.size)
+    }
+
+    @Test
+    fun spikeStayBetweenSamePlaceStaysMerges() {
+        // 2026-12-28 report: 미술학원 stays 13m apart split by
+        // one indoor GPS jump between them; neither half alone
+        // reached the 15-minute pin rule.
+        val min = 60_000L
+        val segments = LocationPolicy.staySegments(
+            listOf(
+                Triple(37.5000, 127.0, 0L),
+                Triple(37.5001, 127.0, 6 * min),
+                // Spike ~222m north, one sample.
+                Triple(37.5020, 127.0, 11 * min),
+                Triple(37.5001, 127.0, 16 * min),
+                Triple(37.5000, 127.0, 25 * min),
+            ),
+        )
+        assertEquals(1, segments.size)
+        assertEquals(0L, segments[0].startMs)
+        assertEquals(25 * min, segments[0].endMs)
+        // The spike sample is not counted into the merged stay.
+        assertEquals(4, segments[0].sampleCount)
+        // A genuine short visit elsewhere still separates the
+        // stays around it (outer stays are different places).
+        val visited = LocationPolicy.staySegments(
+            listOf(
+                Triple(37.5000, 127.0, 0L),
+                Triple(37.5000, 127.0, 30 * min),
+                Triple(37.5020, 127.0, 40 * min),
+                Triple(37.5040, 127.0, 50 * min),
+                Triple(37.5040, 127.0, 80 * min),
+            ),
+        )
+        assertEquals(3, visited.size)
+    }
+
+    @Test
+    fun carryStartMsJoinsOvernightStay() {
+        // 달토끼 RouteLog.carryIn: 전날 마지막 거점과 오늘 첫
+        // 거점이 같은 자리(80m 안)·공백 12시간 이하면 전날
+        // 시작부터 체류 시간을 합산한다.
+        val hour = 60 * 60_000L
+        val prev = listOf(
+            LocationPolicy.StaySegment(
+                startMs = 22 * hour, endMs = 23 * hour + 40 * 60_000L,
+                sampleCount = 3, lat = 37.5000, lng = 127.0,
+            ),
+        )
+        val today = listOf(
+            LocationPolicy.StaySegment(
+                startMs = 24 * hour + 18 * 60_000L,
+                endMs = 32 * hour, sampleCount = 5,
+                lat = 37.5002, lng = 127.0,
+            ),
+        )
+        assertEquals(
+            22 * hour,
+            LocationPolicy.carryStartMs(prev, today),
+        )
+        // Different place at midnight: no carry.
+        val elsewhere = listOf(
+            today[0].copy(lat = 37.5018),
+        )
+        assertNull(LocationPolicy.carryStartMs(prev, elsewhere))
+        // Both inside one registered place (집 반경) carries
+        // even past 80m, so indoor GPS jumping does not break it.
+        val home = LocationPolicy.StayPlace(37.5010, 127.0, 150)
+        assertEquals(
+            22 * hour,
+            LocationPolicy.carryStartMs(prev, elsewhere, listOf(home)),
+        )
+        // Abnormally large gap (device off): no carry.
+        val late = listOf(
+            today[0].copy(
+                startMs = 23 * hour + 40 * 60_000L + 13 * hour,
+                endMs = 40 * hour,
+            ),
+        )
+        assertNull(LocationPolicy.carryStartMs(prev, late))
+        // No previous day / empty today: no carry.
+        assertNull(LocationPolicy.carryStartMs(emptyList(), today))
+        assertNull(LocationPolicy.carryStartMs(prev, emptyList()))
     }
 
     @Test

@@ -122,6 +122,10 @@ class ParentLocationActivity : Activity() {
     private var placeEvents: List<LocationSync.PlaceEvent> = emptyList()
     private var pendingCoord: LatLng? = null
     private var routePoints: List<LocationSync.Point> = emptyList()
+    // 전날부터 이어진 첫 체류의 시작(달토끼 carryIn). 전날 경로를
+    // 함께 읽어 LocationPolicy.carryStartMs로 계산한다.
+    private var carryStartMs: Long? = null
+    private var prevStays: List<LocationPolicy.StaySegment> = emptyList()
     private var latestByDevice: Map<String, LocationSync.Latest?> = emptyMap()
     private val listeners = mutableListOf<ListenerRegistration>()
 
@@ -497,8 +501,7 @@ class ParentLocationActivity : Activity() {
                 setTextColor(tokens.ink)
                 isEnabled = false
                 contentDescription = "${label.text} 위치 수집"
-            }
-            row.addView(toggle)
+            }            row.addView(toggle)
             card.addView(row)
             // 조회 주기·배터리 설정 (2026-12-27): 동선과 같은
             // 기본 주기 선택지(10/15/20/30/60분)에, 배터리
@@ -997,8 +1000,7 @@ class ParentLocationActivity : Activity() {
         realtimeTimeout?.let { mainHandler.removeCallbacks(it) }
         val delay = (requestedAtMs + 30_000L -
             System.currentTimeMillis()).coerceAtLeast(0L)
-        val runnable = Runnable {
-            statusView.text =
+        val runnable = Runnable {            statusView.text =
                 "실시간 위치 응답이 없어요 (30초째). 자녀 기기 " +
                     "수집·위치 권한·설치 버전을 확인해 주세요. " +
                     latestText()
@@ -1068,7 +1070,24 @@ class ParentLocationActivity : Activity() {
         nextDayArrow?.isClickable = !isToday
         if (childId.isBlank()) return
         statusView.text = "$dayKey 경로를 불러오는 중…"
+        val requestedDay = dayKey
+        carryStartMs = null
+        LocationSync.fetchRoute(this, childId, prevDayKey(requestedDay)) { prev, _ ->
+            if (dayKey != requestedDay) return@fetchRoute
+            prevStays = prev?.let {
+                LocationPolicy.staySegments(
+                    it.map { pt -> Triple(pt.lat, pt.lng, pt.recordedAtMs) },
+                    stayPlaces(),
+                )
+            } ?: emptyList()
+            carryStartMs = LocationPolicy.carryStartMs(
+                prevStays, currentStays(), stayPlaces(),
+            )
+            renderRouteList()
+            drawRoute()
+        }
         LocationSync.fetchRoute(this, childId, dayKey) { points, error ->
+            if (dayKey != requestedDay) return@fetchRoute
             routeLoaded = true
             if (points == null) {
                 statusView.text = "경로를 불러오지 못했어요. ${error ?: ""}"
@@ -1081,9 +1100,21 @@ class ParentLocationActivity : Activity() {
                     "$dayKey 위치 ${points.size}건 · ${latestText()}"
                 }
             }
+            carryStartMs = LocationPolicy.carryStartMs(
+                prevStays, currentStays(), stayPlaces(),
+            )
             renderRouteList()
             drawRoute()
         }
+    }
+
+    private fun prevDayKey(key: String): String {
+        val parts = key.split("-").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 3) return key
+        val cal = Calendar.getInstance()
+        cal.set(parts[0], parts[1] - 1, parts[2])
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
     }
 
     /** Registered places as stay-merge areas (같은 집 병합). */
@@ -1170,9 +1201,15 @@ class ParentLocationActivity : Activity() {
             val number = LocationPolicy.representativeNumber(keep, index)
             val placeName = placeNameFor(stay.lat, stay.lng)
             val selected = stay.startMs == selectedStayStartMs
-            val staySec = (stay.endMs - stay.startMs) / 1000L
-            val range = if (stay.endMs > stay.startMs) {
-                "${formatTime(stay.startMs)}~${formatTime(stay.endMs)}"
+            val effStart = if (index == 0) {
+                carryStartMs ?: stay.startMs
+            } else {
+                stay.startMs
+            }
+            val staySec = (stay.endMs - effStart) / 1000L
+            val range = if (stay.endMs > effStart) {
+                val prefix = if (effStart < stay.startMs) "전날 " else ""
+                "$prefix${formatTime(effStart)}~${formatTime(stay.endMs)}"
             } else {
                 formatTime(stay.startMs)
             }
@@ -1497,8 +1534,7 @@ class ParentLocationActivity : Activity() {
         val map = naverMap ?: return
         routeLines.forEach { it.map = null }
         routeLines.clear()
-        markers.forEach { it.map = null }
-        markers.clear()
+        markers.forEach { it.map = null }        markers.clear()
         circles.forEach { it.map = null }
         circles.clear()
         places.forEach { place ->
@@ -1561,9 +1597,14 @@ class ParentLocationActivity : Activity() {
         val keep = LocationPolicy.representativeStays(stays, baseIntervalMinutes())
         stays.forEachIndexed { index, stay ->
             val selected = stay.startMs == selectedStayStartMs
+            val effStart = if (index == 0) {
+                carryStartMs ?: stay.startMs
+            } else {
+                stay.startMs
+            }
             if (!keep[index] ||
                 (!selected &&
-                    stay.endMs - stay.startMs <
+                    stay.endMs - effStart <
                     LocationPolicy.PIN_MIN_STAY_MS)
             ) {
                 return@forEachIndexed
@@ -1619,7 +1660,23 @@ class ParentLocationActivity : Activity() {
         // top of it was the overlapping third pin in the
         // 2026-12-27 report.
         val moving = latest?.mode == "walk" || latest?.mode == "car"
-        if (focus != null && moving) {
+        // 짧게 머문 곳(15분 미만)은 번호 핀이 없어 지도 핀이
+        // 이전 장소에 남는다(2026-12-28 미술학원 보고). 오늘
+        // 날짜에서는 현재 위치 마커를 항상 최종 위치에 세우되,
+        // 번호 핀이 이미 그 자리를 표시하면 겹치지 않게 뺀다.
+        val isToday = dayKey ==
+            LocationPolicy.dayKey(System.currentTimeMillis())
+        val pinnedHere = focus != null && stays.withIndex().any { (i, st) ->
+            keep[i] && st.endMs - (if (i == 0) {
+                carryStartMs ?: st.startMs
+            } else {
+                st.startMs
+            }) >= LocationPolicy.PIN_MIN_STAY_MS &&
+                LocationPolicy.distanceM(
+                    st.lat, st.lng, focus.latitude, focus.longitude,
+                ) <= LocationPolicy.STAY_RADIUS_M
+        }
+        if (focus != null && (moving || (isToday && !pinnedHere))) {
             markers += Marker().apply {
                 position = focus
                 icon = MarkerIcons.RED
@@ -1997,8 +2054,7 @@ class ParentLocationActivity : Activity() {
         }
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+            gravity = Gravity.CENTER_VERTICAL        }
         // L19: 검색 버튼이 좁은 폭에 찌그러지지 않게 고정 폭·
         // 입력칸과 같은 높이로 둔다 ('검색 중…'도 한 줄).
         searchButton.apply {
@@ -2497,8 +2553,7 @@ class ParentLocationActivity : Activity() {
                 bottomMargin = dp(12)
             }
             tabs.forEach { (label, key) ->
-                val selected = key == null
-                addView(LinearLayout(this@ParentLocationActivity).apply {
+                val selected = key == null                addView(LinearLayout(this@ParentLocationActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
