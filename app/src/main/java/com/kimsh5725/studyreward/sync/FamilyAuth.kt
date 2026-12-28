@@ -463,13 +463,30 @@ object FamilyAuth {
                 for (doc in snap.documents) {
                     val childId = doc.id
                     val updatedAtMs =
-                        (doc.get("policyUpdatedAtMs") as? Number)?.toLong() ?: continue
-                    val appliedAt = syncPrefs.getLong("applied_ms_$childId", 0L)
-                    if (updatedAtMs <= appliedAt) continue
+                        (doc.get("policyUpdatedAtMs") as? Number)?.toLong() ?: 0L
                     val data = doc.data ?: continue
+                    // Apply when the content changed, not only when
+                    // the timestamp advanced: the timestamp gate
+                    // could strand a reward-setting change forever
+                    // when the parent clock ran behind the child's
+                    // applied watermark (2026-12-28: 공부 문제 보상
+                    // +10분이 자녀 기기에 닿지 않아 다 맞아도
+                    // 지급되지 않음).
+                    val contentHash = data.toString().hashCode()
+                    val appliedHash =
+                        syncPrefs.getInt("applied_hash_$childId", 0)
+                    val appliedAt =
+                        syncPrefs.getLong("applied_ms_$childId", 0L)
+                    if (contentHash == appliedHash &&
+                        updatedAtMs <= appliedAt
+                    ) {
+                        continue
+                    }
                     if (applyRemotePolicy(context, childId, data)) {
                         syncPrefs.edit()
-                            .putLong("applied_ms_$childId", updatedAtMs).apply()
+                            .putLong("applied_ms_$childId", updatedAtMs)
+                            .putInt("applied_hash_$childId", contentHash)
+                            .apply()
                         applied++
                     }
                 }

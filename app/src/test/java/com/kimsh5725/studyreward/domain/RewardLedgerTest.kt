@@ -143,6 +143,45 @@ class RewardLedgerTest {
     }
 
     @Test
+    fun mergedWithAdoptsServerCopyWhenAmountsDiverge() {
+        // 2026-12-28: both devices settled the same day; the parent
+        // recorded a larger settle SPEND locally, the child's smaller
+        // entry reached Firestore first, and the parent's remaining
+        // time stayed 15 minutes below the child's forever because
+        // the local copy won every merge.
+        val local = RewardLedger(
+            listOf(
+                RewardEntry(
+                    sessionId = "lesson-1", childId = "child-1",
+                    creditedMinutes = 15, computedMinutes = 15, score = 0,
+                    totalQuestions = 0, firstCorrect = 0, retryCorrect = 0,
+                    practice = false, createdAtMs = 1000,
+                    dayKey = "2026-12-28",
+                ),
+                RewardEntry(
+                    sessionId = "settle-child-1-2026-12-27",
+                    childId = "child-1",
+                    creditedMinutes = 15, computedMinutes = 15, score = 0,
+                    totalQuestions = 0, firstCorrect = 0, retryCorrect = 0,
+                    practice = false, createdAtMs = 2000,
+                    dayKey = "2026-12-27", kind = RewardEntryKind.SPEND,
+                ),
+            ),
+        )
+        assertEquals(0, local.balanceMinutes("child-1"))
+        val remote = listOf(
+            local.entries[0],
+            local.entries[1].copy(creditedMinutes = 0, computedMinutes = 0),
+        )
+        val (merged, changed) = local.mergedWith(remote)
+        assertEquals(1, changed)
+        assertEquals(15, merged.balanceMinutes("child-1"))
+        val (again, changedAgain) = merged.mergedWith(remote)
+        assertEquals(0, changedAgain)
+        assertEquals(merged, again)
+    }
+
+    @Test
     fun deserializeDropsNegativeAndUnknownKind() {
         // v0.10.40 ledger parsing defense: a corrupt/foreign line
         // must be dropped, never crash or mint free minutes.

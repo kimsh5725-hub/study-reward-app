@@ -205,28 +205,41 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
 
     /**
      * Merge entries downloaded from Firestore (v0.10.31 sync P0):
-     * append-only union by sessionId, existing local record wins.
-     * Returns the merged ledger and how many entries were new, so
-     * the caller can refresh the screen only when something landed.
+     * append-only union by sessionId. The Firestore document is
+     * create-only (first writer wins), so when the same sessionId
+     * exists locally with a different amount — e.g. both devices
+     * settled the same day and each recorded its own settle SPEND
+     * (2026-12-28: parent remaining time 15분 less than the child's
+     * because its local settle entry was larger) — the remote copy
+     * is canonical and replaces the local one, so every device
+     * converges on the same balance. Returns the merged ledger and
+     * how many entries were new or corrected.
      */
     fun mergedWith(remote: List<RewardEntry>): Pair<RewardLedger, Int> {
         val known = entries.map { it.sessionId }.toSet()
         val fresh = remote.filter { it.sessionId !in known }
             .distinctBy { it.sessionId }
-        // #198: a local entry recorded before actor fields existed
-        // (or before they synced) adopts the remote actor, so history
-        // can name the parent on every device.
         val remoteById = remote.associateBy { it.sessionId }
         var filled = 0
         val upgraded = entries.map { entry ->
             val other = remoteById[entry.sessionId]
-            if (entry.actorName.isBlank() && other != null &&
-                other.actorName.isNotBlank()
-            ) {
-                filled += 1
-                entry.copy(actorUid = other.actorUid, actorName = other.actorName)
-            } else {
-                entry
+            when {
+                other == null || other == entry -> entry
+                // Same id, different record: adopt the server copy,
+                // keeping a local actor name the server lacks (#198).
+                else -> {
+                    filled += 1
+                    if (other.actorName.isBlank() &&
+                        entry.actorName.isNotBlank()
+                    ) {
+                        other.copy(
+                            actorUid = entry.actorUid,
+                            actorName = entry.actorName,
+                        )
+                    } else {
+                        other
+                    }
+                }
             }
         }
         if (fresh.isEmpty() && filled == 0) return this to 0
