@@ -34,6 +34,8 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.CheckBox
@@ -87,22 +89,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-/**
- * Local MVP (2026-12-23): problem-pack JSON from assets, child quiz flow
- * (choice / short / unit-split, TTS speaker button, retry at 50%), and a
- * parent screen with the four reward modes as radio buttons plus the
- * parent-only source_type tags. Firebase wiring comes after the schema
- * settles; the parent PIN gate is a later step, so parent mode is not yet
- * locked. Child screens never render source_type.
- *
- * UI (v0.3.0): card-based layout built in code (no Compose dependency yet).
- * Big touch targets, a progress bar, selectable choice cards, a fixed
- * bottom action button so the next step is always reachable without
- * scrolling, and the parent source list collapsed by default.
- */
+
 class MainActivity : Activity() {
 
-    private var questions: List<Question> = emptyList()
+    internal var questions: List<Question> = emptyList()
     internal var tts: TextToSpeech? = null
     internal var ttsReady = false
 
@@ -138,16 +128,16 @@ class MainActivity : Activity() {
     private var pendingDraftInput: String? = null
     internal var onHome = true
     internal var screen: Screen = Screen.ROLE_SELECT
-    /**
-     * Previous-page stack for nested detail screens (2026-12-24 user
-     * report: 보상방식·값 설정에서 뒤로가면 홈으로 나가짐). Opening a
-     * detail page from another page pushes how to re-show the current
-     * page; Back pops one step. Home screens clear it, bottom tabs
-     * reset it to [home], and same-screen re-renders never push.
-     */
+    
     internal val backStack = mutableListOf<() -> Unit>()
     /** Bottom-tab highlight key: home/history/reward/settings/study. */
     internal var navTab = "home"
+    /** Tab-screen key for swipe paging; set right before
+     * setContentView, consumed by screenWithBottom (SwipeTabs.kt). */
+    internal var pendingSwipeKey: String? = null
+    /** True only while a swipe neighbour preview is rendering;
+     * guards side effects a peek must not trigger. */
+    internal var swipePreviewRendering = false
     /** 공부하기 탭에서 펼쳐 둔 단원 번호들 (2026-12-27). */
     internal val expandedStudyUnits = mutableSetOf<Int>()
     internal var studyUnitsTouched = false
@@ -155,17 +145,12 @@ class MainActivity : Activity() {
     internal var currentLessonId: String? = null
     internal var lessonWebView: WebView? = null
     /** Child-card swipe direction for the entry slide animation. */
-    private var cardSlideFrom = 0
+    internal var cardSlideFrom = 0
 
     /** Last accepted navigation tap, for the #183 debounce. */
     private var lastNavAtMs = 0L
 
-    /**
-     * #183: a fast double tap (or touch-through) used to walk
-     * 홈 -> 정책 -> 보상 방식·값 in one gesture because the second
-     * tap landed on the next screen's button. Ignore navigation
-     * taps within 450ms of the previous accepted one.
-     */
+    
     internal fun navDebounced(): Boolean {
         val now = System.currentTimeMillis()
         if (now - lastNavAtMs < 450L) return true
@@ -180,7 +165,7 @@ class MainActivity : Activity() {
         next()
     }
 
-    private fun goTab(next: () -> Unit) {
+    internal fun goTab(next: () -> Unit) {
         // No debounce here: goTab is only called from bottomNav(),
         // whose click listener already passed navDebounced() for
         // this same tap. Checking again saw a 0ms gap and swallowed
@@ -214,6 +199,10 @@ class MainActivity : Activity() {
     internal var parentDevicePolicies: Map<String, DeviceAppPolicy> = emptyMap()
     private var deviceAppSettingsGeneration = 0
     private var deviceAppSearchQuery = ""
+    /** Device the retained search query belongs to (no cross-device leak). */
+    private var deviceAppSearchDeviceId: String? = null
+    private var deviceAppSettingsListener:
+        com.google.firebase.firestore.ListenerRegistration? = null
     private val parentDevicePolicyListeners =
         mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
     /** Stage 2 common places, for naming the parent-home fix. */
@@ -228,22 +217,17 @@ class MainActivity : Activity() {
     internal var historyShowAll = false
     internal var historyFilter = RecordFilter.QUIZ
     /** 기록 탭 위치 하위탭: 입출입 이벤트 (2026-12-26 이동). */
-    private var historyPlaceEvents: List<LocationSync.PlaceEvent> = emptyList()
-    private var historyPlaceListener:
+    internal var historyPlaceEvents: List<LocationSync.PlaceEvent> = emptyList()
+    internal var historyPlaceListener:
         com.google.firebase.firestore.ListenerRegistration? = null
-    private var historyPlaceChildId: String = ""
+    internal var historyPlaceChildId: String = ""
     private var childRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     /** Device-finder ring commands for this paired device (#191). */
     private var ringListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     private var ringDialog: AlertDialog? = null
-    /**
-     * Child waiting screen (v0.10.36): live watch on the pending
-     * pairingRequests document so a parent approval finishes pairing
-     * automatically. Kept only while the waiting screen is visible;
-     * onPause / screen change / onDestroy remove it.
-     */
+    
     private var pairingWatchListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     private var pairingWatchCode: String? = null
@@ -251,12 +235,7 @@ class MainActivity : Activity() {
     private var pairingWatchGeneration = 0
     /** Pending code to re-arm after onPause -> onResume on the same screen. */
     private var pairingResumeCode: String? = null
-    /**
-     * True only while a child waiting screen (onboarding / child pairing)
-     * is the visible screen (v0.10.37 MEDIUM 2). Any other screen's
-     * setContentView clears it, so onResume never re-arms a watcher for
-     * a waiting screen the child already left (e.g. widget deep link).
-     */
+    
     private var pairingWaitingVisible = false
     /** Status line of the visible waiting screen, updated when the watch ends (v0.10.37). */
     private var pairingStatusView: TextView? = null
@@ -268,12 +247,7 @@ class MainActivity : Activity() {
      */
     private var pairingFinishInFlight = false
 
-    /**
-     * Deletion-protection state when the app was paused (v0.10.38).
-     * Enabling it happens in a system screen; on return the visible
-     * card/button must refresh immediately instead of waiting for a
-     * tab switch to rebuild the screen (user report 2026-12-25).
-     */
+    
     private var deletionProtectionAtPause: Boolean? = null
     /** Child-home hero remaining-time view, ticked per second. */
     private var childHomeRemainingView: TextView? = null
@@ -287,22 +261,16 @@ class MainActivity : Activity() {
      * carryover edits survive a trip into 보상 방식·값 설정 and
      * back instead of evaporating on re-render.
      */
-    private var policyDraftChildId: String? = null
-    private var policyDraftWeekday: MutableList<Int>? = null
-    private var policyDraftCarryEnabled: Boolean? = null
-    private var policyDraftRatio: String? = null
-    private var policyDraftMinScore: String? = null
+    internal var policyDraftChildId: String? = null
+    internal var policyDraftWeekday: MutableList<Int>? = null
+    internal var policyDraftCarryEnabled: Boolean? = null
+    internal var policyDraftRatio: String? = null
+    internal var policyDraftMinScore: String? = null
     internal var policyDraftCapture: (() -> Unit)? = null
-    /**
-     * Unsaved 보상 방식·값 draft (#183): raw input values keyed by
-     * prefs key, captured whenever the screen is left (back, tab,
-     * deeper navigation) so toggling 용돈 보상 and wandering off no
-     * longer evaporates the edit. [rewardDraftCapture] is armed by
-     * showParent and disarmed once captured or saved.
-     */
-    private var rewardDraftChildId: String? = null
-    private var rewardDraftValues: Map<String, String>? = null
-    private var rewardDraftCapture: (() -> Unit)? = null
+    
+    internal var rewardDraftChildId: String? = null
+    internal var rewardDraftValues: Map<String, String>? = null
+    internal var rewardDraftCapture: (() -> Unit)? = null
 
     /** S1 자동 저장: 입력이 바뀔 때마다 [action]을 부른다. */
     private fun EditText.afterTextChanged(action: () -> Unit) {
@@ -414,6 +382,8 @@ class MainActivity : Activity() {
     private var lastPendingRequestIds: Set<String> = emptySet()
     /** Remote child-device heartbeats by device id (v0.10.31). */
     private var remoteHeartbeats: Map<String, Long> = emptyMap()
+    
+    private var remoteDeviceAppInfo: Map<String, String> = emptyMap()
     private var autoSyncInFlight = false
     internal var lastAutoSyncMs = 0L
     /** Sync requested while one was already running; rerun after. */
@@ -422,16 +392,9 @@ class MainActivity : Activity() {
     private var pendingThrottleRun: Runnable? = null
     private var pairedDeviceFetchInFlight = false
     private var lastPairedDeviceFetchMs = 0L
-    private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    internal fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /**
-     * Reward settings are per child, not family-common (user
-     * 2026-12-24): each child stores under "<base>@<childId>".
-     * Reads fall back to the legacy family-common key so the
-     * existing setting becomes every child's initial value and
-     * nothing is lost on upgrade; the first save for a child
-     * writes only that child's keys.
-     */
+    
     private fun childKey(base: String, childId: String) = "$base@$childId"
 
     private fun childPrefString(
@@ -455,13 +418,7 @@ class MainActivity : Activity() {
         else prefs.getBoolean(base, default)
     }
 
-    /**
-     * Design themes (2026-12-24): parent and child each keep their
-     * own local choice (default 1안 크림·코랄). The token set is
-     * resolved per screen role every time a screen layout is built,
-     * so a parent session on a child device still uses the parent
-     * theme and the child preview uses the child theme.
-     */
+    
     private fun themeFor(parentRole: Boolean): AppTheme =
         AppTheme.parse(prefs().getString(AppTheme.storageKey(parentRole), null))
 
@@ -471,7 +428,7 @@ class MainActivity : Activity() {
         applyThemeWindowBackground(COLOR_BG)
     }
 
-    private fun applyThemeForScreen() {
+    internal fun applyThemeForScreen() {
         // P0 (2026-12-26): a parent device must never fall into the
         // child theme/menus from a shared screen; only an explicit
         // child preview uses the child theme there.
@@ -512,14 +469,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /**
-     * This device's fixed role (v0.10.12): a parent device always opens
-     * the parent home and a child device always opens the child home.
-     * There is no in-app parent<->child switch anymore; the role is
-     * chosen once at setup (or changed in parent settings after PIN).
-     * Existing installs are inferred once: a paired device is a child
-     * device, a parent-signed-in unpaired device is a parent device.
-     */
+    
     internal fun deviceRole(): String? {
         prefs().getString(KEY_DEVICE_ROLE, null)?.let { return it }
         val inferred = when {
@@ -614,16 +564,7 @@ class MainActivity : Activity() {
     private fun pairedChildIdsOnChildDevice(): List<String> =
         if (isChildDevice()) FamilyAuth.pairedChildIds(this) else emptyList()
 
-    /**
-     * Heal a paired child device on start/resume (v0.10.46 P0):
-     * installs that paired before sample removal kept the sample
-     * children/devices next to the real one (3 children, 3 devices)
-     * and the in-memory active child reset to the sample child-1 on
-     * every process start. Prune to the paired children + this
-     * device only, restore the active child from the stored paired
-     * profile, and fix the parent-view selection the same way.
-     * Idempotent; a no-op without a pairing binding.
-     */
+    
     private fun cleanupPairedInstall() {
         if (!isChildDevice()) return
         val pairedDevice = FamilyAuth.pairedDeviceId(this) ?: return
@@ -868,6 +809,11 @@ class MainActivity : Activity() {
                 "history" -> if (targetChild != null) {
                     showChildHistory(targetChild)
                 } else showParentHome()
+                "history_location" -> if (targetChild != null) {
+                    showChildHistory(
+                        targetChild, filter = RecordFilter.LOCATION,
+                    )
+                } else showParentHome()
                 "settings", "settings_time" ->
                     showParentSettingsHub(targetChild)
                 "settings_questions" -> if (targetChild != null) {
@@ -920,13 +866,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /**
-     * Quiz notification tap (2026-12-27 user): open that session's
-     * 문항별 상세 in parent mode so the parent sees which questions
-     * were wrong right away — never the child preview/home that
-     * happened to be on screen. On a child device the parent area
-     * stays behind the PIN gate, same as the widget parent link.
-     */
+    
     private fun openQuizResultDetail(sessionId: String) {
         if (isChildDevice()) {
             showChildHome()
@@ -1027,15 +967,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /**
-     * Back-stack isolation (SCREEN_PLAN §3.6): Back never switches
-     * roles. Child home exits (shared tablet: profile select, parent
-     * preview: parent home), parent home exits instead of falling
-     * through to the child home, parent detail pages return to the
-     * parent home keeping the selected childId, and the quiz asks
-     * before abandoning. Role switches stay on explicit buttons
-     * (child -> parent always through the D00 PIN gate).
-     */
+    
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = handleBack()
 
@@ -1171,6 +1103,13 @@ class MainActivity : Activity() {
      * here (v0.10.36); waiting screens re-arm after setContentView.
      */
     override fun setContentView(view: View) {
+        if (swipePreviewRendering) {
+            // Neighbour preview peek (SwipeTabs.kt): swapping the
+            // window content synchronously and restoring it must
+            // not stop home ticks or the pairing watch.
+            super.setContentView(view)
+            return
+        }
         pendingQuizDetailSessionId = null
         stopChildHomeTick()
         stopParentHomeTick()
@@ -1206,13 +1145,7 @@ class MainActivity : Activity() {
     // ---------- screens ----------
 
 
-    /**
-     * Latest child-home snapshot published by [childId]'s own
-     * device (2026-12-28 user): the parent preview renders this
-     * verbatim, so a sync lag shows the child's actual numbers
-     * with their publish time instead of parent-recalculated ones.
-     * Null = the child device has not published yet.
-     */
+    
     private fun remoteChildHome(childId: String): DeviceAppPolicy? {
         val linkedIds = familyAdmin().devices
             .filter { childId in it.childIds && !it.revoked }
@@ -1275,14 +1208,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    /** Untouched sample state (nothing saved yet) starts onboarding
-     * from a truly empty family, so no sample child survives. A
-     * child-side profile that was never pairing-approved (older
-     * versions created one on the child device) is likewise dropped
-     * instead of leaking into the parent's first family: a profile
-     * exists only once pairing approval creates/selects it, or the
-     * parent adds a child after family registration. Established
-     * installs (paired device or family link) keep their children. */
+    
     private fun onboardingBaseState(): FamilyAdminState {
         if (prefs().getString(KEY_FAMILY_ADMIN, null) == null) {
             return FamilyAdminState()
@@ -2213,7 +2139,7 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    private fun showChildHome() {
+    internal fun showChildHome() {
         audit("자녀 홈 메뉴", dedupe = true)
         // #196: no home entry until the watchdog permission is on.
         if (childPermissionBlocked()) {
@@ -2653,6 +2579,7 @@ class MainActivity : Activity() {
             ) { resumeQuiz(draft) }
             else -> primaryButton(" 문제 풀고 시간 벌기") { showRewardGuide() }
         }
+        pendingSwipeKey = "child-home"
         setContentView(screenWithBottom(layout, start))
         // setContentView stops the tick; re-arm it for this render.
         childHomeRemainingView = heroRemaining
@@ -2714,7 +2641,7 @@ class MainActivity : Activity() {
      * (PIN), lock preview — plus pairing status / re-pair, which
      * stays reachable here instead of on the home.
      */
-    private fun showChildSettings() {
+    internal fun showChildSettings() {
         audit("자녀 설정 메뉴", dedupe = true)
         backStack.clear()
         navTab = "settings"
@@ -2784,6 +2711,7 @@ class MainActivity : Activity() {
                 12f, COLOR_MUTED, center = true,
             ),
         )
+        pendingSwipeKey = "child-settings"
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -3222,7 +3150,7 @@ class MainActivity : Activity() {
      * first, with the wrong questions of that session one tap away.
      * Parent-only ledger/penalty entries stay on the parent 이력.
      */
-    private fun showChildStudyHistory(selectedDay: String? = null, showAll: Boolean = false) {
+    internal fun showChildStudyHistory(selectedDay: String? = null, showAll: Boolean = false) {
         audit("자녀 이력 메뉴", dedupe = true)
         backStack.clear()
         navTab = "history"
@@ -3306,6 +3234,7 @@ class MainActivity : Activity() {
                 layout.addView(item)
             }
         }
+        pendingSwipeKey = "child-history"
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -4032,7 +3961,9 @@ class MainActivity : Activity() {
         audit("부모 홈 메뉴", dedupe = true)
         backStack.clear()
         navTab = "home"
-        RemainingTimeNotification.cancel(this)
+        if (!swipePreviewRendering) {
+            RemainingTimeNotification.cancel(this)
+        }
         ensureParentRequestListener()
         // 문제풀이 부모 알림 (2026-12-26): default on, off switch in
         // 공통 설정. Starting from the parent home (foreground)
@@ -4049,11 +3980,15 @@ class MainActivity : Activity() {
                 4107,
             )
         }
-        ParentQuizAlerts.startIfEnabled(this)
+        if (!swipePreviewRendering) {
+            ParentQuizAlerts.startIfEnabled(this)
+        }
         // 입출입 알림도 기본 켜짐 (2026-12-26 가족 장소): 한 부모가
         // 추가한 가족 장소를 다른 부모도 같이 받도록 부모 홈
         // 진입에서 함께 시작한다.
-        ParentPlaceAlerts.startIfEnabled(this)
+        if (!swipePreviewRendering) {
+            ParentPlaceAlerts.startIfEnabled(this)
+        }
         autoSyncNow("parent-home")
         screen = Screen.PARENT_HOME
         stopSpeaking(); onHome = false
@@ -4088,6 +4023,7 @@ class MainActivity : Activity() {
             )
             empty.addView(primaryButton("+ 아이 추가") { addChildAfterRestore() })
             layout.addView(empty)
+            pendingSwipeKey = "parent-home"
             setContentView(screenWithBottom(layout, null))
             startParentHomeTick()
             return
@@ -4182,7 +4118,11 @@ class MainActivity : Activity() {
                 }
                 return true
             }
-        }.apply { orientation = LinearLayout.VERTICAL }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            // Card swipe wins over tab swipe (SwipeTabs.kt).
+            if (family.children.size > 1) tag = SWIPE_GUARD_TAG
+        }
 
         // Box 1: 슬림 헤더 카드 + 오늘 남은 시간 카드 (확정 시안).
         val device = family.deviceProfileFor(managed.id)
@@ -4509,7 +4449,14 @@ class MainActivity : Activity() {
                     (if (batteryCharging) " (충전 중)" else "") + at
             }
             val line = if (fix == null) {
-                "${linkedDevice.name}\n" +
+                "${linkedDevice.name} · " +
+                    (if (linkedDevice.deviceType == "tablet") {
+                        "태블릿"
+                    } else {
+                        "휴대폰"
+                    }) +
+                    (if (linkedDevice.isPaired) "" else " · 연결 안 됨") +
+                    "\n" +
                     (batteryText?.let { "$it · " } ?: "") +
                     "아직 확인된 위치가 없어요 " +
                     "(자녀 앱 업데이트와 위치 수집을 확인해 주세요)"
@@ -4531,7 +4478,14 @@ class MainActivity : Activity() {
                 val where = placeName
                     ?: homeAddressFor(fix.lat, fix.lng)
                     ?: "주소 확인 중"
-                "${linkedDevice.name}\n" +
+                "${linkedDevice.name} · " +
+                    (if (linkedDevice.deviceType == "tablet") {
+                        "태블릿"
+                    } else {
+                        "휴대폰"
+                    }) +
+                    (if (linkedDevice.isPaired) "" else " · 연결 안 됨") +
+                    "\n" +
                     "위치 $where · $time 확인" +
                     (batteryText?.let { "\n$it" }
                         ?: "\n배터리 아직 없음")
@@ -4543,6 +4497,33 @@ class MainActivity : Activity() {
                         .apply { topMargin = dp(8) }
                 },
             )
+            // 기기별 마지막 확인(하트비트) + 설치 버전·위치 상태.
+            // 헤더 배지는 자녀 전체 합산이라 기기가 여럿이면 어느
+            // 기기가 조용한지 알 수 없었고, 설치 버전·위치 권한은
+            // 기기 문서에 올라와 있는데도 홈에 표시가 없었다.
+            val lastBeatLabel = ParentHomeModel.lastHeartbeatLabel(
+                remoteHeartbeats[linkedDevice.id],
+                System.currentTimeMillis(),
+            )
+            val deviceInfoLine = listOfNotNull(
+                if (lastBeatLabel != null) {
+                    "마지막 확인 $lastBeatLabel"
+                } else if (linkedDevice.isPaired) {
+                    "마지막 확인 기록 없음"
+                } else {
+                    null
+                },
+                remoteDeviceAppInfo[linkedDevice.id],
+            ).joinToString(" · ")
+            if (deviceInfoLine.isNotBlank()) {
+                deviceCard.addView(
+                    text(deviceInfoLine, 12f, COLOR_MUTED).apply {
+                        maxLines = 2
+                        layoutParams = LinearLayout.LayoutParams(-1, -2)
+                            .apply { topMargin = dp(4) }
+                    },
+                )
+            }
             // 오늘 앱별 사용시간 (자녀 기기가 올린 값, 상위 3개).
             val policy = parentDevicePolicies[linkedDevice.id]
             val topUsage = policy?.let {
@@ -4631,6 +4612,7 @@ class MainActivity : Activity() {
                 showDeviceHome()
             })
         }
+        pendingSwipeKey = "parent-home"
         setContentView(screenWithBottom(layout, null))
         // #195: keep remaining time live while this screen is open.
         startParentHomeTick()
@@ -4674,6 +4656,7 @@ class MainActivity : Activity() {
      * never block the screen.
      */
     internal fun autoSyncNow(reason: String) {
+        if (swipePreviewRendering) return
         val now = System.currentTimeMillis()
         if (autoSyncInFlight) {
             // v0.10.34: a bonus granted (or study finished) while a
@@ -4814,6 +4797,16 @@ class MainActivity : Activity() {
                 showParentHome()
             }
             branchDone()
+        }
+        // Home device card: installed version + location permission/
+        // consent per device. Display-only, so it does not join the
+        // branchDone count; a late answer just redraws the home.
+        if (!isChildDevice()) FirebaseSync.fetchDeviceAppInfo(this) { info ->
+            val changed = info != remoteDeviceAppInfo
+            remoteDeviceAppInfo = info
+            if (changed && screen == Screen.PARENT_HOME) {
+                showParentHome()
+            }
         }
         // #6 P1-2: child device picks up the parent's base-time,
         // carryover and reward settings changes here.
@@ -5152,6 +5145,7 @@ class MainActivity : Activity() {
                     layout.addView(dividerView())
                 }
             }
+            pendingSwipeKey = "record-location"
             setContentView(screenWithBottom(layout, null))
             return
         }
@@ -5350,6 +5344,12 @@ class MainActivity : Activity() {
                 }
             },
         )
+        pendingSwipeKey = when (activeFilter) {
+            RecordFilter.BONUS_PENALTY -> "record-bonus"
+            RecordFilter.USAGE -> "record-usage"
+            RecordFilter.LOCATION -> "record-location"
+            else -> "record-quiz"
+        }
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -5588,6 +5588,9 @@ class MainActivity : Activity() {
             if (familyId != null) {
                 settingsRow(familyCard, "배우자(공동 부모) 추가 승인") {
                     approveParentJoinDialog()
+                }
+                settingsRow(familyCard, "배우자 초대하기 (APK 링크 공유)") {
+                    shareSpouseInvite()
                 }
             } else {
                 val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
@@ -5847,6 +5850,7 @@ class MainActivity : Activity() {
             }
             layout.addView(accountCard)
         }
+        pendingSwipeKey = "settings-common"
         setContentView(screenWithBottom(layout, null))
     }
     /**
@@ -6794,6 +6798,27 @@ class MainActivity : Activity() {
     }
 
     /**
+     * Share the spouse invite (APK latest-release link + join
+     * steps, InviteShare) through the system share sheet, e.g.
+     * KakaoTalk. The P- code itself is minted on the spouse's
+     * device after install, so nothing secret is shared here.
+     */
+    private fun shareSpouseInvite() {
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, InviteShare.SUBJECT)
+            putExtra(Intent.EXTRA_TEXT, InviteShare.message())
+        }
+        try {
+            startActivity(Intent.createChooser(share, "배우자 초대 공유"))
+        } catch (e: Exception) {
+            Toast.makeText(
+                this, "공유할 앱을 찾지 못했어요.", Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    /**
      * Existing parent: enter the spouse's P- join code, see who is
      * asking, then approve or reject. The P- prefix and the
      * separate collection keep this unmistakable from the 6-digit
@@ -6808,10 +6833,11 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("배우자(공동 부모) 추가 승인")
-            .setMessage("배우자 기기에 뜬 P- 코드를 입력해 주세요. 자녀 기기 코드(숫자 6자리)와 달라요.")
+            .setMessage("배우자 기기에 뜬 P- 코드를 입력해 주세요. 자녀 기기 코드(숫자 6자리)와 달라요. 아직 앱이 없으면 '초대 공유'로 설치 링크와 가입 순서를 보내 주세요.")
             .setView(input)
             .setPositiveButton("요청 확인", null)
             .setNegativeButton("취소", null)
+            .setNeutralButton("초대 공유") { _, _ -> shareSpouseInvite() }
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -6942,7 +6968,7 @@ class MainActivity : Activity() {
      * point (home button, study tab, widget) lands here; resuming a
      * draft skips it because that run already started.
      */
-    private fun showRewardGuide() {
+    internal fun showRewardGuide() {
         // #196: widget/deep-link quiz entry passes the same gate.
         if (childPermissionBlocked()) {
             showChildPermissionGate()
@@ -7037,6 +7063,7 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(policyCard)
+        pendingSwipeKey = "child-guide"
         setContentView(
             screenWithBottom(
                 layout,
@@ -8677,6 +8704,12 @@ class MainActivity : Activity() {
 
     // 기기별 설정: 허용 앱은 이 기기가 올린 목록에서만 고른다(공통 목록 없음).
     private fun showDeviceAppSettings(device: ManagedDevice) {
+        // A query typed for one device must not filter another
+        // device's list on entry (it looked like search was broken).
+        if (deviceAppSearchDeviceId != device.id) {
+            deviceAppSearchDeviceId = device.id
+            deviceAppSearchQuery = ""
+        }
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -8712,8 +8745,14 @@ class MainActivity : Activity() {
         // so its save must stay local instead of being rejected (#9).
         val canWriteRemote =
             FamilyAuth.isParentSignedIn(this) && FirebaseSync.familyId(this) != null
+        var liveSearchInput: EditText? = null
         fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
             // 검색해서 추가: 전체 목록을 쏟지 않고 허용 앱+검색 결과만.
+            // A listener re-render rebuilds this box; remember whether
+            // the parent was mid-search so focus/keyboard survive it
+            // instead of the input silently going dead (2026-12-29).
+            val searchHadFocus = liveSearchInput?.hasFocus() == true
+            liveSearchInput = null
             box.removeAllViews()
             if (note != null) {
                 box.addView(text(note, 14f, COLOR_MUTED).withBottomMargin(8))
@@ -8796,9 +8835,10 @@ class MainActivity : Activity() {
             renderAllowed()
             box.addView(allowedBox)
             val searchInput = EditText(this).apply {
-                hint = "앱 검색해서 추가"
+                hint = "앱 검색해서 추가 (초성도 돼요)"
                 textSize = 16f
                 setSingleLine(true)
+                imeOptions = EditorInfo.IME_ACTION_SEARCH
                 if (deviceAppSearchQuery.isNotEmpty()) {
                     setText(deviceAppSearchQuery)
                     setSelection(deviceAppSearchQuery.length)
@@ -8808,6 +8848,17 @@ class MainActivity : Activity() {
                 }
             }
             box.addView(searchInput)
+            liveSearchInput = searchInput
+            if (searchHadFocus) {
+                searchInput.requestFocus()
+                searchInput.setSelection(searchInput.text.length)
+                searchInput.post {
+                    (getSystemService(Context.INPUT_METHOD_SERVICE)
+                        as? InputMethodManager)?.showSoftInput(
+                        searchInput, InputMethodManager.SHOW_IMPLICIT,
+                    )
+                }
+            }
             val resultsBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
             }
@@ -8815,20 +8866,35 @@ class MainActivity : Activity() {
             fun renderResults(query: String) {
                 resultsBox.removeAllViews()
                 val q = query.trim()
-                if (q.isEmpty()) return
-                val matches = apps.filter {
-                    it.packageName !in allowed &&
-                        (it.label.contains(q, ignoreCase = true) ||
-                            it.packageName.contains(q, ignoreCase = true))
-                }.take(20)
-                if (matches.isEmpty()) {
+                if (q.isEmpty()) {
+                    // Confirm the list really loaded (and how big it
+                    // is) instead of a blank area that reads as
+                    // "search does nothing".
                     resultsBox.addView(
-                        text("이 기기에서 '$q' 앱을 찾지 못했어요.", 14f, COLOR_MUTED)
-                            .withBottomMargin(4),
+                        text(
+                            "이 기기 앱 ${apps.size}개에서 검색해요. " +
+                                "이름 일부나 초성(예: ㅋㅋㅇ)으로 찾아보세요.",
+                            14f, COLOR_MUTED,
+                        ).withBottomMargin(4),
                     )
                     return
                 }
-                for (app in matches) {
+                val result = DeviceAppPolicy.searchInstalled(apps, allowed, q)
+                if (result.matches.isEmpty()) {
+                    resultsBox.addView(
+                        text(
+                            if (result.alreadyAllowedMatches > 0) {
+                                "'$q' 앱은 이미 허용 목록에 있어요."
+                            } else {
+                                "이 기기에서 '$q' 앱을 찾지 못했어요. " +
+                                    "띄어쓰기 없이, 또는 초성으로 검색해 보세요."
+                            },
+                            14f, COLOR_MUTED,
+                        ).withBottomMargin(4),
+                    )
+                    return
+                }
+                for (app in result.matches) {
                     val row = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -8848,6 +8914,16 @@ class MainActivity : Activity() {
                     })
                     resultsBox.addView(row)
                 }
+                if (result.totalMatches > result.matches.size) {
+                    resultsBox.addView(
+                        text(
+                            "결과가 ${result.totalMatches}개예요. " +
+                                "앞 ${result.matches.size}개만 보여요. " +
+                                "검색어를 더 입력해 좁혀 주세요.",
+                            14f, COLOR_MUTED,
+                        ).withBottomMargin(4),
+                    )
+                }
             }
             searchInput.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -8858,9 +8934,7 @@ class MainActivity : Activity() {
                     deviceAppSearchQuery = s?.toString().orEmpty()
                 }
             })
-            if (deviceAppSearchQuery.isNotEmpty()) {
-                renderResults(deviceAppSearchQuery)
-            }
+            renderResults(deviceAppSearchQuery)
         }
 
         fun renderUsage(policy: DeviceAppPolicy?) {
@@ -8926,26 +9000,41 @@ class MainActivity : Activity() {
         }
 
         // 실시간 리스너: 자녀 게시가 이 화면에 바로 반영된다.
+        // Split signatures (2026-12-29): usage/battery publishes
+        // (every ~5 min from the child) used to rebuild the whole
+        // allowed-app box, recreating the search EditText mid-typing
+        // and dropping focus/keyboard. They now refresh only the
+        // usage card; the search box re-renders only when the
+        // installed list, allowed set, or publish error changes.
+        // Labels are part of the apps signature so a renamed app is
+        // searchable by its new name without waiting for another
+        // field to change.
         val generation = ++deviceAppSettingsGeneration
-        var lastSignature: String? = null
-        DeviceAppPolicySync.listen(this, device.id) { policy ->
+        var lastAppsSignature: String? = null
+        var lastUsageSignature: String? = null
+        deviceAppSettingsListener?.remove()
+        val registration = DeviceAppPolicySync.listen(this, device.id) { policy ->
             if (generation != deviceAppSettingsGeneration ||
                 screen != Screen.PARENT_SUB
             ) {
                 return@listen
             }
-            val signature = policy.installedApps.joinToString(",") {
-                it.packageName
+            val appsSignature = policy.installedApps.joinToString(",") {
+                it.packageName + "=" + it.label
             } + "|" + policy.allowedPackages.sorted().joinToString(",") +
-                "|" + policy.appUsageSec.entries.sortedBy { it.key }
-                    .joinToString(",") { "${it.key}:${it.value / 60}" } +
-                "|bat:" + policy.batteryLevel + ":" +
-                policy.batteryCharging + ":" + policy.batteryUpdatedAtMs +
                 "|err:" + policy.installedAppsPublishError + ":" +
                 policy.installedAppsPublishErrorAtMs
-            if (signature == lastSignature) return@listen
-            lastSignature = signature
-            renderUsage(policy)
+            val usageSignature = policy.appUsageSec.entries
+                .sortedBy { it.key }
+                .joinToString(",") { "${it.key}:${it.value / 60}" } +
+                "|bat:" + policy.batteryLevel + ":" +
+                policy.batteryCharging + ":" + policy.batteryUpdatedAtMs
+            if (usageSignature != lastUsageSignature) {
+                lastUsageSignature = usageSignature
+                renderUsage(policy)
+            }
+            if (appsSignature == lastAppsSignature) return@listen
+            lastAppsSignature = appsSignature
             when {
                 isThisDevice -> {
                     DeviceAppPolicySync.publishAndApply(this, device.id)
@@ -8985,7 +9074,9 @@ class MainActivity : Activity() {
                             },
                     )
             }
-        } ?: run {
+        }
+        deviceAppSettingsListener = registration
+        if (registration == null) {
             render(emptyList(), mutableSetOf(), localOnly = false, note = "가족 연결이 아직 없어요.")
             renderUsage(null)
         }
@@ -9178,7 +9269,8 @@ class MainActivity : Activity() {
         ratioInput.afterTextChanged { scheduleAutoSave() }
         minScoreInput.afterTextChanged { scheduleAutoSave() }
         // 옛 버전에서 저장 안 하고 나간 초안이 있으면 들어온 김에 저장한다.
-        if (draftForChild) scheduleAutoSave()
+        if (!swipePreviewRendering && draftForChild) scheduleAutoSave()
+        pendingSwipeKey = "settings-time"
         // 변경 이력은 보상 화면에 두지 않는다 (2026-12-24 사용자):
         // 정책 변경·지급 기록은 이력 탭 타임라인에서 다 본다.
         setContentView(screenWithBottom(layout, null))
@@ -9677,9 +9769,12 @@ class MainActivity : Activity() {
             scheduleAutoSave()
         }
         // 옛 버전에서 저장 안 하고 나간 초안이 있으면 들어온 김에 저장한다.
-        if (rewardDraftDirty(childId, questionScope = false)) {
+        if (!swipePreviewRendering &&
+            rewardDraftDirty(childId, questionScope = false)
+        ) {
             scheduleAutoSave()
         }
+        pendingSwipeKey = "settings-reward"
         setContentView(screenWithBottom(layout, null))
     }
 
@@ -10243,7 +10338,9 @@ class MainActivity : Activity() {
         refreshSummary()
         refreshDifficultyCounts()
         updatePromptPreview()
-        if (rewardDraftDirty(childId, questionScope = true)) {
+        if (!swipePreviewRendering &&
+            rewardDraftDirty(childId, questionScope = true)
+        ) {
             scheduleAutoSave()
         }
         // 화면을 열면 자녀 기기의 question_settings_applied 마커를 바로 확인해
@@ -10298,6 +10395,7 @@ class MainActivity : Activity() {
         }
         sourceCard.addView(toggle.withBottomMargin(12))
         sourceCard.addView(sourceList)
+        pendingSwipeKey = "settings-questions"
         layout.addView(sourceCard)
 
         setContentView(screenWithBottom(layout, null))
@@ -10575,6 +10673,7 @@ class MainActivity : Activity() {
     }
 
     internal fun stopSpeaking() {
+        if (swipePreviewRendering) return
         tts?.stop()
     }
 
@@ -10696,7 +10795,7 @@ class MainActivity : Activity() {
      * 2026-12-24; the old 모양 tab is the theme row in 설정).
      * Hidden in quiz/result/onboarding and during parent preview.
      */
-    private fun bottomNav(): LinearLayout? {
+    internal fun bottomNav(): LinearLayout? {
         // v0.10.38: vector icons, not glyph characters — 보상·설정·
         // 문제풀기 glyphs were missing from the source and rendered
         // as blank space above the label.
@@ -10775,6 +10874,7 @@ class MainActivity : Activity() {
             else -> return null
         }
         val bar = LinearLayout(this).apply {
+            tag = BOTTOM_NAV_TAG
             orientation = LinearLayout.HORIZONTAL
             // L11: 하단 탭 배경은 카드 흰색이 아니라 테마 배경.
             setBackgroundColor(COLOR_BG)
@@ -10824,101 +10924,8 @@ class MainActivity : Activity() {
         return bar
     }
 
-    /**
-     * Scrollable content with the main action pinned at the bottom.
-     * [sticky] (문제 영역) stays fixed above the scroll area like an
-     * Excel 틀고정 (2026-12-24 user request).
-     */
-    internal fun screenWithBottom(
-        content: LinearLayout,
-        bottom: View?,
-        sticky: View? = null,
-    ): LinearLayout {
-        // 홈 포함 모든 화면 뒷배경은 선택한 테마 배경 (위 주석 참조).
-        val homeBg = COLOR_BG
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(homeBg)
-        }
-        if (sticky != null) {
-            root.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(14), dp(16), 0)
-                addView(sticky)
-            })
-        }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(content)
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
-        }
-        root.addView(scroll)
-        if (bottom != null) {
-            val bar = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(10), dp(20), dp(12))
-                setBackgroundColor(homeBg)
-                addView(bottom)
-            }
-            root.addView(bar)
-        }
-        bottomNav()?.let { root.addView(it) }
-        return root
-    }
-
-    /**
-     * Quiz/challenge bottom bar: a fixed "정답 ↓" jump button beside
-     * the next/submit button. The 풀이노트 canvas consumes every
-     * drag on it (drawing), so once the note fills the scroll
-     * viewport there is no surface left to scroll with and the
-     * answer input below becomes unreachable (2026-12-24 user
-     * report). This button is outside the scroll area, so it is
-     * always tappable and scrolls straight to the answer area.
-     */
-    private fun quizBottomBar(next: View, prev: View? = null): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val jump = compactButton("정답 ↓", heightDp = 58) { }
-        jump.layoutParams = LinearLayout.LayoutParams(dp(92), dp(58))
-            .apply { rightMargin = dp(10) }
-        jump.contentDescription = "정답 입력으로 이동"
-        jump.setOnClickListener { view -> scrollContentToBottom(view) }
-        next.layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
-        row.addView(jump)
-        if (prev != null) {
-            prev.layoutParams = LinearLayout.LayoutParams(dp(92), dp(58))
-                .apply { rightMargin = dp(10) }
-            row.addView(prev)
-        }
-        row.addView(next)
-        return row
-    }
-
-    /** Scrolls the screen's ScrollView (found from [from]) to its end. */
-    private fun scrollContentToBottom(from: View) {
-        var root: View = from
-        while (root.parent is View) {
-            root = root.parent as View
-        }
-        fun findScroll(view: View): ScrollView? {
-            if (view is ScrollView) return view
-            if (view is android.view.ViewGroup) {
-                for (i in 0 until view.childCount) {
-                    findScroll(view.getChildAt(i))?.let { return it }
-                }
-            }
-            return null
-        }
-        val scroll = findScroll(root) ?: return
-        scroll.post {
-            val content = scroll.getChildAt(0)
-            if (content != null) {
-                scroll.smoothScrollTo(0, content.height)
-            }
-        }
-    }
-
+    // screenWithBottom / quizBottomBar / scrollContentToBottom:
+    // SwipeTabs.kt (moved 2026-12-29, swipe paging + size limit).
 
     /** 확정 시안 흰 카드: radius 26, 옅은 테두리 (큰 섹션 1장). */
     internal fun homeCard(): LinearLayout =
@@ -11473,7 +11480,7 @@ class MainActivity : Activity() {
         private const val KEY_CAP_MINUTES_PER_DAY = "cap_minutes_per_day"
         private const val KEY_REWARD_LEDGER = "reward_ledger_v1"
         private const val KEY_FAMILY_ADMIN = "family_admin_v1"
-        private const val KEY_LAST_SELECTED_CHILD = "last_selected_child_id"
+        internal const val KEY_LAST_SELECTED_CHILD = "last_selected_child_id"
         private const val KEY_STUDY_HISTORY = "study_history_v1"
         private const val KEY_PERFECT_ENABLED = "perfect_bonus_enabled"
         private const val KEY_PERFECT_MINUTES = "perfect_bonus_minutes"

@@ -1,0 +1,104 @@
+package com.kimsh5725.studyreward.domain
+
+import kotlin.math.abs
+
+/**
+ * Swipe-between-tabs policy (2026-12-29): the parent and child tab
+ * bars are flattened into one left-to-right chain each, so a
+ * horizontal drag always moves to the visually adjacent page:
+ *
+ * Parent: 홈 -> 기록(학습·풀이 -> 보너스·감점 -> 앱·사용 -> 위치)
+ *         -> 위치(지도) -> 설정(시간 -> 문항 -> 보상 -> 위치 -> 공통)
+ * Child:  홈 -> 문제풀기 -> 공부하기 -> 이력 -> 설정
+ *
+ * Pure logic only; the Android pager lives in SwipeTabs.kt. Keeping
+ * the chain and the commit thresholds here makes them unit-testable
+ * without a device.
+ */
+object SwipeTabsPolicy {
+
+    const val PARENT_HOME = "parent-home"
+    const val RECORD_QUIZ = "record-quiz"
+    const val RECORD_BONUS = "record-bonus"
+    const val RECORD_USAGE = "record-usage"
+    const val RECORD_LOCATION = "record-location"
+    const val PARENT_LOCATION = "parent-location"
+    const val SETTINGS_TIME = "settings-time"
+    const val SETTINGS_QUESTIONS = "settings-questions"
+    const val SETTINGS_REWARD = "settings-reward"
+    const val SETTINGS_LOCATION = "settings-location"
+    const val SETTINGS_COMMON = "settings-common"
+
+    const val CHILD_HOME = "child-home"
+    const val CHILD_GUIDE = "child-guide"
+    const val CHILD_LEARN = "child-learn"
+    const val CHILD_HISTORY = "child-history"
+    const val CHILD_SETTINGS = "child-settings"
+
+    val parentChain: List<String> = listOf(
+        PARENT_HOME,
+        RECORD_QUIZ, RECORD_BONUS, RECORD_USAGE, RECORD_LOCATION,
+        PARENT_LOCATION,
+        SETTINGS_TIME, SETTINGS_QUESTIONS, SETTINGS_REWARD,
+        SETTINGS_LOCATION, SETTINGS_COMMON,
+    )
+
+    val childChain: List<String> = listOf(
+        CHILD_HOME, CHILD_GUIDE, CHILD_LEARN, CHILD_HISTORY,
+        CHILD_SETTINGS,
+    )
+
+    /** (previous, next) keys in the chain [key] belongs to. */
+    fun neighbors(key: String): Pair<String?, String?> {
+        val chain = when {
+            key in parentChain -> parentChain
+            key in childChain -> childChain
+            else -> return null to null
+        }
+        val index = chain.indexOf(key)
+        return chain.getOrNull(index - 1) to chain.getOrNull(index + 1)
+    }
+
+    /**
+     * A drag becomes a page swipe only when it is clearly
+     * horizontal: past the touch slop and at least 1.5x more
+     * horizontal than vertical. Anything else stays with the
+     * vertical ScrollView (or the touched control).
+     */
+    fun isHorizontalDrag(dx: Float, dy: Float, touchSlopPx: Int): Boolean =
+        abs(dx) > touchSlopPx && abs(dx) > abs(dy) * 1.5f
+
+    /**
+     * Release decision: commit to the neighbour when the drag
+     * covered at least 32% of the page width (capped at
+     * [maxCommitDxPx] so wide/foldable screens do not demand a
+     * very long drag), or when it was a
+     * deliberate fling (fast, same direction, at least [minFlingDxPx]
+     * of travel so a tap-release jitter never flips a page).
+     */
+    fun shouldCommit(
+        dx: Float,
+        pageWidthPx: Int,
+        velocityXPxPerSec: Float,
+        minFlingDxPx: Float,
+        minFlingVelocityPxPerSec: Float,
+        maxCommitDxPx: Float = Float.MAX_VALUE,
+    ): Boolean {
+        if (pageWidthPx <= 0) return false
+        if (abs(dx) >= minOf(pageWidthPx * 0.32f, maxCommitDxPx)) {
+            return true
+        }
+        return abs(dx) >= minFlingDxPx &&
+            abs(velocityXPxPerSec) >= minFlingVelocityPxPerSec &&
+            (dx > 0f) == (velocityXPxPerSec > 0f)
+    }
+
+    /**
+     * Boundary feedback when there is no neighbour on that side:
+     * the page follows the finger at reduced travel, capped, and
+     * springs back on release (same feel as the parent-home child
+     * card swipe).
+     */
+    fun rubberBand(dx: Float, maxPx: Float): Float =
+        (dx * 0.35f).coerceIn(-maxPx, maxPx)
+}

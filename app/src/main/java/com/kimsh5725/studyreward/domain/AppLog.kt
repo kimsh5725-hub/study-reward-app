@@ -22,6 +22,7 @@ object AppLog {
         "diag_upload_ok", "diag_upload_fail",
         "quiz_finish", "lock_on", "lock_off",
         "screen_off_pause", "screen_on_resume",
+        "lesson_voice_fail",
     )
 
     private val ROLES = setOf("parent", "child", "unknown")

@@ -350,6 +350,8 @@ internal fun MainActivity.audit(
     actorOverride: String? = null,
     dedupe: Boolean = false,
 ) {
+    // Swipe neighbour peek is not a menu visit (SwipeTabs.kt).
+    if (swipePreviewRendering) return
     val actor = actorOverride ?: when {
         deviceRole() == "parent" -> currentActor().second
         parentSessionOnChildDevice -> currentActor().second

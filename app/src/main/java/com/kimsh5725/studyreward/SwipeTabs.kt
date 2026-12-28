@@ -1,0 +1,930 @@
+package com.kimsh5725.studyreward
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.os.Build
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
+import android.webkit.WebView
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import com.kimsh5725.studyreward.domain.ParentHomeModel
+import com.kimsh5725.studyreward.domain.RecordFilter
+import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
+import com.kimsh5725.studyreward.location.ParentQuizAlerts
+
+/**
+ * Swipe between tabs with the neighbouring page visible while
+ * dragging (2026-12-29 user request: 기록/설정 탭 스와이프 시 옆
+ * 페이지 동시 표시).
+ *
+ * Why not ViewPager2: every screen in this app is built by a
+ * show*() function that calls setContentView itself and mutates
+ * navigation state (screen/navTab/backStack/drafts/listeners).
+ * There are no page-builder functions a pager adapter could call
+ * without side effects, and extracting them from the 11k-line
+ * MainActivity would be a far riskier change than this file.
+ *
+ * Instead [SwipePagerLayout] wraps the content column that
+ * screenWithBottom already builds (bottom tab bar stays fixed
+ * outside it). When a horizontal drag starts, the neighbour page
+ * is rendered once through its real show*() function, its content
+ * column is lifted out, the current screen is restored exactly
+ * (see renderSwipePreview), and the two columns slide together
+ * 1:1 with the finger. Releasing past the threshold commits by
+ * calling the same navigation the tab tap would call, which
+ * re-renders the neighbour for real; the preview column is then
+ * discarded. Cancelling slides back and discards it.
+ *
+ * Two neighbours are never preview-rendered and show a labelled
+ * placeholder page instead, because rendering them has side
+ * effects a peek must not trigger:
+ *  - 위치 (지도): a separate Activity (ParentLocationActivity)
+ *    with a Naver MapView; it cannot live inside this window.
+ *  - 자녀 홈: rendering it starts metering/sync and can request
+ *    permissions.
+ * Parent home is preview-rendered only when it would not pop a
+ * notification-permission request mid-drag.
+ *
+ * Gesture guards: a drag that starts on a WebView, a map, a
+ * horizontal scroller, a SeekBar, an EditText, a Switch, the
+ * 풀이노트 canvas, or a view tagged [SWIPE_GUARD_TAG] (parent-home
+ * child card) never becomes a page swipe. Vertical-dominant drags
+ * stay with the ScrollView. Screen-edge drags are left to the
+ * system back gesture, and no swipe starts while the keyboard is
+ * up. Lesson/quiz screens register no swipe spec at all.
+ */
+
+/** Tag for views that own horizontal drags (child-card swipe). */
+internal const val SWIPE_GUARD_TAG = "dapulgo-swipe-guard"
+
+/** Tag on the bottom tab bar so previews can drop it. */
+internal const val BOTTOM_NAV_TAG = "dapulgo-bottom-nav"
+
+/**
+ * One neighbouring page: [preview] builds the column shown while
+ * dragging (null = no preview, rubber-band only), [commit] runs
+ * the real navigation on release.
+ */
+internal class SwipePage(
+    val label: String,
+    val preview: () -> View?,
+    val commit: () -> Unit,
+)
+
+internal class SwipeSpec(
+    val prev: SwipePage?,
+    val next: SwipePage?,
+)
+
+/** Labelled stand-in page for neighbours that cannot be rendered. */
+internal fun swipePlaceholderPage(
+    context: Context,
+    label: String,
+    sub: String,
+    bg: Int,
+    ink: Int,
+    muted: Int,
+    iconRes: Int? = null,
+    tabLabels: List<String>? = null,
+    selectedTab: Int = -1,
+): View {
+    fun dp(value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(bg)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        if (tabLabels != null) {
+            // Same header + underline-tab shape as the real page,
+            // so the placeholder reads as that tab sliding in.
+            addView(TextView(context).apply {
+                text = "설정"
+                textSize = 18f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ink)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(-1, dp(44))
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+                    .apply { bottomMargin = dp(12) }
+                tabLabels.forEachIndexed { index, tab ->
+                    val selected = index == selectedTab
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        layoutParams =
+                            LinearLayout.LayoutParams(0, -2, 1f)
+                        addView(TextView(context).apply {
+                            text = tab
+                            textSize = 15f
+                            setTypeface(
+                                typeface,
+                                if (selected) Typeface.BOLD
+                                else Typeface.NORMAL,
+                            )
+                            setTextColor(if (selected) ink else muted)
+                            gravity = Gravity.CENTER
+                            setPadding(dp(2), dp(8), dp(2), dp(6))
+                        })
+                        addView(View(context).apply {
+                            setBackgroundColor(if (selected) ink else muted)
+                            layoutParams = LinearLayout.LayoutParams(
+                                -1, if (selected) dp(3) else dp(1),
+                            )
+                        })
+                    })
+                }
+            })
+        }
+        addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+        if (iconRes != null) {
+            addView(ImageView(context).apply {
+                setImageResource(iconRes)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
+                    .apply { gravity = Gravity.CENTER_HORIZONTAL }
+                importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+        }
+        addView(TextView(context).apply {
+            text = label
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        addView(TextView(context).apply {
+            text = sub
+            textSize = 15f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+        })
+        addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+}
+
+/**
+ * Horizontal pager over one already-built content column. The
+ * neighbour column is built lazily on the first horizontal move
+ * (building a full screen on every touch-down would tax taps and
+ * vertical scrolls), then both columns follow the finger.
+ */
+internal class SwipePagerLayout(
+    context: Context,
+    private val currentPage: View,
+    private val spec: SwipeSpec,
+    bgColor: Int,
+) : FrameLayout(context) {
+
+    private val touchSlop =
+        ViewConfiguration.get(context).scaledTouchSlop
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private var downX = 0f
+    private var downY = 0f
+    private var guarded = false
+    private var dragging = false
+    private var animating = false
+    private var previewView: View? = null
+    /** +1 = next page (drag left), -1 = prev page (drag right). */
+    private var previewDirection = 0
+    private var velocityTracker: VelocityTracker? = null
+
+    init {
+        setBackgroundColor(bgColor)
+        addView(currentPage, LayoutParams(-1, -1))
+    }
+
+    private fun pageFor(direction: Int): SwipePage? =
+        if (direction > 0) spec.next else spec.prev
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (animating) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                dragging = false
+                guarded = isGuardedStart(event)
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
+                velocityTracker?.addMovement(event)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
+                if (!guarded && !dragging &&
+                    SwipeTabsPolicy.isHorizontalDrag(
+                        event.x - downX, event.y - downY, touchSlop,
+                    )
+                ) {
+                    dragging = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                velocityTracker?.recycle()
+                velocityTracker = null
+            }
+        }
+        return super.onInterceptTouchEvent(event)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (animating) return true
+        if (!dragging) return super.onTouchEvent(event)
+        velocityTracker?.addMovement(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> setDrag(event.x - downX)
+            MotionEvent.ACTION_POINTER_DOWN -> finishDrag(0f, 0f)
+            MotionEvent.ACTION_UP -> {
+                val tracker = velocityTracker
+                tracker?.computeCurrentVelocity(1000)
+                finishDrag(
+                    event.x - downX,
+                    tracker?.xVelocity ?: 0f,
+                )
+            }
+            MotionEvent.ACTION_CANCEL -> finishDrag(0f, 0f)
+        }
+        return true
+    }
+
+    private fun setDrag(dx: Float) {
+        if (width <= 0) return
+        val direction = when {
+            dx < 0f -> 1
+            dx > 0f -> -1
+            else -> previewDirection
+        }
+        if (direction == 0) return
+        val page = pageFor(direction)
+        if (page == null) {
+            removePreview()
+            currentPage.translationX =
+                SwipeTabsPolicy.rubberBand(dx, dp(72).toFloat())
+            return
+        }
+        if (previewDirection != direction) {
+            removePreview()
+            previewDirection = direction
+            previewView = page.preview()?.also { preview ->
+                preview.descendantFocusability =
+                    ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                preview.importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                preview.elevation = dp(2).toFloat()
+                addView(preview, LayoutParams(-1, -1))
+            }
+        }
+        val preview = previewView
+        if (preview == null) {
+            // Preview build failed: rubber-band, tap still works.
+            currentPage.translationX =
+                SwipeTabsPolicy.rubberBand(dx, dp(72).toFloat())
+            return
+        }
+        val clamped = if (direction > 0) {
+            dx.coerceIn(-width.toFloat(), 0f)
+        } else {
+            dx.coerceIn(0f, width.toFloat())
+        }
+        currentPage.translationX = clamped
+        preview.translationX = clamped + direction * width
+    }
+
+    private fun finishDrag(dx: Float, velocityX: Float) {
+        dragging = false
+        parent?.requestDisallowInterceptTouchEvent(false)
+        velocityTracker?.recycle()
+        velocityTracker = null
+        val direction = when {
+            dx < 0f -> 1
+            dx > 0f -> -1
+            else -> previewDirection
+        }
+        val page = if (direction == 0) null else pageFor(direction)
+        val preview = previewView
+        val commit = page != null && preview != null &&
+            SwipeTabsPolicy.shouldCommit(
+                dx, width, velocityX,
+                minFlingDxPx = dp(48).toFloat(),
+                minFlingVelocityPxPerSec = dp(900).toFloat(),
+                maxCommitDxPx = dp(220).toFloat(),
+            )
+        if (width <= 0) {
+            removePreview()
+            currentPage.translationX = 0f
+            if (commit) page?.commit()
+            return
+        }
+        animating = true
+        val targetCurrent =
+            if (commit) -direction * width.toFloat() else 0f
+        val targetPreview =
+            if (commit) 0f else direction * width.toFloat()
+        preview?.animate()
+            ?.translationX(targetPreview)
+            ?.setDuration(220L)
+            ?.setInterpolator(DecelerateInterpolator())
+            ?.start()
+        currentPage.animate()
+            .translationX(targetCurrent)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                animating = false
+                removePreview()
+                currentPage.translationX = 0f
+                if (commit) page?.commit()
+            }
+            .start()
+    }
+
+    private fun removePreview() {
+        previewView?.let { removeView(it) }
+        previewView = null
+        previewDirection = 0
+    }
+
+    override fun onDetachedFromWindow() {
+        currentPage.animate().cancel()
+        previewView?.animate()?.cancel()
+        velocityTracker?.recycle()
+        velocityTracker = null
+        super.onDetachedFromWindow()
+    }
+
+    /**
+     * True when this touch must not become a page swipe: system
+     * back-gesture edges, keyboard up, or the finger landed on a
+     * view that owns horizontal drags (map/WebView/canvas/slider/
+     * text field/switch/horizontal scroller/tagged card).
+     */
+    private fun isGuardedStart(event: MotionEvent): Boolean {
+        if (event.x < dp(18) || event.x > width - dp(18)) return true
+        if (Build.VERSION.SDK_INT >= 30 &&
+            rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        ) {
+            return true
+        }
+        return hitGuarded(currentPage, event.x, event.y)
+    }
+
+    private fun hitGuarded(view: View, x: Float, y: Float): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        if (x < 0f || y < 0f || x > view.width || y > view.height) {
+            return false
+        }
+        if (isGuardedView(view)) return true
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                val childX = x - child.left + view.scrollX
+                val childY = y - child.top + view.scrollY
+                if (hitGuarded(child, childX, childY)) return true
+            }
+        }
+        return false
+    }
+
+    private fun isGuardedView(view: View): Boolean {
+        if (view.tag == SWIPE_GUARD_TAG) return true
+        if (view is WebView || view is HorizontalScrollView ||
+            view is SeekBar || view is EditText || view is Switch
+        ) {
+            return true
+        }
+        // MapView (Naver) and the 풀이노트 canvas, matched by name
+        // so this file stays free of their imports.
+        val name = view.javaClass.name
+        return name.endsWith(".MapView") ||
+            name.endsWith(".SolutionNoteView")
+    }
+}
+
+/**
+ * Scrollable content with the main action pinned at the bottom.
+ * [sticky] (문제 영역) stays fixed above the scroll area like an
+ * Excel 틀고정 (2026-12-24 user request).
+ *
+ * Moved here from MainActivity (2026-12-29): MainActivity.kt is
+ * at the 512KB push limit, and this is the one place that knows
+ * the content column / bottom tab bar split a swipe pager needs.
+ * Tab screens set [MainActivity.pendingSwipeKey] right before
+ * setContentView; when set (and not a child preview, and not a
+ * swipe-preview render), the content column is wrapped in a
+ * [SwipePagerLayout] and the bottom tab bar stays fixed below it.
+ * Every other screen renders exactly as before.
+ */
+internal fun MainActivity.screenWithBottom(
+    content: LinearLayout,
+    bottom: View?,
+    sticky: View? = null,
+): LinearLayout {
+    val key = pendingSwipeKey
+    pendingSwipeKey = null
+    // 홈 포함 모든 화면 뒷배경은 선택한 테마 배경.
+    val homeBg = MainActivity.COLOR_BG
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(homeBg)
+    }
+    val column = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(homeBg)
+    }
+    if (sticky != null) {
+        column.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), 0)
+            addView(sticky)
+        })
+    }
+    val scroll = ScrollView(this).apply {
+        isFillViewport = true
+        addView(content)
+        layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+    }
+    column.addView(scroll)
+    if (bottom != null) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(12))
+            setBackgroundColor(homeBg)
+            addView(bottom)
+        }
+        column.addView(bar)
+    }
+    val spec = if (key != null && !swipePreviewRendering &&
+        previewChildId == null
+    ) {
+        swipeSpecFor(key)
+    } else {
+        null
+    }
+    if (spec != null) {
+        root.addView(
+            SwipePagerLayout(this, column, spec, homeBg),
+            LinearLayout.LayoutParams(-1, 0, 1f),
+        )
+    } else {
+        root.addView(column, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+    bottomNav()?.let { root.addView(it) }
+    return root
+}
+
+/**
+ * Quiz/challenge bottom bar: a fixed "정답 ↓" jump button beside
+ * the next/submit button. The 풀이노트 canvas consumes every
+ * drag on it (drawing), so once the note fills the scroll
+ * viewport there is no surface left to scroll with and the
+ * answer input below becomes unreachable (2026-12-24 user
+ * report). This button is outside the scroll area, so it is
+ * always tappable and scrolls straight to the answer area.
+ * (Moved with screenWithBottom, 2026-12-29.)
+ */
+internal fun MainActivity.quizBottomBar(
+    next: View,
+    prev: View? = null,
+): LinearLayout {
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+    }
+    val jump = compactButton("정답 ↓", heightDp = 58) { }
+    jump.layoutParams = LinearLayout.LayoutParams(dp(92), dp(58))
+        .apply { rightMargin = dp(10) }
+    jump.contentDescription = "정답 입력으로 이동"
+    jump.setOnClickListener { view -> scrollContentToBottom(view) }
+    next.layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+    row.addView(jump)
+    if (prev != null) {
+        prev.layoutParams = LinearLayout.LayoutParams(dp(92), dp(58))
+            .apply { rightMargin = dp(10) }
+        row.addView(prev)
+    }
+    row.addView(next)
+    return row
+}
+
+/** Scrolls the screen's ScrollView (found from [from]) to its end. */
+private fun MainActivity.scrollContentToBottom(from: View) {
+    var root: View = from
+    while (root.parent is View) {
+        root = root.parent as View
+    }
+    fun findScroll(view: View): ScrollView? {
+        if (view is ScrollView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findScroll(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+    val scroll = findScroll(root) ?: return
+    scroll.post {
+        val content = scroll.getChildAt(0)
+        if (content != null) {
+            scroll.smoothScrollTo(0, content.height)
+        }
+    }
+}
+
+/**
+ * Neighbour pages for the tab screen [key] (see SwipeTabsPolicy
+ * for the chains). Commit actions mirror the existing tab taps
+ * exactly: bottom-tab crossings go through goTab (draft capture +
+ * back-stack reset), 기록/설정 sub-tab moves call the same show*()
+ * the underline tabs call, and child tabs call the same show*()
+ * the child bottom bar calls.
+ */
+internal fun MainActivity.swipeSpecFor(key: String): SwipeSpec? {
+    val (prevKey, nextKey) = SwipeTabsPolicy.neighbors(key)
+    if (prevKey == null && nextKey == null) return null
+    return SwipeSpec(
+        prev = prevKey?.let { swipePageFor(it, fromKey = key) },
+        next = nextKey?.let { swipePageFor(it, fromKey = key) },
+    )
+}
+
+private fun MainActivity.selectedChildIdForSwipe(): String? =
+    ParentHomeModel.correctedSelection(
+        familyAdmin().children.map { it.id },
+        prefs().getString(MainActivity.KEY_LAST_SELECTED_CHILD, null),
+    )
+
+private fun MainActivity.swipePlaceholder(
+    label: String,
+    sub: String,
+    iconRes: Int? = null,
+    tabLabels: List<String>? = null,
+    selectedTab: Int = -1,
+): View = swipePlaceholderPage(
+    this, label, sub,
+    bg = MainActivity.COLOR_BG,
+    ink = MainActivity.COLOR_INK,
+    muted = MainActivity.COLOR_MUTED,
+    iconRes = iconRes,
+    tabLabels = tabLabels,
+    selectedTab = selectedTab,
+)
+
+/** Real neighbour page, falling back to a placeholder on failure. */
+private fun MainActivity.realSwipePage(
+    label: String,
+    build: () -> Unit,
+    commit: () -> Unit,
+): SwipePage = SwipePage(
+    label = label,
+    preview = {
+        renderSwipePreview(build) ?: swipePlaceholder(
+            label, "놓으면 열려요",
+        )
+    },
+    commit = commit,
+)
+
+private fun MainActivity.swipePageFor(
+    key: String,
+    fromKey: String,
+): SwipePage? {
+    val selectedChildId = selectedChildIdForSwipe()
+    fun needChildPage(label: String): SwipePage = SwipePage(
+        label = label,
+        preview = {
+            swipePlaceholder(label, "먼저 아이를 추가해 주세요")
+        },
+        commit = {
+            Toast.makeText(
+                this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
+            ).show()
+            showParentHome()
+            addChildAfterRestore()
+        },
+    )
+    return when (key) {
+        SwipeTabsPolicy.PARENT_HOME -> {
+            // Rendering parent home can request the notification
+            // permission; never pop that dialog mid-drag.
+            val permissionWouldPop = ParentQuizAlerts.enabled(this) &&
+                Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            val commit = {
+                backStack.clear()
+                showParentHome()
+            }
+            if (permissionWouldPop) {
+                SwipePage(
+                    label = "홈",
+                    preview = { swipePlaceholder("홈", "놓으면 열려요") },
+                    commit = commit,
+                )
+            } else {
+                realSwipePage("홈", { showParentHome() }, commit)
+            }
+        }
+        SwipeTabsPolicy.RECORD_QUIZ,
+        SwipeTabsPolicy.RECORD_BONUS,
+        SwipeTabsPolicy.RECORD_USAGE,
+        SwipeTabsPolicy.RECORD_LOCATION -> {
+            val childId = historyChildId.takeIf { it.isNotBlank() }
+                ?: selectedChildId
+                ?: return needChildPage("기록")
+            val filter = when (key) {
+                SwipeTabsPolicy.RECORD_BONUS ->
+                    RecordFilter.BONUS_PENALTY
+                SwipeTabsPolicy.RECORD_USAGE -> RecordFilter.USAGE
+                SwipeTabsPolicy.RECORD_LOCATION ->
+                    RecordFilter.LOCATION
+                else -> RecordFilter.QUIZ
+            }
+            val label = when (filter) {
+                RecordFilter.BONUS_PENALTY -> "보너스·감점"
+                RecordFilter.USAGE -> "앱·사용"
+                RecordFilter.LOCATION -> "위치"
+                else -> "학습·풀이"
+            }
+            realSwipePage(
+                label = label,
+                build = {
+                    showChildHistory(
+                        childId, historyDay, historyShowAll, filter,
+                    )
+                },
+                commit = {
+                    if (fromKey == SwipeTabsPolicy.PARENT_HOME) {
+                        goTab {
+                            showChildHistory(
+                                childId, historyDay, historyShowAll,
+                                filter,
+                            )
+                        }
+                    } else {
+                        showChildHistory(
+                            childId, historyDay ?: todayKey(),
+                            historyShowAll, filter,
+                        )
+                    }
+                },
+            )
+        }
+        SwipeTabsPolicy.PARENT_LOCATION -> SwipePage(
+            label = "위치",
+            preview = {
+                swipePlaceholder(
+                    "위치", "지도 화면이에요. 놓으면 열려요",
+                    iconRes = R.drawable.ic_dapulgo_location_tint,
+                )
+            },
+            commit = {
+                goTab { showParentLocation(selectedChildId, false) }
+            },
+        )
+        SwipeTabsPolicy.SETTINGS_TIME,
+        SwipeTabsPolicy.SETTINGS_QUESTIONS,
+        SwipeTabsPolicy.SETTINGS_REWARD,
+        SwipeTabsPolicy.SETTINGS_COMMON -> {
+            val label = when (key) {
+                SwipeTabsPolicy.SETTINGS_TIME -> "시간"
+                SwipeTabsPolicy.SETTINGS_QUESTIONS -> "문항"
+                SwipeTabsPolicy.SETTINGS_REWARD -> "보상"
+                else -> "공통"
+            }
+            if (selectedChildId == null &&
+                key != SwipeTabsPolicy.SETTINGS_COMMON
+            ) {
+                return needChildPage(label)
+            }
+            val show: () -> Unit = when (key) {
+                SwipeTabsPolicy.SETTINGS_TIME ->
+                    ({ showChildPolicy(selectedChildId!!) })
+                SwipeTabsPolicy.SETTINGS_QUESTIONS ->
+                    ({ showParentQuestions(selectedChildId!!) })
+                SwipeTabsPolicy.SETTINGS_REWARD ->
+                    ({ showParent(selectedChildId!!) })
+                else -> ({ showCommonSettings(selectedChildId) })
+            }
+            realSwipePage(
+                label = label,
+                build = show,
+                commit = {
+                    // Same draft capture as the 설정 underline tabs.
+                    captureRewardDraft()
+                    policyDraftCapture?.invoke()
+                    show()
+                },
+            )
+        }
+        SwipeTabsPolicy.SETTINGS_LOCATION -> SwipePage(
+            label = "위치",
+            preview = {
+                swipePlaceholder(
+                    "위치", "위치 설정이에요. 놓으면 열려요",
+                    iconRes = R.drawable.ic_dapulgo_location_tint,
+                    tabLabels = listOf("시간", "문항", "보상", "위치", "공통"),
+                    selectedTab = 3,
+                )
+            },
+            commit = {
+                captureRewardDraft()
+                policyDraftCapture?.invoke()
+                showParentLocation(selectedChildId, true)
+            },
+        )
+        SwipeTabsPolicy.CHILD_HOME -> SwipePage(
+            // Rendering child home meters time, syncs and can
+            // request permissions: placeholder only.
+            label = "홈",
+            preview = {
+                swipePlaceholder(
+                    "홈", "놓으면 열려요",
+                    iconRes = R.drawable.mascot_default,
+                )
+            },
+            commit = { showChildHome() },
+        )
+        SwipeTabsPolicy.CHILD_GUIDE -> {
+            if (questions.isEmpty()) {
+                null
+            } else {
+                realSwipePage(
+                    "문제풀기",
+                    { showRewardGuide() },
+                    { showRewardGuide() },
+                )
+            }
+        }
+        SwipeTabsPolicy.CHILD_LEARN -> realSwipePage(
+            "공부하기", { showStudyTab() }, { showStudyTab() },
+        )
+        SwipeTabsPolicy.CHILD_HISTORY -> realSwipePage(
+            "이력",
+            { showChildStudyHistory() },
+            { showChildStudyHistory() },
+        )
+        SwipeTabsPolicy.CHILD_SETTINGS -> realSwipePage(
+            "설정",
+            { showChildSettings() },
+            { showChildSettings() },
+        )
+        else -> null
+    }
+}
+
+/**
+ * Render the neighbour screen through its real show*() function
+ * and lift out its content column, restoring the current screen
+ * and every piece of navigation/draft state the render touched.
+ * The whole swap is synchronous on the UI thread, so no frame of
+ * the neighbour is ever drawn as the window content.
+ *
+ * Guards that make a peek side-effect free (all keyed on
+ * [MainActivity.swipePreviewRendering]):
+ *  - setContentView does not stop home ticks / pairing watch.
+ *  - audit(), autoSyncNow() and stopSpeaking() are no-ops.
+ *  - 설정 draft auto-save-on-entry does not fire.
+ *  - parent-home alert-service starts / notification cancel skip.
+ * Draft state is captured before the render (so a 보상<->문항
+ * preview sees the current edits) and restored afterwards with
+ * the capture closures re-armed, so cancelling the swipe leaves
+ * the current screen's unsaved edits exactly as they were. A
+ * 기록-위치 preview that registers the place-event listener has
+ * that listener removed again on restore.
+ *
+ * Returns null when the neighbour did not render a new root
+ * (redirect/early return); the caller shows a placeholder.
+ */
+internal fun MainActivity.renderSwipePreview(
+    build: () -> Unit,
+): View? {
+    val content = findViewById<ViewGroup>(android.R.id.content)
+        ?: return null
+    val currentRoot = content.getChildAt(0) ?: return null
+
+    val savedScreen = screen
+    val savedNavTab = navTab
+    val savedOnHome = onHome
+    val savedBackStack = backStack.toList()
+    val savedPreviewChildId = previewChildId
+    val savedActiveChildId = activeChildId
+    val savedParentSession = parentSessionOnChildDevice
+    val savedHistoryChildId = historyChildId
+    val savedHistoryDay = historyDay
+    val savedHistoryShowAll = historyShowAll
+    val savedHistoryFilter = historyFilter
+    val savedExpandedUnits = expandedStudyUnits.toSet()
+    val savedStudyUnitsTouched = studyUnitsTouched
+    val savedLessonId = currentLessonId
+    val savedLessonWebView = lessonWebView
+    val savedCardSlideFrom = cardSlideFrom
+    val savedPolicyDraftChildId = policyDraftChildId
+    val savedPolicyDraftWeekday = policyDraftWeekday
+    val savedPolicyDraftCarry = policyDraftCarryEnabled
+    val savedPolicyDraftRatio = policyDraftRatio
+    val savedPolicyDraftMinScore = policyDraftMinScore
+    val savedPolicyDraftCapture = policyDraftCapture
+    val savedRewardDraftChildId = rewardDraftChildId
+    val savedRewardDraftValues = rewardDraftValues
+    val savedRewardDraftCapture = rewardDraftCapture
+    val savedPlaceEvents = historyPlaceEvents
+    val savedPlaceListener = historyPlaceListener
+    val savedPlaceChildId = historyPlaceChildId
+
+    // Let the neighbour preview see the current screen's edits.
+    captureRewardDraft()
+    policyDraftCapture?.invoke()
+
+    var column: View? = null
+    swipePreviewRendering = true
+    try {
+        build()
+        val neighbourRoot = content.getChildAt(0)
+        if (neighbourRoot != null && neighbourRoot !== currentRoot) {
+            column = if (neighbourRoot is ViewGroup &&
+                neighbourRoot.childCount > 0
+            ) {
+                // screenWithBottom root: [content column, bottom
+                // tab bar?]. The tab bar stays with the real
+                // screen, so only the column slides.
+                val first = neighbourRoot.getChildAt(0)
+                neighbourRoot.removeView(first)
+                first
+            } else {
+                neighbourRoot
+            }
+        }
+    } catch (e: Exception) {
+        column = null
+    } finally {
+        // Restore the real screen while the guard flag is still
+        // up, so this setContentView also skips tick/pairing stops.
+        if (content.getChildAt(0) !== currentRoot) {
+            setContentView(currentRoot)
+        }
+        swipePreviewRendering = false
+    }
+
+    screen = savedScreen
+    navTab = savedNavTab
+    onHome = savedOnHome
+    backStack.clear()
+    backStack.addAll(savedBackStack)
+    previewChildId = savedPreviewChildId
+    activeChildId = savedActiveChildId
+    parentSessionOnChildDevice = savedParentSession
+    historyChildId = savedHistoryChildId
+    historyDay = savedHistoryDay
+    historyShowAll = savedHistoryShowAll
+    historyFilter = savedHistoryFilter
+    expandedStudyUnits.clear()
+    expandedStudyUnits.addAll(savedExpandedUnits)
+    studyUnitsTouched = savedStudyUnitsTouched
+    currentLessonId = savedLessonId
+    lessonWebView = savedLessonWebView
+    cardSlideFrom = savedCardSlideFrom
+    policyDraftChildId = savedPolicyDraftChildId
+    policyDraftWeekday = savedPolicyDraftWeekday
+    policyDraftCarryEnabled = savedPolicyDraftCarry
+    policyDraftRatio = savedPolicyDraftRatio
+    policyDraftMinScore = savedPolicyDraftMinScore
+    policyDraftCapture = savedPolicyDraftCapture
+    rewardDraftChildId = savedRewardDraftChildId
+    rewardDraftValues = savedRewardDraftValues
+    rewardDraftCapture = savedRewardDraftCapture
+    if (historyPlaceListener !== savedPlaceListener) {
+        historyPlaceListener?.remove()
+    }
+    historyPlaceEvents = savedPlaceEvents
+    historyPlaceListener = savedPlaceListener
+    historyPlaceChildId = savedPlaceChildId
+    pendingSwipeKey = null
+    // The neighbour render may have switched theme tokens to its
+    // role; put the current screen's theme back.
+    applyThemeForScreen()
+    return column
+}

@@ -131,6 +131,7 @@ internal fun MainActivity.showStudyTab() {
         }
         layout.addView(unitCard)
     }
+    pendingSwipeKey = "child-learn"
     setContentView(screenWithBottom(layout, null))
 }
 

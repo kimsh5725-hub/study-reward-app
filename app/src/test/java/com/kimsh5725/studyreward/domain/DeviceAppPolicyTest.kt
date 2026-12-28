@@ -50,4 +50,71 @@ class DeviceAppPolicyTest {
             apps.map { it.packageName },
         )
     }
+
+    private val searchApps = listOf(
+        InstalledApp("카카오톡", "com.kakao.talk"),
+        InstalledApp("카카오맵", "net.daum.android.map"),
+        InstalledApp("YouTube Kids", "com.google.android.apps.youtube.kids"),
+        InstalledApp("카메라", "com.example.camera"),
+    )
+
+    @Test
+    fun `search ignores spaces and case in label and package`() {
+        val spaced = DeviceAppPolicy.searchInstalled(
+            searchApps, emptySet(), "카카오 톡",
+        )
+        assertEquals(
+            listOf("com.kakao.talk"), spaced.matches.map { it.packageName },
+        )
+        val english = DeviceAppPolicy.searchInstalled(
+            searchApps, emptySet(), "youtube kids",
+        )
+        assertEquals(
+            listOf("com.google.android.apps.youtube.kids"),
+            english.matches.map { it.packageName },
+        )
+        val byPackage = DeviceAppPolicy.searchInstalled(
+            searchApps, emptySet(), "kakao.talk",
+        )
+        assertEquals(
+            listOf("com.kakao.talk"), byPackage.matches.map { it.packageName },
+        )
+    }
+
+    @Test
+    fun `search matches choseong and mixed queries`() {
+        val choseong = DeviceAppPolicy.searchInstalled(
+            searchApps, emptySet(), "ㅋㅋㅇㅌ",
+        )
+        assertEquals(
+            listOf("com.kakao.talk"), choseong.matches.map { it.packageName },
+        )
+        val mixed = DeviceAppPolicy.searchInstalled(
+            searchApps, emptySet(), "카ㅋ",
+        )
+        assertTrue(
+            mixed.matches.any { it.packageName == "com.kakao.talk" },
+        )
+    }
+
+    @Test
+    fun `search ranks label prefix first and reports cap and allowed`() {
+        val many = (1..25).map {
+            InstalledApp("게임$it", "com.example.game$it")
+        } + InstalledApp("게임", "com.example.game")
+        val capped = DeviceAppPolicy.searchInstalled(many, emptySet(), "게임")
+        assertEquals(20, capped.matches.size)
+        assertEquals(26, capped.totalMatches)
+        assertEquals("com.example.game", capped.matches.first().packageName)
+
+        val allowedOnly = DeviceAppPolicy.searchInstalled(
+            searchApps, setOf("com.kakao.talk"), "카카오톡",
+        )
+        assertTrue(allowedOnly.matches.isEmpty())
+        assertEquals(1, allowedOnly.alreadyAllowedMatches)
+
+        val blank = DeviceAppPolicy.searchInstalled(searchApps, emptySet(), "  ")
+        assertTrue(blank.matches.isEmpty())
+        assertEquals(0, blank.totalMatches)
+    }
 }

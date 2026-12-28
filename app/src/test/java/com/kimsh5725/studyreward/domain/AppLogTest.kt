@@ -59,6 +59,17 @@ class AppLogTest {
     }
 
     @Test
+    fun lessonVoiceFailureIsWhitelistedError() {
+        // 공부하기 음성 실패(예: manifest 403)가 조용히
+        // 사라지지 않게 화이트리스트에 있어야 한다.
+        val line = AppLog.encode(
+            6L, "lesson_voice_fail", code = "MANIFEST_HTTP_403",
+        )!!
+        assertTrue(line.contains("\"code\":\"MANIFEST_HTTP_403\""))
+        assertTrue(AppLog.isError("lesson_voice_fail"))
+    }
+
+    @Test
     fun errorEventsFlushImmediately() {
         assertTrue(AppLog.isError("sync_fail"))
         assertTrue(AppLog.isError("crash"))

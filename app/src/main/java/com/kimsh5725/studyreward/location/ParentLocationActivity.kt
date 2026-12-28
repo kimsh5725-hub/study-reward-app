@@ -38,6 +38,10 @@ import android.widget.Toast
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.BuildConfig
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.SwipePage
+import com.kimsh5725.studyreward.SwipePagerLayout
+import com.kimsh5725.studyreward.SwipeSpec
+import com.kimsh5725.studyreward.swipePlaceholderPage
 import com.kimsh5725.studyreward.diag.AuditLog
 import com.kimsh5725.studyreward.domain.AppTheme
 import com.kimsh5725.studyreward.domain.FamilyAdminState
@@ -489,8 +493,53 @@ class ParentLocationActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(tokens.bg)
         }
+        // Swipe between tabs (2026-12-29): neighbours live in
+        // MainActivity, so they slide in as labelled placeholders
+        // and commit through openMainTab, exactly like the tab
+        // taps. Drags starting on the map never page (MapView is
+        // a guarded view in SwipePagerLayout); swipe from the
+        // header/date/list area instead. Fullscreen map overlays
+        // this column, so it is unaffected.
+        fun placeholder(label: String, sub: String): View =
+            swipePlaceholderPage(
+                this, label, sub,
+                bg = tokens.bg, ink = tokens.ink,
+                muted = tokens.muted,
+            )
+        val swipeSpec = if (settingsMode) {
+            SwipeSpec(
+                prev = SwipePage(
+                    "보상",
+                    { placeholder("보상", "놓으면 열려요") },
+                ) { openMainTab("settings_reward") },
+                next = SwipePage(
+                    "공통",
+                    { placeholder("공통", "놓으면 열려요") },
+                ) { openMainTab("settings_common") },
+            )
+        } else {
+            SwipeSpec(
+                prev = SwipePage(
+                    "기록",
+                    { placeholder("기록", "놓으면 열려요") },
+                ) { openMainTab("history_location") },
+                next = SwipePage(
+                    "설정",
+                    { placeholder("설정", "놓으면 열려요") },
+                ) { openMainTab("settings_time") },
+            )
+        }
+        val scrollColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(tokens.bg)
+            addView(
+                ScrollView(this@ParentLocationActivity)
+                    .apply { addView(root) },
+                LinearLayout.LayoutParams(-1, 0, 1f),
+            )
+        }
         column.addView(
-            ScrollView(this).apply { addView(root) },
+            SwipePagerLayout(this, scrollColumn, swipeSpec, tokens.bg),
             LinearLayout.LayoutParams(-1, 0, 1f),
         )
         column.addView(bottomNavBar())

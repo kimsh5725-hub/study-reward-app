@@ -115,6 +115,95 @@ data class DeviceAppPolicy(
         /** Cap the published list so a device doc stays small. */
         const val MAX_INSTALLED_APPS = 300
 
+        /** One allowed-app search pass over a device's installed list. */
+        data class AppSearchResult(
+            /** Not-yet-allowed matches, best first, capped at the limit. */
+            val matches: List<InstalledApp>,
+            /** All not-yet-allowed matches before the cap. */
+            val totalMatches: Int,
+            /** Matches hidden only because they are already allowed. */
+            val alreadyAllowedMatches: Int,
+        )
+
+        private val CHOSEONG = listOf(
+            'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ',
+            'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+        )
+
+        /**
+         * Search key: NFC, lower-case, and with spaces/separators
+         * removed, so "카카오 톡", "카카오톡" and "kakao-talk" all
+         * compare the same way against a label or package name.
+         * The old plain `label.contains(query)` missed every one of
+         * those spellings and silently reported "찾지 못했어요".
+         */
+        private fun searchKey(value: String): String =
+            java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
+                .lowercase()
+                .filter { it.isLetterOrDigit() }
+
+        /** Initial-consonant (초성) sequence of the Hangul in [value]. */
+        private fun choseongKey(value: String): String =
+            java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
+                .mapNotNull { ch ->
+                    if (ch in '가'..'힣') {
+                        CHOSEONG[(ch - '가') / 588]
+                    } else {
+                        null
+                    }
+                }.joinToString("")
+
+        /**
+         * Allowed-app search (2026-12-29): space/punctuation-
+         * insensitive label+package match, 초성 match when the query
+         * is only initial consonants (e.g. "ㅋㅋㅇ" for 카카오톡),
+         * label-prefix matches ranked first, and an honest count so
+         * the UI can say when the cap hid results or the only match
+         * is already allowed instead of "not found".
+         */
+        fun searchInstalled(
+            apps: List<InstalledApp>,
+            allowedPackages: Set<String>,
+            query: String,
+            limit: Int = 20,
+        ): AppSearchResult {
+            val q = searchKey(query)
+            if (q.isEmpty()) return AppSearchResult(emptyList(), 0, 0)
+            // 초성-only ("ㅋㅋㅇ") and mixed ("카ㅋ") queries both
+            // compare against the label's initial-consonant sequence.
+            val choseongQuery = if (q.any { it in CHOSEONG } &&
+                q.all { it in CHOSEONG || it in '가'..'힣' }
+            ) {
+                q.map { ch ->
+                    if (ch in '가'..'힣') CHOSEONG[(ch - '가') / 588] else ch
+                }.joinToString("")
+            } else {
+                null
+            }
+            fun rank(app: InstalledApp): Int? {
+                val label = searchKey(app.label)
+                return when {
+                    label.startsWith(q) -> 0
+                    label.contains(q) -> 1
+                    choseongQuery != null &&
+                        choseongKey(app.label).contains(choseongQuery) -> 2
+                    searchKey(app.packageName).contains(q) -> 3
+                    else -> null
+                }
+            }
+            val ranked = apps.mapNotNull { app ->
+                rank(app)?.let { app to it }
+            }.sortedWith(
+                compareBy({ it.second }, { it.first.label.lowercase() }),
+            )
+            val fresh = ranked.filter { it.first.packageName !in allowedPackages }
+            return AppSearchResult(
+                matches = fresh.take(limit.coerceAtLeast(0)).map { it.first },
+                totalMatches = fresh.size,
+                alreadyAllowedMatches = ranked.size - fresh.size,
+            )
+        }
+
         fun normalizeInstalled(apps: List<InstalledApp>, ownPackage: String): List<InstalledApp> =
             apps.asSequence()
                 .filter { it.packageName.isNotBlank() && it.packageName != ownPackage }

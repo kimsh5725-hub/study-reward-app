@@ -7,7 +7,7 @@ import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import org.json.JSONObject
+import com.kimsh5725.studyreward.diag.DiagLog
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -27,6 +27,10 @@ import java.util.concurrent.Executors
  * 토큰을 넣지 않기 위해서이며, Storage 규칙에서
  * dapulgo/lessons/tts/ 아래 읽기만 열려 있어야 동작한다. 규칙이
  * 닫혀 있으면 manifest를 못 받아 전부 기기 TTS로 폴백한다.
+ * 2026-12-29 확인: 공개 manifest·MP3 URL이 실제로 403
+ * (Permission denied)이라 전부 폴백 중이었다. 규칙에서
+ * dapulgo/lessons/tts/ 아래 읽기를 열어야 재생되며, 실패는
+ * 이제 DiagLog lesson_voice_fail 로 남긴다.
  */
 internal object LessonVoice {
 
@@ -54,20 +58,20 @@ internal object LessonVoice {
     private var lastManifestFailureMs = 0L
 
     @Volatile
-    private var manifest: Manifest? = null
+    private var manifest: LessonVoiceManifest.Manifest? = null
 
     @Volatile
     private var lifecycleRegistered = false
+
+    // 같은 실패 코드의 DiagLog 반복을 60초에 한 번으로 줄인다.
+    private val failLogLock = Any()
+    private var lastFailLogCode: String? = null
+    private var lastFailLogMs = 0L
 
     // 메인 스레드에서만 만진다. 새 대사·정지마다 올려서 늦게 끝난
     // 다운로드가 지난 대사를 뒤늦게 재생하지 않게 한다.
     private var generation = 0
     private var player: MediaPlayer? = null
-
-    private data class Manifest(
-        val keys: Set<String>,
-        val lessonKeys: Map<String, List<String>>,
-    )
 
     internal fun normalize(text: String): String =
         LessonVoiceKey.normalize(text)
@@ -93,7 +97,10 @@ internal object LessonVoice {
             io.execute {
                 val file = try {
                     val loaded = ensureManifest(activity)
-                    if (loaded == null || key !in loaded.keys) {
+                    if (loaded == null) {
+                        null
+                    } else if (key !in loaded.keys) {
+                        logVoiceFail("KEY_MISS", loaded.keys.size)
                         null
                     } else {
                         cachedOrDownload(activity, key)
@@ -132,7 +139,13 @@ internal object LessonVoice {
                         it.key.replace('-', '_')
                             .contains(lessonId)
                     }?.value
-                    ?: return@execute
+                    ?: run {
+                        logVoiceFail(
+                            "LESSON_MISS",
+                            loaded.lessonKeys.size,
+                        )
+                        return@execute
+                    }
                 for (key in keys) {
                     cachedOrDownload(appContext, key)
                 }
@@ -254,7 +267,9 @@ internal object LessonVoice {
      * 파일 캐시가 하루 넘게 오래됐으면 새로 받되, 실패하면
      * 오래된 캐시라도 쓴다. IO 스레드에서만 부른다.
      */
-    private fun ensureManifest(context: Context): Manifest? {
+    private fun ensureManifest(
+        context: Context,
+    ): LessonVoiceManifest.Manifest? {
         manifest?.let { return it }
         synchronized(manifestLock) {
             manifest?.let { return it }
@@ -264,61 +279,71 @@ internal object LessonVoice {
             val cacheFresh = cacheFile.isFile &&
                 cacheFile.length() > 0 &&
                 cacheAge in 0 until MANIFEST_MAX_AGE_MS
+            fun tryParse(): LessonVoiceManifest.Manifest? =
+                if (cacheFile.isFile) {
+                    try {
+                        LessonVoiceManifest.parse(
+                            cacheFile.readText(),
+                        )
+                    } catch (e: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+            var parsed = if (cacheFresh) tryParse() else null
+            if (parsed != null) {
+                manifest = parsed
+                return parsed
+            }
+            // 캐시가 신선해도 파싱이 안 되면(스키마 변경·깨진
+            // 캐시) 하루를 기다리지 않고 다시 받는다. 단,
+            // 최근 실패 뒤 60초 안이면 대사마다 기다리지 않게
+            // 건너뛴다. 실패 시각은 실제 다운로드 시도 때만
+            // 갱신한다 (대사마다 갱신하면 계속 쓰는 동안
+            // 재시도가 무기한 밀린다).
             val recentlyFailed = System.currentTimeMillis() -
                 lastManifestFailureMs < 60_000
-            if (!cacheFresh && !recentlyFailed) {
-                download(
+            var attempted = false
+            if (!recentlyFailed) {
+                attempted = true
+                val code = download(
                     objectUrl("$TTS_PREFIX/manifest.json"),
                     cacheFile,
                     MANIFEST_MAX_BYTES,
                 )
-            }
-            val parsed = if (cacheFile.isFile) {
-                try {
-                    parseManifest(cacheFile.readText())
-                } catch (e: Exception) {
-                    null
+                if (code != 200) {
+                    logVoiceFail(
+                        if (code > 0) {
+                            "MANIFEST_HTTP_$code"
+                        } else {
+                            "MANIFEST_IO"
+                        },
+                    )
+                } else {
+                    parsed = tryParse()
+                    if (parsed == null) {
+                        logVoiceFail("MANIFEST_PARSE")
+                    }
                 }
-            } else {
-                null
+            }
+            if (parsed == null) {
+                // 다운로드 실패 시 오래된 캐시라도 쓴다.
+                parsed = tryParse()
+                if (parsed == null && cacheFile.isFile &&
+                    !attempted
+                ) {
+                    logVoiceFail("MANIFEST_PARSE")
+                }
             }
             if (parsed != null) {
                 manifest = parsed
-            } else {
-                // 오프라인에서 대사마다 manifest를 다시 기다리지
-                // 않게 실패를 잠깐 기억한다.
-                lastManifestFailureMs = System.currentTimeMillis()
+            } else if (attempted) {
+                lastManifestFailureMs =
+                    System.currentTimeMillis()
             }
             return parsed
         }
-    }
-
-    private fun parseManifest(json: String): Manifest? {
-        val root = JSONObject(json)
-        val entries = root.optJSONObject("entries") ?: return null
-        val keys = mutableSetOf<String>()
-        val entryNames = entries.keys()
-        while (entryNames.hasNext()) {
-            keys += entryNames.next()
-        }
-        if (keys.isEmpty()) return null
-        val lessonKeys = mutableMapOf<String, List<String>>()
-        val lessons = root.optJSONObject("lessons")
-        if (lessons != null) {
-            val lessonNames = lessons.keys()
-            while (lessonNames.hasNext()) {
-                val lessonId = lessonNames.next()
-                val array = lessons.optJSONArray(lessonId)
-                    ?: continue
-                val list = mutableListOf<String>()
-                for (i in 0 until array.length()) {
-                    val key = array.optString(i)
-                    if (key in keys) list += key
-                }
-                if (list.isNotEmpty()) lessonKeys[lessonId] = list
-            }
-        }
-        return Manifest(keys, lessonKeys)
     }
 
     private fun cachedOrDownload(
@@ -334,12 +359,19 @@ internal object LessonVoice {
         synchronized(lock) {
             val file = File(voiceDir(context), "$key.mp3")
             if (file.isFile && file.length() > 0) return file
-            val ok = download(
+            val code = download(
                 objectUrl("$TTS_PREFIX/$key.mp3"),
                 file,
                 MP3_MAX_BYTES,
             )
-            return if (ok && file.isFile && file.length() > 0) {
+            if (code != 200) {
+                logVoiceFail(
+                    if (code > 0) "MP3_HTTP_$code" else "MP3_IO",
+                )
+            }
+            return if (code == 200 && file.isFile &&
+                file.length() > 0
+            ) {
                 file
             } else {
                 null
@@ -347,12 +379,16 @@ internal object LessonVoice {
         }
     }
 
-    /** .part로 받아 rename한다. 실패하면 부분 파일을 지운다. */
+    /**
+     * .part로 받아 rename한다. 실패하면 부분 파일을 지운다.
+     * 반환값은 HTTP 상태 코드다 (200 성공, 양수는 그 상태,
+     * 0은 빈 응답·크기 초과·IO 오류 같은 로컬 실패).
+     */
     private fun download(
         url: String,
         dest: File,
         maxBytes: Long,
-    ): Boolean {
+    ): Int {
         val part = File(dest.parentFile, dest.name + ".part")
         var connection: HttpURLConnection? = null
         return try {
@@ -360,10 +396,9 @@ internal object LessonVoice {
                 as HttpURLConnection
             connection.connectTimeout = 5_000
             connection.readTimeout = 10_000
-            if (connection.responseCode !=
-                HttpURLConnection.HTTP_OK
-            ) {
-                false
+            val responseCode = connection.responseCode
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                responseCode
             } else {
                 var total = 0L
                 connection.inputStream.use { input ->
@@ -383,17 +418,37 @@ internal object LessonVoice {
                     }
                 }
                 if (total == 0L) {
-                    false
+                    0
                 } else {
                     if (dest.exists()) dest.delete()
-                    part.renameTo(dest)
+                    if (part.renameTo(dest)) 200 else 0
                 }
             }
         } catch (e: Exception) {
-            false
+            0
         } finally {
             part.delete()
             connection?.disconnect()
         }
+    }
+
+    /**
+     * 음성 실패를 DiagLog에 남긴다. 코드만 기록하므로 대사
+     * 원문·URL·토큰은 들어가지 않는다. 같은 코드는 60초에
+     * 한 번만 남겨 프리페치·연속 대사에서 로그가 넘치지
+     * 않게 한다.
+     */
+    private fun logVoiceFail(code: String, count: Int? = null) {
+        val now = System.currentTimeMillis()
+        synchronized(failLogLock) {
+            if (code == lastFailLogCode &&
+                now - lastFailLogMs < 60_000
+            ) {
+                return
+            }
+            lastFailLogCode = code
+            lastFailLogMs = now
+        }
+        DiagLog.log("lesson_voice_fail", code = code, count = count)
     }
 }
