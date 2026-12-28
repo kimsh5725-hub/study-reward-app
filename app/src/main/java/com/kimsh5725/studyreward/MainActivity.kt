@@ -5726,8 +5726,9 @@ class MainActivity : Activity() {
 
         val pendingSync = pendingSyncCount(snap)
         val syncCard = card()
-        syncCard.addView(
-            titleWithHelp(
+        // ?는 박스 밖 섹션 제목으로 통합 (2026-12-28 전수 확인).
+        layout.addView(
+            sectionLabelWithHelp(
                 "동기화", "동기화",
                 "이 기기에 쌓인 학습·사용 기록을 가족으로 올려요. " +
                     "보통은 자동으로 올라가니, 대기 건수가 안 줄 때만 눌러 보세요.\n\n" +
@@ -5793,8 +5794,9 @@ class MainActivity : Activity() {
         layout.addView(syncCard)
 
         val familyCard = card()
-        familyCard.addView(
-            titleWithHelp(
+        // ?는 박스 밖 섹션 제목으로 통합 (2026-12-28 전수 확인).
+        layout.addView(
+            sectionLabelWithHelp(
                 "가족 ID", "가족 ID",
                 "페어링이 안 될 때 쓰는 임시 연결이에요. 비우고 저장하면 " +
                     "연결이 해제돼요. 동기화 대기 기록은 지워지지 않아요.",
@@ -5809,8 +5811,9 @@ class MainActivity : Activity() {
         layout.addView(familyCard)
 
         val heartbeatCard = card()
-        heartbeatCard.addView(
-            titleWithHelp(
+        // ?는 박스 밖 섹션 제목으로 통합 (2026-12-28 전수 확인).
+        layout.addView(
+            sectionLabelWithHelp(
                 "생존 확인 주기", "생존 확인 주기",
                 "자녀 기기가 살아 있는지 확인하는 간격이에요. " +
                     "기준 시간 넘게 소식이 없으면 확인 불가로 표시돼요(자동 벌점 없음).\n\n" +
@@ -5848,8 +5851,9 @@ class MainActivity : Activity() {
         // only — no answers or personal data — copy/share in one tap
         // when the sync channel itself is down.
         val diagCard = card()
-        diagCard.addView(
-            titleWithHelp(
+        // ?는 박스 밖 섹션 제목으로 통합 (2026-12-28 전수 확인).
+        layout.addView(
+            sectionLabelWithHelp(
                 "진단 로그", "진단 로그",
                 "동기화·하트비트 성공/실패 같은 기록만 기기 안에 최근 " +
                     "200KB까지 쌓여요. 답안이나 개인정보는 남기지 않아요. " +
@@ -5924,8 +5928,9 @@ class MainActivity : Activity() {
         layout.addView(diagCard)
 
         val releaseNotesCard = card()
-        releaseNotesCard.addView(
-            titleWithHelp(
+        // ?는 박스 밖 섹션 제목으로 통합 (2026-12-28 전수 확인).
+        layout.addView(
+            sectionLabelWithHelp(
                 "릴리즈노트", "릴리즈노트",
                 "버전별로 무엇이 바뀌었는지 최신순으로 봐요. " +
                     "지금 설치된 버전이 맨 위에 표시돼요.",
