@@ -8824,10 +8824,17 @@ class MainActivity : Activity() {
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                         },
                     )
+                    // compactButton defaults to MATCH_PARENT width;
+                    // in this horizontal row that squeezed the app
+                    // label to zero width (2026-12-29 screenshot:
+                    // search results showed only full-width 추가
+                    // buttons, no app names). Pin a fixed width.
                     row.addView(compactButton("빼기") {
                         allowed.remove(app.packageName)
                         save()
                         renderAllowed()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(64), dp(34))
                     })
                     allowedBox.addView(row)
                 }
@@ -8911,6 +8918,10 @@ class MainActivity : Activity() {
                         save()
                         renderAllowed()
                         renderResults(searchInput.text.toString())
+                    }.apply {
+                        // See 빼기 row above: MATCH_PARENT default
+                        // hid the app label entirely.
+                        layoutParams = LinearLayout.LayoutParams(dp(64), dp(34))
                     })
                     resultsBox.addView(row)
                 }

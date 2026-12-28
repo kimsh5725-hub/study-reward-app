@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.133",
+            date = "2026-12-29",
+            items = listOf(
+                "[허용 앱] 기기별 설정에서 앱을 검색하면 앱 이름이 안 보이고 '추가' 버튼만 가로로 길게 나오던 것을 고쳤어요. 버튼이 행 전체 너비를 차지해 이름이 밀려나던 문제라, 이제 이름과 '추가'·'빼기' 버튼이 나란히 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.132",
             date = "2026-12-29",
             items = listOf(

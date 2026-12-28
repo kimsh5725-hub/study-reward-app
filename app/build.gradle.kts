@@ -40,8 +40,8 @@ android {
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 142
-        versionName = "0.10.132"
+        versionCode = 143
+        versionName = "0.10.133"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI
