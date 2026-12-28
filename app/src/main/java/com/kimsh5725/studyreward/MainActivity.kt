@@ -5684,7 +5684,7 @@ class MainActivity : Activity() {
      * Developer/check buttons (sync, family ID, heartbeat) live apart
      * from everyday parent settings (user direction 2026-12-23).
      */
-    private fun showDeveloperSettings() {
+    internal fun showDeveloperSettings() {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking(); onHome = false
@@ -5833,6 +5833,11 @@ class MainActivity : Activity() {
         )
         val diagText = DiagLog.exportText(this)
         val diagLines = diagText.lines().count { it.isNotBlank() }
+        // Unified log page (2026-12-28): diagnostics + lock events
+        // in one filterable list, not copy/share only.
+        settingsRow(diagCard, "통합 로그") {
+            goDeeper({ showDeveloperSettings() }) { showUnifiedLog() }
+        }
         diagCard.addView(
             text(
                 if (diagLines == 0) {
