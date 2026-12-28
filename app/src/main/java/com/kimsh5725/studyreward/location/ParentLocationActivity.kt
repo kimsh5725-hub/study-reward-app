@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -49,6 +50,7 @@ import com.naver.maps.map.NaverMap
 import com.naver.maps.map.NaverMapSdk
 import com.naver.maps.map.overlay.CircleOverlay
 import com.naver.maps.map.overlay.Marker
+import com.naver.maps.map.overlay.OverlayImage
 import com.naver.maps.map.overlay.PolylineOverlay
 import com.naver.maps.map.util.MarkerIcons
 import java.text.SimpleDateFormat
@@ -112,6 +114,15 @@ class ParentLocationActivity : Activity() {
     private val stayAddressQueued = mutableSetOf<String>()
     private var stayAddressRunning = false
     private val markers = mutableListOf<Marker>()
+    // 핀 기본 크기(dp): 줌 배율을 곱해 다시 그릴 때 쓴다.
+    private val pinBaseSizes = mutableMapOf<Marker, Pair<Int, Int>>()
+    // 장소명만 남길 때 쓰는 1x1 투명 아이콘 (icon=null은
+    // 기본 초록 마커로 돌아가서 핀이 다시 생긴다).
+    private val transparentIcon: OverlayImage by lazy {
+        OverlayImage.fromBitmap(
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+        )
+    }
     // Per-device collection config (수집 on/off + 조회 주기·
     // 배터리 설정), loaded by buildSwitches; the location tab
     // reads the interval for its status line and pin numbering.
@@ -1227,11 +1238,6 @@ class ParentLocationActivity : Activity() {
                 " · 좌표 ${"%.5f".format(stay.lat)}, " +
                     "%.5f".format(stay.lng),
             )
-            if (showSessions) {
-                sub.append(
-                    " · ${LocationPolicy.sessionLabel(sessions[index])}",
-                )
-            }
             // 오늘의 동선과 동일하게: 번호 동그라미 + 큰
             // 장소명/주소 + 시간·체류·좌표 보조줄 (v0.10.86).
             // 등록 장소면 장소명, 아니면 동 단위 주소로 바꾸고
@@ -1244,6 +1250,7 @@ class ParentLocationActivity : Activity() {
                 title = title,
                 sub = sub.toString(),
                 selected = selected,
+                session = sessions[index],
                 onToggle = {
                     // 다시 누르면 선택 해제(RouteScreen):
                     // 카메라는 하루 전체로 돌아간다.
@@ -1400,6 +1407,7 @@ class ParentLocationActivity : Activity() {
         title: String,
         sub: String,
         selected: Boolean,
+        session: Int,
         onToggle: () -> Unit,
         onNaverMap: () -> Unit,
     ): LinearLayout {
@@ -1456,6 +1464,25 @@ class ParentLocationActivity : Activity() {
             },
         )
         row.addView(texts)
+        // 세션 번호는 타이틀 줄 맨 우측에 동선 경로선과 같은
+        // 색의 동그란 원형 배지로 (2026-12-28 사용자 요청).
+        // 보조줄의 '· 세션 N' 텍스트는 중복이라 뺐다.
+        row.addView(
+            text(
+                (session + 1).toString(), 14f, bold = true,
+                center = true, color = Color.WHITE,
+            ).apply {
+                gravity = Gravity.CENTER
+                contentDescription =
+                    LocationPolicy.sessionLabel(session)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(LocationPolicy.sessionColor(session))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                    .apply { leftMargin = dp(8) }
+            },
+        )
         card.addView(row)
         if (selected) {
             val buttons = LinearLayout(this).apply {
@@ -1511,25 +1538,55 @@ class ParentLocationActivity : Activity() {
      * into a square made it look wide and squashed.
      */
     private fun applyVisitPinSize(marker: Marker, selected: Boolean) {
-        marker.width = dp(
-            if (selected) {
-                LocationPolicy.MARKER_SELECTED_WIDTH_DP
-            } else {
-                LocationPolicy.MARKER_WIDTH_DP
-            },
-        )
-        marker.height = dp(
-            if (selected) {
-                LocationPolicy.MARKER_SELECTED_HEIGHT_DP
-            } else {
-                LocationPolicy.MARKER_HEIGHT_DP
-            },
-        )
+        val w = if (selected) {
+            LocationPolicy.MARKER_SELECTED_WIDTH_DP
+        } else {
+            LocationPolicy.MARKER_WIDTH_DP
+        }
+        val h = if (selected) {
+            LocationPolicy.MARKER_SELECTED_HEIGHT_DP
+        } else {
+            LocationPolicy.MARKER_HEIGHT_DP
+        }
+        pinBaseSizes[marker] = w to h
+        applyPinZoomScale(marker)
     }
 
-    private fun applyPlacePinSize(marker: Marker) {
-        marker.width = dp(LocationPolicy.PLACE_MARKER_WIDTH_DP)
-        marker.height = dp(LocationPolicy.PLACE_MARKER_HEIGHT_DP)
+    private fun applyPlacePinSize(
+        marker: Marker,
+        scaleWithZoom: Boolean = true,
+    ) {
+        if (scaleWithZoom) {
+            pinBaseSizes[marker] =
+                LocationPolicy.PLACE_MARKER_WIDTH_DP to
+                    LocationPolicy.PLACE_MARKER_HEIGHT_DP
+            applyPinZoomScale(marker)
+        } else {
+            marker.width = dp(LocationPolicy.PLACE_MARKER_WIDTH_DP)
+            marker.height = dp(LocationPolicy.PLACE_MARKER_HEIGHT_DP)
+        }
+    }
+
+    /**
+     * 지도 확대·축소에 따라 핀 크기 조정 (2026-12-28 사용자
+     * 요청, 동선에도 있음). 멀리서 보면 작게, 가까이서 보면
+     * 크게 하되 26:35 비율은 그대로 유지한다.
+     */
+    private fun pinZoomScale(): Float {
+        val zoom = naverMap?.cameraPosition?.zoom ?: 15.0
+        return (0.55 + (zoom - 10.0) * 0.07)
+            .coerceIn(0.6, 1.4).toFloat()
+    }
+
+    private fun applyPinZoomScale(marker: Marker) {
+        val (w, h) = pinBaseSizes[marker] ?: return
+        val scale = pinZoomScale()
+        marker.width = dp((w * scale).toInt().coerceAtLeast(8))
+        marker.height = dp((h * scale).toInt().coerceAtLeast(10))
+    }
+
+    private fun applyPinZoomScale() {
+        markers.forEach { applyPinZoomScale(it) }
     }
 
     private fun drawRoute() {
@@ -1538,6 +1595,7 @@ class ParentLocationActivity : Activity() {
         routeLines.clear()
         markers.forEach { it.map = null }
         markers.clear()
+        pinBaseSizes.clear()
         circles.forEach { it.map = null }
         circles.clear()
         places.forEach { place ->
@@ -1552,14 +1610,17 @@ class ParentLocationActivity : Activity() {
             }
             markers += Marker().apply {
                 position = center
-                // No iconTintColor: tinting MarkerIcons rendered
-                // the pin white on the map (2026-12-27 report).
-                icon = MarkerIcons.BLUE
+                // 장소 핀은 없애고 장소명만 남긴다 (2026-12-28
+                // 사용자 요청). icon=null은 기본 초록 마커로
+                // 돌아가고 width/height=0은 원본 크기로 그려져서
+                // 1x1 투명 아이콘을 쓴다. 반경 원은 그대로 둔다.
+                icon = transparentIcon
+                width = 1
+                height = 1
                 captionText = place.name
                 captionTextSize = 11f
                 captionColor = tokens.ink
                 captionHaloColor = tokens.card
-                applyPlacePinSize(this)
                 this.map = map
             }
         }
@@ -1622,9 +1683,21 @@ class ParentLocationActivity : Activity() {
         }?.index ?: -1
         val pinnedHere = focus != null && stays.withIndex().any { (i, st) ->
             keep[i] && pinDurationMs(i, st) >= LocationPolicy.PIN_MIN_STAY_MS &&
-                LocationPolicy.distanceM(
+                (LocationPolicy.distanceM(
                     st.lat, st.lng, focus.latitude, focus.longitude,
-                ) <= LocationPolicy.STAY_RADIUS_M
+                ) <= LocationPolicy.STAY_RADIUS_M ||
+                    // 등록 장소 반경 안이면 실내 GPS 흔들림이
+                    // 80m를 넘어도 같은 장소다. 번호 핀 옆에
+                    // 현재 위치 핀이 또 서지 않게 한다.
+                    places.any { place ->
+                        LocationPolicy.distanceM(
+                            place.lat, place.lng, st.lat, st.lng,
+                        ) <= place.radiusM &&
+                            LocationPolicy.distanceM(
+                                place.lat, place.lng,
+                                focus.latitude, focus.longitude,
+                            ) <= place.radiusM
+                    })
         }
         val showCurrentPin = focus != null && (moving || (isToday && !pinnedHere))
         stays.forEachIndexed { index, stay ->
@@ -1820,6 +1893,9 @@ class ParentLocationActivity : Activity() {
             naverMap = ready
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false
+            ready.addOnCameraChangeListener { _, _ ->
+                applyPinZoomScale()
+            }
             ready.setOnMapClickListener { _, coord ->
                 if (!settingsMode) return@setOnMapClickListener
                 pendingCoord = coord
@@ -1945,7 +2021,7 @@ class ParentLocationActivity : Activity() {
                     position = coord
                     icon = MarkerIcons.RED
                     captionText = "새 장소"
-                    applyPlacePinSize(this)
+                    applyPlacePinSize(this, scaleWithZoom = false)
                     this.map = map
                 }
                 circle = CircleOverlay().apply {
