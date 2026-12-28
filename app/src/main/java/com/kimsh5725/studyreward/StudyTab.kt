@@ -248,6 +248,8 @@ internal fun MainActivity.showLessonPlayer(lesson: LessonCatalog.Lesson) {
     lessonWebView = webView
     root.addView(webView)
     setContentView(root)
+    // AI 음성 대사를 미리 받아 첫 대사부터 끊기지 않게 한다.
+    LessonVoice.prefetch(this, lesson.id)
     webView.loadUrl("file:///android_asset/${lesson.assetPath}")
 }
 
@@ -270,6 +272,7 @@ internal fun MainActivity.confirmLeaveLesson() {
 
 internal fun MainActivity.closeLessonPlayer() {
     currentLessonId = null
+    LessonVoice.stop()
     stopSpeaking()
     lessonWebView?.let { webView ->
         webView.stopLoading()
@@ -421,21 +424,29 @@ internal fun MainActivity.handleLessonComplete(rawLessonId: String?) {
 internal class LessonBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun speak(text: String?) {
-        val spoken = text?.trim()?.take(500).orEmpty()
+        val raw = text.orEmpty()
+        val spoken = raw.trim().take(500)
         if (spoken.isEmpty()) return
-        activity.runOnUiThread {
+        // AI 음성(manifest 키)이 있으면 그걸 재생하고, 없거나
+        // 실패하면 기존 기기 TTS로 읽는다 (2026-12-28).
+        // 키는 자르기 전 원문 대사 기준이라 raw를 넘긴다.
+        LessonVoice.speak(activity, raw) {
             val engine = activity.tts
-            if (engine == null || !activity.ttsReady) return@runOnUiThread
-            activity.tuneTts(Locale.KOREA)
-            engine.speak(
-                spoken, TextToSpeech.QUEUE_FLUSH, null, "lesson",
-            )
+            if (engine != null && activity.ttsReady) {
+                activity.tuneTts(Locale.KOREA)
+                engine.speak(
+                    spoken, TextToSpeech.QUEUE_FLUSH, null, "lesson",
+                )
+            }
         }
     }
 
     @JavascriptInterface
     fun stopSpeak() {
-        activity.runOnUiThread { activity.stopSpeaking() }
+        activity.runOnUiThread {
+            LessonVoice.stop()
+            activity.stopSpeaking()
+        }
     }
 
     @JavascriptInterface

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.128",
+            date = "2026-12-28",
+            items = listOf(
+                "[공부하기] 레슨 목소리를 자연스러운 AI 음성으로 바꿨어요. 대사마다 미리 만든 음성을 받아 재생하고, 레슨을 열 때 그 레슨 대사를 미리 받아 둬요. 음성을 못 받거나 없는 대사는 기존 기기 목소리로 읽어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.127",
             date = "2026-12-28",
             items = listOf(
