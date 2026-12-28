@@ -939,11 +939,7 @@ class ParentLocationActivity : Activity() {
         )
         nameBox.addView(
             text(
-                (if (place.familyPlace) {
-                    "반경 ${place.radiusM}m · 가족 장소"
-                } else {
-                    "반경 ${place.radiusM}m · $childName"
-                }) + if (place.alertScheduleEnabled) {
+                "반경 ${place.radiusM}m" + if (place.alertScheduleEnabled) {
                     " · 알림 " + LocationPolicy
                         .placeAlertScheduleLabel(place.alertSchedule)
                 } else {
@@ -985,27 +981,20 @@ class ParentLocationActivity : Activity() {
         return row
     }
 
-    /** 표의 현재 설정 표시 전용 칩: ON 초록, OFF 빨강. */
+    /** 표의 현재 설정 신호등: 켜짐 초록 동그라미, 꺼짐 빨간 동그라미. 토글 아님. */
     private fun placeStateChip(
         place: LocationSync.Place,
         label: String,
         on: Boolean,
     ): TextView = text(
-        if (on) "ON" else "OFF",
-        12f,
-        bold = true,
+        "●",
+        18f,
         center = true,
-        color = Color.parseColor(if (on) "#137333" else "#B3261E"),
+        color = Color.parseColor(if (on) "#1E9E4A" else "#D93025"),
     ).apply {
         gravity = Gravity.CENTER
+        isClickable = false
         contentDescription = "${place.name} $label ${if (on) "켜짐" else "꺼짐"}"
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(999).toFloat()
-            setColor(
-                Color.parseColor(if (on) "#DFF5E3" else "#FDE3E0"),
-            )
-        }
         layoutParams = LinearLayout.LayoutParams(dp(48), dp(28)).apply {
             leftMargin = dp(4)
             rightMargin = dp(4)

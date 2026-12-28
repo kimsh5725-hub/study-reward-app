@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.123",
+            date = "2026-12-28",
+            items = listOf(
+                "[위치] 장소 목록의 입문·출문·가족 ON/OFF 글자를 초록·빨간 동그라미 신호등으로 바꿨어요. 자주 바꾸는 설정이 아니라 현재 값만 보여주고, 변경은 장소 설정 팝업에서 해요. 장소명 아래 '가족 장소' 문구는 지우고, 알림 요일·시간을 설정한 장소는 그 일정만 작게 보여줘요.",
+            ),
+        ),
+        Entry(
             version = "0.10.122",
             date = "2026-12-28",
             items = listOf(
