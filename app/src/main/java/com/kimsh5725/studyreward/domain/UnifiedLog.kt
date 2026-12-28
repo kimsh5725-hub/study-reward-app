@@ -68,12 +68,15 @@ object UnifiedLog {
         else -> event
     }
 
+    // Keep the original category even for failures (Gemini review
+    // 2026-12-28): a sync failure belongs under 동기화 as well as
+    // 오류, and the 오류 filter matches on isError in [filter].
     fun diagCategory(event: String): Category = when {
-        AppLog.isError(event) -> Category.ERROR
         event.startsWith("sync_") || event.startsWith("heartbeat_") ||
             event.startsWith("ledger_fetch_") ||
             event.startsWith("diag_upload_") -> Category.SYNC
         event == "lock_on" || event == "lock_off" -> Category.LOCK
+        AppLog.isError(event) -> Category.ERROR
         else -> Category.APP
     }
 
@@ -136,7 +139,7 @@ object UnifiedLog {
         parts.add("#${event.seq}")
         return Entry(
             atMs = event.atMs,
-            category = if (isError) Category.ERROR else Category.LOCK,
+            category = Category.LOCK,
             title = lockTitle(event.type),
             detail = parts.joinToString(" · "),
             isError = isError,
@@ -177,7 +180,7 @@ object UnifiedLog {
         }
         return Entry(
             atMs = atMs,
-            category = if (status == "정상") category else Category.ERROR,
+            category = category,
             title = title,
             detail = DETAIL.find(line)?.groupValues?.get(1).orEmpty(),
             isError = status != "정상",
@@ -251,7 +254,8 @@ object UnifiedLog {
     ): List<Entry> {
         val q = query.trim().lowercase()
         return entries.filter { entry ->
-            (category == Category.ALL || entry.category == category) &&
+            (category == Category.ALL || entry.category == category ||
+                (category == Category.ERROR && entry.isError)) &&
                 (actor.isEmpty() || entry.actor == actor) &&
                 (status.isEmpty() || entry.status == status) &&
                 (q.isEmpty() ||
@@ -262,7 +266,7 @@ object UnifiedLog {
         }
     }
 
-    /** Distinct actors present, for the 사용자 filter chips. */
+    /** Distinct actors present, for the 사용자 filter. */
     fun actors(entries: List<Entry>): List<String> =
         entries.map { it.actor }.filter { it.isNotBlank() }.distinct()
 }

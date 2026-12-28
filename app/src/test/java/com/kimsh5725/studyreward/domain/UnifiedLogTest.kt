@@ -15,7 +15,7 @@ class UnifiedLogTest {
                 code = "PERMISSION_DENIED",
             )!!,
         )!!
-        assertEquals(UnifiedLog.Category.ERROR, fail.category)
+        assertEquals(UnifiedLog.Category.SYNC, fail.category)
         assertEquals("동기화 실패", fail.title)
         // 행위자는 detail이 아니라 actor 필드로 분리됐다(v0.10.116).
         assertEquals("자녀 기기", fail.actor)
@@ -67,12 +67,25 @@ class UnifiedLogTest {
     }
 
     @Test
-    fun lockErrorsLandInErrorCategory() {
+    fun lockErrorsKeepLockCategoryAndMatchErrorFilter() {
         val entry = UnifiedLog.fromLockEvent(
             LockEvent(seq = 1, atMs = 1L, type = LockEventType.PERM_REVOKED),
         )
-        assertEquals(UnifiedLog.Category.ERROR, entry.category)
+        // 원래 종류(잠금)를 유지하고 오류 필터는 isError로 걸린다.
+        assertEquals(UnifiedLog.Category.LOCK, entry.category)
         assertTrue(entry.isError)
+        assertEquals(
+            1,
+            UnifiedLog.filter(
+                listOf(entry), UnifiedLog.Category.ERROR, "",
+            ).size,
+        )
+        assertEquals(
+            1,
+            UnifiedLog.filter(
+                listOf(entry), UnifiedLog.Category.LOCK, "",
+            ).size,
+        )
     }
 
     @Test
@@ -99,8 +112,9 @@ class UnifiedLogTest {
             1,
             UnifiedLog.filter(entries, UnifiedLog.Category.LOCK, "잠금").size,
         )
+        // 동기화 실패도 동기화 종류에 남는다.
         assertEquals(
-            0,
+            1,
             UnifiedLog.filter(entries, UnifiedLog.Category.SYNC, "").size,
         )
     }
@@ -131,6 +145,15 @@ class UnifiedLogTest {
             UnifiedLog.filter(
                 entries, UnifiedLog.Category.ALL, "", status = "정상",
             ).size,
+        )
+        // 차단 기록도 원래 종류(활동)를 유지하고 오류 필터에 걸린다.
+        assertEquals(
+            UnifiedLog.Category.ACTIVITY,
+            entries.first { it.status == "차단" }.category,
+        )
+        assertEquals(
+            1,
+            UnifiedLog.filter(entries, UnifiedLog.Category.ERROR, "").size,
         )
         // 깨진 감사 줄은 버린다.
         assertNull(UnifiedLog.parseAuditLine("nope"))

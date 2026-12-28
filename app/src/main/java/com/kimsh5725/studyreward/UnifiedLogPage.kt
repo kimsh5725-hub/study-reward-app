@@ -1,5 +1,6 @@
 package com.kimsh5725.studyreward
 
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,18 +59,16 @@ internal fun MainActivity.showUnifiedLog() {
         .withBottomMargin(8)
     layout.addView(summary)
 
-    // Category filter chips.
-    val chipRow = LinearLayout(this).apply {
+    // Compact one-row dropdown filters, like the 달토끼 unified
+    // log page (user request 2026-12-28): three "label: value ▾"
+    // buttons instead of three rows of chips eating half the
+    // screen. Tapping one opens a single-choice list.
+    val filterRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
     }
-    val chipButtons = mutableMapOf<UnifiedLog.Category, android.widget.Button>()
-    val actorRow = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-    }
-    val statusRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-    }
-    val statusButtons = mutableMapOf<String, android.widget.Button>()
+    lateinit var categoryButton: android.widget.Button
+    lateinit var actorButton: android.widget.Button
+    lateinit var statusButton: android.widget.Button
     val listCard = card()
 
     fun styleChip(btn: android.widget.Button, selected: Boolean) {
@@ -87,6 +86,37 @@ internal fun MainActivity.showUnifiedLog() {
         )
     }
 
+    fun refreshFilterButtons() {
+        categoryButton.text = "종류: ${category.label} ▾"
+        actorButton.text =
+            "사용자: ${actorFilter.ifBlank { "전체" }} ▾"
+        statusButton.text =
+            "상태: ${statusFilter.ifBlank { "전체" }} ▾"
+        // A non-default filter stands out filled, like a selected
+        // chip did; defaults stay quiet.
+        styleChip(categoryButton, category != UnifiedLog.Category.ALL)
+        styleChip(actorButton, actorFilter.isNotBlank())
+        styleChip(statusButton, statusFilter.isNotBlank())
+    }
+
+    fun pickFilter(
+        title: String,
+        labels: List<String>,
+        selectedIndex: Int,
+        onPick: (Int) -> Unit,
+    ) {
+        AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle(title)
+            .setSingleChoiceItems(
+                labels.toTypedArray(), selectedIndex,
+            ) { dialog, which ->
+                onPick(which)
+                dialog.dismiss()
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
     fun renderList() {
         visible = UnifiedLog.filter(
             entries, category, query,
@@ -99,12 +129,7 @@ internal fun MainActivity.showUnifiedLog() {
             } else {
                 ""
             }
-        for ((cat, btn) in chipButtons) {
-            styleChip(btn, cat == category)
-        }
-        for ((status, btn) in statusButtons) {
-            styleChip(btn, status == statusFilter)
-        }
+        refreshFilterButtons()
         listCard.removeAllViews()
         if (visible.isEmpty()) {
             listCard.addView(
@@ -170,39 +195,6 @@ internal fun MainActivity.showUnifiedLog() {
         }
     }
 
-    fun renderActorChips() {
-        actorRow.removeAllViews()
-        val actors = listOf("") + UnifiedLog.actors(entries)
-        // Rows of four so a family of names never squeezes off-screen.
-        for (chunk in actors.chunked(4)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            for ((index, actor) in chunk.withIndex()) {
-                val btn = compactButton(
-                    actor.ifBlank { "모든 사용자" }, heightDp = 36,
-                ) {
-                    actorFilter = actor
-                    renderList()
-                    renderActorChips()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
-                        .apply { if (index > 0) leftMargin = dp(6) }
-                }
-                styleChip(btn, actor == actorFilter)
-                row.addView(btn)
-            }
-            // Pad a short last row so chip widths stay even.
-            repeat(4 - chunk.size) {
-                row.addView(android.view.View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
-                        .apply { leftMargin = dp(6) }
-                })
-            }
-            actorRow.addView(row.withBottomMargin(6))
-        }
-    }
-
     fun reload() {
         entries = UnifiedLog.merge(
             DiagLog.exportText(this),
@@ -210,51 +202,64 @@ internal fun MainActivity.showUnifiedLog() {
             auditText = AuditLog.exportText(this),
             ledgerEntries = unifiedLogLedgerEntries(),
         )
+        // An actor that vanished from the log (ring buffer rolled
+        // over) must not leave the list filtered to nothing.
+        if (actorFilter.isNotBlank() &&
+            actorFilter !in UnifiedLog.actors(entries)
+        ) {
+            actorFilter = ""
+        }
         renderList()
-        renderActorChips()
     }
 
-    for ((index, cat) in UnifiedLog.Category.values().withIndex()) {
-        val btn = compactButton(cat.label, heightDp = 36) {
-            category = cat
-            renderList()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                if (index > 0) leftMargin = dp(6)
-            }
+    fun filterButton(
+        index: Int,
+        onClick: () -> Unit,
+    ): android.widget.Button = compactButton("", heightDp = 36) {
+        onClick()
+    }.apply {
+        layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+            if (index > 0) leftMargin = dp(6)
         }
-        chipButtons[cat] = btn
-        chipRow.addView(btn)
+        textSize = 13f
     }
-    layout.addView(
-        text("종류", 13f, MainActivity.COLOR_MUTED, bold = true)
-            .withBottomMargin(4),
-    )
-    layout.addView(chipRow.withBottomMargin(8))
-    layout.addView(
-        text("사용자", 13f, MainActivity.COLOR_MUTED, bold = true)
-            .withBottomMargin(4),
-    )
-    layout.addView(actorRow)
-    layout.addView(
-        text("상태", 13f, MainActivity.COLOR_MUTED, bold = true)
-            .withBottomMargin(4),
-    )
-    for ((index, status) in listOf("", "정상", "오류", "차단").withIndex()) {
-        val btn = compactButton(
-            status.ifBlank { "모든 상태" }, heightDp = 36,
-        ) {
-            statusFilter = status
+    categoryButton = filterButton(0) {
+        val categories = UnifiedLog.Category.values().toList()
+        pickFilter(
+            "종류",
+            categories.map { it.label },
+            categories.indexOf(category),
+        ) { which ->
+            category = categories[which]
             renderList()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                if (index > 0) leftMargin = dp(6)
-            }
         }
-        statusButtons[status] = btn
-        statusRow.addView(btn)
     }
-    layout.addView(statusRow.withBottomMargin(8))
+    actorButton = filterButton(1) {
+        val actors = listOf("") + UnifiedLog.actors(entries)
+        pickFilter(
+            "사용자",
+            actors.map { it.ifBlank { "모든 사용자" } },
+            actors.indexOf(actorFilter).coerceAtLeast(0),
+        ) { which ->
+            actorFilter = actors[which]
+            renderList()
+        }
+    }
+    statusButton = filterButton(2) {
+        val statuses = listOf("", "정상", "오류", "차단")
+        pickFilter(
+            "상태",
+            statuses.map { it.ifBlank { "모든 상태" } },
+            statuses.indexOf(statusFilter).coerceAtLeast(0),
+        ) { which ->
+            statusFilter = statuses[which]
+            renderList()
+        }
+    }
+    filterRow.addView(categoryButton)
+    filterRow.addView(actorButton)
+    filterRow.addView(statusButton)
+    layout.addView(filterRow.withBottomMargin(8))
 
     val search = EditText(this).apply {
         hint = "검색 (예: 동기화, 차단, PERMISSION)"
