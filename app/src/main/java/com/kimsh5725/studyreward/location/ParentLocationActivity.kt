@@ -38,7 +38,9 @@ import android.widget.Toast
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.BuildConfig
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.diag.AuditLog
 import com.kimsh5725.studyreward.domain.AppTheme
+import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
@@ -360,6 +362,10 @@ class ParentLocationActivity : Activity() {
                 )
             }
             ParentPlaceAlerts.setEnabled(this, checked)
+            audit(
+                if (checked) "입출입 알림 켜기" else "입출입 알림 끄기",
+                "이 기기에서 장소 도착·출발 알림 받기",
+            )
             Toast.makeText(
                 this,
                 if (checked) {
@@ -556,6 +562,16 @@ class ParentLocationActivity : Activity() {
                     toggle,
                 ) { ok ->
                     if (!ok) toggle.isChecked = !checked
+                    if (ok) {
+                        audit(
+                            if (checked) {
+                                "위치 수집 켜기"
+                            } else {
+                                "위치 수집 끄기"
+                            },
+                            label.text.toString(),
+                        )
+                    }
                     if (ok && checked) {
                         statusView.text =
                             "수집을 켰어요. 자녀 기기 설정에서 위치 공유 허용도 켜 주세요."
@@ -601,6 +617,19 @@ class ParentLocationActivity : Activity() {
                 deviceId, config.copy(settings = next.normalized()),
                 toggle,
             ) { ok ->
+                if (ok) {
+                    val s = next.normalized()
+                    audit(
+                        "위치 조회 설정 변경",
+                        "조회 주기 ${s.intervalMinutes}분 · " +
+                            if (s.batterySaverEnabled) {
+                                "배터리 ${s.lowBatteryThresholdPercent}% " +
+                                    "이하 ${s.lowBatteryIntervalMinutes}분"
+                            } else {
+                                "배터리 조절 끔"
+                            },
+                    )
+                }
                 renderCollectionSettings(box, deviceId, toggle)
                 if (ok && routeLoaded) {
                     renderRouteList()
@@ -1040,6 +1069,7 @@ class ParentLocationActivity : Activity() {
         }
         statusView.text = "실시간 위치 요청 중… 자녀 기기 응답을 기다리고 있어요."
         armRealtimeTimeout(System.currentTimeMillis())
+        audit("실시간 위치 찾기", childName)
         deviceIds.forEach { deviceId ->
             LocationSync.requestRealtime(this, deviceId) { result ->
                 if (!result.ok) {
@@ -1968,6 +1998,23 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    /**
+     * 행위 로그 (2026-12-28 사용자 지적): 메뉴 진입만 남고
+     * 실제로 뭘 했는지가 로그에 없었다. 장소 추가·수정·삭제와
+     * 위치 설정 변경은 행위와 내용을 통합 로그에 남긴다.
+     */
+    private fun audit(
+        title: String,
+        detail: String = "",
+        status: String = "정상",
+    ) {
+        val actor = FamilyAdminState.deserialize(
+            getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+                .getString("family_admin_v1", null),
+        ).parentName.ifBlank { "부모 기기" }
+        AuditLog.log(this, actor, "활동", title, detail, status)
+    }
+
     /** 등록·수정 팝업의 ON/OFF 한 줄 (제목·설명 + 스위치). */
     private fun placeOptionRow(
         title: String,
@@ -2479,6 +2526,15 @@ class ParentLocationActivity : Activity() {
                     .setMessage("이 장소의 입출입 알림도 함께 멈춰요.")
                     .setPositiveButton("삭제") { _, _ ->
                         LocationSync.deletePlace(this, existing) { result ->
+                            audit(
+                                if (result.ok) {
+                                    "장소 삭제"
+                                } else {
+                                    "장소 삭제 실패"
+                                },
+                                existing.name,
+                                if (result.ok) "정상" else "오류",
+                            )
                             Toast.makeText(
                                 this, result.message, Toast.LENGTH_LONG,
                             ).show()
@@ -2570,6 +2626,22 @@ class ParentLocationActivity : Activity() {
                                 familyPlace = familyPlace,
                                 alertSchedule = currentSchedule(),
                             ) { result ->
+                                audit(
+                                    when {
+                                        !result.ok -> "장소 저장 실패"
+                                        existing == null -> "장소 추가"
+                                        else -> "장소 수정"
+                                    },
+                                    "$name · 반경 ${radii[radiusIndex]}m · " +
+                                        "입문 ${if (enterOn) "ON" else "OFF"} · " +
+                                        "출문 ${if (exitOn) "ON" else "OFF"} · " +
+                                        "가족 ${if (familyPlace) "ON" else "OFF"} · " +
+                                        "알림 " + LocationPolicy
+                                            .placeAlertScheduleLabel(
+                                                currentSchedule(),
+                                            ),
+                                    if (result.ok) "정상" else "오류",
+                                )
                                 Toast.makeText(
                                     this, result.message,
                                     Toast.LENGTH_LONG,
