@@ -182,6 +182,38 @@ class RewardLedgerTest {
     }
 
     @Test
+    fun mergedWithActorNameFillIsIdempotent() {
+        // Gemini review 2026-12-28: the server copy's actorName
+        // stays blank, so comparing against it re-counted a fill
+        // (and rewrote the ledger) on every sync.
+        val local = RewardLedger(
+            listOf(
+                RewardEntry(
+                    sessionId = "bonus-1", childId = "child-1",
+                    creditedMinutes = 10, computedMinutes = 10, score = 0,
+                    totalQuestions = 0, firstCorrect = 0, retryCorrect = 0,
+                    practice = false, createdAtMs = 1000,
+                    dayKey = "2026-12-28",
+                    actorUid = "parent-uid", actorName = "아빠",
+                ),
+            ),
+        )
+        val remote = listOf(
+            local.entries.single().copy(
+                creditedMinutes = 15, computedMinutes = 15,
+                actorUid = "", actorName = "",
+            ),
+        )
+        val (merged, changed) = local.mergedWith(remote)
+        assertEquals(1, changed)
+        assertEquals(15, merged.balanceMinutes("child-1"))
+        assertEquals("아빠", merged.entries.single().actorName)
+        val (again, changedAgain) = merged.mergedWith(remote)
+        assertEquals(0, changedAgain)
+        assertEquals(merged, again)
+    }
+
+    @Test
     fun deserializeDropsNegativeAndUnknownKind() {
         // v0.10.40 ledger parsing defense: a corrupt/foreign line
         // must be dropped, never crash or mint free minutes.

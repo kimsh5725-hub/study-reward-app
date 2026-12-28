@@ -65,6 +65,25 @@ data class DeviceAppPolicy(
     val walletDayKey: String = "",
     val walletCarriedSec: Int = 0,
     val walletUpdatedAtMs: Long = 0L,
+    /**
+     * Child-home snapshot published by the child device itself
+     * (2026-12-28 user: the parent '아이 화면' must show the
+     * numbers actually on the child's phone, even when sync is
+     * behind — never a parent-side recalculation dressed up as the
+     * child screen). One snapshot, rendered verbatim by the parent
+     * preview with [childHomeUpdatedAtMs] shown; mixing in parent
+     * values would reintroduce the mismatch. Zero updatedAt =
+     * nothing published yet (old child build).
+     */
+    val childHomeRemainingSec: Int = 0,
+    val childHomeUsedTodaySec: Int = 0,
+    val childHomeBaseSec: Int = 0,
+    val childHomeBonusSec: Int = 0,
+    val childHomePenaltySec: Int = 0,
+    val childHomePlannedCarryMin: Int = 0,
+    /** Today bonus minutes by source [공부·문제, 부모, 도전, 기타]. */
+    val childHomeTodayBonusMin: List<Int> = emptyList(),
+    val childHomeUpdatedAtMs: Long = 0L,
 ) {
     /** Labels for usage display: installed list first, then published. */
     fun usageLabels(): Map<String, String> =

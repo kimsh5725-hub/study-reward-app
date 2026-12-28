@@ -852,6 +852,11 @@ object FirebaseSync {
                 ?: GuardState.activeDeviceId(appContext) ?: "",
             syncedIds = syncedIds(appContext),
             history = history,
+            // Only the paired child device uploads settle-* (see
+            // SyncPlan); a parent snapshot must never win the
+            // create-only race.
+            includeSettleEntries =
+                FamilyAuth.pairedDeviceId(appContext) != null,
         )
         uploadPending(appContext, docs) {
             val rerun = synchronized(this) {

@@ -71,6 +71,8 @@ class ParentWidgetProvider : AppWidgetProvider() {
             syncedIds = FirebaseSync.syncedIds(context),
             deviceId = pendingDeviceId,
             history = pendingHistory,
+            includeSettleEntries =
+                FamilyAuth.pairedDeviceId(context) != null,
         )
         val heartbeatDotColor = when (status.name) {
             "NORMAL" -> 0xFF34D399.toInt()

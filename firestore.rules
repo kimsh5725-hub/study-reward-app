@@ -245,7 +245,12 @@ service cloud.firestore {
                          'locationPermission',
                          'walletChildId', 'walletDayKey',
                          'walletCarriedSec', 'walletUpdatedAtMs',
-                         'walletUpdatedAt'])
+                         'walletUpdatedAt',
+                         'childHomeRemainingSec', 'childHomeUsedTodaySec',
+                         'childHomeBaseSec', 'childHomeBonusSec',
+                         'childHomePenaltySec', 'childHomePlannedCarryMin',
+                         'childHomeTodayBonusMin', 'childHomeUpdatedAtMs',
+                         'childHomeUpdatedAt'])
           && (!('installedApps' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.installedApps is list
               && request.resource.data.installedApps.size() <= 300))
@@ -329,7 +334,43 @@ service cloud.firestore {
             || (request.resource.data.walletUpdatedAtMs is int
               && request.resource.data.walletUpdatedAtMs > 0))
           && (!('walletUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
-            || request.resource.data.walletUpdatedAt == request.time);
+            || request.resource.data.walletUpdatedAt == request.time)
+          // Child-home snapshot (2026-12-28): the bound child
+          // publishes the exact remaining/used/breakdown numbers
+          // its home shows; the parent preview renders them
+          // verbatim with the publish time.
+          && (!('childHomeRemainingSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeRemainingSec is int
+              && request.resource.data.childHomeRemainingSec >= 0
+              && request.resource.data.childHomeRemainingSec <= 604800))
+          && (!('childHomeUsedTodaySec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeUsedTodaySec is int
+              && request.resource.data.childHomeUsedTodaySec >= 0
+              && request.resource.data.childHomeUsedTodaySec <= 604800))
+          && (!('childHomeBaseSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeBaseSec is int
+              && request.resource.data.childHomeBaseSec >= 0
+              && request.resource.data.childHomeBaseSec <= 604800))
+          && (!('childHomeBonusSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeBonusSec is int
+              && request.resource.data.childHomeBonusSec >= 0
+              && request.resource.data.childHomeBonusSec <= 604800))
+          && (!('childHomePenaltySec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomePenaltySec is int
+              && request.resource.data.childHomePenaltySec >= 0
+              && request.resource.data.childHomePenaltySec <= 604800))
+          && (!('childHomePlannedCarryMin' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomePlannedCarryMin is int
+              && request.resource.data.childHomePlannedCarryMin >= 0
+              && request.resource.data.childHomePlannedCarryMin <= 1440))
+          && (!('childHomeTodayBonusMin' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeTodayBonusMin is list
+              && request.resource.data.childHomeTodayBonusMin.size() <= 4))
+          && (!('childHomeUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeUpdatedAtMs is int
+              && request.resource.data.childHomeUpdatedAtMs > 0))
+          && (!('childHomeUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.childHomeUpdatedAt == request.time);
         // #197: archived devices (left childless by archiving) may
         // be hard-deleted with their archived child.
         allow delete: if isParent(familyId)

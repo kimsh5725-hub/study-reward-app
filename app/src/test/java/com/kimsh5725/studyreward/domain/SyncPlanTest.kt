@@ -49,6 +49,39 @@ class SyncPlanTest {
     }
 
     @Test
+    fun settleEntriesUploadOnlyFromChildDevice() {
+        // Gemini review 2026-12-28: create-only ledger docs mean a
+        // parent settling first makes its stale amount canonical.
+        val withSettle = ledger().spend(
+            "settle-child-1-2026-12-22", "child-1", 5, 3_000L,
+            "2026-12-22",
+        ).ledger
+        val parentDocs = SyncPlan.pendingDocuments(
+            familyId = "fam-1", ledger = withSettle, wallet = wallet(),
+            lockEvents = lockEvents(), deviceId = "parent-1",
+            includeSettleEntries = false,
+        )
+        assertTrue(parentDocs.none { it.path.contains("settle-") })
+        val childDocs = SyncPlan.pendingDocuments(
+            familyId = "fam-1", ledger = withSettle, wallet = wallet(),
+            lockEvents = lockEvents(), deviceId = "device-1",
+            includeSettleEntries = true,
+        )
+        assertTrue(
+            childDocs.any {
+                it.path == "families/fam-1/ledger/settle-child-1-2026-12-22"
+            },
+        )
+        assertEquals(
+            parentDocs.size,
+            SyncPlan.pendingCount(
+                withSettle, wallet(), lockEvents(), emptySet(),
+                "parent-1", includeSettleEntries = false,
+            ),
+        )
+    }
+
+    @Test
     fun syncedIdsAreFilteredForSafeRetry() {
         val all = SyncPlan.pendingDocuments(
             "fam-1", ledger(), wallet(), lockEvents(), "device-1",

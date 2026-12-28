@@ -6,6 +6,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -13,7 +16,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.kimsh5725.studyreward.domain.BonusSources
+import com.kimsh5725.studyreward.domain.ChildWallet
+import com.kimsh5725.studyreward.domain.FamilyAdminConfig
+import com.kimsh5725.studyreward.domain.ParentHomeModel
 import com.kimsh5725.studyreward.domain.PromptTable
+import com.kimsh5725.studyreward.domain.RewardLedger
 
 /**
  * View helpers split out of MainActivity (2026-12-27): MainActivity.kt
@@ -657,3 +665,212 @@ internal fun MainActivity.subHeader(
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         })
     }
+
+// Moved from MainActivity (2026-12-29): the file crossed the
+// 512KB MCP push limit again with the child-home snapshot
+// preview; behaviour unchanged.
+
+internal fun MainActivity.colorLabel(colorName: String): String = when (colorName) {
+    "coral" -> "코랄"
+    "mint" -> "민트"
+    "sky" -> "하늘"
+    "butter" -> "버터"
+    "lavender" -> "라벤더"
+    "rose" -> "로즈"
+    else -> colorName
+}
+
+/** Actual dot colour for a stored profile colour name. */
+internal fun MainActivity.profileColorValue(colorName: String): Int = when (colorName) {
+    "coral" -> Color.parseColor("#FF7A59")
+    "mint" -> Color.parseColor("#2FBFA5")
+    "sky" -> Color.parseColor("#38BDF8")
+    "butter" -> Color.parseColor("#EAB308")
+    "lavender" -> Color.parseColor("#A78BFA")
+    "rose" -> Color.parseColor("#F472B6")
+    else -> MainActivity.COLOR_PRIMARY
+}
+
+/** [color] lightened toward white by [fraction] (0..1). */
+internal fun MainActivity.blendWithWhite(color: Int, fraction: Float): Int {
+    fun mix(channel: Int) =
+        (channel + (255 - channel) * fraction).toInt().coerceIn(0, 255)
+    return Color.rgb(
+        mix(Color.red(color)), mix(Color.green(color)),
+        mix(Color.blue(color)),
+    )
+}
+
+/** "● 이름 · …" with the dot in the child's profile colour. */
+internal fun MainActivity.childTitleText(label: String, colorName: String, size: Float): TextView =
+    text("● $label", size, MainActivity.COLOR_INK, bold = true).apply {
+        val spannable = SpannableString(text)
+        spannable.setSpan(
+            ForegroundColorSpan(profileColorValue(colorName)),
+            0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        text = spannable
+    }
+
+/** Pill badge for the child card connection state. */
+internal fun MainActivity.connectionBadgeView(
+    badge: ParentHomeModel.ConnectionBadge,
+    lastHeartbeatAtMs: Long? = null,
+): TextView {
+    val (label, fg, bg) = when (badge) {
+        ParentHomeModel.ConnectionBadge.UNLINKED ->
+            Triple("미연결", MainActivity.COLOR_DANGER, Color.parseColor("#FEE2E2"))
+        ParentHomeModel.ConnectionBadge.CONNECTED ->
+            Triple("연결됨", MainActivity.COLOR_SUCCESS, Color.parseColor("#DCFCE7"))
+        ParentHomeModel.ConnectionBadge.CHECK_NEEDED ->
+            Triple(
+                // #207: show when we last heard from the device,
+                // so 확인필요 is not a bare dead end.
+                ParentHomeModel.lastHeartbeatLabel(
+                    lastHeartbeatAtMs, System.currentTimeMillis(),
+                )?.let { "확인필요 · 마지막 $it" } ?: "확인필요",
+                Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"),
+            )
+    }
+    return text(label, 13f, fg, bold = true, center = true).apply {
+        background = rounded(bg, fg, 999)
+        setPadding(dp(10), dp(4), dp(10), dp(4))
+        contentDescription = "기기 연결 상태: $label"
+    }
+}
+
+/**
+ * Profile colour chips for the child add/edit dialog
+ * (2026-12-24): the stored colour was visible in lists but had
+ * no editor. Two rows of three; returns a getter like
+ * [numberChoice]. A new child starts on the first unused colour.
+ */
+internal fun MainActivity.colorChoice(parent: LinearLayout, initial: String?): () -> String {
+    val colors = FamilyAdminConfig().profileColors
+    var selected = initial?.takeIf { it in colors }
+        ?: colors.firstOrNull { c ->
+            familyAdmin().children.none { it.colorName == c }
+        }
+        ?: colors.first()
+    parent.addView(
+        text("프로필 색상", 13f, MainActivity.COLOR_MUTED, bold = true).withBottomMargin(4),
+    )
+    val buttons = mutableMapOf<String, Button>()
+    fun render() {
+        for ((value, button) in buttons) {
+            val isSelected = value == selected
+            val own = profileColorValue(value)
+            // #192: the dot is a real oval drawable in the
+            // option's own colour, not a "●" span — the span
+            // rendered every dot in the button's blue text
+            // colour on device. The dot keeps its colour when
+            // selected; selection shows as a tinted fill, a
+            // thick own-colour border and a check.
+            val dot = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(own)
+                setStroke(dp(1), MainActivity.COLOR_BORDER)
+                setSize(dp(14), dp(14))
+            }
+            button.setCompoundDrawables(dot, null, null, null)
+            button.compoundDrawablePadding = dp(6)
+            button.text = if (isSelected) {
+                "${colorLabel(value)} ✓"
+            } else {
+                colorLabel(value)
+            }
+            button.setTextColor(MainActivity.COLOR_INK)
+            button.background = ripple(
+                if (isSelected) blendWithWhite(own, 0.78f)
+                else MainActivity.COLOR_SELECTED_BG,
+                if (isSelected) own else MainActivity.COLOR_BORDER, 999,
+            )
+        }
+    }
+    for (rowColors in colors.chunked(3)) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((index, value) in rowColors.withIndex()) {
+            val button = compactButton(colorLabel(value), heightDp = 36) {
+                selected = value
+                render()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    if (index > 0) leftMargin = dp(4)
+                }
+            }
+            buttons[value] = button
+            row.addView(button)
+        }
+        render()
+        parent.addView(row.withBottomMargin(6))
+    }
+    return { selected }
+}
+
+/** 테두리 버튼 (벌점=빨강, 아이 화면/지도=파랑). */
+internal fun MainActivity.outlineButton(
+    label: String,
+    color: Int,
+    onClick: () -> Unit,
+): Button = Button(this).apply {
+    text = label
+    textSize = 15f
+    isAllCaps = false
+    setTextColor(color)
+    setTypeface(typeface, Typeface.BOLD)
+    background = ripple(MainActivity.COLOR_CARD, color, 14)
+    minHeight = dp(44)
+    stateListAnimator = null
+    layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+    setOnClickListener { onClick() }
+}
+
+/** "51분" / "1시간 5분" — 홈 큰 숫자·요약용 분 단위 표기. */
+internal fun MainActivity.minuteLabel(sec: Int, ceil: Boolean = false): String {
+    val totalMin = if (ceil) (sec + 59) / 60 else sec / 60
+    return when {
+        totalMin >= 60 && totalMin % 60 == 0 -> "${totalMin / 60}시간"
+        totalMin >= 60 -> "${totalMin / 60}시간 ${totalMin % 60}분"
+        else -> "${totalMin}분"
+    }
+}
+
+/**
+ * 자녀 홈 남은 시간: 1초씩 차감되는 게 보이게 초까지 표시한다
+ * (2026-12-28 사용자). 분 올림 표기는 실제보다 1분 많아 보여
+ * 쓰지 않는다.
+ */
+internal fun MainActivity.childRemainingLabel(sec: Int): String {
+    if (sec <= 0) return "0분 남았어요"
+    if (sec < 60) return "${sec}초 남았어요"
+    val totalMin = sec / 60
+    val restSec = sec % 60
+    return if (totalMin >= 60) {
+        "${totalMin / 60}시간 ${totalMin % 60}분 ${restSec}초 남았어요"
+    } else {
+        "${totalMin}분 ${restSec}초 남았어요"
+    }
+}
+
+/**
+ * 보너스 출처별 분: [문제, 부모, 도전, 기타] (확정 시안 4열).
+ * 문제/부모/도전은 원장 잔액 안에서 나누고, 기타는 지갑의
+ * 그 밖 보너스(옛 랜덤)를 분으로 올림한다.
+ */
+internal fun MainActivity.bonusSourceMinutes(
+    childId: String,
+    ledger: RewardLedger,
+    walletChild: ChildWallet?,
+): List<Int> {
+    // FIFO attribution (#243): past parent/challenge credits
+    // that were already spent must not be re-attributed to the
+    // current balance.
+    val fifo = BonusSources.remainingBySource(ledger.entries, childId)
+    val otherSec = (walletChild?.childWideBonusSec ?: 0)
+        .coerceAtLeast(0) +
+        (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
+    return listOf(
+        fifo[0], fifo[1], fifo[2],
+        fifo[3] + (otherSec + 59) / 60,
+    )
+}

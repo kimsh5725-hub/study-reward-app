@@ -11,6 +11,10 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.kimsh5725.studyreward.diag.DiagLog
+import com.kimsh5725.studyreward.domain.BonusSources
+import com.kimsh5725.studyreward.domain.Carryover
+import com.kimsh5725.studyreward.domain.CarryoverBuckets
+import com.kimsh5725.studyreward.domain.DailySettlement
 import com.kimsh5725.studyreward.domain.DeviceAppPolicy
 import com.kimsh5725.studyreward.domain.InstalledApp
 import com.kimsh5725.studyreward.domain.RewardDayKey
@@ -351,10 +355,12 @@ object DeviceAppPolicySync {
     }
 
     /**
-     * Child device: publish the carried-time balance (#256). The
-     * parent adopts this verbatim for the same reward day instead
-     * of trusting its own settlement, which can overstate carried
-     * time when yesterday's usage deltas arrive after it settled.
+     * Child device: publish the carried-time balance (#256) plus
+     * the whole child-home snapshot the parent '아이 화면' renders
+     * verbatim (2026-12-28). The parent adopts carried verbatim
+     * for the same reward day instead of trusting its own
+     * settlement, and the preview shows these exact numbers with
+     * the publish time instead of recalculating from parent data.
      * Snapshot first so a just-crossed 06:00 settlement is already
      * reflected. Throttled like battery: on change, or 5 minutes.
      */
@@ -369,9 +375,47 @@ object DeviceAppPolicySync {
         val child = snap.wallet.child(profile.childId) ?: return
         val dayKey = child.dayKey
         val carriedSec = child.carriedRemainingSec.coerceAtLeast(0)
-        val due = prefs.getString("wallet_child_id", null) != profile.childId ||
-            prefs.getString("wallet_day", null) != dayKey ||
-            prefs.getInt("wallet_carried_sec", -1) != carriedSec ||
+        // The exact numbers the child home hero/cards show.
+        val balanceMin = snap.ledger.balanceMinutes(profile.childId)
+        val breakdown = snap.wallet.childTimeBreakdown(
+            profile.childId, balanceMin,
+        )
+        val remainingSec = UsageMeter.displayRemainingSec(
+            snap, profile.childId, profile.deviceId,
+            GuardState.meterRemainderSec(context),
+        ).coerceAtLeast(0)
+        val usedTodaySec = child.usedTodaySec.coerceAtLeast(0)
+        val penaltySec = snap.ledger.penaltySecOn(profile.childId, dayKey)
+        val carryConfig = snap.family.child(profile.childId)?.carryoverConfig
+        val plannedCarryMin = if (carryConfig != null &&
+            carryConfig.enabled &&
+            Carryover.conditionMet(
+                carryConfig,
+                DailySettlement.completedSessions(
+                    snap.ledger, profile.childId, dayKey,
+                ),
+            )
+        ) {
+            Carryover.plannedCarryMinutes(
+                carryConfig,
+                CarryoverBuckets(
+                    carriedMinutes = breakdown.carriedSec / 60,
+                    todayRemainingMinutes =
+                        (breakdown.baseSec + breakdown.bonusSec) / 60,
+                ),
+            )
+        } else {
+            0
+        }
+        val todayBonusMin = BonusSources.creditedOnBySource(
+            snap.ledger.entries, profile.childId, dayKey,
+        )
+        val fingerprint = listOf(
+            profile.childId, dayKey, carriedSec, remainingSec,
+            usedTodaySec, breakdown.baseSec, breakdown.bonusSec,
+            penaltySec, plannedCarryMin, todayBonusMin.joinToString(","),
+        ).joinToString("|")
+        val due = prefs.getString("wallet_fingerprint", null) != fingerprint ||
             now - prefs.getLong("wallet_published_at_ms", 0L) > 5 * 60_000L
         if (!due) return
         val fields = mapOf<String, Any>(
@@ -380,13 +424,20 @@ object DeviceAppPolicySync {
             "walletCarriedSec" to carriedSec,
             "walletUpdatedAtMs" to now,
             "walletUpdatedAt" to FieldValue.serverTimestamp(),
+            "childHomeRemainingSec" to remainingSec,
+            "childHomeUsedTodaySec" to usedTodaySec,
+            "childHomeBaseSec" to breakdown.baseSec,
+            "childHomeBonusSec" to breakdown.bonusSec,
+            "childHomePenaltySec" to penaltySec,
+            "childHomePlannedCarryMin" to plannedCarryMin,
+            "childHomeTodayBonusMin" to todayBonusMin,
+            "childHomeUpdatedAtMs" to now,
+            "childHomeUpdatedAt" to FieldValue.serverTimestamp(),
         )
         ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
             .addOnSuccessListener {
                 prefs.edit()
-                    .putString("wallet_child_id", profile.childId)
-                    .putString("wallet_day", dayKey)
-                    .putInt("wallet_carried_sec", carriedSec)
+                    .putString("wallet_fingerprint", fingerprint)
                     .putLong("wallet_published_at_ms", System.currentTimeMillis())
                     .apply()
             }
@@ -548,6 +599,9 @@ object DeviceAppPolicySync {
             .addOnFailureListener { e -> onDone(false, "저장하지 못했어요: ${e.message}") }
     }
 
+    private fun childHomeSec(data: Map<String, Any?>, key: String): Int =
+        ((data[key] as? Number)?.toInt() ?: 0).coerceIn(0, 604_800)
+
     @Suppress("UNCHECKED_CAST")
     fun parse(data: Map<String, Any?>?): DeviceAppPolicy {
         if (data == null) return DeviceAppPolicy()
@@ -602,6 +656,19 @@ object DeviceAppPolicySync {
                     .coerceAtLeast(0),
             walletUpdatedAtMs =
                 (data["walletUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
+            childHomeRemainingSec = childHomeSec(data, "childHomeRemainingSec"),
+            childHomeUsedTodaySec = childHomeSec(data, "childHomeUsedTodaySec"),
+            childHomeBaseSec = childHomeSec(data, "childHomeBaseSec"),
+            childHomeBonusSec = childHomeSec(data, "childHomeBonusSec"),
+            childHomePenaltySec = childHomeSec(data, "childHomePenaltySec"),
+            childHomePlannedCarryMin =
+                childHomeSec(data, "childHomePlannedCarryMin").coerceAtMost(1440),
+            childHomeTodayBonusMin =
+                (data["childHomeTodayBonusMin"] as? List<*>)
+                    ?.map { ((it as? Number)?.toInt() ?: 0).coerceIn(0, 1440) }
+                    ?.take(4) ?: emptyList(),
+            childHomeUpdatedAtMs =
+                (data["childHomeUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

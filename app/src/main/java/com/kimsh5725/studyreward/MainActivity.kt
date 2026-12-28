@@ -191,6 +191,8 @@ class MainActivity : Activity() {
         next()
     }
     internal var previewChildId: String? = null
+    /** Publish time of the child snapshot the preview is showing. */
+    private var previewSnapshotUpdatedAtMs: Long = 0L
     /** Quiz-notification session whose 문항별 상세 is loading. */
     private var pendingQuizDetailSessionId: String? = null
     /** Parent temporarily in settings on a child device (PIN-gated). */
@@ -1204,6 +1206,24 @@ class MainActivity : Activity() {
     // ---------- screens ----------
 
 
+    /**
+     * Latest child-home snapshot published by [childId]'s own
+     * device (2026-12-28 user): the parent preview renders this
+     * verbatim, so a sync lag shows the child's actual numbers
+     * with their publish time instead of parent-recalculated ones.
+     * Null = the child device has not published yet.
+     */
+    private fun remoteChildHome(childId: String): DeviceAppPolicy? {
+        val linkedIds = familyAdmin().devices
+            .filter { childId in it.childIds && !it.revoked }
+            .map { it.id }
+        return linkedIds.mapNotNull { parentDevicePolicies[it] }
+            .filter {
+                it.walletChildId == childId && it.childHomeUpdatedAtMs > 0L
+            }
+            .maxByOrNull { it.childHomeUpdatedAtMs }
+    }
+
     private fun previewBanner(layout: LinearLayout) {
         val id = previewChildId ?: return
         val child = familyAdmin().child(id) ?: return
@@ -2028,6 +2048,21 @@ class MainActivity : Activity() {
                 if (ticks % 30 == 0 && previewChildId == null) {
                     autoSyncNow("child-home-periodic")
                 }
+                val previewId = previewChildId
+                if (previewId != null) {
+                    // Preview shows the child device's published
+                    // snapshot as-is; only a newer snapshot redraws.
+                    // Never tick down from parent-side values.
+                    val remote = remoteChildHome(previewId)
+                    if ((remote?.childHomeUpdatedAtMs ?: 0L) !=
+                        previewSnapshotUpdatedAtMs
+                    ) {
+                        showChildHome()
+                        return
+                    }
+                    mainHandler.postDelayed(this, 1_000L)
+                    return
+                }
                 val snap = UsageMeter.snapshot(this@MainActivity)
                 val signature = childHomeSignatureOf(snap, childId)
                 if (signature != childHomeSignature) {
@@ -2105,9 +2140,13 @@ class MainActivity : Activity() {
         val breakdown = snap.wallet.childTimeBreakdown(
             childId, snap.ledger.balanceMinutes(childId),
         )
+        val todayBonus = BonusSources.creditedOnBySource(
+            snap.ledger.entries, childId, todayKey(),
+        )
         return listOf(
             breakdown.baseSec, breakdown.bonusSec, breakdown.carriedSec,
             snap.ledger.penaltySecOn(childId, todayKey()),
+            todayBonus.joinToString(","),
         ).joinToString("|")
     }
 
@@ -2221,9 +2260,27 @@ class MainActivity : Activity() {
         val snap = UsageMeter.snapshot(this)
         val walletChild = snap.wallet.child(child.id)
         val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
-        val totalSec = UsageMeter.displayRemainingSec(
-            snap, child.id, device.id, GuardState.meterRemainderSec(this),
-        )
+        // Parent preview: child device's own published snapshot,
+        // verbatim (2026-12-28). No snapshot yet = say so; parent
+        // recalculation is never dressed up as the child screen.
+        val remoteHome = if (previewChildId != null) {
+            ensureParentDevicePolicyListeners(
+                familyAdmin().devices
+                    .filter { child.id in it.childIds && !it.revoked }
+                    .map { it.id },
+            )
+            remoteChildHome(child.id)
+        } else {
+            null
+        }
+        previewSnapshotUpdatedAtMs = remoteHome?.childHomeUpdatedAtMs ?: 0L
+        val totalSec = if (previewChildId != null) {
+            remoteHome?.childHomeRemainingSec ?: 0
+        } else {
+            UsageMeter.displayRemainingSec(
+                snap, child.id, device.id, GuardState.meterRemainderSec(this),
+            )
+        }
         if (previewChildId == null) {
             if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -2239,6 +2296,30 @@ class MainActivity : Activity() {
         }
         val layout = screenLayout()
         previewBanner(layout)
+        if (previewChildId != null) {
+            val stamp = if (remoteHome != null) {
+                val at = SimpleDateFormat("HH:mm:ss", Locale.KOREAN)
+                    .format(java.util.Date(remoteHome.childHomeUpdatedAtMs))
+                "아이 기기 확정값 · $at 기준" +
+                    if (remoteHome.walletDayKey.isNotBlank() &&
+                        remoteHome.walletDayKey != todayKey()
+                    ) {
+                        " · ${remoteHome.walletDayKey} 값이라 오늘 값과 다를 수 있어요"
+                    } else {
+                        ""
+                    }
+            } else {
+                "아이 기기 값이 아직 안 올라왔어요 · 부모 계산값은 보여주지 않아요"
+            }
+            layout.addView(
+                slimBanner(COLOR_ACCENT_BG).apply {
+                    addView(
+                        text(stamp, 13f, COLOR_ACCENT_INK, bold = true)
+                            .apply { maxLines = 2 },
+                    )
+                },
+            )
+        }
         // 확정 시안 (2026-12-25): 큰 섹션 = 흰 카드 1장, 카드 안
         // 단순 숫자는 배경 박스 없는 평면 열, 눌리는 것만 버튼/› 행.
         val greeting = homeCard()
@@ -2254,7 +2335,11 @@ class MainActivity : Activity() {
             text("안녕, ${child.name}! ", 26f, COLOR_INK, bold = true)
                 .apply { maxLines = 1 },
         )
-        val usedTodaySec = walletChild?.usedTodaySec ?: 0
+        val usedTodaySec = if (previewChildId != null) {
+            remoteHome?.childHomeUsedTodaySec ?: 0
+        } else {
+            walletChild?.usedTodaySec ?: 0
+        }
         greetingText.addView(
             text(
                 device.name +
@@ -2275,23 +2360,39 @@ class MainActivity : Activity() {
         greeting.addView(greetingRow)
         layout.addView(greeting)
 
-        // Remaining time is the hero number; the pool breakdown is
-        // three stat tiles instead of a stack of info rows.
+        // 오늘 남은 시간 카드 (2026-12-28 사용자: 부모 홈과 같이
+        // 분리). 남은 시간은 1초씩 차감되는 값이라 초까지 보여주고,
+        // 오늘 받은 보너스 누적은 아래 별도 카드로 뺀다. 예전 칩
+        // (기본 +14분 · 풀이 +5분)은 남은 구성과 받은 보너스가
+        // 섞여 읽혀서 부모 홈과 같은 4열로 바꾼다.
         val gauge = homeCard()
-        val breakdown = snap.wallet.childTimeBreakdown(child.id, rewardBalanceMin)
+        val breakdown = when {
+            remoteHome != null -> TimeWalletState.ChildTimeBreakdown(
+                baseSec = remoteHome.childHomeBaseSec,
+                bonusSec = remoteHome.childHomeBonusSec,
+                carriedSec = remoteHome.walletCarriedSec,
+            )
+            previewChildId != null ->
+                TimeWalletState.ChildTimeBreakdown(0, 0, 0)
+            else -> snap.wallet.childTimeBreakdown(child.id, rewardBalanceMin)
+        }
         val gaugeHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         gaugeHead.addView(
-            text("남은 시간", 16f, COLOR_INK, bold = true).apply {
+            text("오늘 남은 시간", 16f, COLOR_INK, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             },
         )
         gauge.addView(gaugeHead)
         val heroRemaining = text(
-            childRemainingLabel(totalSec), 44f, COLOR_PRIMARY_DARK,
-            bold = true,
+            if (previewChildId != null && remoteHome == null) {
+                "값 대기 중"
+            } else {
+                childRemainingLabel(totalSec)
+            },
+            40f, COLOR_PRIMARY_DARK, bold = true,
         ).apply { maxLines = 1 }.withBottomMargin(8)
         gauge.addView(heroRemaining)
         childHomeRemainingView = heroRemaining
@@ -2302,11 +2403,17 @@ class MainActivity : Activity() {
                     .withBottomMargin(12),
             )
         }
-        // 0분 제외 칩 1줄 (확정 시안): 풀이/부모/도전/기타 출처와
-        // 내일 이월 예정, 오늘 벌점이 있으면 함께 보여준다.
-        val todayPenaltySec = snap.ledger.penaltySecOn(child.id, todayKey())
+        // 부모 홈과 같은 4열: 지금 남은 시간의 구성이다.
+        // 오늘 받은 보너스 누적과는 다른 숫자다.
+        val todayPenaltySec = if (previewChildId != null) {
+            remoteHome?.childHomePenaltySec ?: 0
+        } else {
+            snap.ledger.penaltySecOn(child.id, todayKey())
+        }
         val carryConfig = familyAdmin().child(child.id)?.carryoverConfig
-        val plannedCarryMin = if (carryConfig != null && carryConfig.enabled &&
+        val plannedCarryMin = if (previewChildId != null) {
+            remoteHome?.childHomePlannedCarryMin ?: 0
+        } else if (carryConfig != null && carryConfig.enabled &&
             Carryover.conditionMet(
                 carryConfig,
                 DailySettlement.completedSessions(
@@ -2325,41 +2432,74 @@ class MainActivity : Activity() {
         } else {
             0
         }
-        val chips = mutableListOf<String>()
-        if (breakdown.baseSec > 0) {
-            chips += "기본 +${minuteLabel(breakdown.baseSec)}"
-        }
-        chips += bonusChipLabels(child.id, snap.ledger, walletChild)
-        if (plannedCarryMin > 0) chips += "내일 이월 +${plannedCarryMin}분"
-        if (todayPenaltySec > 0) {
-            chips += "오늘 벌점 -${minuteLabel(todayPenaltySec)}"
-        }
-        if (chips.isNotEmpty()) {
-            val chipRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            chips.forEach { label ->
-                chipRow.addView(
-                    chip(label).apply {
-                        layoutParams = LinearLayout.LayoutParams(-2, -2)
-                            .apply { rightMargin = dp(6) }
-                        maxLines = 1
-                        if (label.startsWith("오늘 벌점")) {
-                            setTextColor(COLOR_DANGER)
-                            background = rounded(COLOR_PINK_BG, null, 999)
-                        }
+        gauge.addView(
+            infoColumns(
+                listOf(
+                    "기본시간" to minuteLabel(breakdown.baseSec),
+                    "보너스" to minuteLabel(breakdown.bonusSec),
+                    "이월" to minuteLabel(breakdown.carriedSec, ceil = true),
+                    "오늘 벌점" to if (todayPenaltySec > 0) {
+                        "-${minuteLabel(todayPenaltySec)}"
+                    } else {
+                        "0분"
                     },
-                )
-            }
+                ),
+            ),
+        )
+        if (plannedCarryMin > 0) {
             gauge.addView(
-                HorizontalScrollView(this).apply {
-                    isHorizontalScrollBarEnabled = false
-                    addView(chipRow)
-                },
+                text(
+                    "내일 이월 예정 +${plannedCarryMin}분",
+                    13f, COLOR_MUTED,
+                ).apply { maxLines = 1 }.withBottomMargin(4),
             )
         }
         layout.addView(gauge)
-        val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
+
+        // 오늘 보너스 시간 카드 (2026-12-28 사용자): 오늘 안에
+        // 받은 보너스의 누적이라 써도 줄지 않는다. 부모 홈
+        // '오늘 받은 보너스'와 같은 원장 기준
+        // (BonusSources.creditedOnBySource)을 쓴다.
+        val todayBonus = if (previewChildId != null) {
+            val remoteBonus = remoteHome?.childHomeTodayBonusMin.orEmpty()
+            List(4) { remoteBonus.getOrElse(it) { 0 } }
+        } else {
+            BonusSources.creditedOnBySource(
+                snap.ledger.entries, child.id, todayKey(),
+            )
+        }
+        val bonusCard = homeCard()
+        val bonusHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bonusHead.addView(
+            text("오늘 보너스 시간", 16f, COLOR_INK, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                maxLines = 1
+            },
+        )
+        bonusHead.addView(
+            text("+${todayBonus.sum()}분", 16f, COLOR_PRIMARY_DARK, bold = true)
+                .apply { maxLines = 1 },
+        )
+        bonusCard.addView(bonusHead.withBottomMargin(10))
+        bonusCard.addView(
+            infoColumns(
+                listOf(
+                    "공부·문제" to "${todayBonus[0]}분",
+                    "부모" to "${todayBonus[1]}분",
+                    "도전" to "${todayBonus[2]}분",
+                    "기타" to "${todayBonus[3]}분",
+                ),
+            ),
+        )
+        layout.addView(bonusCard)
+        val deviceOpenSec = if (previewChildId != null) {
+            0
+        } else {
+            UsageMeter.deviceOpenRemainingSec(snap, device.id)
+        }
         if (deviceOpenSec > 0) {
             val openBanner = slimBanner(COLOR_MINT_BG)
             openBanner.addView(
@@ -2502,7 +2642,7 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(-1, -2)
                 addView(
                     text(
-                        "미리보기 · 보기 전용 · 기록·잔액 반영 없음",
+                        "미리보기 · 아이 기기 확정값 · 보기 전용",
                         14f, COLOR_ACCENT_INK, bold = true,
                     ).apply { maxLines = 1 },
                 )
@@ -4592,6 +4732,7 @@ class MainActivity : Activity() {
                 ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
             syncedIds = FirebaseSync.syncedIds(this),
             history = loadStudyHistory(),
+            includeSettleEntries = isChildDevice(),
         )
         // Upload, ledger download and heartbeat download run in
         // parallel (v0.10.34): chaining the downloads inside the
@@ -4773,6 +4914,7 @@ class MainActivity : Activity() {
             syncedIds = FirebaseSync.syncedIds(this),
             deviceId = syncDeviceId,
             history = loadStudyHistory(),
+            includeSettleEntries = isChildDevice(),
         )
     }
 
@@ -5786,6 +5928,7 @@ class MainActivity : Activity() {
                         ?: GuardState.activeDeviceId(this) ?: activeDeviceId,
                     syncedIds = FirebaseSync.syncedIds(this),
                     history = loadStudyHistory(),
+                    includeSettleEntries = isChildDevice(),
                 )
                 Toast.makeText(this, "동기화 중… (${docs.size}건)", Toast.LENGTH_SHORT).show()
                 FirebaseSync.uploadPending(this, docs) { result ->
@@ -10486,143 +10629,6 @@ class MainActivity : Activity() {
         return adminCard
     }
 
-    private fun colorLabel(colorName: String): String = when (colorName) {
-        "coral" -> "코랄"
-        "mint" -> "민트"
-        "sky" -> "하늘"
-        "butter" -> "버터"
-        "lavender" -> "라벤더"
-        "rose" -> "로즈"
-        else -> colorName
-    }
-
-    /** Actual dot colour for a stored profile colour name. */
-    private fun profileColorValue(colorName: String): Int = when (colorName) {
-        "coral" -> Color.parseColor("#FF7A59")
-        "mint" -> Color.parseColor("#2FBFA5")
-        "sky" -> Color.parseColor("#38BDF8")
-        "butter" -> Color.parseColor("#EAB308")
-        "lavender" -> Color.parseColor("#A78BFA")
-        "rose" -> Color.parseColor("#F472B6")
-        else -> COLOR_PRIMARY
-    }
-
-    /** [color] lightened toward white by [fraction] (0..1). */
-    private fun blendWithWhite(color: Int, fraction: Float): Int {
-        fun mix(channel: Int) =
-            (channel + (255 - channel) * fraction).toInt().coerceIn(0, 255)
-        return Color.rgb(
-            mix(Color.red(color)), mix(Color.green(color)),
-            mix(Color.blue(color)),
-        )
-    }
-
-    /** "● 이름 · …" with the dot in the child's profile colour. */
-    private fun childTitleText(label: String, colorName: String, size: Float): TextView =
-        text("● $label", size, COLOR_INK, bold = true).apply {
-            val spannable = SpannableString(text)
-            spannable.setSpan(
-                ForegroundColorSpan(profileColorValue(colorName)),
-                0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-            text = spannable
-        }
-
-    /** Pill badge for the child card connection state. */
-    private fun connectionBadgeView(
-        badge: ParentHomeModel.ConnectionBadge,
-        lastHeartbeatAtMs: Long? = null,
-    ): TextView {
-        val (label, fg, bg) = when (badge) {
-            ParentHomeModel.ConnectionBadge.UNLINKED ->
-                Triple("미연결", COLOR_DANGER, Color.parseColor("#FEE2E2"))
-            ParentHomeModel.ConnectionBadge.CONNECTED ->
-                Triple("연결됨", COLOR_SUCCESS, Color.parseColor("#DCFCE7"))
-            ParentHomeModel.ConnectionBadge.CHECK_NEEDED ->
-                Triple(
-                    // #207: show when we last heard from the device,
-                    // so 확인필요 is not a bare dead end.
-                    ParentHomeModel.lastHeartbeatLabel(
-                        lastHeartbeatAtMs, System.currentTimeMillis(),
-                    )?.let { "확인필요 · 마지막 $it" } ?: "확인필요",
-                    Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"),
-                )
-        }
-        return text(label, 13f, fg, bold = true, center = true).apply {
-            background = rounded(bg, fg, 999)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            contentDescription = "기기 연결 상태: $label"
-        }
-    }
-
-    /**
-     * Profile colour chips for the child add/edit dialog
-     * (2026-12-24): the stored colour was visible in lists but had
-     * no editor. Two rows of three; returns a getter like
-     * [numberChoice]. A new child starts on the first unused colour.
-     */
-    private fun colorChoice(parent: LinearLayout, initial: String?): () -> String {
-        val colors = FamilyAdminConfig().profileColors
-        var selected = initial?.takeIf { it in colors }
-            ?: colors.firstOrNull { c ->
-                familyAdmin().children.none { it.colorName == c }
-            }
-            ?: colors.first()
-        parent.addView(
-            text("프로필 색상", 13f, COLOR_MUTED, bold = true).withBottomMargin(4),
-        )
-        val buttons = mutableMapOf<String, Button>()
-        fun render() {
-            for ((value, button) in buttons) {
-                val isSelected = value == selected
-                val own = profileColorValue(value)
-                // #192: the dot is a real oval drawable in the
-                // option's own colour, not a "●" span — the span
-                // rendered every dot in the button's blue text
-                // colour on device. The dot keeps its colour when
-                // selected; selection shows as a tinted fill, a
-                // thick own-colour border and a check.
-                val dot = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(own)
-                    setStroke(dp(1), COLOR_BORDER)
-                    setSize(dp(14), dp(14))
-                }
-                button.setCompoundDrawables(dot, null, null, null)
-                button.compoundDrawablePadding = dp(6)
-                button.text = if (isSelected) {
-                    "${colorLabel(value)} ✓"
-                } else {
-                    colorLabel(value)
-                }
-                button.setTextColor(COLOR_INK)
-                button.background = ripple(
-                    if (isSelected) blendWithWhite(own, 0.78f)
-                    else COLOR_SELECTED_BG,
-                    if (isSelected) own else COLOR_BORDER, 999,
-                )
-            }
-        }
-        for (rowColors in colors.chunked(3)) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((index, value) in rowColors.withIndex()) {
-                val button = compactButton(colorLabel(value), heightDp = 36) {
-                    selected = value
-                    render()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                        if (index > 0) leftMargin = dp(4)
-                    }
-                }
-                buttons[value] = button
-                row.addView(button)
-            }
-            render()
-            parent.addView(row.withBottomMargin(6))
-        }
-        return { selected }
-    }
-
     /**
      * Confirm before parent logout (2026-12-24): signing out returns
      * this device to an anonymous identity, so a paired child device
@@ -10926,74 +10932,6 @@ class MainActivity : Activity() {
             }
         }
 
-    /** 테두리 버튼 (벌점=빨강, 아이 화면/지도=파랑). */
-    private fun outlineButton(
-        label: String,
-        color: Int,
-        onClick: () -> Unit,
-    ): Button = Button(this).apply {
-        text = label
-        textSize = 15f
-        isAllCaps = false
-        setTextColor(color)
-        setTypeface(typeface, Typeface.BOLD)
-        background = ripple(COLOR_CARD, color, 14)
-        minHeight = dp(44)
-        stateListAnimator = null
-        layoutParams = LinearLayout.LayoutParams(-1, dp(52))
-        setOnClickListener { onClick() }
-    }
-
-    /** "51분" / "1시간 5분" — 홈 큰 숫자·요약용 분 단위 표기. */
-    private fun minuteLabel(sec: Int, ceil: Boolean = false): String {
-        val totalMin = if (ceil) (sec + 59) / 60 else sec / 60
-        return when {
-            totalMin >= 60 && totalMin % 60 == 0 -> "${totalMin / 60}시간"
-            totalMin >= 60 -> "${totalMin / 60}시간 ${totalMin % 60}분"
-            else -> "${totalMin}분"
-        }
-    }
-
-    private fun childRemainingLabel(sec: Int): String =
-        if (sec in 1..59) "${sec}초 남았어요"
-        else "${minuteLabel(sec, ceil = true)} 남았어요"
-
-    /**
-     * 보너스 출처별 분: [문제, 부모, 도전, 기타] (확정 시안 4열).
-     * 문제/부모/도전은 원장 잔액 안에서 나누고, 기타는 지갑의
-     * 그 밖 보너스(옛 랜덤)를 분으로 올림한다.
-     */
-    private fun bonusSourceMinutes(
-        childId: String,
-        ledger: RewardLedger,
-        walletChild: ChildWallet?,
-    ): List<Int> {
-        // FIFO attribution (#243): past parent/challenge credits
-        // that were already spent must not be re-attributed to the
-        // current balance.
-        val fifo = BonusSources.remainingBySource(ledger.entries, childId)
-        val otherSec = (walletChild?.childWideBonusSec ?: 0)
-            .coerceAtLeast(0) +
-            (walletChild?.childDeviceBonusSec ?: 0).coerceAtLeast(0)
-        return listOf(
-            fifo[0], fifo[1], fifo[2],
-            fifo[3] + (otherSec + 59) / 60,
-        )
-    }
-
-    /** 자녀 홈 칩 라벨: 0분 출처는 뺀다. */
-    private fun bonusChipLabels(
-        childId: String,
-        ledger: RewardLedger,
-        walletChild: ChildWallet?,
-    ): List<String> {
-        val parts = bonusSourceMinutes(childId, ledger, walletChild)
-        val labels = listOf("풀이", "부모", "도전", "기타")
-        return labels.zip(parts)
-            .filter { it.second > 0 }
-            .map { "${it.first} +${it.second}분" }
-    }
-
     /**
      * 홈 카드용 동 단위 주소. 캐시된 좌표에서 100m 안이면 그대로
      * 쓰고, 아니면 비동기로 역지오코딩한 뒤 홈을 다시 그린다.
@@ -11130,6 +11068,13 @@ class MainActivity : Activity() {
                     }
                     if (prev != policy && screen == Screen.PARENT_HOME) {
                         showParentHome()
+                    } else if (prev != policy &&
+                        screen == Screen.CHILD_HOME &&
+                        previewChildId != null
+                    ) {
+                        // New child-home snapshot: preview follows
+                        // the child's published numbers.
+                        showChildHome()
                     } else redrawUsageHistoryIfLabelsChanged(prev, policy)
                 }
             if (registration != null) parentDevicePolicyListeners[id] = registration

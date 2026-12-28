@@ -223,23 +223,28 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
         var filled = 0
         val upgraded = entries.map { entry ->
             val other = remoteById[entry.sessionId]
-            when {
-                other == null || other == entry -> entry
+            if (other == null) {
+                entry
+            } else {
                 // Same id, different record: adopt the server copy,
                 // keeping a local actor name the server lacks (#198).
-                else -> {
-                    filled += 1
-                    if (other.actorName.isBlank() &&
-                        entry.actorName.isNotBlank()
-                    ) {
-                        other.copy(
-                            actorUid = entry.actorUid,
-                            actorName = entry.actorName,
-                        )
-                    } else {
-                        other
-                    }
+                // Compare the MERGED result, not the raw server copy:
+                // the server actorName stays blank forever, so
+                // comparing against it re-counted a fill on every
+                // sync and rewrote the ledger each time (Gemini
+                // review 2026-12-28).
+                val merged = if (other.actorName.isBlank() &&
+                    entry.actorName.isNotBlank()
+                ) {
+                    other.copy(
+                        actorUid = entry.actorUid,
+                        actorName = entry.actorName,
+                    )
+                } else {
+                    other
                 }
+                if (merged != entry) filled += 1
+                merged
             }
         }
         if (fresh.isEmpty() && filled == 0) return this to 0

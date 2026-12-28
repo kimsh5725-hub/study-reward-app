@@ -472,12 +472,19 @@ object FamilyAuth {
                     // applied watermark (2026-12-28: 공부 문제 보상
                     // +10분이 자녀 기기에 닿지 않아 다 맞아도
                     // 지급되지 않음).
-                    val contentHash = data.toString().hashCode()
-                    val appliedHash =
-                        syncPrefs.getInt("applied_hash_$childId", 0)
+                    // Canonical content, not HashMap.toString()
+                    // .hashCode(): map order is unspecified, the
+                    // timestamp meta field must not count as a
+                    // change, and a 32-bit hash can collide and
+                    // strand a real change (Gemini review
+                    // 2026-12-28). Keys are sorted recursively and
+                    // policyUpdatedAtMs is excluded.
+                    val contentKey = canonicalPolicyContent(data)
+                    val appliedKey =
+                        syncPrefs.getString("applied_content_$childId", null)
                     val appliedAt =
                         syncPrefs.getLong("applied_ms_$childId", 0L)
-                    if (contentHash == appliedHash &&
+                    if (contentKey == appliedKey &&
                         updatedAtMs <= appliedAt
                     ) {
                         continue
@@ -485,7 +492,7 @@ object FamilyAuth {
                     if (applyRemotePolicy(context, childId, data)) {
                         syncPrefs.edit()
                             .putLong("applied_ms_$childId", updatedAtMs)
-                            .putInt("applied_hash_$childId", contentHash)
+                            .putString("applied_content_$childId", contentKey)
                             .apply()
                         applied++
                     }
@@ -493,6 +500,27 @@ object FamilyAuth {
                 onDone(applied)
             }
             .addOnFailureListener { onDone(0) }
+    }
+
+    /** Sorted, timestamp-free rendering of a policy doc for change detection. */
+    internal fun canonicalPolicyContent(data: Map<String, Any?>): String {
+        fun render(value: Any?): String = when (value) {
+            null -> "null"
+            is Map<*, *> -> value.entries
+                .filter { it.key != "policyUpdatedAtMs" }
+                .sortedBy { it.key.toString() }
+                .joinToString(",", "{", "}") {
+                    "${it.key}=${render(it.value)}"
+                }
+            is List<*> -> value.joinToString(",", "[", "]") { render(it) }
+            is Number -> {
+                val d = value.toDouble()
+                if (d == d.toLong().toDouble()) d.toLong().toString()
+                else d.toString()
+            }
+            else -> value.toString()
+        }
+        return render(data)
     }
 
     /** Applies one downloaded child policy; false when this device has no such child. */

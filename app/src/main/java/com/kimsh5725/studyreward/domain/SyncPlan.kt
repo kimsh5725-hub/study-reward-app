@@ -31,10 +31,23 @@ object SyncPlan {
         deviceId: String,
         syncedIds: Set<String> = emptySet(),
         history: StudyHistory = StudyHistory(),
+        includeSettleEntries: Boolean = true,
     ): List<SyncDocument> {
         require(familyId.isNotBlank() && '/' !in familyId) { "bad familyId" }
         val docs = mutableListOf<SyncDocument>()
         for (entry in ledger.entries) {
+            // 06:00 settlement is the child device's alone (Gemini
+            // review 2026-12-28): Firestore ledger docs are
+            // create-only, so a parent that settles first on a stale
+            // snapshot would make its wrong amount canonical for
+            // every device. The parent still settles locally for
+            // display; mergedWith adopts the child's entry when it
+            // arrives. Only a paired child device uploads settle-*.
+            if (!includeSettleEntries &&
+                entry.sessionId.startsWith("settle-")
+            ) {
+                continue
+            }
             val id = "ledger:${entry.sessionId}"
             if (id in syncedIds) continue
             docs += SyncDocument(
@@ -185,10 +198,15 @@ object SyncPlan {
         syncedIds: Set<String> = emptySet(),
         deviceId: String = "",
         history: StudyHistory = StudyHistory(),
+        includeSettleEntries: Boolean = true,
     ): Int {
         var count = 0
         count += history.records.count { "study:${it.sessionId}" !in syncedIds }
-        count += ledger.entries.count { "ledger:${it.sessionId}" !in syncedIds }
+        count += ledger.entries.count {
+            "ledger:${it.sessionId}" !in syncedIds &&
+                (includeSettleEntries ||
+                    !it.sessionId.startsWith("settle-"))
+        }
         count += wallet.deltas.count { "usage:${it.id}" !in syncedIds }
         count += lockEvents.count { "lock:$deviceId:${it.seq}" !in syncedIds }
         return count
