@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.119",
+            date = "2026-12-28",
+            items = listOf(
+                "[위치] 지도에서 빨간 핀은 최종(현재) 위치 하나만이에요. 지나온 거점의 번호 핀은 회색으로, 눌러서 고른 거점은 노란색으로 바꿔서 지금 어디에 있는지 바로 구분돼요.",
+            ),
+        ),
+        Entry(
             version = "0.10.118",
             date = "2026-12-28",
             items = listOf(

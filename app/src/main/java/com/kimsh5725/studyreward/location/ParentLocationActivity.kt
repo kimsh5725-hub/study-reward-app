@@ -1594,10 +1594,39 @@ class ParentLocationActivity : Activity() {
             }
         }
         val stays = currentStays()
+        // 빨간 핀은 최종(현재) 위치 하나만이다(2026-12-28 보고:
+        // 번호 핀이 전부 빨개서 현재 위치를 구분할 수 없었다).
+        // 별도 '현재 위치' 핀이 서는 경우엔 번호 핀 중 어느 것도
+        // 빨갛게 하지 않고, 서지 않으면 마지막 번호 핀만 빨갛다.
+        val lastPoint = routePoints.lastOrNull()
+        val latest = latestByDevice.values.filterNotNull()
+            .maxByOrNull { it.recordedAtMs }
+        val focus = when {
+            latest != null &&
+                (lastPoint == null || latest.recordedAtMs >= lastPoint.recordedAtMs) ->
+                LatLng(latest.lat, latest.lng)
+            lastPoint != null -> LatLng(lastPoint.lat, lastPoint.lng)
+            else -> null
+        }
+        val moving = latest?.mode == "walk" || latest?.mode == "car"
+        val isToday = dayKey ==
+            LocationPolicy.dayKey(System.currentTimeMillis())
         // RoutePath.pinFilter: representative stays that were
         // stayed at 15m+, plus the selected one; the number is
         // the representative number, same as the list.
         val keep = LocationPolicy.representativeStays(stays, baseIntervalMinutes())
+        fun pinDurationMs(i: Int, st: LocationPolicy.StaySegment): Long =
+            st.endMs - (if (i == 0) carryStartMs ?: st.startMs else st.startMs)
+        val lastPinnedIndex = stays.withIndex().lastOrNull { (i, st) ->
+            keep[i] && pinDurationMs(i, st) >= LocationPolicy.PIN_MIN_STAY_MS
+        }?.index ?: -1
+        val pinnedHere = focus != null && stays.withIndex().any { (i, st) ->
+            keep[i] && pinDurationMs(i, st) >= LocationPolicy.PIN_MIN_STAY_MS &&
+                LocationPolicy.distanceM(
+                    st.lat, st.lng, focus.latitude, focus.longitude,
+                ) <= LocationPolicy.STAY_RADIUS_M
+        }
+        val showCurrentPin = focus != null && (moving || (isToday && !pinnedHere))
         stays.forEachIndexed { index, stay ->
             val selected = stay.startMs == selectedStayStartMs
             val effStart = if (index == 0) {
@@ -1621,11 +1650,17 @@ class ParentLocationActivity : Activity() {
                 // 거점에서만 서브캡션으로 보여준다. 평소 핀
                 // 아래 시간·장소명 캡션은 겹쳐서 지웠다
                 // (2026-12-27 user report).
-                // Saturated built-in red, no tint: the tinted pin
-                // came out white against the pale map and was
-                // nearly invisible (2026-12-27 report). Selected
-                // stays red too and reads by its bigger size.
-                icon = MarkerIcons.RED
+                // Built-in icons, no tint: the tinted pin came
+                // out white against the pale map and was nearly
+                // invisible (2026-12-27 report). Only the final
+                // position is red; past stays are gray and the
+                // selected one yellow (and bigger).
+                icon = when {
+                    index == lastPinnedIndex && !showCurrentPin ->
+                        MarkerIcons.RED
+                    selected -> MarkerIcons.YELLOW
+                    else -> MarkerIcons.GRAY
+                }
                 captionText = if (number > 0) number.toString() else ""
                 captionTextSize = if (selected) 13f else 11f
                 captionColor = tokens.ink
@@ -1647,39 +1682,17 @@ class ParentLocationActivity : Activity() {
                 this.map = map
             }
         }
-        val lastPoint = routePoints.lastOrNull()
-        val latest = latestByDevice.values.filterNotNull()
-            .maxByOrNull { it.recordedAtMs }
-        val focus = when {
-            latest != null &&
-                (lastPoint == null || latest.recordedAtMs >= lastPoint.recordedAtMs) ->
-                LatLng(latest.lat, latest.lng)
-            lastPoint != null -> LatLng(lastPoint.lat, lastPoint.lng)
-            else -> null
-        }
         // 동선 RouteScreen: the live '현재 위치' pin stands
         // only while moving. While staying, the numbered stay
         // pin already marks the place — a second child pin on
         // top of it was the overlapping third pin in the
         // 2026-12-27 report.
-        val moving = latest?.mode == "walk" || latest?.mode == "car"
         // 짧게 머문 곳(15분 미만)은 번호 핀이 없어 지도 핀이
         // 이전 장소에 남는다(2026-12-28 미술학원 보고). 오늘
         // 날짜에서는 현재 위치 마커를 항상 최종 위치에 세우되,
         // 번호 핀이 이미 그 자리를 표시하면 겹치지 않게 뺀다.
-        val isToday = dayKey ==
-            LocationPolicy.dayKey(System.currentTimeMillis())
-        val pinnedHere = focus != null && stays.withIndex().any { (i, st) ->
-            keep[i] && st.endMs - (if (i == 0) {
-                carryStartMs ?: st.startMs
-            } else {
-                st.startMs
-            }) >= LocationPolicy.PIN_MIN_STAY_MS &&
-                LocationPolicy.distanceM(
-                    st.lat, st.lng, focus.latitude, focus.longitude,
-                ) <= LocationPolicy.STAY_RADIUS_M
-        }
-        if (focus != null && (moving || (isToday && !pinnedHere))) {
+        if (showCurrentPin && focus != null) {
+
             markers += Marker().apply {
                 position = focus
                 icon = MarkerIcons.RED
