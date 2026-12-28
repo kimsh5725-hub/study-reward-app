@@ -501,7 +501,8 @@ class ParentLocationActivity : Activity() {
                 setTextColor(tokens.ink)
                 isEnabled = false
                 contentDescription = "${label.text} 위치 수집"
-            }            row.addView(toggle)
+            }
+            row.addView(toggle)
             card.addView(row)
             // 조회 주기·배터리 설정 (2026-12-27): 동선과 같은
             // 기본 주기 선택지(10/15/20/30/60분)에, 배터리
@@ -1000,7 +1001,8 @@ class ParentLocationActivity : Activity() {
         realtimeTimeout?.let { mainHandler.removeCallbacks(it) }
         val delay = (requestedAtMs + 30_000L -
             System.currentTimeMillis()).coerceAtLeast(0L)
-        val runnable = Runnable {            statusView.text =
+        val runnable = Runnable {
+            statusView.text =
                 "실시간 위치 응답이 없어요 (30초째). 자녀 기기 " +
                     "수집·위치 권한·설치 버전을 확인해 주세요. " +
                     latestText()
@@ -1534,7 +1536,8 @@ class ParentLocationActivity : Activity() {
         val map = naverMap ?: return
         routeLines.forEach { it.map = null }
         routeLines.clear()
-        markers.forEach { it.map = null }        markers.clear()
+        markers.forEach { it.map = null }
+        markers.clear()
         circles.forEach { it.map = null }
         circles.clear()
         places.forEach { place ->
@@ -2054,7 +2057,8 @@ class ParentLocationActivity : Activity() {
         }
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL        }
+            gravity = Gravity.CENTER_VERTICAL
+        }
         // L19: 검색 버튼이 좁은 폭에 찌그러지지 않게 고정 폭·
         // 입력칸과 같은 높이로 둔다 ('검색 중…'도 한 줄).
         searchButton.apply {
@@ -2553,7 +2557,8 @@ class ParentLocationActivity : Activity() {
                 bottomMargin = dp(12)
             }
             tabs.forEach { (label, key) ->
-                val selected = key == null                addView(LinearLayout(this@ParentLocationActivity).apply {
+                val selected = key == null
+                addView(LinearLayout(this@ParentLocationActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
