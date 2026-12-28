@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.121",
+            date = "2026-12-28",
+            items = listOf(
+                "[위치] 학교에서 학원처럼 중간 이동 좌표 없이 체류 지점끼리 바로 이어질 때도 지도에서 번호 핀끼리 선으로 연결돼요. 그동안은 두 핀이 선 없이 떨어져 보였어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.120",
             date = "2026-12-28",
             items = listOf(

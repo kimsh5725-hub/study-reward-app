@@ -407,6 +407,42 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun drawSegmentsConnectsPinToPinWithoutIntermediatePoints() {
+        val min = 60_000L
+        // School -> academy on a 15-minute cycle: the last sample
+        // at school is followed directly by the first sample at
+        // the academy, with no recorded point in between. Both
+        // stays earn pins, and the pins must still connect
+        // centre to centre instead of floating unconnected
+        // (2026-12-28 user report, pins 3 -> 4).
+        val points = listOf(
+            rp(37.5000, 127.0000, 0L, "stop"),
+            rp(37.5000, 127.0000, 10 * min, "stop"),
+            rp(37.5000, 127.0000, 20 * min, "stop"),
+            rp(37.5050, 127.0000, 35 * min, "walk"),
+            rp(37.5050, 127.0000, 45 * min, "stop"),
+            rp(37.5050, 127.0000, 55 * min, "stop"),
+        )
+        val segments = LocationPolicy.drawSegments(points)
+        assertEquals(1, segments.size)
+        assertEquals("walk", segments[0].mode)
+        assertEquals(2, segments[0].points.size)
+        assertEquals(37.5000, segments[0].points.first().lat, 1e-9)
+        assertEquals(37.5050, segments[0].points.last().lat, 1e-9)
+        // A recording gap over 45 minutes between the pins is
+        // still not bridged.
+        val gapped = listOf(
+            rp(37.5000, 127.0000, 0L, "stop"),
+            rp(37.5000, 127.0000, 10 * min, "stop"),
+            rp(37.5000, 127.0000, 20 * min, "stop"),
+            rp(37.5050, 127.0000, 80 * min, "walk"),
+            rp(37.5050, 127.0000, 90 * min, "stop"),
+            rp(37.5050, 127.0000, 100 * min, "stop"),
+        )
+        assertTrue(LocationPolicy.drawSegments(gapped).isEmpty())
+    }
+
+    @Test
     fun resolveModeDerivesSpeedAndFarCar() {
         // No GPS speed: 500m in 2 minutes is a car.
         assertEquals(

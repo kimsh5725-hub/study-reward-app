@@ -713,8 +713,14 @@ object LocationPolicy {
      * dashed) but consecutive points still meet at the mode
      * change however far apart they are — a same-mode leg of that
      * length is drawn, so refusing only the mode-change leg was
-     * the other half of the gap. Recording gaps over
-     * [MAX_GAP_MS] are not bridged, and sub-[JITTER_STEP_M] jitter
+     * the other half of the gap. Two pin stays back to back with
+     * no recorded point between them (the last sample at one
+     * place, the next sample already at the next place, as with
+     * school -> academy on a 15-minute cycle) still connect
+     * pin centre to pin centre; without that leg the two pins
+     * floated unconnected (2026-12-28 user report). Recording
+     * gaps over [MAX_GAP_MS] are not bridged, and
+     * sub-[JITTER_STEP_M] jitter
      * and sub-[TRAIL_MIN_M] stubs are dropped.
      */
     fun drawSegments(
@@ -767,22 +773,65 @@ object LocationPolicy {
         pts.forEachIndexed { index, point ->
             val collapsed = collapsedStayByIndex[index]
             if (collapsed != null) {
-                if (index == collapsed.startIndex &&
-                    current.isNotEmpty()
-                ) {
-                    // Meet the pin centre, unless the stay itself
-                    // starts after a recording gap: that gap stays
-                    // unbridged like any other.
-                    val prev = current.last()
-                    if (point.recordedAtMs - prev.recordedAtMs <=
-                        MAX_GAP_MS
-                    ) {
-                        current += RoutePoint(
-                            collapsed.lat, collapsed.lng,
-                            collapsed.startMs, "stop",
-                        )
+                if (index == collapsed.startIndex) {
+                    if (current.isNotEmpty()) {
+                        // Meet the pin centre, unless the stay
+                        // itself starts after a recording gap:
+                        // that gap stays unbridged like any other.
+                        val prev = current.last()
+                        if (point.recordedAtMs -
+                            prev.recordedAtMs <= MAX_GAP_MS
+                        ) {
+                            current += RoutePoint(
+                                collapsed.lat, collapsed.lng,
+                                collapsed.startMs, "stop",
+                            )
+                        }
+                        flush()
+                    } else {
+                        // Pin-to-pin with no recorded point in
+                        // between: the previous collapsed stay's
+                        // centre (anchor) connects straight to
+                        // this pin centre, or the two pins float
+                        // unconnected. A recording gap over
+                        // MAX_GAP_MS stays unbridged, as elsewhere.
+                        anchor?.let { prevStay ->
+                            val gapMs = point.recordedAtMs -
+                                prevStay.recordedAtMs
+                            if (gapMs <= MAX_GAP_MS) {
+                                val legM = distanceM(
+                                    prevStay.lat, prevStay.lng,
+                                    collapsed.lat, collapsed.lng,
+                                )
+                                val speedKmh = if (gapMs > 0L) {
+                                    (legM / 1000.0) /
+                                        (gapMs / 3_600_000.0)
+                                } else {
+                                    0.0
+                                }
+                                // The destination's first sample
+                                // was judged against the previous
+                                // place, so its mode names the leg;
+                                // a stop sample falls back to the
+                                // leg's average speed.
+                                val legMode = when {
+                                    point.mode == "walk" ||
+                                        point.mode == "car" ->
+                                        point.mode
+                                    speedKmh >=
+                                        WALK_MAX_SPEED_KMH -> "car"
+                                    else -> "walk"
+                                }
+                                current += prevStay
+                                current += RoutePoint(
+                                    collapsed.lat, collapsed.lng,
+                                    collapsed.startMs, legMode,
+                                )
+                                currentStart = index
+                                flush()
+                            }
+                        }
                     }
-                    flush()
                 }
                 anchor = RoutePoint(
                     collapsed.lat, collapsed.lng,
