@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -39,10 +40,16 @@ internal object LessonVoice {
     private const val MANIFEST_MAX_BYTES = 2L * 1024 * 1024
     private const val MP3_MAX_BYTES = 2L * 1024 * 1024
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    // JVM 단위 테스트에서 keyFor만 불러도 object 초기화가
+    // Looper를 건드리지 않게 지연 초기화한다 (CI #247 실패).
+    private val mainHandler by lazy {
+        Handler(Looper.getMainLooper())
+    }
     private val io = Executors.newFixedThreadPool(3)
     private val manifestLock = Any()
-    private val downloadLock = Any()
+    // 키 단위 락: 프리페치가 도는 동안 다른 대사 speak()가
+    // 전역 락 뒤에서 기다리지 않게 한다.
+    private val downloadLocks = ConcurrentHashMap<String, Any>()
 
     @Volatile
     private var lastManifestFailureMs = 0L
@@ -328,8 +335,9 @@ internal object LessonVoice {
         // 오염됐을 때 경로 탈출이 안 되게 형식을 한 번 더 본다.
         if (!key.matches(Regex("[0-9a-f]{12}"))) return null
         // 미리받기와 재생 다운로드가 같은 .part를 겹쳐 쓰지 않게
-        // 파일 단위로 직렬화한다.
-        synchronized(downloadLock) {
+        // 키 단위로만 직렬화한다 (다른 키는 병렬 다운로드).
+        val lock = downloadLocks.computeIfAbsent(key) { Any() }
+        synchronized(lock) {
             val file = File(voiceDir(context), "$key.mp3")
             if (file.isFile && file.length() > 0) return file
             val ok = download(

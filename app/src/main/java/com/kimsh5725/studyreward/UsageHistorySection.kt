@@ -57,7 +57,7 @@ internal fun MainActivity.addHistorySummary(
                 listOf(
                     "받은 시간" to "+${earnedMin}분",
                     "사용·벌점" to "-${usedMin}분",
-                    "문제풀이" to "${quizCount}회",
+                    "학습·풀이" to "${quizCount}회",
                 )
             },
         ),

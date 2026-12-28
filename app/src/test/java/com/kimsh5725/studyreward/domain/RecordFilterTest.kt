@@ -58,6 +58,13 @@ class RecordFilterTest {
         // 위치 하위탭은 원장 행이 아니라 입출입 이벤트를 그린다.
         assertEquals(false, RecordFilters.matches(quiz, RecordFilter.LOCATION))
         assertEquals(false, RecordFilters.policyRowVisible(RecordFilter.LOCATION))
+        // 공부하기 레슨 완료 보상은 학습·풀이 탭에 들어간다
+        // (2026-12-28 사용자 지시).
+        val lesson = entry("lesson-child-1-g2s2_u1_l2", credited = 5, computed = 5)
+        assertEquals(true, RecordFilters.matches(lesson, RecordFilter.QUIZ))
+        assertEquals(false, RecordFilters.matches(lesson, RecordFilter.BONUS_PENALTY))
+        assertEquals(false, RecordFilters.matches(lesson, RecordFilter.USAGE))
+        assertEquals("학습·풀이", RecordFilter.QUIZ.label)
     }
 
     @Test

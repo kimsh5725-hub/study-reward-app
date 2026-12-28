@@ -8,7 +8,7 @@ package com.kimsh5725.studyreward.domain
  */
 enum class RecordFilter(val label: String) {
     ALL("전체"),
-    QUIZ("풀이"),
+    QUIZ("학습·풀이"),
     BONUS_PENALTY("보너스·감점"),
     USAGE("앱·시간 사용"),
     LOCATION("위치"),
@@ -19,7 +19,10 @@ object RecordFilters {
     fun matches(entry: RewardEntry, filter: RecordFilter): Boolean =
         when (filter) {
             RecordFilter.ALL -> true
-            RecordFilter.QUIZ -> entry.totalQuestions > 0
+            // 학습·풀이 (2026-12-28 사용자 지시): 문제풀이와
+            // 공부하기 레슨 완료 보상(lesson-*)을 함께 보여준다.
+            RecordFilter.QUIZ -> entry.totalQuestions > 0 ||
+                entry.sessionId.startsWith("lesson-")
             RecordFilter.BONUS_PENALTY ->
                 entry.sessionId.startsWith("bonus-") ||
                     entry.kind == RewardEntryKind.PENALTY ||
@@ -27,7 +30,8 @@ object RecordFilters {
                     // bonus- prefix; keep them out of 전체-only limbo.
                     (entry.totalQuestions == 0 &&
                         entry.kind != RewardEntryKind.SPEND &&
-                        !entry.sessionId.startsWith("settle-"))
+                        !entry.sessionId.startsWith("settle-") &&
+                        !entry.sessionId.startsWith("lesson-"))
             RecordFilter.USAGE ->
                 entry.kind == RewardEntryKind.SPEND ||
                     entry.sessionId.startsWith("settle-")
