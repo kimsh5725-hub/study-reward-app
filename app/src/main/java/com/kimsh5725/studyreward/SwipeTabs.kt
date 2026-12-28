@@ -291,7 +291,7 @@ internal class SwipePagerLayout(
             removePreview()
             previewDirection = direction
             previewView = page.preview()?.also { preview ->
-                preview.descendantFocusability =
+                (preview as? ViewGroup)?.descendantFocusability =
                     ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 preview.importantForAccessibility =
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
