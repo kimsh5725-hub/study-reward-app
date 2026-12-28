@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.134",
+            date = "2026-12-29",
+            items = listOf(
+                "[스와이프] 화면을 밀던 도중 반쯤 밀린 채 멈추던 것을 고쳤어요. 옆 화면 미리보기를 만들 때 지금 화면이 창에서 잠깐 떨어졌다 붙으면서 손가락 움직임이 끊기던 문제라, 이제 지금 화면은 그대로 둔 채 미리보기만 만들어요. 자연스러운 음성과 초대하기 링크는 실기기에서 정상 동작을 확인했어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.133",
             date = "2026-12-29",
             items = listOf(

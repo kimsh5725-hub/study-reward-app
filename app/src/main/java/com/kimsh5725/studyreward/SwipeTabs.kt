@@ -44,9 +44,11 @@ import com.kimsh5725.studyreward.location.ParentQuizAlerts
  * Instead [SwipePagerLayout] wraps the content column that
  * screenWithBottom already builds (bottom tab bar stays fixed
  * outside it). When a horizontal drag starts, the neighbour page
- * is rendered once through its real show*() function, its content
- * column is lifted out, the current screen is restored exactly
- * (see renderSwipePreview), and the two columns slide together
+ * is rendered once through its real show*() function with its
+ * root captured before it can attach (see renderSwipePreview:
+ * attaching it would detach the current screen mid-touch and
+ * cancel the drag), its content column is lifted out, and the
+ * two columns slide together
  * 1:1 with the finger. Releasing past the threshold commits by
  * calling the same navigation the tab tap would call, which
  * re-renders the neighbour for real; the preview column is then
@@ -290,7 +292,11 @@ internal class SwipePagerLayout(
         if (previewDirection != direction) {
             removePreview()
             previewDirection = direction
-            previewView = page.preview()?.also { preview ->
+            previewView = try {
+                page.preview()
+            } catch (e: Exception) {
+                null
+            }?.also { preview ->
                 (preview as? ViewGroup)?.descendantFocusability =
                     ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 preview.importantForAccessibility =
@@ -372,6 +378,14 @@ internal class SwipePagerLayout(
     override fun onDetachedFromWindow() {
         currentPage.animate().cancel()
         previewView?.animate()?.cancel()
+        // A detach cancels the settle animation without its end
+        // action; reset every drag flag/offset here or a reattach
+        // would keep swallowing touches (animating) with the page
+        // left half-slid (2026-12-29 user report).
+        animating = false
+        dragging = false
+        currentPage.translationX = 0f
+        removePreview()
         velocityTracker?.recycle()
         velocityTracker = null
         super.onDetachedFromWindow()
@@ -402,8 +416,10 @@ internal class SwipePagerLayout(
         if (view is ViewGroup) {
             for (i in view.childCount - 1 downTo 0) {
                 val child = view.getChildAt(i)
-                val childX = x - child.left + view.scrollX
-                val childY = y - child.top + view.scrollY
+                val childX = x - child.left - child.translationX +
+                    view.scrollX
+                val childY = y - child.top - child.translationY +
+                    view.scrollY
                 if (hitGuarded(child, childX, childY)) return true
             }
         }
@@ -798,14 +814,19 @@ private fun MainActivity.swipePageFor(
 
 /**
  * Render the neighbour screen through its real show*() function
- * and lift out its content column, restoring the current screen
- * and every piece of navigation/draft state the render touched.
- * The whole swap is synchronous on the UI thread, so no frame of
- * the neighbour is ever drawn as the window content.
+ * and lift out its content column, restoring every piece of
+ * navigation/draft state the render touched. The neighbour root
+ * is captured in setContentView and never attached to the
+ * window: attaching it would detach the current screen (this
+ * pager) mid-drag, which cancels the in-flight touch target so
+ * ACTION_MOVE/UP stop arriving and the page freezes half-slid
+ * (2026-12-29 user report). The current screen therefore stays
+ * attached and untouched for the whole peek.
  *
  * Guards that make a peek side-effect free (all keyed on
  * [MainActivity.swipePreviewRendering]):
- *  - setContentView does not stop home ticks / pairing watch.
+ *  - setContentView captures the root; it does not attach it,
+ *    stop home ticks, or stop the pairing watch.
  *  - audit(), autoSyncNow() and stopSpeaking() are no-ops.
  *  - 설정 draft auto-save-on-entry does not fire.
  *  - parent-home alert-service starts / notification cancel skip.
@@ -861,9 +882,11 @@ internal fun MainActivity.renderSwipePreview(
 
     var column: View? = null
     swipePreviewRendering = true
+    swipeCapturingRoot = true
+    swipeCapturedRoot = null
     try {
         build()
-        val neighbourRoot = content.getChildAt(0)
+        val neighbourRoot = swipeCapturedRoot
         if (neighbourRoot != null && neighbourRoot !== currentRoot) {
             column = if (neighbourRoot is ViewGroup &&
                 neighbourRoot.childCount > 0
@@ -881,11 +904,8 @@ internal fun MainActivity.renderSwipePreview(
     } catch (e: Exception) {
         column = null
     } finally {
-        // Restore the real screen while the guard flag is still
-        // up, so this setContentView also skips tick/pairing stops.
-        if (content.getChildAt(0) !== currentRoot) {
-            setContentView(currentRoot)
-        }
+        swipeCapturingRoot = false
+        swipeCapturedRoot = null
         swipePreviewRendering = false
     }
 

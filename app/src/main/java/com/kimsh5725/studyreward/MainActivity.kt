@@ -138,6 +138,13 @@ class MainActivity : Activity() {
     /** True only while a swipe neighbour preview is rendering;
      * guards side effects a peek must not trigger. */
     internal var swipePreviewRendering = false
+    /** Swipe preview capture (SwipeTabs.kt): while true,
+     * setContentView only stores the neighbour root here instead
+     * of attaching it, so the current screen is never detached
+     * from the window (and its in-flight touch never cancelled)
+     * mid-drag. */
+    internal var swipeCapturingRoot = false
+    internal var swipeCapturedRoot: View? = null
     /** 공부하기 탭에서 펼쳐 둔 단원 번호들 (2026-12-27). */
     internal val expandedStudyUnits = mutableSetOf<Int>()
     internal var studyUnitsTouched = false
@@ -1104,9 +1111,14 @@ class MainActivity : Activity() {
      */
     override fun setContentView(view: View) {
         if (swipePreviewRendering) {
-            // Neighbour preview peek (SwipeTabs.kt): swapping the
-            // window content synchronously and restoring it must
-            // not stop home ticks or the pairing watch.
+            // Neighbour preview peek (SwipeTabs.kt): capture the
+            // root without attaching it (attaching would detach
+            // the current screen and cancel the swipe touch), and
+            // do not stop home ticks or the pairing watch.
+            if (swipeCapturingRoot) {
+                swipeCapturedRoot = view
+                return
+            }
             super.setContentView(view)
             return
         }
@@ -8856,7 +8868,7 @@ class MainActivity : Activity() {
             }
             box.addView(searchInput)
             liveSearchInput = searchInput
-            if (searchHadFocus) {
+            if (searchHadFocus && !swipePreviewRendering) {
                 searchInput.requestFocus()
                 searchInput.setSelection(searchInput.text.length)
                 searchInput.post {
