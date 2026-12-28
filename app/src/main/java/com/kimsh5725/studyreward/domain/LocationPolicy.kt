@@ -482,6 +482,11 @@ object LocationPolicy {
                 last != null && beforeLast != null &&
                     last.sampleCount <= 2 &&
                     last.endMs - last.startMs < PIN_MIN_STAY_MS &&
+                    // Short indoor jump only: a lone point 40m
+                    // apart either side is a real move, not a
+                    // spike (staySegmentsMergeInsideSameRegisteredPlace).
+                    segment.startMs - beforeLast.endMs <=
+                    2 * PIN_MIN_STAY_MS &&
                     sameStay(beforeLast, segment, places) -> {
                     // A-[튐]-B: drop the spike, merge A and B.
                     merged.removeAt(merged.lastIndex)
