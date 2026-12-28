@@ -4348,33 +4348,38 @@ class MainActivity : Activity() {
             } else {
                 fix?.recordedAtMs ?: 0L
             }
-            fun checkedAt(atMs: Long): String {
-                if (atMs <= 0L) return ""
-                val sameDay = LocationPolicy.dayKey(atMs) ==
+            val batteryText = batteryLevel?.let { level ->
+                val at = if (batteryAtMs > 0L) {
+                    " · " + SimpleDateFormat(
+                        if (LocationPolicy.dayKey(batteryAtMs) ==
+                            LocationPolicy.dayKey(
+                                System.currentTimeMillis(),
+                            )
+                        ) {
+                            "HH:mm"
+                        } else {
+                            "MM/dd HH:mm"
+                        },
+                        Locale.KOREAN,
+                    ).format(Date(batteryAtMs)) + " 확인"
+                } else {
+                    ""
+                }
+                "배터리 $level%" +
+                    (if (batteryCharging) " (충전 중)" else "") + at
+            }
+            val line = if (fix == null) {
+                "${linkedDevice.name}\n" +
+                    (batteryText?.let { "$it · " } ?: "") +
+                    "아직 확인된 위치가 없어요 " +
+                    "(자녀 앱 업데이트와 위치 수집을 확인해 주세요)"
+            } else {
+                val sameDay = LocationPolicy.dayKey(fix.recordedAtMs) ==
                     LocationPolicy.dayKey(System.currentTimeMillis())
-                return SimpleDateFormat(
+                val time = SimpleDateFormat(
                     if (sameDay) "HH:mm" else "MM/dd HH:mm",
                     Locale.KOREAN,
-                ).format(Date(atMs)) + " 확인"
-            }
-            // Option 2 (user choice 2026-12-28): tiles + stacked bar.
-            if (linked.size > 1) {
-                deviceCard.addView(
-                    text(
-                        linkedDevice.name, 13f, COLOR_INK, bold = true,
-                    ).apply {
-                        maxLines = 1
-                        layoutParams = LinearLayout.LayoutParams(-1, -2)
-                            .apply { topMargin = dp(12) }
-                    },
-                )
-            }
-            val locationLabel: String
-            val locationSub: String
-            if (fix == null) {
-                locationLabel = "위치 아직 없음"
-                locationSub = "확인된 위치가 없어요"
-            } else {
+                ).format(Date(fix.recordedAtMs))
                 val placeName = parentPlaces.firstOrNull { place ->
                     LocationPolicy.distanceM(
                         place.lat, place.lng, fix.lat, fix.lng,
@@ -4383,55 +4388,42 @@ class MainActivity : Activity() {
                 // 장소 안이면 장소명, 밖이면 동 단위 주소. 주소는
                 // 비동기 변환이라 처음엔 '주소 확인 중'으로 두고
                 // 변환이 끝나면 홈을 다시 그린다.
-                locationLabel = placeName
+                val where = placeName
                     ?: homeAddressFor(fix.lat, fix.lng)
                     ?: "주소 확인 중"
-                locationSub = checkedAt(fix.recordedAtMs)
+                "${linkedDevice.name}\n" +
+                    "위치 $where · $time 확인" +
+                    (batteryText?.let { "\n$it" }
+                        ?: "\n배터리 아직 없음")
             }
             deviceCard.addView(
-                deviceSummaryTiles(
-                    locationLabel = locationLabel,
-                    locationSub = locationSub,
-                    batteryLevel = batteryLevel,
-                    batteryCharging = batteryCharging,
-                    batterySub = if (batteryLevel != null) {
-                        checkedAt(batteryAtMs)
-                    } else {
-                        ""
-                    },
-                ),
+                text(line, 13f, COLOR_MUTED).apply {
+                    maxLines = 3
+                    layoutParams = LinearLayout.LayoutParams(-1, -2)
+                        .apply { topMargin = dp(8) }
+                },
             )
-            if (fix == null) {
-                deviceCard.addView(
-                    text(
-                        "자녀 앱 업데이트와 위치 수집을 확인해 주세요",
-                        12f, COLOR_MUTED,
-                    ).apply {
-                        maxLines = 1
-                        ellipsize =
-                            android.text.TextUtils.TruncateAt.END
-                        layoutParams = LinearLayout.LayoutParams(-1, -2)
-                            .apply { topMargin = dp(6) }
-                    },
-                )
-            }
-            // 오늘 앱별 사용시간 (자녀 기기가 올린 값, 상위 3개+기타).
+            // 오늘 앱별 사용시간 (자녀 기기가 올린 값, 상위 3개).
             val policy = parentDevicePolicies[linkedDevice.id]
             val topUsage = policy?.let {
                 AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 3)
             }.orEmpty()
             if (topUsage.isNotEmpty()) {
+                val totalSec = policy?.appUsageSec?.values?.sum() ?: 0L
                 deviceCard.addView(
-                    appUsageStackedSection(
-                        headerLeft = if (linked.size == 1) {
-                            "오늘 사용 ${minuteLabel(usedTodaySec)}"
-                        } else {
-                            "오늘 앱 사용"
-                        },
-                        totalSec = policy?.appUsageSec?.values?.sum()
-                            ?: 0L,
-                        topUsage = topUsage,
-                    ),
+                    text(
+                        "앱별 사용 합계 " +
+                            AppUsage.durationLabel(totalSec) + " · " +
+                            topUsage.joinToString(" · ") {
+                                "${it.label} " +
+                                    AppUsage.durationLabel(it.seconds)
+                            },
+                        12f, COLOR_MUTED,
+                    ).apply {
+                        maxLines = 2
+                        layoutParams = LinearLayout.LayoutParams(-1, -2)
+                            .apply { topMargin = dp(4) }
+                    },
                 )
             }
             if (linkedDevice.isPaired && pairedDevices.size != 1) {
@@ -4448,27 +4440,26 @@ class MainActivity : Activity() {
                 )
             }
         }
-        val anyAppUsage = linked.any {
-            parentDevicePolicies[it.id]?.appUsageSec?.isNotEmpty() == true
-        }
-        if (!anyAppUsage || linked.size > 1) {
-            deviceCard.addView(
-                text(
-                    "오늘 사용 ${minuteLabel(usedTodaySec)}" +
-                        if (anyAppUsage) {
-                            ""
-                        } else {
-                            " · 앱별 사용시간은 자녀 기기 업데이트 후 쌓여요."
-                        },
-                    12f, COLOR_MUTED,
-                ).apply {
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(-1, -2)
-                        .apply { topMargin = dp(10) }
-                },
-            )
-        }
+        deviceCard.addView(
+            text(
+                "오늘 사용 ${minuteLabel(usedTodaySec)}" +
+                    if (linked.any {
+                            parentDevicePolicies[it.id]
+                                ?.appUsageSec?.isNotEmpty() == true
+                        }
+                    ) {
+                        ""
+                    } else {
+                        " · 앱별 사용시간은 자녀 기기 업데이트 후 쌓여요."
+                    },
+                12f, COLOR_MUTED,
+            ).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+                    .apply { topMargin = dp(8) }
+            },
+        )
         cardBox.addView(deviceCard)
         layout.addView(cardBox)
         if (cardSlideFrom != 0) {
