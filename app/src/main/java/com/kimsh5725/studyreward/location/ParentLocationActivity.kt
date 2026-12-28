@@ -693,8 +693,8 @@ class ParentLocationActivity : Activity() {
      * [transform] is applied to the latest saved config when the
      * save actually runs, so a toggle flipped while an earlier
      * save is in flight cannot revert 조회 주기·배터리 설정 (and
-     * vice versa). Saves for one device run one at a time; only
-     * the newest pending change is kept.
+     * vice versa). Saves for one device run one at a time;
+     * pending changes compose in order, none is dropped.
      */
     private fun saveConfig(
         deviceId: String,
@@ -703,7 +703,23 @@ class ParentLocationActivity : Activity() {
     ) {
         dirtyConfigDeviceIds.add(deviceId)
         if (deviceId in savingDeviceIds) {
-            pendingConfigSaves[deviceId] = transform to onDone
+            // Compose with any already-pending change instead of
+            // overwriting it: flipping a second setting while a
+            // save is in flight must not drop the first pending
+            // one (2026-12-28 Gemini review).
+            val existing = pendingConfigSaves[deviceId]
+            pendingConfigSaves[deviceId] = if (existing == null) {
+                transform to onDone
+            } else {
+                val prevTransform = existing.first
+                val prevDone = existing.second
+                ({ cfg: LocationSync.Config ->
+                    transform(prevTransform(cfg))
+                }) to { ok: Boolean ->
+                    prevDone(ok)
+                    onDone(ok)
+                }
+            }
             return
         }
         savingDeviceIds.add(deviceId)
@@ -1838,10 +1854,15 @@ class ParentLocationActivity : Activity() {
         val lastPinnedIndex = stays.withIndex().lastOrNull { (i, st) ->
             keep[i] && pinDurationMs(i, st) >= LocationPolicy.PIN_MIN_STAY_MS
         }?.index ?: -1
-        val pinnedHere = focus != null && stays.withIndex().any { (i, st) ->
-            keep[i] && pinDurationMs(i, st) >= LocationPolicy.PIN_MIN_STAY_MS &&
+        // Only the last pinned stay counts: matching any stay
+        // from today hid the current pin when returning to a
+        // place visited earlier (e.g. home in the morning),
+        // leaving the red pin on the previous stay
+        // (2026-12-28 user report).
+        val pinnedHere = focus != null && lastPinnedIndex >= 0 &&
+            stays[lastPinnedIndex].let { st ->
                 (LocationPolicy.distanceM(
-                    st.lat, st.lng, focus.latitude, focus.longitude,
+                    st.lat, st.lng, focus!!.latitude, focus.longitude,
                 ) <= LocationPolicy.STAY_RADIUS_M ||
                     // 등록 장소 반경 안이면 실내 GPS 흔들림이
                     // 80m를 넘어도 같은 장소다. 번호 핀 옆에
@@ -1852,23 +1873,17 @@ class ParentLocationActivity : Activity() {
                         ) <= place.radiusM &&
                             LocationPolicy.distanceM(
                                 place.lat, place.lng,
-                                focus.latitude, focus.longitude,
+                                focus!!.latitude, focus.longitude,
                             ) <= place.radiusM
                     })
-        }
+            }
         val showCurrentPin = focus != null && (moving || (isToday && !pinnedHere))
         stays.forEachIndexed { index, stay ->
             val selected = stay.startMs == selectedStayStartMs
-            val effStart = if (index == 0) {
-                carryStartMs ?: stay.startMs
-            } else {
-                stay.startMs
-            }
-            if (!keep[index] ||
-                (!selected &&
-                    stay.endMs - effStart <
-                    LocationPolicy.PIN_MIN_STAY_MS)
-            ) {
+            // Draw every representative stay: the list numbers
+            // them all, so skipping a <15m one here left a gap
+            // in the map numbers (1,3,4,5 — 2026-12-28 report).
+            if (!keep[index]) {
                 return@forEachIndexed
             }
             val number =
