@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.126",
+            date = "2026-12-28",
+            items = listOf(
+                "[위치] 장소 표의 입문·출문·가족 신호등 동그라미가 전부 파란색으로 보이던 것을 고쳤어요. 글자로 그리던 동그라미를 초록(켜짐)·빨간(꺼짐) 도형으로 직접 그려요. 표시만 하고 눌러도 토글되지 않는 것은 그대로예요.",
+            ),
+        ),
+        Entry(
             version = "0.10.125",
             date = "2026-12-28",
             items = listOf(

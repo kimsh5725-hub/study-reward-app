@@ -1096,24 +1096,36 @@ class ParentLocationActivity : Activity() {
         return row
     }
 
-    /** 표의 현재 설정 신호등: 켜짐 초록 동그라미, 꺼짐 빨간 동그라미. 토글 아님. */
+    /** 표의 현재 설정 신호등: 켜짐 초록 동그라미, 꺼짐 빨간 동그라미. 토글 아님.
+     * "●" 글자는 기기에서 컬러 글리프로 그려져 글자색이 무시되므로(전부 파란색),
+     * 글자 대신 도형 View로 직접 그린다. */
     private fun placeStateChip(
         place: LocationSync.Place,
         label: String,
         on: Boolean,
-    ): TextView = text(
-        "●",
-        18f,
-        center = true,
-        color = Color.parseColor(if (on) "#1E9E4A" else "#D93025"),
-    ).apply {
-        gravity = Gravity.CENTER
+    ): FrameLayout = FrameLayout(this).apply {
         isClickable = false
         contentDescription = "${place.name} $label ${if (on) "켜짐" else "꺼짐"}"
         layoutParams = LinearLayout.LayoutParams(dp(48), dp(28)).apply {
             leftMargin = dp(4)
             rightMargin = dp(4)
         }
+        addView(
+            View(this@ParentLocationActivity).apply {
+                isClickable = false
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(
+                        Color.parseColor(if (on) "#1E9E4A" else "#D93025"),
+                    )
+                    setStroke(
+                        dp(1),
+                        Color.parseColor(if (on) "#146B33" else "#A61E15"),
+                    )
+                }
+            },
+            FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER),
+        )
     }
 
     private fun renderEvents() {
