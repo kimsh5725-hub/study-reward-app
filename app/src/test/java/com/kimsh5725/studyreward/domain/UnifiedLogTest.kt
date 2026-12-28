@@ -17,7 +17,9 @@ class UnifiedLogTest {
         )!!
         assertEquals(UnifiedLog.Category.ERROR, fail.category)
         assertEquals("동기화 실패", fail.title)
-        assertTrue(fail.detail.contains("자녀 기기"))
+        // 행위자는 detail이 아니라 actor 필드로 분리됐다(v0.10.116).
+        assertEquals("자녀 기기", fail.actor)
+        assertEquals("오류", fail.status)
         assertTrue(fail.detail.contains("PERMISSION_DENIED"))
         assertTrue(fail.isError)
 
