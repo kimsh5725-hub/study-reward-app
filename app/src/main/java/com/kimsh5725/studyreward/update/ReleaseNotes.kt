@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.122",
+            date = "2026-12-28",
+            items = listOf(
+                "[위치] 장소마다 알림 요일·시간 고급설정을 넣었어요. 기본은 지금처럼 매일 24시간이고, 장소 수정에서 고급설정을 켜면 받을 요일과 시작~종료 시간을 고를 수 있어요. 예를 들어 학원을 평일 오후로 두면 주말이나 등교길 오전에 지나갈 때는 알림이 안 뜨고, 입출입 기록에는 '알림 시간대 밖'으로 남아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.121",
             date = "2026-12-28",
             items = listOf(

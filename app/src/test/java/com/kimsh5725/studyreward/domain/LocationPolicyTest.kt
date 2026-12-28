@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
 
 class LocationPolicyTest {
     @Test
@@ -762,5 +764,148 @@ class LocationPolicyTest {
         )
         assertEquals(1, segments.size)
         assertEquals(3, segments[0].sampleCount)
+    }
+    @Test
+    fun placeAlertScheduleWeekdayAfternoonOnly() {
+        // 2026-12-28 사용자 요청: 학원은 평일 오후에만 알림.
+        // 주말과 등교길 오전 통과는 알림 없이 기록만 남는다.
+        val seoul = TimeZone.getTimeZone("Asia/Seoul")
+        fun at(year: Int, month: Int, day: Int, hour: Int, min: Int) =
+            Calendar.getInstance(seoul).apply {
+                set(year, month - 1, day, hour, min, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        // 2026-12-28 is a Monday, 2026-12-26 a Saturday.
+        val schedule = LocationPolicy.PlaceAlertSchedule(
+            enabled = true,
+            days = LocationPolicy.WEEKDAYS,
+            startMinute = 12 * 60,
+            endMinute = 22 * 60,
+        )
+        assertTrue(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(2026, 12, 28, 15, 0), seoul,
+            ),
+        )
+        // 등교길 오전 통과.
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(2026, 12, 28, 8, 30), seoul,
+            ),
+        )
+        // 주말 오후.
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(2026, 12, 26, 15, 0), seoul,
+            ),
+        )
+        // 시작 시각은 포함, 종료 시각은 제외.
+        assertTrue(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(2026, 12, 28, 12, 0), seoul,
+            ),
+        )
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(2026, 12, 28, 22, 0), seoul,
+            ),
+        )
+        // 고급설정 꺼짐(기본)은 매일 24시간.
+        assertTrue(
+            LocationPolicy.placeAlertAllowed(
+                schedule.copy(enabled = false),
+                at(2026, 12, 26, 3, 0), seoul,
+            ),
+        )
+        // 요일이 비면 알림 없음.
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                schedule.copy(days = emptySet()),
+                at(2026, 12, 28, 15, 0), seoul,
+            ),
+        )
+        assertEquals(
+            "평일 12:00~22:00",
+            LocationPolicy.placeAlertScheduleLabel(schedule),
+        )
+        assertEquals(
+            "월수금 12:00~22:00",
+            LocationPolicy.placeAlertScheduleLabel(
+                schedule.copy(
+                    days = setOf(
+                        Calendar.MONDAY, Calendar.WEDNESDAY,
+                        Calendar.FRIDAY,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            "주말 12:00~22:00",
+            LocationPolicy.placeAlertScheduleLabel(
+                schedule.copy(
+                    days = setOf(
+                        Calendar.SATURDAY, Calendar.SUNDAY,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            "매일 24시간",
+            LocationPolicy.placeAlertScheduleLabel(
+                schedule.copy(enabled = false),
+            ),
+        )
+    }
+
+    @Test
+    fun placeAlertScheduleOvernightWrapsToNextDay() {
+        val seoul = TimeZone.getTimeZone("Asia/Seoul")
+        fun at(day: Int, hour: Int) =
+            Calendar.getInstance(seoul).apply {
+                set(2026, 11, day, hour, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        // 금요일 22:00~02:00: 토요일 새벽 1시는 금요일 일정.
+        val schedule = LocationPolicy.PlaceAlertSchedule(
+            enabled = true,
+            days = setOf(Calendar.FRIDAY),
+            startMinute = 22 * 60,
+            endMinute = 2 * 60,
+        )
+        // 2026-12-25 Friday, 12-26 Saturday, 12-27 Sunday.
+        assertTrue(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(25, 23), seoul,
+            ),
+        )
+        assertTrue(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(26, 1), seoul,
+            ),
+        )
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(26, 23), seoul,
+            ),
+        )
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                schedule, at(27, 1), seoul,
+            ),
+        )
+        // 시작=종료는 고른 요일 하루 종일.
+        val allDay = schedule.copy(
+            startMinute = 9 * 60, endMinute = 9 * 60,
+        )
+        assertTrue(
+            LocationPolicy.placeAlertAllowed(
+                allDay, at(25, 3), seoul,
+            ),
+        )
+        assertFalse(
+            LocationPolicy.placeAlertAllowed(
+                allDay, at(26, 3), seoul,
+            ),
+        )
     }
 }

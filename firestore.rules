@@ -714,7 +714,10 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(
                ['placeId', 'name', 'lat', 'lng', 'radiusM',
                 'alertChildIds', 'alertEnterChildIds',
-                'alertExitChildIds', 'familyPlace', 'updatedByUid',
+                'alertExitChildIds', 'familyPlace',
+                'alertScheduleEnabled', 'alertScheduleDays',
+                'alertScheduleStartMinute',
+                'alertScheduleEndMinute', 'updatedByUid',
                 'updatedAtMs', 'updatedAt'])
           && request.resource.data.placeId == placeId
           && request.resource.data.name is string
@@ -739,6 +742,19 @@ service cloud.firestore {
               && request.resource.data.alertExitChildIds.size() <= 10))
           && (!('familyPlace' in request.resource.data)
             || request.resource.data.familyPlace is bool)
+          && (!('alertScheduleEnabled' in request.resource.data)
+            || request.resource.data.alertScheduleEnabled is bool)
+          && (!('alertScheduleDays' in request.resource.data)
+            || (request.resource.data.alertScheduleDays is list
+              && request.resource.data.alertScheduleDays.size() <= 7))
+          && (!('alertScheduleStartMinute' in request.resource.data)
+            || (request.resource.data.alertScheduleStartMinute is int
+              && request.resource.data.alertScheduleStartMinute >= 0
+              && request.resource.data.alertScheduleStartMinute <= 1439))
+          && (!('alertScheduleEndMinute' in request.resource.data)
+            || (request.resource.data.alertScheduleEndMinute is int
+              && request.resource.data.alertScheduleEndMinute >= 0
+              && request.resource.data.alertScheduleEndMinute <= 1439))
           && request.resource.data.updatedByUid == request.auth.uid
           && request.resource.data.updatedAtMs is int
           && request.resource.data.updatedAtMs > 0
@@ -758,8 +774,8 @@ service cloud.firestore {
                request.resource.data.childId)
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'childId', 'placeId', 'placeName', 'type',
-                'familyPlace', 'lat', 'lng', 'accuracyM',
-                'recordedAtMs', 'authUid', 'uploadedAt'])
+                'familyPlace', 'alertSuppressed', 'lat', 'lng',
+                'accuracyM', 'recordedAtMs', 'authUid', 'uploadedAt'])
           && request.resource.data.placeId is string
           && request.resource.data.placeId.size() >= 1
           && request.resource.data.placeId.size() <= 128
@@ -769,6 +785,8 @@ service cloud.firestore {
           && request.resource.data.type in ['enter', 'exit']
           && (!('familyPlace' in request.resource.data)
             || request.resource.data.familyPlace is bool)
+          && (!('alertSuppressed' in request.resource.data)
+            || request.resource.data.alertSuppressed is bool)
           && request.resource.data.lat is number
           && request.resource.data.lat >= -90
           && request.resource.data.lat <= 90

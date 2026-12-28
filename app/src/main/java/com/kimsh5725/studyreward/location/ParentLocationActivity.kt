@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -909,10 +910,15 @@ class ParentLocationActivity : Activity() {
         )
         nameBox.addView(
             text(
-                if (place.familyPlace) {
+                (if (place.familyPlace) {
                     "반경 ${place.radiusM}m · 가족 장소"
                 } else {
                     "반경 ${place.radiusM}m · $childName"
+                }) + if (place.alertScheduleEnabled) {
+                    " · 알림 " + LocationPolicy
+                        .placeAlertScheduleLabel(place.alertSchedule)
+                } else {
+                    ""
                 },
                 12f,
                 color = tokens.muted,
@@ -995,7 +1001,12 @@ class ParentLocationActivity : Activity() {
             eventsBox.addView(
                 cardText(
                     "${formatTime(event.recordedAtMs)} · " +
-                        "${event.placeName} $verb",
+                        "${event.placeName} $verb" +
+                        if (event.alertSuppressed) {
+                            " · 알림 시간대 밖"
+                        } else {
+                            ""
+                        },
                 ),
             )
         }
@@ -2321,7 +2332,138 @@ class ParentLocationActivity : Activity() {
             },
             checked = existing?.familyPlace ?: false,
         )
-        box.addView(familyRow)
+        box.addView(familyRow.withBottom(8))
+        // 알림 요일·시간 고급설정 (2026-12-28 사용자 요청):
+        // 기본은 매일 24시간. 켜면 고른 요일·시간에만 알림을
+        // 받고, 시간대 밖 출입은 기록만 남는다. 학원은 평일
+        // 오후처럼 좁히면 주말·등교길 오전 통과 알림이 안 뜬다.
+        val initialSchedule = existing?.alertSchedule
+            ?: LocationPolicy.PlaceAlertSchedule()
+        val scheduleDays = initialSchedule.days.toMutableSet()
+        var scheduleStart = initialSchedule.startMinute
+        var scheduleEnd = initialSchedule.endMinute
+        val (scheduleRow, scheduleToggle) = placeOptionRow(
+            "알림 요일·시간 고급설정",
+            "끄면 매일 24시간 알림 · 켜면 고른 요일·시간에만 " +
+                "알림 (이 장소 전체에 적용)",
+            checked = initialSchedule.enabled,
+        )
+        box.addView(scheduleRow.withBottom(8))
+        val scheduleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(tokens.card)
+        }
+        val scheduleSummary = text("", 13f, color = tokens.muted)
+        fun currentSchedule() = LocationPolicy.PlaceAlertSchedule(
+            enabled = scheduleToggle.isChecked,
+            days = scheduleDays.toSet(),
+            startMinute = scheduleStart,
+            endMinute = scheduleEnd,
+        )
+        fun renderScheduleSummary() {
+            scheduleSummary.text =
+                if (scheduleDays.isEmpty()) {
+                    "알림 받을 요일을 하나 이상 골라 주세요."
+                } else {
+                    LocationPolicy.placeAlertScheduleLabel(
+                        currentSchedule(),
+                    ) + "에만 알림 · 그 밖은 기록만 남아요"
+                }
+        }
+        val dayRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val dayButtons = mutableListOf<Pair<Int, Button>>()
+        fun renderDays() {
+            dayButtons.forEach { (day, btn) ->
+                val selected = day in scheduleDays
+                btn.setTextColor(
+                    if (selected) tokens.primaryDark else tokens.muted,
+                )
+                btn.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(tokens.buttonRadiusDp).toFloat()
+                    setColor(
+                        if (selected) tokens.selectedBg else tokens.card,
+                    )
+                    setStroke(dp(1), tokens.border)
+                }
+            }
+        }
+        listOf(
+            Calendar.MONDAY to "월", Calendar.TUESDAY to "화",
+            Calendar.WEDNESDAY to "수", Calendar.THURSDAY to "목",
+            Calendar.FRIDAY to "금", Calendar.SATURDAY to "토",
+            Calendar.SUNDAY to "일",
+        ).forEach { (day, label) ->
+            val btn = smallButton(label) {
+                if (day in scheduleDays) {
+                    scheduleDays.remove(day)
+                } else {
+                    scheduleDays.add(day)
+                }
+                renderDays()
+                renderScheduleSummary()
+            }.weighted(1f).apply {
+                contentDescription = "${label}요일 알림"
+            }
+            dayButtons += day to btn
+            dayRow.addView(btn)
+        }
+        renderDays()
+        scheduleBox.addView(dayRow.withBottom(8))
+        fun hhmm(minute: Int) =
+            "%02d:%02d".format(minute / 60, minute % 60)
+        lateinit var startButton: Button
+        lateinit var endButton: Button
+        fun renderTimes() {
+            startButton.text = "시작 ${hhmm(scheduleStart)}"
+            endButton.text = "종료 ${hhmm(scheduleEnd)}"
+        }
+        fun pickTime(isStart: Boolean) {
+            val current = if (isStart) scheduleStart else scheduleEnd
+            TimePickerDialog(
+                this,
+                { _, hour, minute ->
+                    if (isStart) {
+                        scheduleStart = hour * 60 + minute
+                    } else {
+                        scheduleEnd = hour * 60 + minute
+                    }
+                    renderTimes()
+                    renderScheduleSummary()
+                },
+                current / 60, current % 60, true,
+            ).also { picker ->
+                picker.show()
+                themeDialogButtons(picker)
+            }
+        }
+        startButton = smallButton("") { pickTime(isStart = true) }
+            .weighted(1f)
+        endButton = smallButton("") { pickTime(isStart = false) }
+            .weighted(1f)
+        renderTimes()
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        timeRow.addView(startButton)
+        timeRow.addView(endButton)
+        scheduleBox.addView(timeRow.withBottom(6))
+        scheduleBox.addView(scheduleSummary)
+        renderScheduleSummary()
+        scheduleBox.visibility = if (scheduleToggle.isChecked) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        scheduleToggle.setOnCheckedChangeListener { _, checked ->
+            scheduleBox.visibility =
+                if (checked) View.VISIBLE else View.GONE
+            renderScheduleSummary()
+        }
+        box.addView(scheduleBox)
 
         val builder = AlertDialog.Builder(this)
             .setTitle(if (existing == null) "장소 추가" else "장소 수정")
@@ -2366,6 +2508,12 @@ class ParentLocationActivity : Activity() {
                     ).show()
                     name.isBlank() -> Toast.makeText(
                         this, "장소 이름을 입력해 주세요.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    scheduleToggle.isChecked &&
+                        scheduleDays.isEmpty() -> Toast.makeText(
+                        this,
+                        "알림 받을 요일을 하나 이상 골라 주세요.",
                         Toast.LENGTH_LONG,
                     ).show()
                     else -> {
@@ -2420,6 +2568,7 @@ class ParentLocationActivity : Activity() {
                                 (enterIds + exitIds).distinct(),
                                 enterIds, exitIds,
                                 familyPlace = familyPlace,
+                                alertSchedule = currentSchedule(),
                             ) { result ->
                                 Toast.makeText(
                                     this, result.message,

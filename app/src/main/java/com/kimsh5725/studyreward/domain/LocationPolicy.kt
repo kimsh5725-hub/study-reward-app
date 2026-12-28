@@ -1,8 +1,10 @@
 package com.kimsh5725.studyreward.domain
 
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
@@ -1110,4 +1112,97 @@ object LocationPolicy {
     fun placeInside(distanceToPlaceM: Double, radiusM: Int): Boolean =
         distanceToPlaceM <=
             radiusM.coerceIn(PLACE_RADIUS_MIN_M, PLACE_RADIUS_MAX_M)
+
+    /**
+     * 장소별 알림 요일·시간 고급설정 (2026-12-28 사용자 요청):
+     * 기본은 매일 24시간이고, 고급설정을 켜면 고른 요일의
+     * 시작~종료 시간에만 입출입 알림을 받는다. 집 근처
+     * 학교·학원은 주말이나 등교길 오전에 지나가기만 해도
+     * 알림이 떠서, 학원은 평일 오후처럼 좁혀 받고 싶다는
+     * 요청이다. [days]는 Calendar 요일(1=일요일 … 7=토요일),
+     * 시간은 자정부터의 분이다. 종료가 시작보다 이르면
+     * 자정을 넘는 구간으로 본다(예: 금 22:00~02:00은
+     * 토요일 새벽 1시까지 금요일 일정으로 친다). 시작과
+     * 종료가 같으면 고른 요일 하루 종일이다. 시간대 밖
+     * 출입도 기록은 남고 알림만 막는다.
+     */
+    data class PlaceAlertSchedule(
+        val enabled: Boolean = false,
+        val days: Set<Int> = WEEKDAYS,
+        val startMinute: Int = 12 * 60,
+        val endMinute: Int = 22 * 60,
+    ) {
+        fun normalized(): PlaceAlertSchedule = copy(
+            days = days.filter { it in 1..7 }.toSet(),
+            startMinute = startMinute.coerceIn(0, 1439),
+            endMinute = endMinute.coerceIn(0, 1439),
+        )
+    }
+
+    /** 월~금 (Calendar 요일 번호). */
+    val WEEKDAYS: Set<Int> = setOf(
+        Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
+        Calendar.THURSDAY, Calendar.FRIDAY,
+    )
+
+    /** 이 시각의 출입이 장소 알림 시간대 안인지. */
+    fun placeAlertAllowed(
+        schedule: PlaceAlertSchedule,
+        recordedAtMs: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): Boolean {
+        if (!schedule.enabled) return true
+        val s = schedule.normalized()
+        if (s.days.isEmpty()) return false
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = recordedAtMs
+        }
+        val day = cal.get(Calendar.DAY_OF_WEEK)
+        val minute = cal.get(Calendar.HOUR_OF_DAY) * 60 +
+            cal.get(Calendar.MINUTE)
+        return when {
+            s.startMinute == s.endMinute -> day in s.days
+            s.startMinute < s.endMinute ->
+                day in s.days &&
+                    minute >= s.startMinute && minute < s.endMinute
+            else -> {
+                // 자정을 넘는 구간: 종료 쪽은 전날 요일 일정이다.
+                val prevDay = if (day == Calendar.SUNDAY) {
+                    Calendar.SATURDAY
+                } else {
+                    day - 1
+                }
+                (day in s.days && minute >= s.startMinute) ||
+                    (prevDay in s.days && minute < s.endMinute)
+            }
+        }
+    }
+
+    /** 장소 목록·팝업에 보여줄 알림 시간대 한 줄 설명. */
+    fun placeAlertScheduleLabel(
+        schedule: PlaceAlertSchedule,
+    ): String {
+        if (!schedule.enabled) return "매일 24시간"
+        val s = schedule.normalized()
+        val dayLabel = when {
+            s.days.size == 7 -> "매일"
+            s.days == WEEKDAYS -> "평일"
+            s.days == setOf(Calendar.SATURDAY, Calendar.SUNDAY) ->
+                "주말"
+            else -> listOf(
+                Calendar.MONDAY to "월", Calendar.TUESDAY to "화",
+                Calendar.WEDNESDAY to "수",
+                Calendar.THURSDAY to "목",
+                Calendar.FRIDAY to "금",
+                Calendar.SATURDAY to "토",
+                Calendar.SUNDAY to "일",
+            ).filter { it.first in s.days }
+                .joinToString("") { it.second }
+                .ifBlank { "요일 없음" }
+        }
+        if (s.startMinute == s.endMinute) return "$dayLabel 24시간"
+        fun hhmm(minute: Int) =
+            "%02d:%02d".format(minute / 60, minute % 60)
+        return "$dayLabel ${hhmm(s.startMinute)}~${hhmm(s.endMinute)}"
+    }
 }

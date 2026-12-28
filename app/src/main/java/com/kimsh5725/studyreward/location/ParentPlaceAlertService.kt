@@ -347,6 +347,9 @@ class ParentPlaceAlertService : Service() {
     private fun notifyEvent(event: LocationSync.PlaceEvent) {
         if (event.id in ParentPlaceAlerts.notifiedIds(this)) return
         ParentPlaceAlerts.rememberNotified(this, event.id, event.recordedAtMs)
+        // 알림 요일·시간 고급설정 시간대 밖 출입은 기록만
+        // 남기고 알림은 보내지 않는다 (2026-12-28).
+        if (event.alertSuppressed) return
         val manager = getSystemService(NotificationManager::class.java)
             ?: return
         ensureChannel(manager)

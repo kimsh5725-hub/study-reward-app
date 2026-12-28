@@ -87,7 +87,24 @@ object LocationSync {
         // enter/exit lists hold all children while the direction
         // is on, empty while off. Old documents have no field.
         val familyPlace: Boolean = false,
-    )
+        // 알림 요일·시간 고급설정 (2026-12-28): 기본은 매일
+        // 24시간(enabled=false). 켜면 고른 요일·시간에만
+        // 알림이 가고, 시간대 밖 출입은 기록만 남는다.
+        // 구버전 문서에는 없어서 기본값으로 떨어진다.
+        val alertScheduleEnabled: Boolean = false,
+        val alertScheduleDays: List<Int> =
+            LocationPolicy.WEEKDAYS.sorted(),
+        val alertScheduleStartMinute: Int = 12 * 60,
+        val alertScheduleEndMinute: Int = 22 * 60,
+    ) {
+        val alertSchedule: LocationPolicy.PlaceAlertSchedule
+            get() = LocationPolicy.PlaceAlertSchedule(
+                enabled = alertScheduleEnabled,
+                days = alertScheduleDays.toSet(),
+                startMinute = alertScheduleStartMinute,
+                endMinute = alertScheduleEndMinute,
+            )
+    }
 
     data class PlaceEvent(
         val id: String,
@@ -98,6 +115,9 @@ object LocationSync {
         val type: String,
         val recordedAtMs: Long,
         val familyPlace: Boolean = false,
+        // 알림 시간대 밖 출입 (2026-12-28): 기록은 남기되
+        // 부모 알림은 보내지 않는다. 구버전 이벤트는 false.
+        val alertSuppressed: Boolean = false,
     )
 
     data class RequestState(
@@ -383,6 +403,8 @@ object LocationSync {
         alertEnterChildIds: List<String> = alertChildIds,
         alertExitChildIds: List<String> = alertChildIds,
         familyPlace: Boolean = false,
+        alertSchedule: LocationPolicy.PlaceAlertSchedule =
+            LocationPolicy.PlaceAlertSchedule(),
         onDone: (Result) -> Unit,
     ) {
         val ref = places(context)
@@ -418,6 +440,13 @@ object LocationSync {
                 "alertExitChildIds" to
                     alertExitChildIds.distinct().take(10),
                 "familyPlace" to familyPlace,
+                "alertScheduleEnabled" to alertSchedule.enabled,
+                "alertScheduleDays" to alertSchedule.normalized()
+                    .days.sorted().map { it.toLong() },
+                "alertScheduleStartMinute" to alertSchedule
+                    .normalized().startMinute.toLong(),
+                "alertScheduleEndMinute" to alertSchedule
+                    .normalized().endMinute.toLong(),
                 "updatedByUid" to uid,
                 "updatedAtMs" to System.currentTimeMillis(),
                 "updatedAt" to FieldValue.serverTimestamp(),
@@ -517,6 +546,10 @@ object LocationSync {
             "placeName" to place.name.take(30),
             "type" to type,
             "familyPlace" to place.familyPlace,
+            // 시간대 밖이면 기록만 남기고 알림은 막는다.
+            "alertSuppressed" to !LocationPolicy.placeAlertAllowed(
+                place.alertSchedule, recordedAtMs,
+            ),
             "lat" to lat,
             "lng" to lng,
             "recordedAtMs" to recordedAtMs,
@@ -691,6 +724,21 @@ object LocationSync {
             alertEnterChildIds = alertEnterChildIds,
             alertExitChildIds = alertExitChildIds,
             familyPlace = snap.getBoolean("familyPlace") ?: false,
+            alertScheduleEnabled =
+                snap.getBoolean("alertScheduleEnabled") ?: false,
+            alertScheduleDays =
+                (snap.get("alertScheduleDays") as? List<*>)
+                    ?.filterIsInstance<Number>()
+                    ?.map { it.toInt() }
+                    ?.filter { it in 1..7 }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: LocationPolicy.WEEKDAYS.sorted(),
+            alertScheduleStartMinute =
+                (snap.getLong("alertScheduleStartMinute") ?: 720L)
+                    .toInt().coerceIn(0, 1439),
+            alertScheduleEndMinute =
+                (snap.getLong("alertScheduleEndMinute") ?: 1320L)
+                    .toInt().coerceIn(0, 1439),
         )
     }
 
@@ -706,6 +754,8 @@ object LocationSync {
             type = type,
             recordedAtMs = snap.getLong("recordedAtMs") ?: 0L,
             familyPlace = snap.getBoolean("familyPlace") ?: false,
+            alertSuppressed =
+                snap.getBoolean("alertSuppressed") ?: false,
         )
     }
 
