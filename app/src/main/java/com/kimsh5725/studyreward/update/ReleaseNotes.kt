@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.151",
+            date = "2026-12-30",
+            items = listOf(
+                "[용돈] 빌드 오류(Screen import)를 고쳐 용돈 주세요/정산을 배포해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.150",
             date = "2026-12-30",
             items = listOf(

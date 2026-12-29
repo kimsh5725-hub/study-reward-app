@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import com.kimsh5725.studyreward.domain.AllowancePayout
 import com.kimsh5725.studyreward.domain.ChildProfile
+import com.kimsh5725.studyreward.domain.Screen
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.TimeRequests
@@ -25,7 +26,7 @@ internal fun MainActivity.ensureAllowanceListener(childId: String) {
         val key = requests.joinToString(",") { it.id + ":" + it.status }
         val oldKey = allowanceRequests.joinToString(",") { it.id + ":" + it.status }
         allowanceRequests = requests
-        if (key != oldKey && screen == MainActivity.Screen.CHILD_HOME &&
+        if (key != oldKey && screen == Screen.CHILD_HOME &&
             previewChildId == null
         ) {
             showChildHome()
@@ -151,7 +152,7 @@ internal fun MainActivity.allowanceRequestDialog(child: ChildProfile, balanceWon
                 balanceWon, recipient,
             ) { result ->
                 Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
-                if (result.ok && screen == MainActivity.Screen.CHILD_HOME) showChildHome()
+                if (result.ok && screen == Screen.CHILD_HOME) showChildHome()
             }
         }
         .setNegativeButton("취소", null).show()
