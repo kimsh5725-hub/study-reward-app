@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.137",
+            date = "2026-12-29",
+            items = listOf(
+                "[홈] 오늘 남은 시간 카드 아래 타일(오늘 기본·오늘 보너스·이월·오늘 벌점)을 남은 시간이 아니라 오늘 받은 전체 시간으로 고정해 보여줘요. 주황색 큰 숫자만 남은 시간으로 줄어들고, 기본+보너스+이월-벌점이 남은 시간+오늘 사용과 맞아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.136",
             date = "2026-12-29",
             items = listOf(

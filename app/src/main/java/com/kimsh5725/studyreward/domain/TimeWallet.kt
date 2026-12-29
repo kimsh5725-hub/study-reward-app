@@ -217,8 +217,50 @@ data class TimeWalletState(
         val baseSec: Int,
         val bonusSec: Int,
         val carriedSec: Int,
+        /** Today's base grant before use (0 when unknown, e.g. remote preview). */
+        val baseGrantedSec: Int = 0,
     ) {
         val totalSec: Int get() = baseSec + bonusSec + carriedSec
+
+        /** Gross tiles under the remaining-time hero (see [todayTiles]). */
+        data class TodayTimeTiles(
+            val baseSec: Int,
+            val bonusSec: Int,
+            val carriedSec: Int,
+            val penaltySec: Int,
+        )
+
+        /**
+         * Tiles showing what was received today in total, not what
+         * is left (2026-12-29 user: only the orange hero number
+         * should count down; the tiles below stay fixed so
+         * base + bonus + carried - penalty = remaining + used
+         * today). Carried is derived from that identity, which
+         * also folds any pre-existing bonus balance into 이월 —
+         * it is leftover from before either way. When today's
+         * base grant is unknown (remote preview), falls back to
+         * the remaining pools.
+         */
+        fun todayTiles(
+            todayBonusMinutes: Int,
+            usedTodaySec: Int,
+            penaltySec: Int,
+        ): TodayTimeTiles {
+            if (baseGrantedSec <= 0) {
+                return TodayTimeTiles(baseSec, bonusSec, carriedSec, penaltySec)
+            }
+            val bonusGrossSec = todayBonusMinutes.coerceAtLeast(0) * 60
+            val carriedGrossSec = (
+                totalSec + usedTodaySec.coerceAtLeast(0) +
+                    penaltySec.coerceAtLeast(0) - baseGrantedSec - bonusGrossSec
+                ).coerceAtLeast(carriedSec)
+            return TodayTimeTiles(
+                baseSec = baseGrantedSec,
+                bonusSec = bonusGrossSec,
+                carriedSec = carriedGrossSec,
+                penaltySec = penaltySec.coerceAtLeast(0),
+            )
+        }
     }
 
     fun childTimeBreakdown(childId: String, rewardBalanceMinutes: Int): ChildTimeBreakdown {
@@ -229,6 +271,7 @@ data class TimeWalletState(
                 child.childWideBonusSec.coerceAtLeast(0) +
                 rewardBalanceMinutes.coerceAtLeast(0) * 60,
             carriedSec = child.carriedRemainingSec.coerceAtLeast(0),
+            baseGrantedSec = child.baseGrantedSec.coerceAtLeast(0),
         )
     }
 

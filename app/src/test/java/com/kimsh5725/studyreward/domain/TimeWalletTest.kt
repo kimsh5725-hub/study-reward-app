@@ -470,4 +470,31 @@ class TimeWalletTest {
         assertEquals(1800, restored.deviceOpenRemainingSec("device-1"))
         assertEquals(60, restored.deltas.single().appliedSec)
     }
+
+    @Test
+    fun todayTilesShowGrossReceivedNotRemaining() {
+        // 2026-12-29: 기본 60분 지급, 32분 사용, 이월 58분.
+        // 타일은 오늘 받은 전체로 고정되고
+        // 기본+보너스+이월-벌점 = 남은+사용 이 성립한다.
+        val breakdown = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 28 * 60, bonusSec = 0, carriedSec = 58 * 60,
+            baseGrantedSec = 60 * 60,
+        )
+        val tiles = breakdown.todayTiles(
+            todayBonusMinutes = 0, usedTodaySec = 32 * 60, penaltySec = 0,
+        )
+        assertEquals(60 * 60, tiles.baseSec)
+        assertEquals(0, tiles.bonusSec)
+        assertEquals(58 * 60, tiles.carriedSec)
+        assertEquals(
+            breakdown.totalSec + 32 * 60,
+            tiles.baseSec + tiles.bonusSec + tiles.carriedSec -
+                tiles.penaltySec,
+        )
+        // Unknown grant (remote preview) falls back to remaining.
+        val fallback = TimeWalletState.ChildTimeBreakdown(27 * 60, 5 * 60, 58 * 60)
+            .todayTiles(todayBonusMinutes = 5, usedTodaySec = 32 * 60, penaltySec = 0)
+        assertEquals(27 * 60, fallback.baseSec)
+        assertEquals(58 * 60, fallback.carriedSec)
+    }
 }
