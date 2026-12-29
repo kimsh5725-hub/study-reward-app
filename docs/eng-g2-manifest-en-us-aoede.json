@@ -1,0 +1,2255 @@
+{
+ "schema": 1,
+ "voice": "en-us-aoede",
+ "voiceCli": "Aoede",
+ "locale": "en-US",
+ "generatedAt": "2026-12-30T01:46:42+09:00",
+ "bucket": "dalto-bridge.firebasestorage.app",
+ "prefix": "dapulgo/lessons/tts/en-us-aoede/",
+ "manifestUrl": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fmanifest.json?alt=media",
+ "keyScheme": "sha1(normalized_text)[:12] — normalized = trim + collapse whitespace, sha1 hex lowercase",
+ "slowPlaybackRate": 0.75,
+ "totalUniqueLines": 154,
+ "totalBytes": 1978424,
+ "totalSeconds": 233.6,
+ "lessons": {
+  "eng_g2_u1_l1": [
+   "094530549b5e",
+   "67373083d4c3",
+   "2dce09329e45",
+   "eff2146bfbc0",
+   "37ac6464ad3b",
+   "a0c44a1d4e09",
+   "31a02cf93839",
+   "3eca2fd87d23",
+   "164f7c15011c",
+   "00299a408dc3",
+   "2d4e54cd030a",
+   "d59d2908712b",
+   "7c41bee11e41",
+   "54775e5de52a",
+   "00488850591d",
+   "aab90dfe8c6f",
+   "37ac9fb58bf2",
+   "b66d4ef25b09",
+   "72cd0a82a0c7",
+   "a34aa14d795d",
+   "258c7b09071a",
+   "92005ecf3788",
+   "bf135557fff2",
+   "a0989c692531",
+   "a9e5aa3c5301",
+   "7dc2c63f20ab"
+  ],
+  "eng_g2_u1_l2": [
+   "45a21e4b5b2a",
+   "e0f48257cf7d",
+   "3582a1fba7c6",
+   "81cebb9e8bd9",
+   "15ed4ac1648a",
+   "38b3588b6517",
+   "2f56c0ac09ef",
+   "b9390a1ce5c0",
+   "68a8bd353070",
+   "6814a21e90f4",
+   "04a35b6d40d1",
+   "d79ed15e4477",
+   "0f4451057240",
+   "5a843a647031",
+   "57c0dd8e02db",
+   "c5b2b01d33b4",
+   "cce8be221dd2",
+   "4e32102be408",
+   "6a1cec45eaf3",
+   "06de5889e540",
+   "3727ab0feff0",
+   "a78fb1383c14",
+   "f66537c2c843",
+   "b0926b5393b0",
+   "0a680e3fd13f",
+   "0fc30866c4bf"
+  ],
+  "eng_g2_u1_l3": [
+   "d191430e46c0",
+   "9e3e1b65cf92",
+   "099b6c786c6e",
+   "0f400122e37d",
+   "a74f4cd54ca7",
+   "96dfd9a07aee",
+   "92969bb9ea65",
+   "5b6b5cc5e27a",
+   "5e12b2471787",
+   "dc867c03d6f1",
+   "fe1cdb60ecc7",
+   "3c049904d06d",
+   "c872d5564551",
+   "c5afe6997f4c",
+   "ca431f378d1d",
+   "9ebad64e5d2b",
+   "3f7e49f435c1",
+   "79b0ea202aa0",
+   "f529c0de3cab",
+   "287047802035",
+   "f01cc1a09262",
+   "9fc1aa648fa1",
+   "15bc0afa4ada",
+   "471fedd36b4a",
+   "c23e813bc0cb",
+   "629213ac248d"
+  ],
+  "eng_g2_u1_l4": [
+   "3ff95ac9e6b1",
+   "514b42f0a6f0",
+   "6f4bc18614f5",
+   "1cdbba9665ee",
+   "735bafdcc485",
+   "a707dbde5c61",
+   "e70091e7cdb7",
+   "f85333ef5d2d",
+   "0eed1c4231f3",
+   "a19e31d69f08",
+   "6b915c0f682e",
+   "bb1401a2071c",
+   "7942c7243d04",
+   "da22d662fd0c",
+   "cb473d566aa8",
+   "daaad336276d",
+   "7465aa7bbbce",
+   "801d761d9bcb",
+   "d83fc386ba33",
+   "532d28f5e595",
+   "9130aa58e782",
+   "5a53260b3d6e",
+   "16d8ca37f261",
+   "9a8f6df7c395",
+   "b0be4257d42a",
+   "5b89ca8c88e0"
+  ],
+  "eng_g2_u1_l5": [
+   "f557e92965db",
+   "ef8f1fedee6e",
+   "f601472bb48f",
+   "4a07eca09938",
+   "1b6c5e939e11",
+   "5b387e211d38",
+   "9fbc77dc0e86",
+   "f5a5cb0cb7b5",
+   "64931feeb6b5",
+   "270fdbaac5af",
+   "2dad9f9a23f8",
+   "e7cc7a5c7c7a",
+   "9477fdc83bfd",
+   "7c8f43913b9e",
+   "37a5ec1d5742",
+   "03c988f58286",
+   "a383fbb84de2",
+   "fc8121c49571",
+   "457774c6f022",
+   "5e49a0e18848",
+   "192c74db4595",
+   "31c31e4d9247",
+   "b8304556edfd",
+   "7ecde695fef8",
+   "6822b9560ab2",
+   "c05fd0b3b126"
+  ],
+  "eng_g2_u1_l6": [
+   "eb542d914033",
+   "5c85c64bbd15",
+   "59910ee777ea",
+   "7347b9080894",
+   "248551b0eae4",
+   "65ae95d4c21f",
+   "5a1504e6868c",
+   "e5594e3442c2",
+   "6d0ddf921b6c",
+   "b09c738b5976",
+   "1d6c62db7f6e",
+   "05160c6877a7",
+   "ded8dae5786f",
+   "dd024b993945",
+   "35df5483b65e",
+   "d56d985300d4",
+   "aeb9d540aebb",
+   "9e7b26febe5c",
+   "7e85183c21f8",
+   "2f4e514a38ff",
+   "da534857ee63",
+   "dfccc06f1441",
+   "02775ee399cc",
+   "3a636493bcc4"
+  ]
+ },
+ "lessonLineCounts": {
+  "eng_g2_u1_l1": {
+   "word": 8,
+   "example": 8,
+   "card": 8,
+   "dialogue": 2,
+   "quiz": 5
+  },
+  "eng_g2_u1_l2": {
+   "word": 8,
+   "example": 8,
+   "card": 8,
+   "dialogue": 2,
+   "quiz": 5
+  },
+  "eng_g2_u1_l3": {
+   "word": 8,
+   "example": 8,
+   "card": 8,
+   "dialogue": 2,
+   "quiz": 5
+  },
+  "eng_g2_u1_l4": {
+   "word": 8,
+   "example": 8,
+   "card": 8,
+   "dialogue": 2,
+   "quiz": 5
+  },
+  "eng_g2_u1_l5": {
+   "word": 8,
+   "example": 8,
+   "card": 8,
+   "dialogue": 2,
+   "quiz": 5
+  },
+  "eng_g2_u1_l6": {
+   "word": 8,
+   "example": 8,
+   "card": 8,
+   "dialogue": 2,
+   "quiz": 5
+  }
+ },
+ "entries": {
+  "094530549b5e": {
+   "text": "lunch",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F094530549b5e.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "4696033d3ec6cf71ffe792be04bee5b310482d13fed0b43f44cd7fd2df1e2f6c",
+   "seconds": 0.6,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "67373083d4c3": {
+   "text": "It's lunch time!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F67373083d4c3.mp3?alt=media",
+   "bytes": 8876,
+   "sha256": "7c0467f3aa110f1b1438901ea4b13710128cc1d61d8974266a2f0a2683ccfc85",
+   "seconds": 1.01,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "2dce09329e45": {
+   "text": "lunch. It's lunch time!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F2dce09329e45.mp3?alt=media",
+   "bytes": 19052,
+   "sha256": "182af830cb5779d2b61221dd73baeb1f3f6a35d0e0f4526d4ff5d6035b5f8340",
+   "seconds": 2.3,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "eff2146bfbc0": {
+   "text": "hungry",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Feff2146bfbc0.mp3?alt=media",
+   "bytes": 5228,
+   "sha256": "3a5e7caef4d07e2782165bff511a280c0602c8d614f4d112de0eb5a831938beb",
+   "seconds": 0.56,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "37ac6464ad3b": {
+   "text": "I am hungry.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F37ac6464ad3b.mp3?alt=media",
+   "bytes": 15404,
+   "sha256": "6fa80ee2beb14cf7e287c463b8512023931744a6c33087f34b94f2ee1670a535",
+   "seconds": 1.83,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "a0c44a1d4e09": {
+   "text": "hungry. I am hungry.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa0c44a1d4e09.mp3?alt=media",
+   "bytes": 20012,
+   "sha256": "0ffbcbd274e4b0b1e0c4ec6214da23e85fd89e479e3d36d3cae35ba2b5549c65",
+   "seconds": 2.42,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "31a02cf93839": {
+   "text": "thirsty",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F31a02cf93839.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "7da28d295a8d4f5096bd02ccdceba90c9f9cdcdb3582a44dbb87071166209ad6",
+   "seconds": 0.53,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "3eca2fd87d23": {
+   "text": "I am thirsty. I want water.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3eca2fd87d23.mp3?alt=media",
+   "bytes": 22316,
+   "sha256": "dd703f97cfcca78fd8ee6685de4d6d3547b252b2b24be611831277fd8d75b422",
+   "seconds": 2.7,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "164f7c15011c": {
+   "text": "thirsty. I am thirsty. I want water.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F164f7c15011c.mp3?alt=media",
+   "bytes": 34220,
+   "sha256": "a435f6c1b101c5e229f7989eec854d639d39018873848ea2c4d7c726f6f44d7a",
+   "seconds": 4.18,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "00299a408dc3": {
+   "text": "library",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F00299a408dc3.mp3?alt=media",
+   "bytes": 6572,
+   "sha256": "223ed3cd65945d40255b1019c85942237d25eb2330fbc766d2ea9ef3913ead2e",
+   "seconds": 0.74,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "2d4e54cd030a": {
+   "text": "I read books in the library.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F2d4e54cd030a.mp3?alt=media",
+   "bytes": 12908,
+   "sha256": "38ab9fb4beeb45bc0c241cd4d3dcc4f7c12b65ae7cf933d7395668f4c6f0e38b",
+   "seconds": 1.53,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "d59d2908712b": {
+   "text": "library. I read books in the library.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fd59d2908712b.mp3?alt=media",
+   "bytes": 24236,
+   "sha256": "a5621d1ee8c3b5a55e4f61b5dd7961633d9942191c5b7faeda900fdb1bbcb638",
+   "seconds": 2.95,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "7c41bee11e41": {
+   "text": "careful",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7c41bee11e41.mp3?alt=media",
+   "bytes": 6188,
+   "sha256": "a865efcb300642bc8d554952ee7d87889e8b6e70d395613cf23fe260dc4c353d",
+   "seconds": 0.69,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "54775e5de52a": {
+   "text": "Be careful! The floor is wet.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F54775e5de52a.mp3?alt=media",
+   "bytes": 15404,
+   "sha256": "eb030d48b4a9d93ff18a2c868290410cba64d4554283bbc624a78556c01fcf58",
+   "seconds": 1.84,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "00488850591d": {
+   "text": "careful. Be careful! The floor is wet.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F00488850591d.mp3?alt=media",
+   "bytes": 19244,
+   "sha256": "b6d503f4b88067a1bc34b0413f1caf5cf0eefe99876c19806051327f8632d1c6",
+   "seconds": 2.31,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "aab90dfe8c6f": {
+   "text": "share",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Faab90dfe8c6f.mp3?alt=media",
+   "bytes": 4844,
+   "sha256": "2d60a70a3911570d7b991f33e95d17d512e40bf4bc7266feee7f88056684de0e",
+   "seconds": 0.51,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "37ac9fb58bf2": {
+   "text": "Let's share the toys.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F37ac9fb58bf2.mp3?alt=media",
+   "bytes": 11372,
+   "sha256": "4e89e1e584b35d5b88d9a05908c9d6fd59005d95313b767ff0429b2ba65b38c7",
+   "seconds": 1.33,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "b66d4ef25b09": {
+   "text": "share. Let's share the toys.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fb66d4ef25b09.mp3?alt=media",
+   "bytes": 19244,
+   "sha256": "2120f7035f73ad238490021cb8c9be5256b9134c9bad64129efa191790e7573b",
+   "seconds": 2.31,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "72cd0a82a0c7": {
+   "text": "borrow",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F72cd0a82a0c7.mp3?alt=media",
+   "bytes": 6380,
+   "sha256": "a297c9a8356dd90d3274b8f13f89fe013b1be78dd2ed50e22c84601096e04d7e",
+   "seconds": 0.7,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "a34aa14d795d": {
+   "text": "May I borrow your pencil?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa34aa14d795d.mp3?alt=media",
+   "bytes": 10796,
+   "sha256": "6329dbb79273b73aeb6e6b0784fb228d7bfc98224c6c771827425ca7404dbd7a",
+   "seconds": 1.26,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "258c7b09071a": {
+   "text": "borrow. May I borrow your pencil?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F258c7b09071a.mp3?alt=media",
+   "bytes": 21740,
+   "sha256": "7142ed50cc7e5055002ed280bc68c835923823768cc6fcf8c756dbd318472898",
+   "seconds": 2.62,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "92005ecf3788": {
+   "text": "help",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F92005ecf3788.mp3?alt=media",
+   "bytes": 4460,
+   "sha256": "e6cdb467f8f9b9cf900f90eddeec4cfe3c5596ce214a50ecc5afeac3ecbba7ba",
+   "seconds": 0.46,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "bf135557fff2": {
+   "text": "Can you help me?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fbf135557fff2.mp3?alt=media",
+   "bytes": 8300,
+   "sha256": "3e8122b16eb0c40a9b69ef639f4988e5f2f89a0f972f797c470a082601ba3dbf",
+   "seconds": 0.94,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "a0989c692531": {
+   "text": "help. Can you help me?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa0989c692531.mp3?alt=media",
+   "bytes": 14060,
+   "sha256": "53b584ab06fc50dc3b57bb1c541a743c89f90684db19de5c43beb2cd92e0152d",
+   "seconds": 1.66,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "a9e5aa3c5301": {
+   "text": "Can I help you?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa9e5aa3c5301.mp3?alt=media",
+   "bytes": 7340,
+   "sha256": "12e78eba2ca75aa82b2419b5ba4f601706698f513983cb362306919c0c1d6c7a",
+   "seconds": 0.84,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "7dc2c63f20ab": {
+   "text": "May I borrow this book?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7dc2c63f20ab.mp3?alt=media",
+   "bytes": 9836,
+   "sha256": "00bf52abf93196e4b54b9a595fa32ab271191ba1dc07f7f7ba779509b7ca7117",
+   "seconds": 1.13,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l1"
+   ]
+  },
+  "45a21e4b5b2a": {
+   "text": "morning",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F45a21e4b5b2a.mp3?alt=media",
+   "bytes": 5228,
+   "sha256": "754271c56aacdcb532a8cb589fd92822514b9ea702c6efbce740b10d8a83e6a3",
+   "seconds": 0.57,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "e0f48257cf7d": {
+   "text": "I get up early in the morning.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fe0f48257cf7d.mp3?alt=media",
+   "bytes": 12140,
+   "sha256": "c83f41cd5963fec69233934a0c32eea046cd24694bc470858c00ccb2db0f14f4",
+   "seconds": 1.42,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "3582a1fba7c6": {
+   "text": "morning. I get up early in the morning.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3582a1fba7c6.mp3?alt=media",
+   "bytes": 22700,
+   "sha256": "0d859d174055f1bc72d3e5d42c2ca6b825f7c3350ab8bbb49f4e0cd90831327d",
+   "seconds": 2.74,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "81cebb9e8bd9": {
+   "text": "pillow",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F81cebb9e8bd9.mp3?alt=media",
+   "bytes": 4844,
+   "sha256": "3106f32d8e9a97374fd74d1e62220ed09971641ba4c45b3ae05c407c556ebfe2",
+   "seconds": 0.52,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "15ed4ac1648a": {
+   "text": "My pillow is very soft.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F15ed4ac1648a.mp3?alt=media",
+   "bytes": 16364,
+   "sha256": "183130fa9fa3f999522b93b0d347301ad9c7d808ce74bf96de4ff99d879894c5",
+   "seconds": 1.95,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "38b3588b6517": {
+   "text": "pillow. My pillow is very soft.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F38b3588b6517.mp3?alt=media",
+   "bytes": 25004,
+   "sha256": "c4cbc15e4d593e903c350b7ddf64210e5bd407621a4e3d6ec15d91f1769dbcba",
+   "seconds": 3.04,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "2f56c0ac09ef": {
+   "text": "kitchen",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F2f56c0ac09ef.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "d49d5704da638956a30c36d6a5dfa1864dd89b848a2e793a6f81d41d7a73b4da",
+   "seconds": 0.59,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "b9390a1ce5c0": {
+   "text": "Mom is cooking in the kitchen.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fb9390a1ce5c0.mp3?alt=media",
+   "bytes": 14636,
+   "sha256": "ffb4e2f298eda5d3e3ac41f4461dd583e5b2e334ad5e982222e2feaae10c151c",
+   "seconds": 1.73,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "68a8bd353070": {
+   "text": "kitchen. Mom is cooking in the kitchen.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F68a8bd353070.mp3?alt=media",
+   "bytes": 28268,
+   "sha256": "55791d5633637566ce1576b7af4593a86df2c518ce4830d84d32dfb674e2c75c",
+   "seconds": 3.44,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "6814a21e90f4": {
+   "text": "wash",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F6814a21e90f4.mp3?alt=media",
+   "bytes": 5612,
+   "sha256": "3d93067741825be5f8ae8b2949cd8fe9c727c9686c912de6863cc42f788e72a3",
+   "seconds": 0.61,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "04a35b6d40d1": {
+   "text": "I wash my hands before eating.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F04a35b6d40d1.mp3?alt=media",
+   "bytes": 15404,
+   "sha256": "474482b1791073c1a95015073dd0662ec8d17085a9715caad1e565a33ceb57ac",
+   "seconds": 1.83,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "d79ed15e4477": {
+   "text": "wash. I wash my hands before eating.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fd79ed15e4477.mp3?alt=media",
+   "bytes": 23468,
+   "sha256": "f078dcdd8e509630fc902adf55465ab7dd5ef76c1d599372467eba9f08d4ba57",
+   "seconds": 2.85,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "0f4451057240": {
+   "text": "brush",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F0f4451057240.mp3?alt=media",
+   "bytes": 5804,
+   "sha256": "bd1e184686589111e3b12d8993a133b1f43527890e114595e4e456975d4a3250",
+   "seconds": 0.63,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "5a843a647031": {
+   "text": "I brush my teeth every night.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5a843a647031.mp3?alt=media",
+   "bytes": 11756,
+   "sha256": "6bd680822fdc2208909947f7f82fddb881b7441baa2bf3cd76212b6aff79d866",
+   "seconds": 1.37,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "57c0dd8e02db": {
+   "text": "brush. I brush my teeth every night.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F57c0dd8e02db.mp3?alt=media",
+   "bytes": 19436,
+   "sha256": "3dd059be0c6a928b0b98ad6b37b8963a2f9d225294947d57ff23fc588ae82641",
+   "seconds": 2.35,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "c5b2b01d33b4": {
+   "text": "fold",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fc5b2b01d33b4.mp3?alt=media",
+   "bytes": 6572,
+   "sha256": "afaea6446f49d7b32aebb472fe45bb0ef1120affd5b5930ea9b218af18e472cf",
+   "seconds": 0.73,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "cce8be221dd2": {
+   "text": "Please fold your clothes.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fcce8be221dd2.mp3?alt=media",
+   "bytes": 13292,
+   "sha256": "81f37b7fb98ad47a65f60c06bb9fbb981137c770cd33d5db21eeb1eafe18ebaa",
+   "seconds": 1.57,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "4e32102be408": {
+   "text": "fold. Please fold your clothes.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F4e32102be408.mp3?alt=media",
+   "bytes": 19052,
+   "sha256": "b8e44cb3c2e4d5034644cb83c949fc21ed7cff5e65abcd76a4e2c595efad4dcc",
+   "seconds": 2.3,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "6a1cec45eaf3": {
+   "text": "clean",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F6a1cec45eaf3.mp3?alt=media",
+   "bytes": 5228,
+   "sha256": "c2ea46ea19a087e625178e82f142cacda9d86aedfa294aa946260f27e756e19e",
+   "seconds": 0.57,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "06de5889e540": {
+   "text": "My room is clean.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F06de5889e540.mp3?alt=media",
+   "bytes": 8108,
+   "sha256": "e554a2c84c1dd66945981253dd6f7484dd8644aa5a0a776fb2b0fc5b4c43e5be",
+   "seconds": 0.93,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "3727ab0feff0": {
+   "text": "clean. My room is clean.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3727ab0feff0.mp3?alt=media",
+   "bytes": 20204,
+   "sha256": "50d45c0309fe5f5447bfdf717a02ec8e097a182fae70d75572e886fd6a3ffbe8",
+   "seconds": 2.43,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "a78fb1383c14": {
+   "text": "tidy",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa78fb1383c14.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "d427c4299c0382cd7071aac734743e116451361e96c6812deb8f14d7f8277fdc",
+   "seconds": 0.53,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "f66537c2c843": {
+   "text": "Her desk is always tidy.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff66537c2c843.mp3?alt=media",
+   "bytes": 17516,
+   "sha256": "939fa7e2ff8917f111fed272c9527ff8a5bb4c7b2ae8c605b8a429052e143c2e",
+   "seconds": 2.1,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "b0926b5393b0": {
+   "text": "tidy. Her desk is always tidy.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fb0926b5393b0.mp3?alt=media",
+   "bytes": 23468,
+   "sha256": "16232e543072680738c31c9ec4574021c75e99357e43b5bbe8b3da83b3dc3344",
+   "seconds": 2.85,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "0a680e3fd13f": {
+   "text": "I brush my teeth.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F0a680e3fd13f.mp3?alt=media",
+   "bytes": 9644,
+   "sha256": "bfc0f7391289331ffebd32baa8a2398f05417650689c7d583e7df2bac9823182",
+   "seconds": 1.11,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "0fc30866c4bf": {
+   "text": "Fold your clothes, please.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F0fc30866c4bf.mp3?alt=media",
+   "bytes": 16556,
+   "sha256": "d29a0dc2f38247bf80f447c281d98e2df201ee09f0f8c2647eea1882883992cd",
+   "seconds": 1.97,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l2"
+   ]
+  },
+  "d191430e46c0": {
+   "text": "playground",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fd191430e46c0.mp3?alt=media",
+   "bytes": 5228,
+   "sha256": "e68cd567513c007317da9f4ca86fdba164992f527d0494d6322ca0f0dda3a333",
+   "seconds": 0.57,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "9e3e1b65cf92": {
+   "text": "We play in the playground.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9e3e1b65cf92.mp3?alt=media",
+   "bytes": 19052,
+   "sha256": "1b98a9d6645da6a6ae96455228cce9ffeeb0f22259333962057b1b8b28754fd3",
+   "seconds": 2.29,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "099b6c786c6e": {
+   "text": "playground. We play in the playground.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F099b6c786c6e.mp3?alt=media",
+   "bytes": 23276,
+   "sha256": "593ab28ca6bf1e4a7ea5074ebde260e1d7d32ebc0c480d338c6b9142fe13c4a1",
+   "seconds": 2.83,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "0f400122e37d": {
+   "text": "rule",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F0f400122e37d.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "f0a7e1819bc82c581bb13e38630b78d5ec7ebae43d5c658d9128a1a239ff6da3",
+   "seconds": 0.6,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "a74f4cd54ca7": {
+   "text": "This rule is important.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa74f4cd54ca7.mp3?alt=media",
+   "bytes": 14636,
+   "sha256": "e9b26e916009786343ff7ff5643a436ea96ee6bd202e5e87dc08aeb677a82c8e",
+   "seconds": 1.73,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "96dfd9a07aee": {
+   "text": "rule. This rule is important.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F96dfd9a07aee.mp3?alt=media",
+   "bytes": 20780,
+   "sha256": "264f7fcb7f45bd936ad5417c9bf39276f8af44c09ab8d6b999b727c0f65fe7e7",
+   "seconds": 2.51,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "92969bb9ea65": {
+   "text": "prize",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F92969bb9ea65.mp3?alt=media",
+   "bytes": 7340,
+   "sha256": "06a7bdcc362aab1d1b9f775bb32029489df2590a69f23745210809551843a2b1",
+   "seconds": 0.83,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "5b6b5cc5e27a": {
+   "text": "I got a prize!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5b6b5cc5e27a.mp3?alt=media",
+   "bytes": 9836,
+   "sha256": "fea7f9536f83c4e330c941bdf7daf3cc617adc656a97e805253c2bc80ccc7e5d",
+   "seconds": 1.13,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "5e12b2471787": {
+   "text": "prize. I got a prize!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5e12b2471787.mp3?alt=media",
+   "bytes": 14828,
+   "sha256": "80cee99c87fad771deb3d74acdd0771c90992e9837a2e9c0ab2273d3f98ea497",
+   "seconds": 1.76,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "dc867c03d6f1": {
+   "text": "push",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fdc867c03d6f1.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "909211d2ff349dd897d4bcbd6982b851017c264f6c2fcecc6d128c5fff2d192c",
+   "seconds": 0.55,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "fe1cdb60ecc7": {
+   "text": "Don't push your friend.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ffe1cdb60ecc7.mp3?alt=media",
+   "bytes": 11756,
+   "sha256": "0fd31e932cf255b17658c709c22ddf227c20750f73a466e11f180bc79bc32f31",
+   "seconds": 1.38,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "3c049904d06d": {
+   "text": "push. Don't push your friend.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3c049904d06d.mp3?alt=media",
+   "bytes": 15404,
+   "sha256": "1af849a3ae31dba3ac8aee012fad779a5cb7bd7c1430cafd07844defea9ca67c",
+   "seconds": 1.83,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "c872d5564551": {
+   "text": "pull",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fc872d5564551.mp3?alt=media",
+   "bytes": 5612,
+   "sha256": "93c25b42076a1d38119fd0b4a9bedd37fe8b086bd37125123ae418bf73001266",
+   "seconds": 0.61,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "c5afe6997f4c": {
+   "text": "Pull the door open.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fc5afe6997f4c.mp3?alt=media",
+   "bytes": 12716,
+   "sha256": "d5a6f8b1072ad894c01192a354a5829ce62c173fc4eeb271f9e6196e43581d21",
+   "seconds": 1.49,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "ca431f378d1d": {
+   "text": "pull. Pull the door open.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fca431f378d1d.mp3?alt=media",
+   "bytes": 18476,
+   "sha256": "465875a0dfac4c3e5345f4ae9b27c60d8a624ba1f6c6e09269d2215c355f6981",
+   "seconds": 2.21,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "9ebad64e5d2b": {
+   "text": "catch",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9ebad64e5d2b.mp3?alt=media",
+   "bytes": 6188,
+   "sha256": "4aa236bb8a0ff6be00308f24a92c1f51f4eaf053b6863881fbd5ad749be5ab01",
+   "seconds": 0.69,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "3f7e49f435c1": {
+   "text": "Catch the ball!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3f7e49f435c1.mp3?alt=media",
+   "bytes": 9644,
+   "sha256": "49b9d43f778403820cc81f0b691b5293afac0f4f1281f1963548e44ba3b5473c",
+   "seconds": 1.11,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "79b0ea202aa0": {
+   "text": "catch. Catch the ball!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F79b0ea202aa0.mp3?alt=media",
+   "bytes": 13100,
+   "sha256": "5d03b731b8742c258f02a8a4e2b9ce2187e58891fd49679105982ce2b2c2e0ad",
+   "seconds": 1.55,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "f529c0de3cab": {
+   "text": "excited",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff529c0de3cab.mp3?alt=media",
+   "bytes": 8108,
+   "sha256": "eebec10b4b55af6aad52c4a5a5a475e20528ac85dda7d5f31841c94ad262e087",
+   "seconds": 0.93,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "287047802035": {
+   "text": "I am excited about the game.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F287047802035.mp3?alt=media",
+   "bytes": 19244,
+   "sha256": "2c0d316bfd9af9e8ee18dde7e0528fafc7df32330c11a89d93a5b508de58500b",
+   "seconds": 2.31,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "f01cc1a09262": {
+   "text": "excited. I am excited about the game.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff01cc1a09262.mp3?alt=media",
+   "bytes": 22124,
+   "sha256": "7896df390f8986c8139414edb66963cb8f556e4f0b453976302cb1511a1b254e",
+   "seconds": 2.68,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "9fc1aa648fa1": {
+   "text": "brave",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9fc1aa648fa1.mp3?alt=media",
+   "bytes": 5996,
+   "sha256": "ffc77a1d84fdcaa9f5e6b3fdc44a1102b6f2055632c20f2dd7a8141dd7172186",
+   "seconds": 0.65,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "15bc0afa4ada": {
+   "text": "Be brave and try again.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F15bc0afa4ada.mp3?alt=media",
+   "bytes": 17900,
+   "sha256": "0ab07d419129018d284427beef953aff1330508897e9008835fee22f2d25237f",
+   "seconds": 2.15,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "471fedd36b4a": {
+   "text": "brave. Be brave and try again.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F471fedd36b4a.mp3?alt=media",
+   "bytes": 25580,
+   "sha256": "be64846f6afbc9dcc467951cf00e749f32da48c8e89ed0193e7967c842514773",
+   "seconds": 3.1,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "c23e813bc0cb": {
+   "text": "I will catch the ball!",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fc23e813bc0cb.mp3?alt=media",
+   "bytes": 10796,
+   "sha256": "8ac8ce21b0dbbd40ee89316a317351bab94c28fee5183f2268c91c840f725f60",
+   "seconds": 1.27,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "629213ac248d": {
+   "text": "Please follow the rule.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F629213ac248d.mp3?alt=media",
+   "bytes": 11372,
+   "sha256": "81b8ad4ad6503951f8a1c6f23c928b4179e57c58f5837421fc4c83f2e044fd9e",
+   "seconds": 1.33,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l3"
+   ]
+  },
+  "3ff95ac9e6b1": {
+   "text": "umbrella",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3ff95ac9e6b1.mp3?alt=media",
+   "bytes": 5228,
+   "sha256": "9f24782b4a28a93ac40ab1bdff329465925c2423b318832cbba2a0963582866f",
+   "seconds": 0.56,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "514b42f0a6f0": {
+   "text": "Don't forget your umbrella.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F514b42f0a6f0.mp3?alt=media",
+   "bytes": 10988,
+   "sha256": "72838614c366fcef13a0133ce042bb5e3abd76da1d36fdb9bde0d32656be1f3e",
+   "seconds": 1.28,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "6f4bc18614f5": {
+   "text": "umbrella. Don't forget your umbrella.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F6f4bc18614f5.mp3?alt=media",
+   "bytes": 22316,
+   "sha256": "bf605b67743aa362893679f37bd83e6730ba5f2a15b23c08759bc2e9200abb4a",
+   "seconds": 2.7,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "1cdbba9665ee": {
+   "text": "jacket",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F1cdbba9665ee.mp3?alt=media",
+   "bytes": 8300,
+   "sha256": "08bc61ad26e4995fcd72425f3f0afd3cff5aff97627d107e12fbbec21e7d93be",
+   "seconds": 0.94,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "735bafdcc485": {
+   "text": "Put on your jacket.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F735bafdcc485.mp3?alt=media",
+   "bytes": 8492,
+   "sha256": "b71889d5ebe5f2e36701b10399fbd0f89b36b35f943ca233a6be29765905046f",
+   "seconds": 0.98,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "a707dbde5c61": {
+   "text": "jacket. Put on your jacket.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa707dbde5c61.mp3?alt=media",
+   "bytes": 13292,
+   "sha256": "bbe02cdbf737be09b294ddd875f0ebf349ad4efe3cf3a27c35f050f1438df2f4",
+   "seconds": 1.58,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "e70091e7cdb7": {
+   "text": "wind",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fe70091e7cdb7.mp3?alt=media",
+   "bytes": 6188,
+   "sha256": "111fdcca12505165fb9deccbba63a3c56f87a3f04a8a26186a8b88c4912c083e",
+   "seconds": 0.68,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "f85333ef5d2d": {
+   "text": "The wind is cold today.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff85333ef5d2d.mp3?alt=media",
+   "bytes": 11756,
+   "sha256": "0e0d91bac82ee2474ecf0935b22a3a569cf783d2eb56e0b65efa0896d919a9dc",
+   "seconds": 1.39,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "0eed1c4231f3": {
+   "text": "wind. The wind is cold today.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F0eed1c4231f3.mp3?alt=media",
+   "bytes": 22124,
+   "sha256": "9916e8b6a29f6c003d6192f04b7edd10444d3d76ad76d8956b6464a8bd2b111d",
+   "seconds": 2.68,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "a19e31d69f08": {
+   "text": "wear",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa19e31d69f08.mp3?alt=media",
+   "bytes": 4460,
+   "sha256": "1bce7a4e3dcfef1f6aae35219c664c8a7cdd10c0c56b33894416e110306168e1",
+   "seconds": 0.48,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "6b915c0f682e": {
+   "text": "I wear my jacket in winter.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F6b915c0f682e.mp3?alt=media",
+   "bytes": 13868,
+   "sha256": "dfaddac7d5becd81329157eff2f1d1610a66bfceea9d10b7409ca5da3725ee1d",
+   "seconds": 1.64,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "bb1401a2071c": {
+   "text": "wear. I wear my jacket in winter.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fbb1401a2071c.mp3?alt=media",
+   "bytes": 22316,
+   "sha256": "90be4fa20862739b3e86af90292e2326363da825b561e5e5c57b7c0b1e772743",
+   "seconds": 2.69,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "7942c7243d04": {
+   "text": "bring",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7942c7243d04.mp3?alt=media",
+   "bytes": 4460,
+   "sha256": "9a663ca86dbe1ba0fb9b9e4ad4da7466404b092931b0f3b83cbc241f5bd8037b",
+   "seconds": 0.48,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "da22d662fd0c": {
+   "text": "Please bring your book.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fda22d662fd0c.mp3?alt=media",
+   "bytes": 9068,
+   "sha256": "233947cb0fe43a0164e817d685e1ad6453367b2521bfa702ec814bcc116d9397",
+   "seconds": 1.04,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "cb473d566aa8": {
+   "text": "bring. Please bring your book.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fcb473d566aa8.mp3?alt=media",
+   "bytes": 17516,
+   "sha256": "525639be5a77abb97e80ea82e38cda86aaf9acf574b6c0cbb49b3ebf9a7016ec",
+   "seconds": 2.1,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "daaad336276d": {
+   "text": "wait",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fdaaad336276d.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "3531d31a2141cb9675f536869ef1df345a99796675095c076f4a8520ba993f16",
+   "seconds": 0.58,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "7465aa7bbbce": {
+   "text": "Please wait for me.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7465aa7bbbce.mp3?alt=media",
+   "bytes": 10220,
+   "sha256": "bf7d088063f4252f06b97162dd9c29806c6442a7d5025e05decff7f09304bb17",
+   "seconds": 1.2,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "801d761d9bcb": {
+   "text": "wait. Please wait for me.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F801d761d9bcb.mp3?alt=media",
+   "bytes": 15404,
+   "sha256": "eb55aa820fe18cb250e70dcb4660c2387eb1e3855ae05e57fbf817a0dea92a51",
+   "seconds": 1.83,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "d83fc386ba33": {
+   "text": "warm",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fd83fc386ba33.mp3?alt=media",
+   "bytes": 6188,
+   "sha256": "163183307f12dbcc3d3db5232d32e106f8aa92e7bf096981059dd68ddca0d2ee",
+   "seconds": 0.69,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "532d28f5e595": {
+   "text": "This coat is warm.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F532d28f5e595.mp3?alt=media",
+   "bytes": 14060,
+   "sha256": "c3dbc23cdc5a88f82ce157279f0b124a7efc0f49eed34b9151ae96f9df8d0cf4",
+   "seconds": 1.66,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "9130aa58e782": {
+   "text": "warm. This coat is warm.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9130aa58e782.mp3?alt=media",
+   "bytes": 17516,
+   "sha256": "5337c32d713ce2f9fdb839b568568f71cb1a36a086755035c9cb4988b41fdaeb",
+   "seconds": 2.1,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "5a53260b3d6e": {
+   "text": "cloudy",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5a53260b3d6e.mp3?alt=media",
+   "bytes": 6764,
+   "sha256": "649904890f681e1fde11fc039c9a4334a3bd5cc38054fe76061b79210f546c84",
+   "seconds": 0.76,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "16d8ca37f261": {
+   "text": "It is cloudy today.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F16d8ca37f261.mp3?alt=media",
+   "bytes": 14444,
+   "sha256": "70f19ee79ceb0d49ae34757d34dc3f0bedcc968400dfa87f7b0804eebb87d166",
+   "seconds": 1.72,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "9a8f6df7c395": {
+   "text": "cloudy. It is cloudy today.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9a8f6df7c395.mp3?alt=media",
+   "bytes": 14060,
+   "sha256": "65da2f6f54c346fafe33071f6fd672f943611f1af403dfb07511af0c7e9e4ab5",
+   "seconds": 1.68,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "b0be4257d42a": {
+   "text": "Bring your umbrella.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fb0be4257d42a.mp3?alt=media",
+   "bytes": 8108,
+   "sha256": "881e652d75e69db6ac776bde41a1e4aaeaded2c83c40e3e7d50cf25c59399f72",
+   "seconds": 0.93,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "5b89ca8c88e0": {
+   "text": "Wear your jacket.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5b89ca8c88e0.mp3?alt=media",
+   "bytes": 10220,
+   "sha256": "5e4f83f738a1dd251c2a415d0d6d74edd335a0d7c288d0b6d45cfc342726ec07",
+   "seconds": 1.19,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l4"
+   ]
+  },
+  "f557e92965db": {
+   "text": "spoon",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff557e92965db.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "2613cbfbf2232bbbba45dd9b18f6362fbbc7ea82c32fa02c431bdacd65219da9",
+   "seconds": 0.58,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "ef8f1fedee6e": {
+   "text": "I eat soup with a spoon.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fef8f1fedee6e.mp3?alt=media",
+   "bytes": 13292,
+   "sha256": "ae7e6c6306206afd01368643f92dee79613569f6af8d214e605391039dfbf099",
+   "seconds": 1.58,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "f601472bb48f": {
+   "text": "spoon. I eat soup with a spoon.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff601472bb48f.mp3?alt=media",
+   "bytes": 23276,
+   "sha256": "59e53106f09fcc2d78d0e448aed4e18464cc89692598a6bc8b0ff3534c5c4a02",
+   "seconds": 2.81,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "4a07eca09938": {
+   "text": "bowl",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F4a07eca09938.mp3?alt=media",
+   "bytes": 5804,
+   "sha256": "6ec6266bfbf05f088ae25320eae5ca36ba072bfed6050440abdca4b57761b5a0",
+   "seconds": 0.64,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "1b6c5e939e11": {
+   "text": "The bowl is on the table.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F1b6c5e939e11.mp3?alt=media",
+   "bytes": 14828,
+   "sha256": "cd36aab544d40545ed8d0bf8f4cc5966915c97693117971188415c6124f99b7a",
+   "seconds": 1.76,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "5b387e211d38": {
+   "text": "bowl. The bowl is on the table.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5b387e211d38.mp3?alt=media",
+   "bytes": 22124,
+   "sha256": "3bc6defac8aac05c953f144090d16a26fc7ae73e099197a2a644902f28790479",
+   "seconds": 2.67,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "9fbc77dc0e86": {
+   "text": "napkin",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9fbc77dc0e86.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "c7f4275dd776bb680eab0cde76c50d103f8e99a85f8ae17a313b34874c167377",
+   "seconds": 0.6,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "f5a5cb0cb7b5": {
+   "text": "Put the napkin on your lap.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ff5a5cb0cb7b5.mp3?alt=media",
+   "bytes": 12140,
+   "sha256": "48d4d23ac701254d7abd27e63bcd21ec161560d4ec3bf653e954e53597a28164",
+   "seconds": 1.44,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "64931feeb6b5": {
+   "text": "napkin. Put the napkin on your lap.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F64931feeb6b5.mp3?alt=media",
+   "bytes": 22700,
+   "sha256": "d1830788c527270dfa45c62a91173b61d89a60ecdba078619c1b5407506e56a3",
+   "seconds": 2.74,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "270fdbaac5af": {
+   "text": "taste",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F270fdbaac5af.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "07ddfcd2f11912bcc6e6cd43284079eea2618fe9e119491e666d881a29107fbc",
+   "seconds": 0.54,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "2dad9f9a23f8": {
+   "text": "Taste the soup. Is it good?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F2dad9f9a23f8.mp3?alt=media",
+   "bytes": 13676,
+   "sha256": "95101db1c8728ddc4ee9b0651c1f3f793159e33a11bebdfd5a467d7285170ab7",
+   "seconds": 1.63,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "e7cc7a5c7c7a": {
+   "text": "taste. Taste the soup. Is it good?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fe7cc7a5c7c7a.mp3?alt=media",
+   "bytes": 19820,
+   "sha256": "0d9d617df05bf005e7951cbc1cac2ca5cae878963626e542500259881c3fa65f",
+   "seconds": 2.39,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "9477fdc83bfd": {
+   "text": "choose",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9477fdc83bfd.mp3?alt=media",
+   "bytes": 5420,
+   "sha256": "e860c1684c27799c0e5c1c734f3a2eeb48e41a7c671a6327d1316bebc82e1b16",
+   "seconds": 0.59,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "7c8f43913b9e": {
+   "text": "Choose one from the menu.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7c8f43913b9e.mp3?alt=media",
+   "bytes": 11372,
+   "sha256": "a82ed4ad583456578eb9751ac60a92ce5882f90e8e0215d8073c46d5aa279e90",
+   "seconds": 1.34,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "37a5ec1d5742": {
+   "text": "choose. Choose one from the menu.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F37a5ec1d5742.mp3?alt=media",
+   "bytes": 16748,
+   "sha256": "f6d57f8755195c60abfd644866a24f794cf73307f2b34a4d5c8e9e4380660e66",
+   "seconds": 2.0,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "03c988f58286": {
+   "text": "pour",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F03c988f58286.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "4c47d86fc206744477ccac7c4c44c7f7adbe1e53957c0170220a5992def64cdb",
+   "seconds": 0.55,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "a383fbb84de2": {
+   "text": "Pour some water into the cup.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fa383fbb84de2.mp3?alt=media",
+   "bytes": 13676,
+   "sha256": "1fa97f4b0c0223830804212b45024886d743300455f0a940a96d86bd1175da34",
+   "seconds": 1.63,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "fc8121c49571": {
+   "text": "pour. Pour some water into the cup.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Ffc8121c49571.mp3?alt=media",
+   "bytes": 25964,
+   "sha256": "82d2228c97435d636095585d524a2bc60a1946f560eed40d9f721d9f899120b5",
+   "seconds": 3.16,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "457774c6f022": {
+   "text": "sweet",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F457774c6f022.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "0d1fd5cdb68aed04a67dbeb93eb6d44cb8f875520601e0f6cf62b02c94df8c32",
+   "seconds": 0.55,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "5e49a0e18848": {
+   "text": "This candy is sweet.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5e49a0e18848.mp3?alt=media",
+   "bytes": 13292,
+   "sha256": "570196a812ce9e1bf7492512f0113b2ad5e91821bcf57f17bee534fcd177b2e7",
+   "seconds": 1.57,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "192c74db4595": {
+   "text": "sweet. This candy is sweet.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F192c74db4595.mp3?alt=media",
+   "bytes": 23084,
+   "sha256": "28f200f5129c88fc4eb2c02e930d0e97657a312467eb484885634b3d87a1743c",
+   "seconds": 2.79,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "31c31e4d9247": {
+   "text": "salty",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F31c31e4d9247.mp3?alt=media",
+   "bytes": 6764,
+   "sha256": "c9d6e534e199da014dfc3c12bce9c2a6a51b26f3c74a51641301aa6a71dbc41d",
+   "seconds": 0.76,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "b8304556edfd": {
+   "text": "The soup is a little salty.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fb8304556edfd.mp3?alt=media",
+   "bytes": 13100,
+   "sha256": "ee1d9148224351d772658f7a37b70d1e5bc22e896368dd1fa21e4ee2ac0f3121",
+   "seconds": 1.56,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "7ecde695fef8": {
+   "text": "salty. The soup is a little salty.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7ecde695fef8.mp3?alt=media",
+   "bytes": 16364,
+   "sha256": "52c3134f6aa4a32e56b8a201a1f4f44067f9aa3477d7421f9f392b564e7143c0",
+   "seconds": 1.96,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "6822b9560ab2": {
+   "text": "Can I taste the soup?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F6822b9560ab2.mp3?alt=media",
+   "bytes": 10220,
+   "sha256": "6ac321e4a9b8f8067205c62c557136a877249f6e5dfe8d32077aab2b121bc4be",
+   "seconds": 1.19,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "c05fd0b3b126": {
+   "text": "Please pour me some water.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fc05fd0b3b126.mp3?alt=media",
+   "bytes": 12140,
+   "sha256": "66f49efcb4e3f20163bfc47516c95ad7af94b207f270424ae8b5ea3234d5f6f6",
+   "seconds": 1.42,
+   "kinds": [
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l5"
+   ]
+  },
+  "eb542d914033": {
+   "text": "corner",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Feb542d914033.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "50734f0f88cc3a16c89e76ddee2c2305c88c00578fa7896e2a64515fd310aef2",
+   "seconds": 0.55,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "5c85c64bbd15": {
+   "text": "The cat is in the corner.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5c85c64bbd15.mp3?alt=media",
+   "bytes": 14636,
+   "sha256": "761f6a1b88cd5e506361894cdc5cb278d0bdd1b8e47dfcfa2e3444eb38ba5633",
+   "seconds": 1.73,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "59910ee777ea": {
+   "text": "corner. The cat is in the corner.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F59910ee777ea.mp3?alt=media",
+   "bytes": 23084,
+   "sha256": "d6e578b4b0c0e5ab3747df07ebca9076d2a335195b09b91e5f604f20a0f73211",
+   "seconds": 2.8,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "7347b9080894": {
+   "text": "shelf",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7347b9080894.mp3?alt=media",
+   "bytes": 4844,
+   "sha256": "e9ab5d172b54b9662a2f5c501bb60392d88d01a6a282f55bc9fb606cb79d2c7f",
+   "seconds": 0.52,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "248551b0eae4": {
+   "text": "Put the book on the shelf.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F248551b0eae4.mp3?alt=media",
+   "bytes": 12716,
+   "sha256": "e627cbc4aa3d672c23eca1b1c5e1320a39b05dc84b29c369adc119d690eae22f",
+   "seconds": 1.49,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "65ae95d4c21f": {
+   "text": "shelf. Put the book on the shelf.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F65ae95d4c21f.mp3?alt=media",
+   "bytes": 21164,
+   "sha256": "2561682e21fc68f690412dc9ec38bae04e0af86e33aa7262be1bc607f56b74b6",
+   "seconds": 2.55,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "5a1504e6868c": {
+   "text": "pocket",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F5a1504e6868c.mp3?alt=media",
+   "bytes": 4460,
+   "sha256": "e0a7572739a41b78825b598adf8260b3d1a1c94d9552285aae428040c738988e",
+   "seconds": 0.47,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "e5594e3442c2": {
+   "text": "The key is in my pocket.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fe5594e3442c2.mp3?alt=media",
+   "bytes": 14636,
+   "sha256": "cafde4410e16b6bff145c8da9dfbda8fc754f815497d1f0b56883ce48676cfbc",
+   "seconds": 1.74,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "6d0ddf921b6c": {
+   "text": "pocket. The key is in my pocket.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F6d0ddf921b6c.mp3?alt=media",
+   "bytes": 17900,
+   "sha256": "3e9ba11e178d2f7b59cfd6595a8c11f1bc0eb4be364e88e99b4dbc990ed68985",
+   "seconds": 2.15,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "b09c738b5976": {
+   "text": "turn",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fb09c738b5976.mp3?alt=media",
+   "bytes": 5036,
+   "sha256": "15cc0b5a132582eaac6aa2d5ad4662e8ecd49ec2f52d20aa44b0838eeb822e49",
+   "seconds": 0.55,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "1d6c62db7f6e": {
+   "text": "Turn left at the corner.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F1d6c62db7f6e.mp3?alt=media",
+   "bytes": 10796,
+   "sha256": "ae95c1cb87e44300111363deb5146a53aed8a1d0a826577310a89f77c2ea106c",
+   "seconds": 1.25,
+   "kinds": [
+    "example",
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "05160c6877a7": {
+   "text": "turn. Turn left at the corner.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F05160c6877a7.mp3?alt=media",
+   "bytes": 21356,
+   "sha256": "1a82a74012bd53ce5ae3748abc6cd271da17c87a30d2d3cfe2f5e7d95bfbde17",
+   "seconds": 2.58,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "ded8dae5786f": {
+   "text": "find",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fded8dae5786f.mp3?alt=media",
+   "bytes": 4844,
+   "sha256": "25f796c7be25c73aa53e78820981c33ff9678d38b0a1608cb0c0571cd8ff736c",
+   "seconds": 0.52,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "dd024b993945": {
+   "text": "Can you find my bag?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fdd024b993945.mp3?alt=media",
+   "bytes": 10796,
+   "sha256": "31e69ecaf1ec70d746840c12f4b4ab43e6351b80dd025021580e86db2979077e",
+   "seconds": 1.25,
+   "kinds": [
+    "example",
+    "dialogue"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "35df5483b65e": {
+   "text": "find. Can you find my bag?",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F35df5483b65e.mp3?alt=media",
+   "bytes": 22700,
+   "sha256": "4a35fd9ea536ed05683f989620b3b4f5c8e7bd9f65ae07ccc04159c82932b9d6",
+   "seconds": 2.76,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "d56d985300d4": {
+   "text": "check",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fd56d985300d4.mp3?alt=media",
+   "bytes": 5804,
+   "sha256": "244a4ba7dd1a3cec9f1107530f61aff8b2aa2d96cc48d4e128d437828f11a04f",
+   "seconds": 0.64,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "aeb9d540aebb": {
+   "text": "Check your answer.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Faeb9d540aebb.mp3?alt=media",
+   "bytes": 8108,
+   "sha256": "0322271a12f80174399dc07dae21f825d9550c9c3f90b8f2359f2043f6feb530",
+   "seconds": 0.92,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "9e7b26febe5c": {
+   "text": "check. Check your answer.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F9e7b26febe5c.mp3?alt=media",
+   "bytes": 13868,
+   "sha256": "3e4f45ce866ce6a9b6771fd3f6445894e48d93d819c41a9276f2c438a21715ed",
+   "seconds": 1.65,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "7e85183c21f8": {
+   "text": "heavy",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F7e85183c21f8.mp3?alt=media",
+   "bytes": 4460,
+   "sha256": "d9dbfae921b8d48b97added96eb531895764e635a83edd497afcabb0fc500570",
+   "seconds": 0.46,
+   "kinds": [
+    "word",
+    "quiz"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "2f4e514a38ff": {
+   "text": "This box is heavy.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F2f4e514a38ff.mp3?alt=media",
+   "bytes": 13676,
+   "sha256": "43cbc4d271f22f6a0703ff2a20b9486bd807ab43e945a9b7b7b6f71b1de2aceb",
+   "seconds": 1.63,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "da534857ee63": {
+   "text": "heavy. This box is heavy.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fda534857ee63.mp3?alt=media",
+   "bytes": 23660,
+   "sha256": "bdef3aa3b2dfa94e155e39a486ed569513a12013d9886d0a68bdf455ccdf84cc",
+   "seconds": 2.88,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "dfccc06f1441": {
+   "text": "light",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fdfccc06f1441.mp3?alt=media",
+   "bytes": 6188,
+   "sha256": "8e6b2f6d0b39a3b18b19fd49a81b30c5c55e69329097d61b77c191fd31ae45ca",
+   "seconds": 0.69,
+   "kinds": [
+    "word"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "02775ee399cc": {
+   "text": "My bag is light.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F02775ee399cc.mp3?alt=media",
+   "bytes": 9068,
+   "sha256": "aaf2d906a4d59f21590d0f1d97b7df19b021cedb49e94f4c5abe47a15781251f",
+   "seconds": 1.05,
+   "kinds": [
+    "example"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  },
+  "3a636493bcc4": {
+   "text": "light. My bag is light.",
+   "url": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2F3a636493bcc4.mp3?alt=media",
+   "bytes": 16364,
+   "sha256": "ab1e1b40ac10b33e26b1c31e14eba44790a08393827695a23f32fba3579468db",
+   "seconds": 1.96,
+   "kinds": [
+    "card"
+   ],
+   "lessons": [
+    "eng_g2_u1_l6"
+   ]
+  }
+ }
+}
