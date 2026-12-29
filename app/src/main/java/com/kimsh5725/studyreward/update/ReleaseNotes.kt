@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.155",
+            date = "2026-12-30",
+            items = listOf(
+                "[영어] 영어 문법 Unit 2 레슨 8편과 문법 문제 240문항이 추가됐어요. 매일 쓰는 영어 6편을 마치면 문법 편이 차례로 열려요.",
+            ),
+        ),
+        Entry(
             version = "0.10.154",
             date = "2026-12-30",
             items = listOf(

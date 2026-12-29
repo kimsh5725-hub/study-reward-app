@@ -128,6 +128,32 @@ object LessonCatalog {
                 )
             },
         ),
+        Unit(
+            subject = Subject.ENGLISH,
+            number = 102,
+            title = "영어 문법",
+            lessons = listOf(
+                "pronouns" to "인칭 대명사",
+                "he-his-him" to "he·his·him",
+                "singular-plural" to "단수와 복수",
+                "do-does" to "do와 does",
+                "prepositions" to "위치 전치사",
+                "ing-and-can" to "-ing와 can",
+                "past-tense" to "과거형",
+                "there-and-compare" to "there와 비교",
+            ).mapIndexed { index, (slug, title) ->
+                val part = index + 1
+                Lesson(
+                    id = "eng_g2_u2_l$part",
+                    subject = Subject.ENGLISH,
+                    unit = 102,
+                    part = part,
+                    title = "${part}편 · $title",
+                    assetPath =
+                        "lessons/dapulgo-eng-g2-u2-l$part-$slug.html",
+                )
+            },
+        ),
     )
 
     val englishLessons: List<Lesson> =

@@ -11,13 +11,13 @@ class LessonCatalogTest {
     @Test
     fun catalogHasSixUnitsWithFiveLessonsEach() {
         assertEquals(6, LessonCatalog.units.size)
-        assertEquals(36, LessonCatalog.lessons.size)
+        assertEquals(44, LessonCatalog.lessons.size)
         assertEquals("네 자리 수", LessonCatalog.units[0].title)
         assertEquals("규칙 찾기", LessonCatalog.units[5].title)
         assertEquals("g2s2_u1_l1", LessonCatalog.lessons.first().id)
-        assertEquals("eng_g2_u1_l6", LessonCatalog.lessons.last().id)
-        assertEquals(1, LessonCatalog.englishUnits.size)
-        assertEquals(6, LessonCatalog.englishLessons.size)
+        assertEquals("eng_g2_u2_l8", LessonCatalog.lessons.last().id)
+        assertEquals(2, LessonCatalog.englishUnits.size)
+        assertEquals(14, LessonCatalog.englishLessons.size)
     }
 
     @Test
@@ -66,7 +66,7 @@ class LessonCatalogTest {
         )
         // 추천 순서는 기본 18편 먼저, 심화 12편 뒤.
         val recommended = LessonCatalog.recommendedOrder()
-        assertEquals(36, recommended.size)
+        assertEquals(44, recommended.size)
         assertEquals("g2s2_u6_l3", recommended[17].id)
         assertEquals("g2s2_u1_l4", recommended[18].id)
         // 영어 체인은 수학과 분리돼 순차로 열린다.
