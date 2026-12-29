@@ -261,6 +261,65 @@ data class TimeWalletState(
                 penaltySec = penaltySec.coerceAtLeast(0),
             )
         }
+
+        /**
+         * Minute figures for the home card, rounded as one set
+         * (2026-12-29 Gemini note, promised in the room): from the
+         * same seconds snapshot, used minutes are floored and the
+         * displayed remaining minutes are derived as
+         * total received minutes - displayed used minutes, so
+         * remaining + used always equals
+         * base + bonus + carried - penalty on screen. Tile
+         * minutes keep their labels (carried rounds up, the rest
+         * floor). Actual deduction/expiry still uses the exact
+         * seconds; this only fixes the display. When the gross
+         * identity does not hold (unknown grant / remote preview,
+         * or inconsistent pools), remaining falls back to the
+         * plain ceiling of the actual remaining seconds, and an
+         * exhausted balance always shows 0.
+         */
+        data class TodayDisplayMinutes(
+            val baseMin: Int,
+            val bonusMin: Int,
+            val carriedMin: Int,
+            val penaltyMin: Int,
+            val usedMin: Int,
+            val remainingMin: Int,
+        ) {
+            val totalMin: Int
+                get() = baseMin + bonusMin + carriedMin - penaltyMin
+        }
+
+        fun todayDisplayMinutes(
+            todayBonusMinutes: Int,
+            usedTodaySec: Int,
+            penaltySec: Int,
+        ): TodayDisplayMinutes {
+            val tiles = todayTiles(todayBonusMinutes, usedTodaySec, penaltySec)
+            val usedSec = usedTodaySec.coerceAtLeast(0)
+            val baseMin = tiles.baseSec.coerceAtLeast(0) / 60
+            val bonusMin = tiles.bonusSec.coerceAtLeast(0) / 60
+            val carriedMin = (tiles.carriedSec.coerceAtLeast(0) + 59) / 60
+            val penaltyMin = tiles.penaltySec.coerceAtLeast(0) / 60
+            val usedMin = usedSec / 60
+            val identityHolds = baseGrantedSec > 0 &&
+                tiles.baseSec + tiles.bonusSec + tiles.carriedSec -
+                tiles.penaltySec == totalSec + usedSec
+            val remainingMin = when {
+                totalSec <= 0 -> 0
+                identityHolds -> (baseMin + bonusMin + carriedMin -
+                    penaltyMin - usedMin).coerceAtLeast(0)
+                else -> (totalSec + 59) / 60
+            }
+            return TodayDisplayMinutes(
+                baseMin = baseMin,
+                bonusMin = bonusMin,
+                carriedMin = carriedMin,
+                penaltyMin = penaltyMin,
+                usedMin = usedMin,
+                remainingMin = remainingMin,
+            )
+        }
     }
 
     fun childTimeBreakdown(childId: String, rewardBalanceMinutes: Int): ChildTimeBreakdown {

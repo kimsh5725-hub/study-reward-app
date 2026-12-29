@@ -2371,8 +2371,10 @@ class MainActivity : Activity() {
             0
         }
         // 타일은 오늘 받은 전체(고정), 주황 숫자만 남은 시간으로
-        // 차감된다 (2026-12-29 사용자).
-        val childTiles = breakdown.todayTiles(
+        // 차감된다 (2026-12-29 사용자). 타일 분은 부모 홈과 같은
+        // 반올림 통일 모델(todayDisplayMinutes)로 맞춘다. 자녀
+        // 큰 숫자는 초 단위 실제 남은 시간을 그대로 보여준다.
+        val childDisplay = breakdown.todayDisplayMinutes(
             todayBonusMinutes = if (previewChildId != null) {
                 remoteHome?.childHomeTodayBonusMin.orEmpty().sum()
             } else {
@@ -2380,17 +2382,17 @@ class MainActivity : Activity() {
                     snap.ledger.entries, child.id, todayKey(),
                 ).sum()
             },
-            usedTodaySec = snap.wallet.child(child.id)?.usedTodaySec ?: 0,
+            usedTodaySec = usedTodaySec,
             penaltySec = todayPenaltySec,
         )
         gauge.addView(
             infoColumns(
                 listOf(
-                    "오늘 기본" to minuteLabel(childTiles.baseSec),
-                    "오늘 보너스" to minuteLabel(childTiles.bonusSec),
-                    "이월" to minuteLabel(childTiles.carriedSec, ceil = true),
-                    "오늘 벌점" to if (childTiles.penaltySec > 0) {
-                        "-${minuteLabel(childTiles.penaltySec)}"
+                    "오늘 기본" to minuteLabel(childDisplay.baseMin * 60),
+                    "오늘 보너스" to minuteLabel(childDisplay.bonusMin * 60),
+                    "이월" to minuteLabel(childDisplay.carriedMin * 60),
+                    "오늘 벌점" to if (todayPenaltySec > 0) {
+                        "-${minuteLabel(childDisplay.penaltyMin * 60)}"
                     } else {
                         "0분"
                     },
@@ -4298,10 +4300,21 @@ class MainActivity : Activity() {
             },
         )
         val usedTodaySec = walletChild?.usedTodaySec ?: 0
+        val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
+        // 반올림 통일 (2026-12-29): 사용은 floor 분, 남은 분은
+        // 오늘 받은 전체 분-표시 사용 분으로 역산해
+        // 남은+사용 = 기본+보너스+이월-벌점이 화면에서 맞는다.
+        val parentDisplay = breakdown.todayDisplayMinutes(
+            todayBonusMinutes = BonusSources.creditedOnBySource(
+                ledger.entries, managed.id, todayKey(),
+            ).sum(),
+            usedTodaySec = usedTodaySec,
+            penaltySec = todayPenaltySec,
+        )
         if (usedTodaySec > 0) {
             remainingHead.addView(
                 text(
-                    "오늘 사용 ${minuteLabel(usedTodaySec)}",
+                    "오늘 사용 ${minuteLabel(parentDisplay.usedMin * 60)}",
                     13f, COLOR_MUTED,
                 ).apply { maxLines = 1 },
             )
@@ -4309,7 +4322,7 @@ class MainActivity : Activity() {
         info.addView(remainingHead)
         info.addView(
             text(
-                "${minuteLabel(breakdown.totalSec, ceil = true)} 남음",
+                "${minuteLabel(parentDisplay.remainingMin * 60)} 남음",
                 42f, COLOR_PRIMARY_DARK, bold = true,
             ).apply { maxLines = 1 }.withBottomMargin(6),
         )
@@ -4327,25 +4340,17 @@ class MainActivity : Activity() {
         // its four deducting parts; today's received bonus is a
         // separate cumulative card below, so "남은 보너스" and
         // "오늘 받은 보너스" never get read as the same number.
-        val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
         // 타일은 오늘 받은 전체(고정), 주황 숫자만 남은 시간으로
-        // 차감된다 (2026-12-29 사용자). 기본+보너스+이월-벌점 =
-        // 남은 시간+오늘 사용.
-        val parentTiles = breakdown.todayTiles(
-            todayBonusMinutes = BonusSources.creditedOnBySource(
-                ledger.entries, managed.id, todayKey(),
-            ).sum(),
-            usedTodaySec = usedTodaySec,
-            penaltySec = todayPenaltySec,
-        )
+        // 차감된다 (2026-12-29 사용자). 위 parentDisplay와 같은
+        // 분 값을 써서 기본+보너스+이월-벌점 = 남은+사용이 맞는다.
         info.addView(
             infoColumns(
                 listOf(
-                    "오늘 기본" to minuteLabel(parentTiles.baseSec),
-                    "오늘 보너스" to minuteLabel(parentTiles.bonusSec),
-                    "이월" to minuteLabel(parentTiles.carriedSec, ceil = true),
-                    "오늘 벌점" to if (parentTiles.penaltySec > 0) {
-                        "-${minuteLabel(parentTiles.penaltySec)}"
+                    "오늘 기본" to minuteLabel(parentDisplay.baseMin * 60),
+                    "오늘 보너스" to minuteLabel(parentDisplay.bonusMin * 60),
+                    "이월" to minuteLabel(parentDisplay.carriedMin * 60),
+                    "오늘 벌점" to if (todayPenaltySec > 0) {
+                        "-${minuteLabel(parentDisplay.penaltyMin * 60)}"
                     } else {
                         "0분"
                     },

@@ -497,4 +497,68 @@ class TimeWalletTest {
         assertEquals(27 * 60, fallback.baseSec)
         assertEquals(58 * 60, fallback.carriedSec)
     }
+
+    @Test
+    fun todayDisplayMinutesUnifyRounding() {
+        // 2026-12-29 실측: 기본 60분 지급, 남은 기본 27분 34초,
+        // 이월 58분, 사용 32분 26초. 사용 floor 32분, 남은은
+        // 전체 118분-32분=86분으로 역산돼 합이 맞는다.
+        val display = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 27 * 60 + 34, bonusSec = 0, carriedSec = 58 * 60,
+            baseGrantedSec = 60 * 60,
+        ).todayDisplayMinutes(
+            todayBonusMinutes = 0, usedTodaySec = 32 * 60 + 26,
+            penaltySec = 0,
+        )
+        assertEquals(60, display.baseMin)
+        assertEquals(0, display.bonusMin)
+        assertEquals(58, display.carriedMin)
+        assertEquals(0, display.penaltyMin)
+        assertEquals(32, display.usedMin)
+        assertEquals(86, display.remainingMin)
+        assertEquals(
+            display.totalMin,
+            display.remainingMin + display.usedMin,
+        )
+        // 경계: 남은 120초·사용 1초여도 표시 합은 타일 합과 같다.
+        val edge = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 60, bonusSec = 0, carriedSec = 60,
+            baseGrantedSec = 60,
+        ).todayDisplayMinutes(
+            todayBonusMinutes = 0, usedTodaySec = 1, penaltySec = 0,
+        )
+        assertEquals(edge.totalMin, edge.remainingMin + edge.usedMin)
+        // 벌점도 같은 식에 들어간다.
+        val penalized = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 30 * 60, bonusSec = 0, carriedSec = 30 * 60,
+            baseGrantedSec = 60 * 60,
+        ).todayDisplayMinutes(
+            todayBonusMinutes = 0, usedTodaySec = 25 * 60,
+            penaltySec = 5 * 60,
+        )
+        assertEquals(85, penalized.totalMin)
+        assertEquals(25, penalized.usedMin)
+        assertEquals(60, penalized.remainingMin)
+    }
+
+    @Test
+    fun todayDisplayMinutesFallbacksStayTruthful() {
+        // 소진 상태는 역산값이 1분이어도 0분으로 보여준다.
+        val exhausted = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 0, bonusSec = 0, carriedSec = 0,
+            baseGrantedSec = 60 * 60,
+        ).todayDisplayMinutes(
+            todayBonusMinutes = 0, usedTodaySec = 61 * 60 + 1,
+            penaltySec = 0,
+        )
+        assertEquals(0, exhausted.remainingMin)
+        // 지급량을 모르는 미리보기는 실제 남은 시간 올림으로.
+        val preview = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 27 * 60, bonusSec = 5 * 60, carriedSec = 58 * 60,
+        ).todayDisplayMinutes(
+            todayBonusMinutes = 5, usedTodaySec = 32 * 60,
+            penaltySec = 0,
+        )
+        assertEquals(90, preview.remainingMin)
+    }
 }

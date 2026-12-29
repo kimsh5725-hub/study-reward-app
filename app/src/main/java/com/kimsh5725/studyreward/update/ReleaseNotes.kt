@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.138",
+            date = "2026-12-29",
+            items = listOf(
+                "[홈] 오늘 남은 시간 카드의 분 표시 반올림을 하나로 맞췄어요. 오늘 사용은 초를 버린 분으로, 남은 시간은 오늘 받은 전체 분(기본+보너스+이월-벌점)에서 표시된 사용 분을 뺀 값으로 보여줘서, 남은 시간과 오늘 사용을 더하면 아래 타일 합과 항상 맞아요. 실제 시간 차감은 지금까지처럼 초 단위예요.",
+            ),
+        ),
+        Entry(
             version = "0.10.137",
             date = "2026-12-29",
             items = listOf(
