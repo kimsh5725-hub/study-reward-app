@@ -371,6 +371,24 @@ class ParentLocationActivity : Activity() {
             }
         }
 
+        if (!settingsMode) {
+            // Reliable outside-map swipe zone (2026-12-30 user
+            // report: 위치 스와이프 미반영으로 보임). The map owns
+            // horizontal drags for panning and the header/date
+            // strip is thin, so give the page a labelled strip
+            // right under the map that always pages.
+            root.addView(
+                text(
+                    "‹  밀어서 탭 이동  ›", 12f,
+                    color = tokens.muted, center = true,
+                ).apply {
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(32))
+                    gravity = Gravity.CENTER
+                    contentDescription = "밀어서 탭 이동"
+                },
+            )
+        }
+
         if (settingsMode) root.addView(
             sectionTitleWithHelp(
                 "기기별 위치 수집",
@@ -542,15 +560,15 @@ class ParentLocationActivity : Activity() {
         val swipeSpec = if (settingsMode) {
             SwipeSpec(
                 prev = SwipePage(
-                    "보상",
+                    "용돈 보상",
                     {
                         placeholder(
-                            SwipeTabsPolicy.SETTINGS_REWARD,
-                            "보상", "설정", settingsTabs, 2,
+                            SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+                            "용돈 보상", "설정", settingsTabs, 2,
                         )
                     },
                     keepPreviewOnCommit = true,
-                ) { openMainTab("settings_reward") },
+                ) { openMainTab("settings_reward_allowance") },
                 next = SwipePage(
                     "공통",
                     {
@@ -3100,7 +3118,8 @@ class ParentLocationActivity : Activity() {
         SwipeSnapshots.arrivalKey = when (tab) {
             "history_location" -> SwipeTabsPolicy.RECORD_LOCATION
             "settings_time" -> SwipeTabsPolicy.SETTINGS_TIME
-            "settings_reward" -> SwipeTabsPolicy.SETTINGS_REWARD
+            "settings_reward_allowance" ->
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE
             "settings_common" -> SwipeTabsPolicy.SETTINGS_COMMON
             else -> null
         }

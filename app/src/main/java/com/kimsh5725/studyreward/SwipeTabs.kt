@@ -970,12 +970,14 @@ private fun MainActivity.swipePageFor(
         )
         SwipeTabsPolicy.SETTINGS_TIME,
         SwipeTabsPolicy.SETTINGS_QUESTIONS,
-        SwipeTabsPolicy.SETTINGS_REWARD,
+        SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+        SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
         SwipeTabsPolicy.SETTINGS_COMMON -> {
             val label = when (key) {
                 SwipeTabsPolicy.SETTINGS_TIME -> "시간"
                 SwipeTabsPolicy.SETTINGS_QUESTIONS -> "문항"
-                SwipeTabsPolicy.SETTINGS_REWARD -> "보상"
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME -> "시간 보상"
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE -> "용돈 보상"
                 else -> "공통"
             }
             if (selectedChildId == null &&
@@ -988,8 +990,10 @@ private fun MainActivity.swipePageFor(
                     ({ showChildPolicy(selectedChildId!!) })
                 SwipeTabsPolicy.SETTINGS_QUESTIONS ->
                     ({ showParentQuestions(selectedChildId!!) })
-                SwipeTabsPolicy.SETTINGS_REWARD ->
-                    ({ showParent(selectedChildId!!) })
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME ->
+                    ({ showParent(selectedChildId!!, false) })
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE ->
+                    ({ showParent(selectedChildId!!, true) })
                 else -> ({ showCommonSettings(selectedChildId) })
             }
             realSwipePage(

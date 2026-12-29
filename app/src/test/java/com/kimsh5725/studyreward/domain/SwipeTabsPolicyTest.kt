@@ -24,9 +24,23 @@ class SwipeTabsPolicyTest {
             SwipeTabsPolicy.RECORD_LOCATION to SwipeTabsPolicy.SETTINGS_TIME,
             SwipeTabsPolicy.neighbors(SwipeTabsPolicy.PARENT_LOCATION),
         )
-        // Settings sub-tabs include the 위치 category in tab order.
+        // Settings sub-tabs include the 위치 category in tab order,
+        // and 보상 splits into 시간 -> 용돈 swipe pages.
         assertEquals(
-            SwipeTabsPolicy.SETTINGS_REWARD to SwipeTabsPolicy.SETTINGS_COMMON,
+            SwipeTabsPolicy.SETTINGS_QUESTIONS to
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+            SwipeTabsPolicy.neighbors(SwipeTabsPolicy.SETTINGS_REWARD_TIME),
+        )
+        assertEquals(
+            SwipeTabsPolicy.SETTINGS_REWARD_TIME to
+                SwipeTabsPolicy.SETTINGS_LOCATION,
+            SwipeTabsPolicy.neighbors(
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+            ),
+        )
+        assertEquals(
+            SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE to
+                SwipeTabsPolicy.SETTINGS_COMMON,
             SwipeTabsPolicy.neighbors(SwipeTabsPolicy.SETTINGS_LOCATION),
         )
         assertEquals(
@@ -102,7 +116,7 @@ class SwipeTabsPolicyTest {
         )
         assertTrue(
             SwipeTabsPolicy.isLocationNeighbor(
-                SwipeTabsPolicy.SETTINGS_REWARD,
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
             ),
         )
         assertTrue(

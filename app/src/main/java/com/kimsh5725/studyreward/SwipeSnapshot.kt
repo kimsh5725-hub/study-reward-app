@@ -88,6 +88,11 @@ internal object SwipeSnapshots {
             // the page 1:1 (half resolution, slightly soft
             // while sliding, replaced by the real page).
             scaleType = ImageView.ScaleType.FIT_XY
+            // Arrival covers sit over the pager for ~1s; they
+            // must never become the touch target or a swipe
+            // started right after arriving is swallowed.
+            isClickable = false
+            isFocusable = false
             importantForAccessibility =
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }

@@ -829,6 +829,9 @@ class MainActivity : Activity() {
                 "settings_reward" -> if (targetChild != null) {
                     showParent(targetChild)
                 } else showParentSettingsHub(targetChild)
+                "settings_reward_allowance" -> if (targetChild != null) {
+                    showParent(targetChild, true)
+                } else showParentSettingsHub(targetChild)
                 "settings_common" -> showCommonSettings(targetChild)
                 else -> showParentHome()
             }
@@ -9224,7 +9227,10 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, null))
     }
 
-    internal fun showParent(childId: String = activeChildId) {
+    internal fun showParent(
+        childId: String = activeChildId,
+        allowanceTab: Boolean = false,
+    ) {
         navTab = "settings"
         screen = Screen.PARENT_SUB
         stopSpeaking()
@@ -9365,14 +9371,28 @@ class MainActivity : Activity() {
                 "용돈 보상 탭, " + (if (allowanceOn) "켜짐" else "꺼짐") +
                     if (showAllowance) " (선택됨)" else ""
         }
-        timeTab.setOnClickListener { renderTabs(false) }
-        allowanceTab.setOnClickListener { renderTabs(true) }
+        // 시간/용돈 are separate swipe pages (2026-12-30 user
+        // choice), so a tab tap re-renders the screen with the
+        // matching swipe key instead of only toggling visibility;
+        // the draft capture keeps unsaved edits across the switch.
+        timeTab.setOnClickListener {
+            if (allowanceSelected) {
+                captureRewardDraft()
+                showParent(childId, false)
+            }
+        }
+        allowanceTab.setOnClickListener {
+            if (!allowanceSelected) {
+                captureRewardDraft()
+                showParent(childId, true)
+            }
+        }
         tabRow.addView(timeTab)
         tabRow.addView(allowanceTab)
         layout.addView(tabRow.withBottomMargin(12))
         layout.addView(timeBox)
         layout.addView(allowanceBox)
-        renderTabs(false)
+        renderTabs(allowanceTab)
 
         timeBox.addView(
             sectionLabelWithHelp(
@@ -9497,7 +9517,6 @@ class MainActivity : Activity() {
             suffix = "분", allowOff = true, last = true,
         )
         timeBox.addView(valuesCard)
-
         timeBox.addView(
             sectionLabelWithHelp(
                 "100점 스페셜 보너스 · 시간", "스페셜 보너스 · 시간",
@@ -9722,7 +9741,11 @@ class MainActivity : Activity() {
         ) {
             scheduleAutoSave()
         }
-        pendingSwipeKey = "settings-reward"
+        pendingSwipeKey = if (allowanceTab) {
+            "settings-reward-allowance"
+        } else {
+            "settings-reward-time"
+        }
         setContentView(screenWithBottom(layout, null))
     }
 

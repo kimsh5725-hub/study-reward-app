@@ -8,7 +8,8 @@ import kotlin.math.abs
  * horizontal drag always moves to the visually adjacent page:
  *
  * Parent: 홈 -> 기록(학습·풀이 -> 보너스·감점 -> 앱·사용 -> 위치)
- *         -> 위치(지도) -> 설정(시간 -> 문항 -> 보상 -> 위치 -> 공통)
+ *         -> 위치(지도) -> 설정(시간 -> 문항 -> 보상 시간 -> 보상 용돈
+ *         -> 위치 -> 공통)
  * Child:  홈 -> 문제풀기 -> 공부하기 -> 이력 -> 설정
  *
  * Pure logic only; the Android pager lives in SwipeTabs.kt. Keeping
@@ -25,7 +26,8 @@ object SwipeTabsPolicy {
     const val PARENT_LOCATION = "parent-location"
     const val SETTINGS_TIME = "settings-time"
     const val SETTINGS_QUESTIONS = "settings-questions"
-    const val SETTINGS_REWARD = "settings-reward"
+    const val SETTINGS_REWARD_TIME = "settings-reward-time"
+    const val SETTINGS_REWARD_ALLOWANCE = "settings-reward-allowance"
     const val SETTINGS_LOCATION = "settings-location"
     const val SETTINGS_COMMON = "settings-common"
 
@@ -39,8 +41,8 @@ object SwipeTabsPolicy {
         PARENT_HOME,
         RECORD_QUIZ, RECORD_BONUS, RECORD_USAGE, RECORD_LOCATION,
         PARENT_LOCATION,
-        SETTINGS_TIME, SETTINGS_QUESTIONS, SETTINGS_REWARD,
-        SETTINGS_LOCATION, SETTINGS_COMMON,
+        SETTINGS_TIME, SETTINGS_QUESTIONS, SETTINGS_REWARD_TIME,
+        SETTINGS_REWARD_ALLOWANCE, SETTINGS_LOCATION, SETTINGS_COMMON,
     )
 
     val childChain: List<String> = listOf(
@@ -51,14 +53,14 @@ object SwipeTabsPolicy {
     /**
      * Pages next to a location page across the Activity
      * boundary: 기록-위치 and 설정-시간 neighbour the map tab,
-     * 설정-보상 and 설정-공통 neighbour 설정-위치. These are
+     * 설정-보상(용돈) and 설정-공통 neighbour 설정-위치. These are
      * the MainActivity pages whose last-seen snapshot the
      * location Activity slides in (see SwipeSnapshots), because
      * neither side can render the other inside its window.
      */
     val locationNeighborKeys: Set<String> = setOf(
         RECORD_LOCATION, SETTINGS_TIME,
-        SETTINGS_REWARD, SETTINGS_COMMON,
+        SETTINGS_REWARD_ALLOWANCE, SETTINGS_COMMON,
     )
 
     fun isLocationNeighbor(key: String): Boolean =
