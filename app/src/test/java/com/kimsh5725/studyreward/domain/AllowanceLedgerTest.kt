@@ -1,7 +1,9 @@
 package com.kimsh5725.studyreward.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AllowanceLedgerTest {
@@ -34,5 +36,21 @@ class AllowanceLedgerTest {
         assertEquals(200, settled.accrue(200).balanceWon)
         // Nothing left to settle twice.
         assertNull(settled.settle(parentConfirmed = true, childConfirmed = true))
+    }
+
+    @Test
+    fun payoutSnapshotDeductionKeepsLaterAccrual() {
+        // 7,000원 요청 후 2,000원 추가 적립 -> 정산해도 2,000원 남음.
+        assertEquals(2_000, AllowancePayout.balanceWon(9_000, 7_000))
+        assertEquals(0, AllowancePayout.balanceWon(7_000, 7_000))
+        assertEquals(0, AllowancePayout.balanceWon(5_000, 7_000))
+        assertEquals(12_000, AllowancePayout.settledWon(listOf(7_000, 5_000, 0, -1)))
+    }
+
+    @Test
+    fun payoutRequestNeeds5000AndNoPending() {
+        assertFalse(AllowancePayout.canRequest(4_999, hasPending = false))
+        assertTrue(AllowancePayout.canRequest(5_000, hasPending = false))
+        assertFalse(AllowancePayout.canRequest(9_000, hasPending = true))
     }
 }

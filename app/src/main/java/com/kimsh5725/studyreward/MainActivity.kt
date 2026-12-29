@@ -197,6 +197,11 @@ class MainActivity : Activity() {
     private var pendingTimeRequests: List<TimeRequests.TimeRequest> = emptyList()
     private var parentRequestListener:
         com.google.firebase.firestore.ListenerRegistration? = null
+    /** 이 자녀의 용돈 요청(pending+정산 합산), 자녀 홈 카드용. */
+    internal var allowanceRequests: List<TimeRequests.TimeRequest> = emptyList()
+    internal var allowanceListener:
+        com.google.firebase.firestore.ListenerRegistration? = null
+    internal var allowanceListenerChildId: String? = null
     /** Parent-home 현재 위치 card: latest fix per linked device. */
     private var parentLocationLatest: Map<String, LocationSync.Latest?> =
         emptyMap()
@@ -2480,6 +2485,10 @@ class MainActivity : Activity() {
             layout.addView(openBanner)
         }
         layout.addView(todayStudyCard(child.id, snap.ledger))
+        if (previewChildId == null) {
+            ensureAllowanceListener(child.id)
+            layout.addView(allowanceHomeCard(child))
+        }
         val wrongCount = loadStudyHistory().todayWrongCount(child.id, todayKey())
         if (wrongCount > 0) {
             val wrongCard = homeCard().apply {
@@ -3899,13 +3908,46 @@ class MainActivity : Activity() {
         }
         card.addView(
             text(
-                " ${request.childName}의 시간 요청 · " +
+                " ${request.childName}의 ${if (request.isAllowance) "용돈" else "시간"} 요청 · " +
                     "${com.kimsh5725.studyreward.domain.MessageRecipient.label(request.recipient)}께" +
                     if (whenText.isNotEmpty()) " · $whenText" else "",
                 17f, COLOR_INK, bold = true,
             ).withBottomMargin(4),
         )
         card.addView(text(request.message, 16f, COLOR_INK).withBottomMargin(10))
+        if (request.isAllowance) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(10)
+                }
+            }
+            row.addView(
+                compactButton("정산 완료", heightDp = 40) {
+                    TimeRequests.settleAllowance(
+                        this, request, currentActor().second,
+                    ) { result ->
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                        if (result.ok) showParentHome()
+                    }
+                }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+            )
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+            })
+            row.addView(
+                compactButton("닫기", heightDp = 40) {
+                    TimeRequests.dismissAllowance(
+                        this, request, currentActor().second,
+                    ) { result ->
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                        if (result.ok) showParentHome()
+                    }
+                }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+            )
+            card.addView(row)
+            return card
+        }
         val replyInput = labeledInput(
             card, "답장 (비워도 돼요)", "", numeric = false, last = true,
         )

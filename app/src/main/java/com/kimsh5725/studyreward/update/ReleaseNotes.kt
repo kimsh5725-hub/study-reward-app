@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.149",
+            date = "2026-12-30",
+            items = listOf(
+                "[용돈] 자녀 홈에 현재 용돈이 보여요. 5,000원 이상이면 엄마/아빠/둘 다를 골라 '용돈 주세요'로 요청할 수 있고, 부모 홈 카드에서 '정산 완료'를 누르면 요청한 금액만큼 차감돼요. 요청 뒤에 더 적립된 용돈은 그대로 남아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.148",
             date = "2026-12-30",
             items = listOf(

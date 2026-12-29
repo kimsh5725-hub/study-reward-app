@@ -535,6 +535,13 @@ service cloud.firestore {
           && (!('recipient' in request.resource.data)
             || request.resource.data.recipient in ['mom', 'dad', 'both'])
           && request.resource.data.bonusMinutes == 0
+          && (!('kind' in request.resource.data)
+            || request.resource.data.kind in ['message', 'allowance'])
+          && (!('kind' in request.resource.data)
+            || request.resource.data.kind != 'allowance'
+            || (request.resource.data.requestedAmount is int
+              && request.resource.data.requestedAmount >= 5000
+              && request.resource.data.requestedAmount <= 100000000))
           && request.resource.data.createdAtMs is int;
         allow update: if isParent(familyId)
           && resource.data.status == 'pending'
@@ -546,6 +553,11 @@ service cloud.firestore {
           && request.resource.data.message == resource.data.message
           && (!('recipient' in resource.data)
             || request.resource.data.recipient == resource.data.recipient)
+          && (!('kind' in resource.data)
+            || request.resource.data.kind == resource.data.kind)
+          && (!('requestedAmount' in resource.data)
+            || request.resource.data.requestedAmount
+              == resource.data.requestedAmount)
           && request.resource.data.authUid == resource.data.authUid
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.createdAtMs == resource.data.createdAtMs
@@ -555,7 +567,9 @@ service cloud.firestore {
           && request.resource.data.bonusMinutes >= 0
           && request.resource.data.bonusMinutes <= 180
           && (request.resource.data.status != 'granted'
-            || request.resource.data.bonusMinutes >= 1)
+            || request.resource.data.bonusMinutes >= 1
+            || ('kind' in resource.data
+              && resource.data.kind == 'allowance'))
           && request.resource.data.repliedByUid == request.auth.uid
           && (!('actorUid' in request.resource.data)
             || request.resource.data.actorUid == request.auth.uid)
@@ -565,6 +579,27 @@ service cloud.firestore {
           && request.resource.data.repliedAt == request.time;
         allow delete: if isParent(familyId)
           && childArchived(familyId, resource.data.childId);
+      }
+
+      // 용돈 주세요 pending 강제 (2026-12-30): 자녀당 미처리 요청 1건.
+      // 자녀 기기가 요청과 같은 트랜잭션으로 만들고, 부모가 정산/닫기
+      // 트랜잭션에서 지운다.
+      match /allowancePending/{childId} {
+        allow read: if isMember(familyId);
+        allow create: if isBoundChild(
+              familyId,
+              request.resource.data.deviceId,
+              childId)
+          && request.resource.data.childId == childId
+          && request.resource.data.authUid == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.requestedAmount is int
+          && request.resource.data.requestedAmount >= 5000
+          && request.resource.data.requestedAmount <= 100000000
+          && request.resource.data.recipient in ['mom', 'dad', 'both']
+          && request.resource.data.createdAtMs is int;
+        allow update: if false;
+        allow delete: if isParent(familyId);
       }
 
       // Device finder ring (#191): one command document per device,      // overwritten by a parent. Only a parent can request/stop a

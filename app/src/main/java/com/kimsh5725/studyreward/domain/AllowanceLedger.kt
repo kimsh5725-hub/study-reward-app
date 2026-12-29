@@ -62,3 +62,22 @@ data class AllowanceLedger(
         return copy(entries = entries + Entry.Settlement(balance))
     }
 }
+
+/**
+ * 용돈 주세요/정산 정책 (2026-12-30 사용자 요청).
+ * 요청 시점 잔액(requestedAmount) 스냅샷만 차감하므로 요청~정산
+ * 사이 추가 적립은 잔액에 남는다. 정산 기록은 timeRequests의
+ * granted allowance 요청이 원본이다(결정적 상태 전이로 멱등).
+ */
+object AllowancePayout {
+    const val MIN_REQUEST_WON = 5_000
+
+    fun balanceWon(accruedWon: Int, settledWon: Int): Int =
+        (accruedWon - settledWon).coerceAtLeast(0)
+
+    fun settledWon(requestedAmounts: List<Int>): Int =
+        requestedAmounts.filter { it > 0 }.sum()
+
+    fun canRequest(balanceWon: Int, hasPending: Boolean): Boolean =
+        balanceWon >= MIN_REQUEST_WON && !hasPending
+}

@@ -40,6 +40,8 @@ object TimeRequests {
     const val STATUS_REPLIED = "replied"
     const val STATUS_GRANTED = "granted"
     const val STATUS_DISMISSED = "dismissed"
+    const val KIND_MESSAGE = "message"
+    const val KIND_ALLOWANCE = "allowance"
 
     private const val PREFS = "time_requests"
     private const val KEY_APPLIED_BONUS_IDS = "applied_bonus_ids"
@@ -64,8 +66,13 @@ object TimeRequests {
         val actorName: String = "",
         /** Who the child addressed: mom/dad/both (legacy = both). */
         val recipient: String = MessageRecipient.BOTH,
+        /** message(기본) 또는 allowance(용돈 주세요). */
+        val kind: String = KIND_MESSAGE,
+        /** 용돈 요청 시점 잔액 스냅샷(원). 정산 시 이 금액만 차감. */
+        val requestedAmount: Int = 0,
     ) {
         val isPending: Boolean get() = status == STATUS_PENDING
+        val isAllowance: Boolean get() = kind == KIND_ALLOWANCE
     }
 
     data class Result(val ok: Boolean, val message: String)
@@ -92,6 +99,14 @@ object TimeRequests {
             FirebaseFirestore.getInstance()
                 .collection("families").document(familyId)
                 .collection("timeRequests")
+        }
+
+    /** 자녀당 미처리 용돈 요청 1건 강제용 문서(allowancePending/{childId}). */
+    private fun pendingDoc(context: Context, childId: String) =
+        FirebaseSync.familyId(context)?.let { familyId ->
+            FirebaseFirestore.getInstance()
+                .collection("families").document(familyId)
+                .collection("allowancePending").document(childId)
         }
 
     /**
@@ -162,6 +177,212 @@ object TimeRequests {
     }
 
     /**
+     * Child device: 용돈 주세요. 요청 시점 잔액 스냅샷을
+     * requestedAmount로 고정하고, allowancePending 문서가 없을 때만
+     * 트랜잭션으로 요청을 만든다(중복 요청 차단).
+     */
+    fun sendAllowance(
+        context: Context,
+        childId: String,
+        childName: String,
+        deviceId: String,
+        amountWon: Int,
+        recipient: String = MessageRecipient.BOTH,
+        onDone: (Result) -> Unit,
+    ) {
+        val to = MessageRecipient.normalize(recipient)
+        if (amountWon < com.kimsh5725.studyreward.domain.AllowancePayout.MIN_REQUEST_WON) {
+            onDone(Result(false, "용돈은 5,000원 이상일 때 요청할 수 있어요."))
+            return
+        }
+        if (!FirebaseSync.isConfigured(context) ||
+            FirebaseSync.familyId(context) == null || deviceId.isBlank()
+        ) {
+            onDone(Result(false, "아직 부모님과 연결되지 않았어요."))
+            return
+        }
+        FirebaseSync.ensureAnonymousAuth(context) { uid ->
+            if (uid == null) {
+                onDone(Result(false, "Firebase 인증에 실패했어요. 네트워크를 확인해 주세요."))
+                return@ensureAnonymousAuth
+            }
+            val col = collection(context)!!
+            val pendingRef = pendingDoc(context, childId)!!
+            val id = "req-" + UUID.randomUUID().toString()
+            val amountText = "%,d".format(amountWon)
+            FirebaseFirestore.getInstance().runTransaction { tx ->
+                if (tx.get(pendingRef).exists()) {
+                    throw FirebaseFirestoreException(
+                        "allowance request already pending",
+                        FirebaseFirestoreException.Code.ABORTED,
+                    )
+                }
+                tx.set(
+                    pendingRef,
+                    mapOf(
+                        "childId" to childId,
+                        "deviceId" to deviceId,
+                        "pendingRequestId" to id,
+                        "requestedAmount" to amountWon.toLong(),
+                        "recipient" to to,
+                        "authUid" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "createdAtMs" to System.currentTimeMillis(),
+                    ),
+                )
+                tx.set(
+                    col.document(id),
+                    mapOf(
+                        "childId" to childId,
+                        "childName" to childName.take(40),
+                        "deviceId" to deviceId,
+                        "message" to "용돈 ${amountText}원 주세요",
+                        "recipient" to to,
+                        "kind" to KIND_ALLOWANCE,
+                        "requestedAmount" to amountWon.toLong(),
+                        "status" to STATUS_PENDING,
+                        "replyText" to "",
+                        "bonusMinutes" to 0L,
+                        "authUid" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "createdAtMs" to System.currentTimeMillis(),
+                    ),
+                )
+                null
+            }.addOnSuccessListener {
+                onDone(
+                    Result(
+                        true,
+                        "${MessageRecipient.label(to)}께 용돈 ${amountText}원을 요청했어요.",
+                    ),
+                )
+            }.addOnFailureListener { e ->
+                val code = (e as? FirebaseFirestoreException)?.code
+                onDone(
+                    Result(
+                        false,
+                        if (code == FirebaseFirestoreException.Code.ABORTED) {
+                            "이미 용돈 요청이 진행 중이에요."
+                        } else {
+                            "용돈을 요청하지 못했어요: ${friendlyError(e)}"
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Parent: 용돈 정산 완료. pending일 때만 granted로 전이(멱등). */
+    fun settleAllowance(
+        context: Context,
+        request: TimeRequest,
+        actorName: String = "",
+        onDone: (Result) -> Unit,
+    ) = answerAllowance(
+        context, request, STATUS_GRANTED,
+        "용돈 ${"%,d".format(request.requestedAmount)}원 정산 완료했어요.",
+        actorName, onDone,
+    )
+
+    /** Parent: 용돈 요청 닫기(정산 없음, 잔액 그대로). */
+    fun dismissAllowance(
+        context: Context,
+        request: TimeRequest,
+        actorName: String = "",
+        onDone: (Result) -> Unit,
+    ) = answerAllowance(
+        context, request, STATUS_DISMISSED, "", actorName, onDone,
+    )
+
+    private fun answerAllowance(
+        context: Context,
+        request: TimeRequest,
+        status: String,
+        replyText: String,
+        actorName: String,
+        onDone: (Result) -> Unit,
+    ) {
+        val col = collection(context)
+        val pendingRef = pendingDoc(context, request.childId)
+        val uid = if (FirebaseSync.isConfigured(context)) {
+            FirebaseAuth.getInstance().currentUser?.uid
+        } else {
+            null
+        }
+        if (col == null || pendingRef == null || uid == null) {
+            onDone(Result(false, "부모 계정으로 로그인한 뒤 다시 시도해 주세요."))
+            return
+        }
+        val reqRef = col.document(request.id)
+        FirebaseFirestore.getInstance().runTransaction { tx ->
+            val snap = tx.get(reqRef)
+            if (!snap.exists() || snap.getString("status") != STATUS_PENDING) {
+                throw FirebaseFirestoreException(
+                    "allowance request already answered",
+                    FirebaseFirestoreException.Code.ABORTED,
+                )
+            }
+            tx.update(
+                reqRef,
+                mapOf<String, Any>(
+                    "status" to status,
+                    "replyText" to replyText.take(300),
+                    "bonusMinutes" to 0L,
+                    "repliedByUid" to uid,
+                    "actorUid" to uid,
+                    "actorName" to actorName.take(40),
+                    "repliedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            // 정산/닫기와 같은 트랜잭션에서 pending을 지워 다음 요청을 연다.
+            tx.delete(pendingRef)
+            null
+        }.addOnSuccessListener {
+            onDone(
+                Result(
+                    true,
+                    if (status == STATUS_GRANTED) {
+                        "용돈 ${"%,d".format(request.requestedAmount)}원 정산 완료했어요."
+                    } else {
+                        "용돈 요청을 닫았어요."
+                    },
+                ),
+            )
+        }.addOnFailureListener { e ->
+            val code = (e as? FirebaseFirestoreException)?.code
+            onDone(
+                Result(
+                    false,
+                    if (code == FirebaseFirestoreException.Code.ABORTED) {
+                        "이미 처리된 용돈 요청이에요."
+                    } else {
+                        "처리하지 못했어요: ${friendlyError(e)}"
+                    },
+                ),
+            )
+        }
+    }
+
+    /** Child device: 이 자녀의 용돈 요청 전체(pending+정산 합산용). */
+    fun listenAllowance(
+        context: Context,
+        childId: String,
+        onUpdate: (List<TimeRequest>) -> Unit,
+    ): ListenerRegistration? {
+        if (!FirebaseSync.isConfigured(context) || childId.isBlank()) return null
+        val col = collection(context) ?: return null
+        return col.whereEqualTo("childId", childId)
+            .addSnapshotListener { snapshot, _ ->
+                if (snapshot == null) return@addSnapshotListener
+                onUpdate(
+                    snapshot.documents.mapNotNull { parse(it.id, it.data) }
+                        .filter { it.isAllowance }
+                        .sortedByDescending { it.createdAtMs },
+                )
+            }
+    }
+
+    /**
      * Parent device: live list of requests, newest first. New pending
      * requests post a local notification (once per request id).
      * Returns null when there is nothing to listen to yet.
@@ -190,7 +411,11 @@ object TimeRequests {
                 notify(
                     appContext,
                     NOTIFICATION_ID_PARENT,
-                    "${first.childName}의 시간 요청 · ${MessageRecipient.label(first.recipient)}께",
+                    if (first.isAllowance) {
+                        "${first.childName}의 용돈 요청 · ${MessageRecipient.label(first.recipient)}께"
+                    } else {
+                        "${first.childName}의 시간 요청 · ${MessageRecipient.label(first.recipient)}께"
+                    },
                     first.message,
                 )
             }
@@ -254,6 +479,9 @@ object TimeRequests {
                     if (claimOnce(appContext, KEY_NOTIFIED_CHILD_IDS, request.id)) {
                         val who = request.actorName.ifBlank { "부모님" }
                         val title = when {
+                            request.isAllowance &&
+                                request.status == STATUS_GRANTED ->
+                                "${who}이(가) 용돈 ${"%,d".format(request.requestedAmount)}원을 정산했어요"
                             request.status == STATUS_GRANTED &&
                                 request.bonusMinutes > 0 ->
                                 "${who}이(가) 보너스 ${request.bonusMinutes}분을 주셨어요"
@@ -366,6 +594,10 @@ object TimeRequests {
                 ?: (data["repliedByUid"] as? String) ?: "",
             actorName = (data["actorName"] as? String)?.take(40) ?: "",
             recipient = MessageRecipient.normalize(data["recipient"] as? String),
+            kind = (data["kind"] as? String)
+                ?.takeIf { it == KIND_ALLOWANCE } ?: KIND_MESSAGE,
+            requestedAmount = (data["requestedAmount"] as? Number)
+                ?.toInt()?.coerceAtLeast(0) ?: 0,
         )
     }
 
