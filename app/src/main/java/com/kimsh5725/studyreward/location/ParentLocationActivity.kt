@@ -500,32 +500,71 @@ class ParentLocationActivity : Activity() {
         // a guarded view in SwipePagerLayout); swipe from the
         // header/date/list area instead. Fullscreen map overlays
         // this column, so it is unaffected.
-        fun placeholder(label: String, sub: String): View =
-            swipePlaceholderPage(
-                this, label, sub,
-                bg = tokens.bg, ink = tokens.ink,
-                muted = tokens.muted,
-            )
+        // Neighbours live in MainActivity, so every commit here
+        // leaves this window: keepPreviewOnCommit keeps the
+        // settled placeholder up until MainActivity covers this
+        // window instead of flashing the location page back
+        // (위치 스와이프 깜빡임, 2026-12-29). Skeleton shapes
+        // match the real pages' header/tab rows.
+        fun placeholder(
+            label: String,
+            headerLabel: String,
+            tabLabels: List<String>,
+            selectedTab: Int,
+        ): View = swipePlaceholderPage(
+            this, label, "놓으면 열려요",
+            bg = tokens.bg, ink = tokens.ink,
+            muted = tokens.muted, card = tokens.card,
+            tabLabels = tabLabels, selectedTab = selectedTab,
+            headerLabel = headerLabel, skeleton = "list",
+        )
+        val settingsTabs =
+            listOf("시간", "문항", "보상", "위치", "공통")
         val swipeSpec = if (settingsMode) {
             SwipeSpec(
                 prev = SwipePage(
                     "보상",
-                    { placeholder("보상", "놓으면 열려요") },
+                    {
+                        placeholder(
+                            "보상", "설정", settingsTabs, 2,
+                        )
+                    },
+                    keepPreviewOnCommit = true,
                 ) { openMainTab("settings_reward") },
                 next = SwipePage(
                     "공통",
-                    { placeholder("공통", "놓으면 열려요") },
+                    {
+                        placeholder(
+                            "공통", "설정", settingsTabs, 4,
+                        )
+                    },
+                    keepPreviewOnCommit = true,
                 ) { openMainTab("settings_common") },
             )
         } else {
             SwipeSpec(
                 prev = SwipePage(
                     "기록",
-                    { placeholder("기록", "놓으면 열려요") },
+                    {
+                        placeholder(
+                            "기록", "기록",
+                            listOf(
+                                "학습·풀이", "보너스·감점",
+                                "앱·사용", "위치",
+                            ),
+                            3,
+                        )
+                    },
+                    keepPreviewOnCommit = true,
                 ) { openMainTab("history_location") },
                 next = SwipePage(
                     "설정",
-                    { placeholder("설정", "놓으면 열려요") },
+                    {
+                        placeholder(
+                            "설정", "설정", settingsTabs, 0,
+                        )
+                    },
+                    keepPreviewOnCommit = true,
                 ) { openMainTab("settings_time") },
             )
         }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
@@ -83,10 +84,22 @@ internal const val BOTTOM_NAV_TAG = "dapulgo-bottom-nav"
  * One neighbouring page: [preview] builds the column shown while
  * dragging (null = no preview, rubber-band only), [commit] runs
  * the real navigation on release.
+ *
+ * [keepPreviewOnCommit] is for commits that leave this window
+ * (startActivity to the location screen, or back from it): the
+ * activity switch is asynchronous, so removing the preview and
+ * snapping the current page back to x=0 in the settle end action
+ * flashes the old page for the frames until the other window
+ * covers this one (2026-12-29 user report: 위치 스와이프
+ * 깜빡임). Keeping the settled preview on screen until this
+ * window is covered makes the switch a single cut from the
+ * placeholder to the real page. In-window commits replace the
+ * content synchronously and must not set this.
  */
 internal class SwipePage(
     val label: String,
     val preview: () -> View?,
+    val keepPreviewOnCommit: Boolean = false,
     val commit: () -> Unit,
 )
 
@@ -95,7 +108,13 @@ internal class SwipeSpec(
     val next: SwipePage?,
 )
 
-/** Labelled stand-in page for neighbours that cannot be rendered. */
+/**
+ * Labelled stand-in page for neighbours that cannot be rendered.
+ * [skeleton] ("map" / "list") draws the real page's rough shape
+ * (header, date row, map-sized box / card rows) instead of a
+ * centred icon, so the cut from placeholder to the real page on
+ * commit does not read as a flicker (2026-12-29 user report).
+ */
 internal fun swipePlaceholderPage(
     context: Context,
     label: String,
@@ -106,9 +125,26 @@ internal fun swipePlaceholderPage(
     iconRes: Int? = null,
     tabLabels: List<String>? = null,
     selectedTab: Int = -1,
+    card: Int = 0,
+    headerLabel: String = "설정",
+    skeleton: String? = null,
 ): View {
     fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
+    val cardColor = if (card != 0) {
+        card
+    } else {
+        (muted and 0x00FFFFFF) or (0x2E shl 24)
+    }
+    fun skeletonBox(heightDp: Int): View = View(context).apply {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(16).toFloat()
+            setColor(cardColor)
+        }
+        layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp))
+            .apply { bottomMargin = dp(12) }
+    }
     return LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(bg)
@@ -117,7 +153,7 @@ internal fun swipePlaceholderPage(
             // Same header + underline-tab shape as the real page,
             // so the placeholder reads as that tab sliding in.
             addView(TextView(context).apply {
-                text = "설정"
+                text = headerLabel
                 textSize = 18f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(ink)
@@ -157,32 +193,93 @@ internal fun swipePlaceholderPage(
                 }
             })
         }
-        addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
-        if (iconRes != null) {
-            addView(ImageView(context).apply {
-                setImageResource(iconRes)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
-                    .apply { gravity = Gravity.CENTER_HORIZONTAL }
-                importantForAccessibility =
-                    View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        if (skeleton != null) {
+            if (tabLabels == null) {
+                // Real page header: centred title, 44dp tall.
+                addView(TextView(context).apply {
+                    text = label
+                    textSize = 18f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(ink)
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        -1, dp(44),
+                    ).apply { bottomMargin = dp(12) }
+                })
+            }
+            if (skeleton == "map") {
+                // Date row shape (‹ 오늘 ›) above the map.
+                addView(TextView(context).apply {
+                    text = "‹   오늘   ›"
+                    textSize = 15f
+                    setTextColor(muted)
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        -1, dp(44),
+                    ).apply { bottomMargin = dp(10) }
+                })
+                // Map-sized box (real map frame is 360dp) with
+                // the label centred where the map will load.
+                addView(FrameLayout(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(16).toFloat()
+                        setColor(cardColor)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        -1, dp(360),
+                    ).apply { bottomMargin = dp(12) }
+                    if (iconRes != null) {
+                        addView(ImageView(context).apply {
+                            setImageResource(iconRes)
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            layoutParams = FrameLayout.LayoutParams(
+                                dp(56), dp(56), Gravity.CENTER,
+                            )
+                            importantForAccessibility =
+                                View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        })
+                    }
+                })
+                addView(skeletonBox(72))
+                addView(skeletonBox(72))
+            } else {
+                addView(skeletonBox(96))
+                addView(skeletonBox(96))
+                addView(skeletonBox(96))
+                addView(skeletonBox(64))
+            }
+        } else {
+            addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+            if (iconRes != null) {
+                addView(ImageView(context).apply {
+                    setImageResource(iconRes)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams =
+                        LinearLayout.LayoutParams(dp(72), dp(72))
+                            .apply {
+                                gravity = Gravity.CENTER_HORIZONTAL
+                            }
+                    importantForAccessibility =
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            }
+            addView(TextView(context).apply {
+                text = label
+                textSize = 24f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ink)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, dp(6))
             })
+            addView(TextView(context).apply {
+                text = sub
+                textSize = 15f
+                setTextColor(muted)
+                gravity = Gravity.CENTER
+            })
+            addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        addView(TextView(context).apply {
-            text = label
-            textSize = 24f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ink)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(6))
-        })
-        addView(TextView(context).apply {
-            text = sub
-            textSize = 15f
-            setTextColor(muted)
-            gravity = Gravity.CENTER
-        })
-        addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
     }
 }
 
@@ -212,6 +309,15 @@ internal class SwipePagerLayout(
     private var previewView: View? = null
     /** +1 = next page (drag left), -1 = prev page (drag right). */
     private var previewDirection = 0
+    /**
+     * True after a keepPreviewOnCommit commit: the settled
+     * preview stays covering this window until the other
+     * activity covers it (window hidden) or the safety timeout
+     * fires, then the pager resets behind the cover so returning
+     * shows the original page, not the placeholder.
+     */
+    private var committedAway = false
+    private val resetAfterCommit = Runnable { resetCommittedAway() }
     private var velocityTracker: VelocityTracker? = null
 
     init {
@@ -361,12 +467,42 @@ internal class SwipePagerLayout(
             .setDuration(220L)
             .setInterpolator(DecelerateInterpolator())
             .withEndAction {
-                animating = false
-                removePreview()
-                currentPage.translationX = 0f
-                if (commit) page?.commit()
+                if (commit && page?.keepPreviewOnCommit == true) {
+                    // Leaving this window: keep the settled
+                    // preview covering the screen while the
+                    // other activity starts. Removing it here
+                    // flashed the old page back for a few
+                    // frames (위치 스와이프 깜빡임, 2026-12-29).
+                    // animating stays true so touches are
+                    // swallowed until the reset.
+                    committedAway = true
+                    postDelayed(resetAfterCommit, 1500L)
+                    page.commit()
+                } else {
+                    animating = false
+                    removePreview()
+                    currentPage.translationX = 0f
+                    if (commit) page?.commit()
+                }
             }
             .start()
+    }
+
+    private fun resetCommittedAway() {
+        if (!committedAway) return
+        committedAway = false
+        removeCallbacks(resetAfterCommit)
+        animating = false
+        removePreview()
+        currentPage.translationX = 0f
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // The other activity now covers this window: reset
+        // behind the cover so coming back shows the original
+        // page instead of the placeholder.
+        if (visibility != View.VISIBLE) resetCommittedAway()
     }
 
     private fun removePreview() {
@@ -384,6 +520,8 @@ internal class SwipePagerLayout(
         // left half-slid (2026-12-29 user report).
         animating = false
         dragging = false
+        committedAway = false
+        removeCallbacks(resetAfterCommit)
         currentPage.translationX = 0f
         removePreview()
         velocityTracker?.recycle()
@@ -599,6 +737,7 @@ private fun MainActivity.swipePlaceholder(
     iconRes: Int? = null,
     tabLabels: List<String>? = null,
     selectedTab: Int = -1,
+    skeleton: String? = null,
 ): View = swipePlaceholderPage(
     this, label, sub,
     bg = MainActivity.COLOR_BG,
@@ -607,6 +746,8 @@ private fun MainActivity.swipePlaceholder(
     iconRes = iconRes,
     tabLabels = tabLabels,
     selectedTab = selectedTab,
+    card = MainActivity.COLOR_CARD,
+    skeleton = skeleton,
 )
 
 /** Real neighbour page, falling back to a placeholder on failure. */
@@ -715,8 +856,12 @@ private fun MainActivity.swipePageFor(
                 swipePlaceholder(
                     "위치", "지도 화면이에요. 놓으면 열려요",
                     iconRes = R.drawable.ic_dapulgo_location_tint,
+                    skeleton = "map",
                 )
             },
+            // Separate activity: keep the placeholder up until
+            // it covers this window (no old-page flash).
+            keepPreviewOnCommit = true,
             commit = {
                 goTab { showParentLocation(selectedChildId, false) }
             },
@@ -764,8 +909,10 @@ private fun MainActivity.swipePageFor(
                     iconRes = R.drawable.ic_dapulgo_location_tint,
                     tabLabels = listOf("시간", "문항", "보상", "위치", "공통"),
                     selectedTab = 3,
+                    skeleton = "list",
                 )
             },
+            keepPreviewOnCommit = true,
             commit = {
                 captureRewardDraft()
                 policyDraftCapture?.invoke()

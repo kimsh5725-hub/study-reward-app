@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.139",
+            date = "2026-12-29",
+            items = listOf(
+                "[위치] 스와이프로 위치 탭에 들어가거나 위치에서 다른 탭으로 나갈 때 원래 화면이 한 번 번쩍이던 깜빡임을 고쳤어요. 스와이프 미리보기가 실제 위치 화면 모양(제목·날짜·지도 자리)으로 바뀌고, 화면이 바뀔 때까지 미리보기가 그대로 덮고 있어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.138",
             date = "2026-12-29",
             items = listOf(
