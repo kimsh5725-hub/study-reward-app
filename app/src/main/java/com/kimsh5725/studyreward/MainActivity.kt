@@ -3780,7 +3780,10 @@ class MainActivity : Activity() {
      */
     private fun ensureParentRequestListener() {
         if (parentRequestListener != null) return
-        parentRequestListener = TimeRequests.listenForParent(this) { requests ->
+        parentRequestListener = TimeRequests.listenForParent(
+            this,
+            parentKind = { prefs().getString(KEY_PARENT_KIND, null) },
+        ) { requests ->
             pendingTimeRequests = requests.filter { it.isPending }
             val ids = pendingTimeRequests.map { it.id }.toSet()
             if (ids != lastPendingRequestIds) {
@@ -3866,7 +3869,8 @@ class MainActivity : Activity() {
         }
         card.addView(
             text(
-                " ${request.childName}의 시간 요청" +
+                " ${request.childName}의 시간 요청 · " +
+                    "${com.kimsh5725.studyreward.domain.MessageRecipient.label(request.recipient)}께" +
                     if (whenText.isNotEmpty()) " · $whenText" else "",
                 17f, COLOR_INK, bold = true,
             ).withBottomMargin(4),
@@ -3942,6 +3946,49 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
+        // 받는 사람 선택 (2026-12-29): 엄마/아빠/둘 다, 기본 둘 다.
+        var recipient =
+            com.kimsh5725.studyreward.domain.MessageRecipient.BOTH
+        form.addView(
+            text("누구에게 보낼까요?", 14f, COLOR_MUTED)
+                .withBottomMargin(6),
+        )
+        val recipientRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val recipientButtons = mutableMapOf<String, Button>()
+        fun renderRecipient() {
+            for ((value, button) in recipientButtons) {
+                val selected = value == recipient
+                button.setTextColor(
+                    if (selected) Color.WHITE else COLOR_PRIMARY,
+                )
+                button.background = ripple(
+                    if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG,
+                    null, 14,
+                )
+            }
+        }
+        val recipientOptions = listOf(
+            com.kimsh5725.studyreward.domain.MessageRecipient.MOM to "엄마",
+            com.kimsh5725.studyreward.domain.MessageRecipient.DAD to "아빠",
+            com.kimsh5725.studyreward.domain.MessageRecipient.BOTH to "둘 다",
+        )
+        for ((index, option) in recipientOptions.withIndex()) {
+            if (index > 0) recipientRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+            })
+            val button = secondaryButton(option.second) {
+                recipient = option.first
+                renderRecipient()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            }
+            recipientButtons[option.first] = button
+            recipientRow.addView(button)
+        }
+        renderRecipient()
+        form.addView(recipientRow.withBottomMargin(12))
         val input = labeledInput(
             form, "부모님께 보낼 내용",
             "엄마/아빠, 시간 조금만 더 주세요!",
@@ -3961,7 +4008,7 @@ class MainActivity : Activity() {
             .setPositiveButton("보내기") { _, _ ->
                 TimeRequests.send(
                     this, sendChildId, child.name, deviceId,
-                    input.text.toString(),
+                    input.text.toString(), recipient,
                 ) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                 }

@@ -532,6 +532,8 @@ service cloud.firestore {
           && request.resource.data.childName is string
           && request.resource.data.childName.size() <= 40
           && request.resource.data.replyText == ''
+          && (!('recipient' in request.resource.data)
+            || request.resource.data.recipient in ['mom', 'dad', 'both'])
           && request.resource.data.bonusMinutes == 0
           && request.resource.data.createdAtMs is int;
         allow update: if isParent(familyId)
@@ -542,6 +544,8 @@ service cloud.firestore {
           && request.resource.data.childName == resource.data.childName
           && request.resource.data.deviceId == resource.data.deviceId
           && request.resource.data.message == resource.data.message
+          && (!('recipient' in resource.data)
+            || request.resource.data.recipient == resource.data.recipient)
           && request.resource.data.authUid == resource.data.authUid
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.createdAtMs == resource.data.createdAtMs

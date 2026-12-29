@@ -36,6 +36,7 @@ import android.widget.Toast
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.sync.FamilyAuth
+import com.kimsh5725.studyreward.domain.MessageRecipient
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.update.AppUpdater
 
@@ -472,6 +473,58 @@ class LockActivity : Activity() {
             }
         }
         root.addView(messageInput)
+        // 받는 사람 선택 (2026-12-29): 엄마/아빠/둘 다, 기본 둘 다.
+        var recipient = MessageRecipient.BOTH
+        root.addView(text("누구에게 보낼까요?", 14f, muted = true).apply {
+            gravity = Gravity.START
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8)
+            }
+        })
+        val recipientRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        val recipientButtons = mutableMapOf<String, Button>()
+        fun renderRecipient() {
+            for ((value, button) in recipientButtons) {
+                val selected = value == recipient
+                button.setTextColor(
+                    Color.parseColor(if (selected) "#FFFFFF" else CORAL_DARK),
+                )
+                button.background = rounded(
+                    if (selected) CORAL else CORAL_SOFT, 14,
+                )
+            }
+        }
+        val recipientOptions = listOf(
+            MessageRecipient.MOM to "엄마",
+            MessageRecipient.DAD to "아빠",
+            MessageRecipient.BOTH to "둘 다",
+        )
+        for ((index, option) in recipientOptions.withIndex()) {
+            if (index > 0) recipientRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+            })
+            val button = Button(this).apply {
+                text = option.second
+                textSize = 15f
+                isAllCaps = false
+                typeface = Typeface.DEFAULT_BOLD
+                stateListAnimator = null
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                setOnClickListener {
+                    recipient = option.first
+                    renderRecipient()
+                }
+            }
+            recipientButtons[option.first] = button
+            recipientRow.addView(button)
+        }
+        renderRecipient()
+        root.addView(recipientRow)
         var sendingMessage = false
         root.addView(primaryButton(" 부모님께 메시지 보내기") {
             if (sendingMessage) return@primaryButton
@@ -501,7 +554,7 @@ class LockActivity : Activity() {
                 ?: family.children.firstOrNull()?.name ?: "아이"
             TimeRequests.send(
                 this, sendChildId, childName, deviceId,
-                messageInput.text.toString(),
+                messageInput.text.toString(), recipient,
             ) { result ->
                 sendingMessage = false
                 Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()

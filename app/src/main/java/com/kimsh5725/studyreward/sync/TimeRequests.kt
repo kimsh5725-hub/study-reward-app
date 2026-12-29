@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.domain.MessageRecipient
 import com.kimsh5725.studyreward.domain.OrderedIdSet
 import com.kimsh5725.studyreward.guard.UsageMeter
 import java.util.UUID
@@ -61,6 +62,8 @@ object TimeRequests {
         /** #198: which parent answered/granted (아빠/엄마). */
         val actorUid: String = "",
         val actorName: String = "",
+        /** Who the child addressed: mom/dad/both (legacy = both). */
+        val recipient: String = MessageRecipient.BOTH,
     ) {
         val isPending: Boolean get() = status == STATUS_PENDING
     }
@@ -102,8 +105,10 @@ object TimeRequests {
         childName: String,
         deviceId: String,
         message: String,
+        recipient: String = MessageRecipient.BOTH,
         onDone: (Result) -> Unit,
     ) {
+        val to = MessageRecipient.normalize(recipient)
         val text = message.trim()
         when {
             text.isEmpty() -> {
@@ -134,6 +139,7 @@ object TimeRequests {
                     "childName" to childName.take(40),
                     "deviceId" to deviceId,
                     "message" to text.take(300),
+                    "recipient" to to,
                     "status" to STATUS_PENDING,
                     "replyText" to "",
                     "bonusMinutes" to 0L,
@@ -142,7 +148,13 @@ object TimeRequests {
                     "createdAtMs" to System.currentTimeMillis(),
                 ),
             ).addOnSuccessListener {
-                onDone(Result(true, "부모님께 메시지를 보냈어요. 답장이 오면 알려 드릴게요."))
+                onDone(
+                    Result(
+                        true,
+                        "${MessageRecipient.label(to)}께 메시지를 보냈어요. " +
+                            "답장이 오면 알려 드릴게요.",
+                    ),
+                )
             }.addOnFailureListener { e ->
                 onDone(Result(false, "메시지를 보내지 못했어요: ${friendlyError(e)}"))
             }
@@ -156,6 +168,10 @@ object TimeRequests {
      */
     fun listenForParent(
         context: Context,
+        // This parent's kind (엄마/아빠), read per snapshot so a
+        // kind change applies without re-registering. Unknown kind
+        // sees everything, so a message is never lost.
+        parentKind: () -> String? = { null },
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
@@ -163,7 +179,9 @@ object TimeRequests {
         val appContext = context.applicationContext
         return col.addSnapshotListener { snapshot, _ ->
             if (snapshot == null) return@addSnapshotListener
+            val kind = parentKind()
             val requests = snapshot.documents.mapNotNull { parse(it.id, it.data) }
+                .filter { MessageRecipient.visibleTo(it.recipient, kind) }
                 .sortedByDescending { it.createdAtMs }
             val fresh = requests.filter { it.isPending }
                 .filter { claimOnce(appContext, KEY_NOTIFIED_PARENT_IDS, it.id) }
@@ -172,7 +190,7 @@ object TimeRequests {
                 notify(
                     appContext,
                     NOTIFICATION_ID_PARENT,
-                    "${first.childName}의 시간 요청",
+                    "${first.childName}의 시간 요청 · ${MessageRecipient.label(first.recipient)}께",
                     first.message,
                 )
             }
@@ -337,6 +355,7 @@ object TimeRequests {
             actorUid = (data["actorUid"] as? String)
                 ?: (data["repliedByUid"] as? String) ?: "",
             actorName = (data["actorName"] as? String)?.take(40) ?: "",
+            recipient = MessageRecipient.normalize(data["recipient"] as? String),
         )
     }
 
