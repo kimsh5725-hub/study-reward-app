@@ -35,7 +35,14 @@ import org.json.JSONObject
  */
 object ProblemPackLoader {
 
-    private val PACK_FILES = listOf("pack-math-g2-1000-a.json", "pack-math-g2-1000-b.json", "pack-math-g2-01.json")
+    // 초기 100문항 팩(pack-math-g2-01.json)은 단원 태그가 없고 초2
+    // 교육과정 밖 곱셈이 섞여 있어 출제 풀에서 분리했다(2026-12-30).
+    // 파일은 assets에 남겨 두되 로드하지 않는다.
+    private val PACK_FILES = listOf(
+        "pack-math-g2-1000-a.json",
+        "pack-math-g2-1000-b.json",
+        "pack-math-g2-mid-400.json",
+    )
     private const val SAMPLE_PACK_FILE = "pack-sample.json"
 
     fun load(context: Context): List<Question> {

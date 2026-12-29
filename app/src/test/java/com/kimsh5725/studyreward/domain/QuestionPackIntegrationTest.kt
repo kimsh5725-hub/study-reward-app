@@ -9,7 +9,7 @@ import java.io.File
 import kotlin.random.Random
 
 /**
- * 실제 번들 문제팩(초2 1,000문항 + 기존 100문항)으로 문항 설정·#203 규칙 선정을 검증한다.
+ * 실제 번들 문제팩(초2 1,000문항 + 보통 400문항)으로 문항 설정·#203 규칙 선정을 검증한다.
  * 파서의 단원 키(학년·학기·단원명)와 팩의 태그가 어긋나면 여기서 잡힌다.
  */
 class QuestionPackIntegrationTest {
@@ -23,7 +23,7 @@ class QuestionPackIntegrationTest {
         val jsons = listOf(
             "pack-math-g2-1000-a.json",
             "pack-math-g2-1000-b.json",
-            "pack-math-g2-01.json",
+            "pack-math-g2-mid-400.json",
         ).map { dir.resolve(it).readText() }
         return ProblemPackLoader.parseAll(jsons)
     }
@@ -31,7 +31,7 @@ class QuestionPackIntegrationTest {
     @Test
     fun `번들 문제팩과 단원 카탈로그 키가 일치한다`() {
         val questions = loadBundledQuestions()
-        assertEquals(1100, questions.size)
+        assertEquals(1400, questions.size)
         val catalog = QuestionCatalog.fromQuestions(questions)
         // 초2 13개 단원 + 길이 재기 1·2학기 분리 = 14개 항목.
         assertEquals(14, catalog.size)
@@ -47,7 +47,7 @@ class QuestionPackIntegrationTest {
             ),
             catalog.filter { it.unit == "길이 재기" }.map { it.key }.toSet(),
         )
-        assertEquals(1000, catalog.sumOf { it.questionCount })
+        assertEquals(1400, catalog.sumOf { it.questionCount })
     }
 
     @Test
@@ -70,7 +70,12 @@ class QuestionPackIntegrationTest {
         assertFalse(result.usedFallback)
         assertTrue(result.ruleMatchedCount > 0)
         assertTrue(result.questions.all { it.unit == "덧셈과 뺄셈" && it.semester == 1 })
-        assertTrue(result.questions.all { it.id.startsWith("math-g2-1000-") })
+        assertTrue(
+            result.questions.all {
+                it.id.startsWith("math-g2-1000-") ||
+                    it.id.startsWith("g2-mid-")
+            },
+        )
         // 프롬프트가 "쉬운 문제"라 위주면 쉬움이 섞여야 한다(하드 필터는 아님).
         assertTrue(result.questions.any { QuestionCatalog.difficultyTagOf(it) == "쉬움" })
     }
@@ -116,17 +121,17 @@ class QuestionPackIntegrationTest {
     @Test
     fun `체크한 단원 안 문항이 요청보다 적으면 체크 밖으로 나가지 않고 적게 출제한다`() {
         val questions = loadBundledQuestions()
-        // 나눗셈 기초는 번들 팩에 30문항이다.
+        // 나눗셈 기초는 번들 팩에 40문항이다(기존 30 + 보통 팩 10).
         val result = QuestionPicker.pick(
             pool = questions,
-            count = 40,
+            count = 50,
             context = QuestionPickerContext(
                 checkedUnits = setOf(QuestionCatalog.unitKey(2, 2, "나눗셈 기초")),
             ),
             random = Random(20261227),
         )
-        assertEquals(30, result.questions.size)
-        assertEquals(40, result.requestedCount)
+        assertEquals(40, result.questions.size)
+        assertEquals(50, result.requestedCount)
         assertEquals(10, result.shortfallCount)
         assertTrue(result.questions.all { it.unit == "나눗셈 기초" && it.semester == 2 })
         assertTrue(result.usedFallback)
@@ -187,7 +192,7 @@ class QuestionPackIntegrationTest {
         val questions = loadBundledQuestions()
         val catalog = QuestionCatalog.fromQuestions(questions)
         val rules = QuestionPromptParser.parse("2학기 곱셈구구 위주로", catalog)
-        // 곱셈구구는 번들 팩에 132문항뿐 — 200문항을 요청해도 체크 밖은 쓰지 않는다.
+        // 곱셈구구는 번들 팩에 178문항뿐(기존 132 + 보통 팩 46) — 200문항을 요청해도 체크 밖은 쓰지 않는다.
         val result = QuestionPicker.pick(
             pool = questions,
             count = 200,
@@ -197,9 +202,9 @@ class QuestionPackIntegrationTest {
             ),
             random = Random(20261227),
         )
-        assertEquals(132, result.questions.size)
-        assertEquals(132, result.ruleMatchedCount)
-        assertEquals(68, result.shortfallCount)
+        assertEquals(178, result.questions.size)
+        assertEquals(178, result.ruleMatchedCount)
+        assertEquals(22, result.shortfallCount)
         assertTrue(result.questions.all { it.semester == 2 && it.unit == "곱셈구구" })
         assertTrue(result.usedFallback)
         assertTrue(result.fallbackReasons.any { it.contains("적게 출제") })
