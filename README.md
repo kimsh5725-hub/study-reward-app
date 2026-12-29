@@ -1,4 +1,4 @@
-# Study Reward App (풀고놀이)
+# Study Reward App (다풀고)
 
 아이 학습 문제 풀이와 시간 티켓 보상을 연결하는 Android 앱입니다.
 
