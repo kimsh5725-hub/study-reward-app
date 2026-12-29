@@ -10,7 +10,7 @@ import kotlin.math.abs
  * Parent: 홈 -> 기록(학습·풀이 -> 보너스·감점 -> 앱·사용 -> 위치)
  *         -> 위치(지도) -> 설정(시간 -> 문항 -> 보상 시간 -> 보상 용돈
  *         -> 위치 -> 공통)
- * Child:  홈 -> 문제풀기 -> 공부하기 -> 이력 -> 설정
+ * Child:  홈 -> 공부하기 -> 문제풀기 -> 이력 -> 설정
  *
  * Pure logic only; the Android pager lives in SwipeTabs.kt. Keeping
  * the chain and the commit thresholds here makes them unit-testable
@@ -46,7 +46,7 @@ object SwipeTabsPolicy {
     )
 
     val childChain: List<String> = listOf(
-        CHILD_HOME, CHILD_GUIDE, CHILD_LEARN, CHILD_HISTORY,
+        CHILD_HOME, CHILD_LEARN, CHILD_GUIDE, CHILD_HISTORY,
         CHILD_SETTINGS,
     )
 

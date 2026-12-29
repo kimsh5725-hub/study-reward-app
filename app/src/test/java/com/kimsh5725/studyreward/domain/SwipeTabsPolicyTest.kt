@@ -52,8 +52,18 @@ class SwipeTabsPolicyTest {
     @Test
     fun childChainMatchesBottomTabs() {
         assertEquals(
-            null to SwipeTabsPolicy.CHILD_GUIDE,
+            null to SwipeTabsPolicy.CHILD_LEARN,
             SwipeTabsPolicy.neighbors(SwipeTabsPolicy.CHILD_HOME),
+        )
+        assertEquals(
+            SwipeTabsPolicy.CHILD_HOME to
+                SwipeTabsPolicy.CHILD_GUIDE,
+            SwipeTabsPolicy.neighbors(SwipeTabsPolicy.CHILD_LEARN),
+        )
+        assertEquals(
+            SwipeTabsPolicy.CHILD_LEARN to
+                SwipeTabsPolicy.CHILD_HISTORY,
+            SwipeTabsPolicy.neighbors(SwipeTabsPolicy.CHILD_GUIDE),
         )
         assertEquals(
             SwipeTabsPolicy.CHILD_HISTORY to null,

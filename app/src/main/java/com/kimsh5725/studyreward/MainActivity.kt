@@ -7024,6 +7024,15 @@ class MainActivity : Activity() {
                     .withBottomMargin(6),
             )
         }
+        policyCard.addView(
+            text(
+                "· 문제 봉투는 수학만·영어만·수학+영어 섞어서 중 " +
+                    "하나가 랜덤으로 뽑혀요. 시작하기를 누르면 봉투를 " +
+                    "뽑는 모습과 뽑힌 봉투를 보여준 뒤 시작해요.",
+                16f, COLOR_INK,
+            ).apply { setLineSpacing(0f, 1.35f) }
+                .withBottomMargin(6),
+        )
         val allowance = loadAllowanceSettings(child.id)
         if (allowance.enabled) {
             val (minWon, maxWon) = allowance.expectedRangeWon(
@@ -7051,11 +7060,15 @@ class MainActivity : Activity() {
         setContentView(
             screenWithBottom(
                 layout,
-                primaryButton("▶  시작하기") { startQuiz() },
+                primaryButton("▶  시작하기") {
+                    showEnvelopeDraw { envelope -> startQuiz(envelope) }
+                },
             ),
         )
     }
-    private fun startQuiz() {
+    private fun startQuiz(
+        drawnEnvelope: EnvelopePolicy.Envelope? = null,
+    ) {
         // 문항 설정 본체 + #203 프롬프트 규칙 (2026-12-27): 체크한 단원·난이도와
         // 저장된 해석 규칙으로 문제팩의 고정 ID 문항을 고르고, 조건에 맞는 문항이
         // 없거나 부족하면 QuestionPicker가 전체 풀로 안전하게 폴백한다.
@@ -7066,7 +7079,7 @@ class MainActivity : Activity() {
         ).coerceIn(1, 30)
         // 3종 봉투(수학만·영어만·섞어서)로 과목을 나눠 뽑는다.
         val (envelopePicked, envelopeReason) =
-            pickEnvelopeQuiz(questionCount)
+            pickEnvelopeQuiz(questionCount, drawnEnvelope)
         var picked = envelopePicked
         val result = QuestionPickResult(
             questions = picked,
@@ -10849,6 +10862,9 @@ class MainActivity : Activity() {
             }
             childScreen -> listOf(
                 Tab("home", "홈", R.drawable.ic_dapulgo_home_tint) { showChildHome() },
+                Tab("learn", "공부하기", R.drawable.ic_tab_study) {
+                    showStudyTab()
+                },
                 Tab("study", "문제풀기", R.drawable.ic_dapulgo_study_tint) {
                     if (questions.isNotEmpty()) {
                         showRewardGuide()
@@ -10858,9 +10874,6 @@ class MainActivity : Activity() {
                             Toast.LENGTH_LONG,
                         ).show()
                     }
-                },
-                Tab("learn", "공부하기", R.drawable.ic_tab_study) {
-                    showStudyTab()
                 },
                 Tab("history", "이력", R.drawable.ic_dapulgo_history_tint) {
                     showChildStudyHistory()
