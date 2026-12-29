@@ -8,6 +8,7 @@ import com.kimsh5725.studyreward.domain.DeviceAppPolicy
 import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.domain.ManagedDevice
 import com.kimsh5725.studyreward.domain.ParentHomeModel
+import com.kimsh5725.studyreward.domain.RecordFilter
 import com.kimsh5725.studyreward.sync.LocationSync
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -244,6 +245,33 @@ internal fun MainActivity.addHomeDeviceCardBody(
             )
         }
         // 오늘 앱별 사용시간: 탑3+기타 누적 게이지 + 범례.
+        // 탑3 영역 전체를 누르면 기록 탭 앱·사용으로 바로
+        // 이동한다 (2026-12-29 사용자 요청). 자녀는 홈에서
+        // 선택된 자녀(prefs)가 이 기기에 연결된 경우 그 자녀,
+        // 아니면 기기에 연결된 유일한 자녀로 정한다.
+        val usageSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "오늘 앱 사용 기록 보기"
+            setOnClickListener {
+                val selectedChildId = prefs().getString(
+                    MainActivity.KEY_LAST_SELECTED_CHILD, null,
+                )
+                val childId = selectedChildId
+                    ?.takeIf { it in linkedDevice.childIds }
+                    ?: linkedDevice.childIds.singleOrNull()
+                if (childId != null && !navDebounced()) {
+                    goTab {
+                        showChildHistory(
+                            childId, filter = RecordFilter.USAGE,
+                        )
+                    }
+                }
+            }
+        }
+        deviceCard.addView(usageSection)
         val policy = devicePolicies[linkedDevice.id]
         val topUsage = policy?.let {
             AppUsage.top(it.appUsageSec, it.usageLabels(), limit = 3)
@@ -269,9 +297,15 @@ internal fun MainActivity.addHomeDeviceCardBody(
                 ).apply { maxLines = 1 },
             )
         }
-        deviceCard.addView(usageHead)
+        usageHead.addView(
+            text(
+                " 기록 보기 ›", 12f, MainActivity.COLOR_PRIMARY,
+                bold = true,
+            ).apply { maxLines = 1 },
+        )
+        usageSection.addView(usageHead)
         if (topUsage.isEmpty() || totalSec <= 0L) {
-            deviceCard.addView(
+            usageSection.addView(
                 text(
                     "앱별 사용시간은 자녀 기기 업데이트 후 쌓여요.",
                     12f, MainActivity.COLOR_MUTED,
@@ -319,7 +353,7 @@ internal fun MainActivity.addHomeDeviceCardBody(
                     },
                 )
             }
-            deviceCard.addView(usageBar)
+            usageSection.addView(usageBar)
             segments.forEachIndexed { index, (label, seconds) ->
                 val legendRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -355,7 +389,7 @@ internal fun MainActivity.addHomeDeviceCardBody(
                         12f, MainActivity.COLOR_MUTED,
                     ).apply { maxLines = 1 },
                 )
-                deviceCard.addView(legendRow)
+                usageSection.addView(legendRow)
             }
         }
         if (linkedDevice.isPaired && pairedCount != 1) {
