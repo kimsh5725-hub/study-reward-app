@@ -432,12 +432,24 @@ internal class LessonBridge(private val activity: MainActivity) {
         // 실패하면 기존 기기 TTS로 읽는다 (2026-12-28).
         // 키는 자르기 전 원문 대사 기준이라 raw를 넘긴다.
         LessonVoice.speak(activity, raw) {
-            val engine = activity.tts
-            if (engine != null && activity.ttsReady) {
-                activity.tuneTts(Locale.KOREA)
-                engine.speak(
-                    spoken, TextToSpeech.QUEUE_FLUSH, null, "lesson",
-                )
+            // @JavascriptInterface 스레드에서 불리므로 TTS 호출은
+            // UI 스레드로 넘긴다. 한글 없는 영문 구간(영어 레슨의
+            // 어휘·예문)은 미국 영어 음성으로 읽어야 발음이 산다
+            // (2026-12-30 상훈 요청). 미국 영어 음성이 없으면
+            // tuneTts가 영어 음성 중 가장 좋은 것으로 폴백한다.
+            activity.runOnUiThread {
+                val engine = activity.tts
+                if (engine != null && activity.ttsReady) {
+                    val hasHangul = spoken.any {
+                        it in '가'..'힣' || it in 'ㄱ'..'ㆎ'
+                    }
+                    activity.tuneTts(
+                        if (hasHangul) Locale.KOREA else Locale.US,
+                    )
+                    engine.speak(
+                        spoken, TextToSpeech.QUEUE_FLUSH, null, "lesson",
+                    )
+                }
             }
         }
     }
