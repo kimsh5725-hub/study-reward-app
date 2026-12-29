@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.147",
+            date = "2026-12-30",
+            items = listOf(
+                "[스와이프] v0.10.146에서 빌드가 막혔던 보상 화면 탭 이름 충돌을 고쳐, 시간 보상↔용돈 보상 스와이프와 위치 지도 밖 스와이프 영역을 실제로 배포해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.146",
             date = "2026-12-30",
             items = listOf(

@@ -9315,12 +9315,12 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
         }
         val timeTab = tabButton("시간 보상 · ON")
-        val allowanceTab = tabButton("용돈 보상")
+        val allowanceTabButton = tabButton("용돈 보상")
         var allowanceOn = initial(KEY_ALLOWANCE_ENABLED).toBoolean()
         var allowanceSelected = false
         fun renderTabs(showAllowance: Boolean) {
             allowanceSelected = showAllowance
-            allowanceTab.text =
+            allowanceTabButton.text =
                 "용돈 보상 · " + if (allowanceOn) "ON" else "OFF"
             timeBox.visibility = if (showAllowance) View.GONE else View.VISIBLE
             allowanceBox.visibility = if (showAllowance) View.VISIBLE else View.GONE
@@ -9331,11 +9331,11 @@ class MainActivity : Activity() {
                 timeTab.setTextColor(
                     if (showAllowance) COLOR_PRIMARY_DARK else COLOR_ON_PRIMARY,
                 )
-                allowanceTab.background = ripple(
+                allowanceTabButton.background = ripple(
                     if (showAllowance) COLOR_PRIMARY else COLOR_SELECTED_BG,
                     null, 10,
                 )
-                allowanceTab.setTextColor(
+                allowanceTabButton.setTextColor(
                     if (showAllowance) COLOR_ON_PRIMARY else COLOR_PRIMARY_DARK,
                 )
             } else {
@@ -9357,17 +9357,17 @@ class MainActivity : Activity() {
                         setLayerInset(1, 0, dp(42), 0, 0)
                     }
                 timeTab.background = underline(!showAllowance)
-                allowanceTab.background = underline(showAllowance)
+                allowanceTabButton.background = underline(showAllowance)
                 timeTab.setTextColor(
                     if (showAllowance) COLOR_MUTED else COLOR_PRIMARY_DARK,
                 )
-                allowanceTab.setTextColor(
+                allowanceTabButton.setTextColor(
                     if (showAllowance) COLOR_PRIMARY_DARK else COLOR_MUTED,
                 )
             }
             timeTab.contentDescription =
                 if (showAllowance) "시간 보상 탭, 켜짐" else "시간 보상 탭, 켜짐 (선택됨)"
-            allowanceTab.contentDescription =
+            allowanceTabButton.contentDescription =
                 "용돈 보상 탭, " + (if (allowanceOn) "켜짐" else "꺼짐") +
                     if (showAllowance) " (선택됨)" else ""
         }
@@ -9381,14 +9381,14 @@ class MainActivity : Activity() {
                 showParent(childId, false)
             }
         }
-        allowanceTab.setOnClickListener {
+        allowanceTabButton.setOnClickListener {
             if (!allowanceSelected) {
                 captureRewardDraft()
                 showParent(childId, true)
             }
         }
         tabRow.addView(timeTab)
-        tabRow.addView(allowanceTab)
+        tabRow.addView(allowanceTabButton)
         layout.addView(tabRow.withBottomMargin(12))
         layout.addView(timeBox)
         layout.addView(allowanceBox)
