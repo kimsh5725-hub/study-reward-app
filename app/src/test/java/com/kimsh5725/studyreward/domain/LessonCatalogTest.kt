@@ -9,13 +9,13 @@ import org.junit.Test
 class LessonCatalogTest {
 
     @Test
-    fun catalogHasSixUnitsWithThreeLessonsEach() {
+    fun catalogHasSixUnitsWithFiveLessonsEach() {
         assertEquals(6, LessonCatalog.units.size)
-        assertEquals(18, LessonCatalog.lessons.size)
+        assertEquals(30, LessonCatalog.lessons.size)
         assertEquals("네 자리 수", LessonCatalog.units[0].title)
         assertEquals("규칙 찾기", LessonCatalog.units[5].title)
         assertEquals("g2s2_u1_l1", LessonCatalog.lessons.first().id)
-        assertEquals("g2s2_u6_l3", LessonCatalog.lessons.last().id)
+        assertEquals("g2s2_u6_l5", LessonCatalog.lessons.last().id)
     }
 
     @Test
@@ -38,9 +38,36 @@ class LessonCatalogTest {
         val firstDone = setOf(lessons[0].id)
         assertTrue(LessonCatalog.isUnlocked(lessons[1], firstDone))
         assertFalse(LessonCatalog.isUnlocked(lessons[2], firstDone))
-        // 단원 경계: 1단원 3편을 끝내야 2단원 1편이 열린다.
-        val unit1Done = lessons.take(3).map { it.id }.toSet()
-        assertTrue(LessonCatalog.isUnlocked(lessons[3], unit1Done))
+        // 단원 경계: 1단원 기본 3편을 끝내면 심화 l4를 안 해도
+        // 2단원 1편이 열린다(기존 진도 재잠금 금지).
+        val unit1Done = setOf("g2s2_u1_l1", "g2s2_u1_l2", "g2s2_u1_l3")
+        assertTrue(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("g2s2_u2_l1")!!, unit1Done,
+            ),
+        )
+        // 심화 체인: l4는 같은 단원 l3, l5는 l4 완료 시 열린다.
+        assertTrue(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("g2s2_u1_l4")!!, unit1Done,
+            ),
+        )
+        assertFalse(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("g2s2_u1_l5")!!, unit1Done,
+            ),
+        )
+        assertTrue(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("g2s2_u1_l5")!!,
+                unit1Done + "g2s2_u1_l4",
+            ),
+        )
+        // 추천 순서는 기본 18편 먼저, 심화 12편 뒤.
+        val recommended = LessonCatalog.recommendedOrder()
+        assertEquals(30, recommended.size)
+        assertEquals("g2s2_u6_l3", recommended[17].id)
+        assertEquals("g2s2_u1_l4", recommended[18].id)
         // 완료한 레슨은 다시 볼 수 있다.
         assertTrue(LessonCatalog.isUnlocked(lessons[0], unit1Done))
     }

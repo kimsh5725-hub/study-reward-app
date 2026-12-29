@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.152",
+            date = "2026-12-30",
+            items = listOf(
+                "[공부하기] 초2 2학기 수학 심화 12편(단원별 4·5편)이 추가돼 총 30편이 됐어요. 기본 1~3편 순서는 그대로라 이미 진행 중인 진도가 다시 잠기지 않고, 심화 4편은 같은 단원 3편을, 5편은 4편을 끝내면 열려요. 추천 순서는 기본을 먼저 봐요.",
+            ),
+        ),
+        Entry(
             version = "0.10.151",
             date = "2026-12-30",
             items = listOf(

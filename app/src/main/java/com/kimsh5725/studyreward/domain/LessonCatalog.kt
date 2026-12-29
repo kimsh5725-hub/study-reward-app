@@ -57,14 +57,18 @@ object LessonCatalog {
         "규칙 찾기",
     )
 
-    /** 편 구성: ①기초 개념 ②생활 응용 ③실수 잡기·도전 (피클 제작 기준). */
+    /** 편 구성: ①기초 ②생활 응용 ③실수 잡기·도전 ④⑤심화 (피클 제작). */
     val partTitles: List<String> = listOf(
         "기초 개념",
         "생활 응용",
         "실수 잡기·도전",
+        "심화 1",
+        "심화 2",
     )
 
-    const val PARTS_PER_UNIT = 3
+    const val PARTS_PER_UNIT = 5
+    /** 기본 체인 편 수. 심화(l4·l5)는 별도 체인이다. */
+    const val BASIC_PARTS_PER_UNIT = 3
 
     fun lessonId(unit: Int, part: Int): String = "g2s2_u${unit}_l$part"
 
@@ -183,13 +187,27 @@ object LessonCatalog {
     }
 
     /**
-     * 열려 있는 레슨인지: 첫 레슨이거나, 바로 앞 레슨(전체 순서,
-     * 단원 경계 포함)을 완료했거나, 이미 완료한 레슨(다시 보기).
+     * 열려 있는 레슨인지. 기본(l1~l3)은 기존 전체 순차 체인 그대로라
+     * 심화 추가로 이미 진행 중인 자녀가 재잠금되지 않는다. 심화
+     * l4는 해당 단원 l3 완료, l5는 l4 완료 시 열린다. 완료한
+     * 레슨은 다시 볼 수 있다.
      */
     fun isUnlocked(lesson: Lesson, completedIds: Set<String>): Boolean {
         if (lesson.id in completedIds) return true
-        val index = lessons.indexOfFirst { it.id == lesson.id }
-        if (index <= 0) return index == 0
-        return lessons[index - 1].id in completedIds
+        return when {
+            lesson.part > BASIC_PARTS_PER_UNIT ->
+                lessonId(lesson.unit, lesson.part - 1) in completedIds
+            else -> {
+                val basic = lessons.filter { it.part <= BASIC_PARTS_PER_UNIT }
+                val index = basic.indexOfFirst { it.id == lesson.id }
+                if (index <= 0) index == 0
+                else basic[index - 1].id in completedIds
+            }
+        }
     }
+
+    /** 추천 순서: 기본 체인 전체 먼저, 그다음 심화. */
+    fun recommendedOrder(): List<Lesson> =
+        lessons.filter { it.part <= BASIC_PARTS_PER_UNIT } +
+            lessons.filter { it.part > BASIC_PARTS_PER_UNIT }
 }

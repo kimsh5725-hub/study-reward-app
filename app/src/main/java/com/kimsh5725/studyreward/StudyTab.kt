@@ -65,7 +65,10 @@ internal fun MainActivity.showStudyTab() {
     )
     if (!studyUnitsTouched) {
         // 처음 열면 지금 풀 차례인 레슨이 있는 단원을 펼쳐 둔다.
-        val current = allLessons.firstOrNull {
+        val recommended = allLessons
+            .filter { it.part <= LessonCatalog.BASIC_PARTS_PER_UNIT } +
+            allLessons.filter { it.part > LessonCatalog.BASIC_PARTS_PER_UNIT }
+        val current = recommended.firstOrNull {
             it.id !in completed &&
                 LessonCatalog.isUnlocked(it, completed)
         } ?: allLessons.first()
