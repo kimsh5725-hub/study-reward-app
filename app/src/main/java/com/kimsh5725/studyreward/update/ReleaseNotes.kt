@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.156",
+            date = "2026-12-30",
+            items = listOf(
+                "[공부하기] 공부하기 화면 상단에 수학·영어 탭을 나눴어요. 탭을 누르면 그 과목 단원만 보이고, 탭 이름에 과목별 완료 편수가 함께 나와요.",
+            ),
+        ),
+        Entry(
             version = "0.10.155",
             date = "2026-12-30",
             items = listOf(
