@@ -1,0 +1,4877 @@
+{
+ "schemaVersion": 1.0,
+ "packId": "pack-eng-g2-01",
+ "title": "다풀고 초2 영어 기초 어휘 120문항 문제팩 (매일 쓰는 영어 1~6편 연계)",
+ "subject": "english",
+ "gradeRange": "G2",
+ "levels": [
+  {
+   "level": 1,
+   "label": "초2 입문",
+   "grade": "G2"
+  },
+  {
+   "level": 2,
+   "label": "초2 기본",
+   "grade": "G2"
+  },
+  {
+   "level": 3,
+   "label": "초2 표준",
+   "grade": "G2"
+  },
+  {
+   "level": 4,
+   "label": "초2 응용",
+   "grade": "G2"
+  },
+  {
+   "level": 5,
+   "label": "초2 도전",
+   "grade": "G2"
+  }
+ ],
+ "semesters": [
+  {
+   "semester": 1,
+   "label": "2학년 1학기",
+   "units": [
+    "매일 쓰는 영어 ① — 기분과 학교",
+    "매일 쓰는 영어 ② — 집과 하루 일과",
+    "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+    "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+    "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+    "매일 쓰는 영어 ⑥ — 방향·위치와 정리"
+   ]
+  }
+ ],
+ "difficultyMapping": {
+  "쉬움": "level 2 (difficulty 4) — 단어→뜻",
+  "보통": "level 3 (difficulty 6) — 뜻→철자, 문장 빈칸, 품사 분류",
+  "어려움": "level 4 (difficulty 8) — 알맞은 부탁/응답 고르기"
+ },
+ "questionTypes": [
+  {
+   "type": "word_to_meaning",
+   "label": "단어 → 한글 뜻",
+   "difficultyTag": "쉬움",
+   "count": 24
+  },
+  {
+   "type": "meaning_to_spelling",
+   "label": "한글 뜻 → 바른 철자",
+   "difficultyTag": "보통",
+   "count": 24
+  },
+  {
+   "type": "sentence_blank",
+   "label": "상황 대화·문장 빈칸 채우기",
+   "difficultyTag": "보통",
+   "count": 30
+  },
+  {
+   "type": "pos_classify",
+   "label": "품사 분류(명사/동사/형용사)",
+   "difficultyTag": "보통",
+   "count": 18
+  },
+  {
+   "type": "situation_choice",
+   "label": "알맞은 부탁/응답 고르기",
+   "difficultyTag": "어려움",
+   "count": 24
+  }
+ ],
+ "lessonMap": [
+  {
+   "order": 1,
+   "lessonId": "eng_g2_u1_l1",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "topic": "기분과 학교",
+   "lessonFile": "dapulgo-eng-g2-u1-l1-everyday.html",
+   "words": [
+    "lunch",
+    "hungry",
+    "thirsty",
+    "library",
+    "careful",
+    "share",
+    "borrow",
+    "help"
+   ]
+  },
+  {
+   "order": 2,
+   "lessonId": "eng_g2_u1_l2",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "topic": "집과 하루 일과",
+   "lessonFile": "dapulgo-eng-g2-u1-l2-home.html",
+   "words": [
+    "morning",
+    "pillow",
+    "kitchen",
+    "wash",
+    "brush",
+    "fold",
+    "clean",
+    "tidy"
+   ]
+  },
+  {
+   "order": 3,
+   "lessonId": "eng_g2_u1_l3",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "topic": "친구·놀이와 움직임",
+   "lessonFile": "dapulgo-eng-g2-u1-l3-play.html",
+   "words": [
+    "playground",
+    "rule",
+    "prize",
+    "push",
+    "pull",
+    "catch",
+    "excited",
+    "brave"
+   ]
+  },
+  {
+   "order": 4,
+   "lessonId": "eng_g2_u1_l4",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "topic": "날씨·외출과 옷차림",
+   "lessonFile": "dapulgo-eng-g2-u1-l4-weather.html",
+   "words": [
+    "umbrella",
+    "jacket",
+    "wind",
+    "wear",
+    "bring",
+    "wait",
+    "warm",
+    "cloudy"
+   ]
+  },
+  {
+   "order": 5,
+   "lessonId": "eng_g2_u1_l5",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "topic": "음식·식당과 부탁 표현",
+   "lessonFile": "dapulgo-eng-g2-u1-l5-food.html",
+   "words": [
+    "spoon",
+    "bowl",
+    "napkin",
+    "taste",
+    "choose",
+    "pour",
+    "sweet",
+    "salty"
+   ]
+  },
+  {
+   "order": 6,
+   "lessonId": "eng_g2_u1_l6",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "topic": "방향·위치와 정리",
+   "lessonFile": "dapulgo-eng-g2-u1-l6-place.html",
+   "words": [
+    "corner",
+    "shelf",
+    "pocket",
+    "turn",
+    "find",
+    "check",
+    "heavy",
+    "light"
+   ]
+  }
+ ],
+ "generatedAt": "2026-12-30",
+ "sourcePolicy": "초2 영어 기초 어휘(매일 쓰는 영어 1~6편, 고유 48단어) 연계 문제팩. 전부 새로 창작한 4지선다(choice) 문항이며 외부 교재·문제집 원문 없음. 엔진 단어·뜻·품사는 같은 폴더 work/lessons-eng-g2 HTML 6편과 1:1 일치. 개인 이름·연락처 없음.",
+ "gradingPolicy": {
+  "appliesTo": "choice",
+  "note": "4지선다: choices 중 answer와 정확히 같은 보기 하나가 정답. 앱 공통 객관식 비교 규칙(앞뒤 공백 무시)을 따른다."
+ },
+ "questions": [
+  {
+   "id": "eng-g2-01-0001",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘lunch’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "점심",
+    "배고픈",
+    "목이 마른",
+    "도서관"
+   ],
+   "answer": "점심",
+   "solutionSteps": [
+    "lunch는 ‘점심’이라는 뜻의 명사입니다.",
+    "정답: 점심"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0002",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘thirsty’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "배고픈",
+    "목이 마른",
+    "조심하는",
+    "빌리다"
+   ],
+   "answer": "목이 마른",
+   "solutionSteps": [
+    "thirsty는 ‘목이 마른’이라는 뜻의 형용사입니다.",
+    "정답: 목이 마른"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0003",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘careful’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "배고픈",
+    "나누다",
+    "조심하는",
+    "도서관"
+   ],
+   "answer": "조심하는",
+   "solutionSteps": [
+    "careful은 ‘조심하는’이라는 뜻의 형용사입니다.",
+    "정답: 조심하는"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0004",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘borrow’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "나누다",
+    "돕다",
+    "도서관",
+    "빌리다"
+   ],
+   "answer": "빌리다",
+   "solutionSteps": [
+    "borrow는 ‘빌리다’라는 뜻의 동사입니다.",
+    "정답: 빌리다"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0005",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘배고픈’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "hungry",
+    "hangry",
+    "hungrey",
+    "hungery"
+   ],
+   "answer": "hungry",
+   "solutionSteps": [
+    "‘배고픈’은 h-u-n-g-r-y, hungry입니다.",
+    "정답: hungry"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0006",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘도서관’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "libary",
+    "library",
+    "librery",
+    "ribrary"
+   ],
+   "answer": "library",
+   "solutionSteps": [
+    "‘도서관’은 l-i-b-r-a-r-y, library입니다.",
+    "정답: library"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0007",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘나누다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "shair",
+    "shaer",
+    "share",
+    "shar"
+   ],
+   "answer": "share",
+   "solutionSteps": [
+    "‘나누다’는 s-h-a-r-e, share입니다.",
+    "정답: share"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0008",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘돕다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "halp",
+    "helpp",
+    "hilp",
+    "help"
+   ],
+   "answer": "help",
+   "solutionSteps": [
+    "‘돕다’는 h-e-l-p, help입니다.",
+    "정답: help"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0009",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "A: It's 12 o'clock. I'm hungry. Let's eat ___.<br>B: Great!",
+   "choices": [
+    "lunch",
+    "library",
+    "share",
+    "careful"
+   ],
+   "answer": "lunch",
+   "solutionSteps": [
+    "12시에 배가 고프면 점심(lunch)을 먹어요.",
+    "정답: lunch"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0010",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "Be ___! The floor is wet.",
+   "choices": [
+    "hungry",
+    "careful",
+    "thirsty",
+    "share"
+   ],
+   "answer": "careful",
+   "solutionSteps": [
+    "바닥이 젖어 있으면 조심하라고 말해요: Be careful!",
+    "정답: careful"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0011",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "I am ___. I want some water.",
+   "choices": [
+    "hungry",
+    "careful",
+    "thirsty",
+    "library"
+   ],
+   "answer": "thirsty",
+   "solutionSteps": [
+    "물이 마시고 싶을 때는 목이 마르다고 해요: thirsty.",
+    "정답: thirsty"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0012",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "May I ___ your pencil? — Sure, here you are.",
+   "choices": [
+    "share",
+    "help",
+    "careful",
+    "borrow"
+   ],
+   "answer": "borrow",
+   "solutionSteps": [
+    "남의 물건을 잠깐 빌릴 때는 borrow를 써요.",
+    "정답: borrow"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0013",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "It's my toy, but let's ___ it with our friends.",
+   "choices": [
+    "share",
+    "borrow",
+    "help",
+    "lunch"
+   ],
+   "answer": "share",
+   "solutionSteps": [
+    "친구와 함께 나눠 쓸 때는 share를 써요.",
+    "정답: share"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0014",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘기분과 학교’ 편에서 명사(이름)는 어느 것일까요?",
+   "choices": [
+    "hungry",
+    "lunch",
+    "share",
+    "careful"
+   ],
+   "answer": "lunch",
+   "solutionSteps": [
+    "lunch(점심)는 이름을 나타내는 명사입니다.",
+    "정답: lunch"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0015",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘기분과 학교’ 편에서 동사(하는 일)는 어느 것일까요?",
+   "choices": [
+    "library",
+    "thirsty",
+    "borrow",
+    "careful"
+   ],
+   "answer": "borrow",
+   "solutionSteps": [
+    "borrow(빌리다)는 하는 일을 나타내는 동사입니다.",
+    "정답: borrow"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0016",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘기분과 학교’ 편에서 형용사(상태)는 어느 것일까요?",
+   "choices": [
+    "share",
+    "help",
+    "library",
+    "careful"
+   ],
+   "answer": "careful",
+   "solutionSteps": [
+    "careful(조심하는)은 어때요?를 나타내는 형용사입니다.",
+    "정답: careful"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0017",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "친구가 무거운 책을 들고 있어요. 내가 도와주고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Can I help you?",
+    "Can you help me?",
+    "Be careful!",
+    "I want to share my pencil."
+   ],
+   "answer": "Can I help you?",
+   "solutionSteps": [
+    "내가 도와줄게요라고 물을 때는 Can I help you?라고 해요.",
+    "정답: Can I help you?"
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0018",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "도서관에서 책 한 권을 빌리고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Let's share this book.",
+    "May I borrow this book?",
+    "I am hungry.",
+    "Be careful with this book."
+   ],
+   "answer": "May I borrow this book?",
+   "solutionSteps": [
+    "책을 빌려도 될까요?라고 물을 때는 May I borrow this book?이라고 해요.",
+    "정답: May I borrow this book?"
+   ],
+   "estimatedSeconds": 24,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0019",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "친구가 내 장난감을 가지고 놀고 싶어 해요. 같이 나눠 쓰고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Let's borrow the toys.",
+    "I am hungry.",
+    "Let's share the toys.",
+    "Be careful, please."
+   ],
+   "answer": "Let's share the toys.",
+   "solutionSteps": [
+    "같이 나눠 쓰자는 말은 Let's share the toys.예요.",
+    "정답: Let's share the toys."
+   ],
+   "estimatedSeconds": 20,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0020",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ① — 기분과 학교",
+   "lessonId": "eng_g2_u1_l1",
+   "topic": "기분과 학교",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "점심 시간인데 배가 고파요. 뭐라고 말할까요?",
+   "choices": [
+    "I am thirsty.",
+    "I am careful.",
+    "I am in the library.",
+    "I am hungry."
+   ],
+   "answer": "I am hungry.",
+   "solutionSteps": [
+    "배가 고프면 I am hungry.라고 말해요.",
+    "정답: I am hungry."
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ① — 기분과 학교’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "기분과 학교",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0021",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘morning’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "아침",
+    "베개",
+    "부엌",
+    "씻다"
+   ],
+   "answer": "아침",
+   "solutionSteps": [
+    "morning은 ‘아침’이라는 뜻의 명사입니다.",
+    "정답: 아침"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0022",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘pillow’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "아침",
+    "베개",
+    "부엌",
+    "접다"
+   ],
+   "answer": "베개",
+   "solutionSteps": [
+    "pillow는 ‘베개’라는 뜻의 명사입니다.",
+    "정답: 베개"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0023",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘kitchen’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "베개",
+    "씻다",
+    "부엌",
+    "깨끗한"
+   ],
+   "answer": "부엌",
+   "solutionSteps": [
+    "kitchen은 ‘부엌’이라는 뜻의 명사입니다.",
+    "정답: 부엌"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0024",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘wash’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "닦다",
+    "접다",
+    "깨끗한",
+    "씻다"
+   ],
+   "answer": "씻다",
+   "solutionSteps": [
+    "wash는 ‘씻다’라는 뜻의 동사입니다.",
+    "정답: 씻다"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0025",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘닦다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "brush",
+    "brus",
+    "brsh",
+    "brushh"
+   ],
+   "answer": "brush",
+   "solutionSteps": [
+    "‘닦다’는 b-r-u-s-h, brush입니다.",
+    "정답: brush"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0026",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘접다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "fauld",
+    "fold",
+    "fould",
+    "folde"
+   ],
+   "answer": "fold",
+   "solutionSteps": [
+    "‘접다’는 f-o-l-d, fold입니다.",
+    "정답: fold"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0027",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘깨끗한’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "cleen",
+    "claen",
+    "clean",
+    "cleane"
+   ],
+   "answer": "clean",
+   "solutionSteps": [
+    "‘깨끗한’은 c-l-e-a-n, clean입니다.",
+    "정답: clean"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0028",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘깔끔한’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "tiday",
+    "tidey",
+    "tity",
+    "tidy"
+   ],
+   "answer": "tidy",
+   "solutionSteps": [
+    "‘깔끔한’은 t-i-d-y, tidy입니다.",
+    "정답: tidy"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0029",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "I ___ my hands before eating.",
+   "choices": [
+    "wash",
+    "brush",
+    "fold",
+    "tidy"
+   ],
+   "answer": "wash",
+   "solutionSteps": [
+    "손을 씻을 때는 wash를 써요: wash my hands.",
+    "정답: wash"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0030",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "I ___ my teeth every night.",
+   "choices": [
+    "wash",
+    "brush",
+    "fold",
+    "clean"
+   ],
+   "answer": "brush",
+   "solutionSteps": [
+    "이를 닦을 때는 brush를 써요: brush my teeth.",
+    "정답: brush"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0031",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "The clothes are dry now. Please ___ them and put them away.",
+   "choices": [
+    "wash",
+    "tidy",
+    "fold",
+    "brush"
+   ],
+   "answer": "fold",
+   "solutionSteps": [
+    "마른 옷을 정리할 때는 접어요: fold.",
+    "정답: fold"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0032",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "She puts every toy back. Her room is always ___.",
+   "choices": [
+    "wash",
+    "fold",
+    "brush",
+    "tidy"
+   ],
+   "answer": "tidy",
+   "solutionSteps": [
+    "물건이 잘 정돈된 상태는 깔끔한(tidy)이에요.",
+    "정답: tidy"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0033",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "My room is ___. There is no dust.",
+   "choices": [
+    "clean",
+    "wash",
+    "brush",
+    "fold"
+   ],
+   "answer": "clean",
+   "solutionSteps": [
+    "먼지가 없이 깨끗한 상태는 clean이에요.",
+    "정답: clean"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0034",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘집과 하루 일과’ 편에서 명사(이름)는 어느 것일까요?",
+   "choices": [
+    "wash",
+    "morning",
+    "brush",
+    "tidy"
+   ],
+   "answer": "morning",
+   "solutionSteps": [
+    "morning(아침)은 이름을 나타내는 명사입니다.",
+    "정답: morning"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0035",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘집과 하루 일과’ 편에서 동사(하는 일)는 어느 것일까요?",
+   "choices": [
+    "pillow",
+    "clean",
+    "fold",
+    "kitchen"
+   ],
+   "answer": "fold",
+   "solutionSteps": [
+    "fold(접다)는 하는 일을 나타내는 동사입니다.",
+    "정답: fold"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0036",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘집과 하루 일과’ 편에서 형용사(상태)는 어느 것일까요?",
+   "choices": [
+    "brush",
+    "wash",
+    "kitchen",
+    "tidy"
+   ],
+   "answer": "tidy",
+   "solutionSteps": [
+    "tidy(깔끔한)는 어때요?를 나타내는 형용사입니다.",
+    "정답: tidy"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0037",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "손이 더러워요. 엄마가 뭐라고 말하실까요?",
+   "choices": [
+    "Wash your hands.",
+    "Fold your hands.",
+    "Brush your hands.",
+    "Tidy your hands."
+   ],
+   "answer": "Wash your hands.",
+   "solutionSteps": [
+    "더러운 손을 씻으라고 할 때는 Wash your hands.라고 해요.",
+    "정답: Wash your hands."
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0038",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "아침에 일어났어요. 이를 닦고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "I wash my pillow.",
+    "I brush my teeth.",
+    "I fold the kitchen.",
+    "I brush the kitchen."
+   ],
+   "answer": "I brush my teeth.",
+   "solutionSteps": [
+    "이를 닦는 말은 I brush my teeth.예요.",
+    "정답: I brush my teeth."
+   ],
+   "estimatedSeconds": 24,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0039",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "엄마가 옷을 접으라고 하셨어요. 대답할 때 뭐라고 말할까요?",
+   "choices": [
+    "Okay, I will wash the pillow.",
+    "Okay, I will fold the kitchen.",
+    "Okay, I will fold my clothes.",
+    "Okay, I will brush my clothes."
+   ],
+   "answer": "Okay, I will fold my clothes.",
+   "solutionSteps": [
+    "옷을 접겠다는 말은 I will fold my clothes.예요.",
+    "정답: Okay, I will fold my clothes."
+   ],
+   "estimatedSeconds": 20,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0040",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ② — 집과 하루 일과",
+   "lessonId": "eng_g2_u1_l2",
+   "topic": "집과 하루 일과",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "아침에 엄마가 방에 들어오셨어요. 뭐라고 인사하실까요?",
+   "choices": [
+    "Good night!",
+    "Good afternoon!",
+    "Good evening!",
+    "Good morning!"
+   ],
+   "answer": "Good morning!",
+   "solutionSteps": [
+    "아침 인사는 Good morning!이에요.",
+    "정답: Good morning!"
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ② — 집과 하루 일과’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "집과 하루 일과",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0041",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘playground’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "놀이터",
+    "규칙",
+    "상",
+    "밀다"
+   ],
+   "answer": "놀이터",
+   "solutionSteps": [
+    "playground는 ‘놀이터’라는 뜻의 명사입니다.",
+    "정답: 놀이터"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0042",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘rule’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "놀이터",
+    "규칙",
+    "상",
+    "당기다"
+   ],
+   "answer": "규칙",
+   "solutionSteps": [
+    "rule은 ‘규칙’이라는 뜻의 명사입니다.",
+    "정답: 규칙"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0043",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘prize’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "규칙",
+    "잡다",
+    "상",
+    "놀이터"
+   ],
+   "answer": "상",
+   "solutionSteps": [
+    "prize는 ‘상’이라는 뜻의 명사입니다.",
+    "정답: 상"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0044",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘push’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "당기다",
+    "잡다",
+    "규칙",
+    "밀다"
+   ],
+   "answer": "밀다",
+   "solutionSteps": [
+    "push는 ‘밀다’라는 뜻의 동사입니다.",
+    "정답: 밀다"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0045",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘당기다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "pull",
+    "pul",
+    "pulll",
+    "pule"
+   ],
+   "answer": "pull",
+   "solutionSteps": [
+    "‘당기다’는 p-u-l-l, pull입니다.",
+    "정답: pull"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0046",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘잡다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "cach",
+    "catch",
+    "katch",
+    "catche"
+   ],
+   "answer": "catch",
+   "solutionSteps": [
+    "‘잡다’는 c-a-t-c-h, catch입니다.",
+    "정답: catch"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0047",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘신나는’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "exsited",
+    "excided",
+    "excited",
+    "excitied"
+   ],
+   "answer": "excited",
+   "solutionSteps": [
+    "‘신나는’은 e-x-c-i-t-e-d, excited입니다.",
+    "정답: excited"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0048",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘용감한’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "brabe",
+    "bravy",
+    "braive",
+    "brave"
+   ],
+   "answer": "brave",
+   "solutionSteps": [
+    "‘용감한’은 b-r-a-v-e, brave입니다.",
+    "정답: brave"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0049",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "We play in the ___. Many children are there.",
+   "choices": [
+    "playground",
+    "prize",
+    "rule",
+    "push"
+   ],
+   "answer": "playground",
+   "solutionSteps": [
+    "아이들이 노는 곳은 놀이터(playground)예요.",
+    "정답: playground"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0050",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "The door has a sign that says ‘PUSH’. Please ___ the door to open it.",
+   "choices": [
+    "catch",
+    "push",
+    "pull",
+    "rule"
+   ],
+   "answer": "push",
+   "solutionSteps": [
+    "문에 PUSH라고 쓰여 있으면 밀어서 열어요: push.",
+    "정답: push"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0051",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "The sign says ‘PULL’. ___ the door handle to open it.",
+   "choices": [
+    "push",
+    "catch",
+    "pull",
+    "rule"
+   ],
+   "answer": "pull",
+   "solutionSteps": [
+    "문에 PULL이라고 쓰여 있으면 당겨서 열어요: pull.",
+    "정답: pull"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0052",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "Throw the ball to me. I will ___ it!",
+   "choices": [
+    "push",
+    "pull",
+    "prize",
+    "catch"
+   ],
+   "answer": "catch",
+   "solutionSteps": [
+    "날아오는 공을 잡을 때는 catch를 써요.",
+    "정답: catch"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0053",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "She is not afraid of the big dog. She is ___.",
+   "choices": [
+    "brave",
+    "excited",
+    "rule",
+    "prize"
+   ],
+   "answer": "brave",
+   "solutionSteps": [
+    "무섭지 않고 씩씩한 모습은 용감한(brave)이에요.",
+    "정답: brave"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0054",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘친구·놀이와 움직임’ 편에서 명사(이름)는 어느 것일까요?",
+   "choices": [
+    "push",
+    "playground",
+    "brave",
+    "catch"
+   ],
+   "answer": "playground",
+   "solutionSteps": [
+    "playground(놀이터)는 이름을 나타내는 명사입니다.",
+    "정답: playground"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0055",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘친구·놀이와 움직임’ 편에서 동사(하는 일)는 어느 것일까요?",
+   "choices": [
+    "rule",
+    "excited",
+    "pull",
+    "prize"
+   ],
+   "answer": "pull",
+   "solutionSteps": [
+    "pull(당기다)은 하는 일을 나타내는 동사입니다.",
+    "정답: pull"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0056",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘친구·놀이와 움직임’ 편에서 형용사(상태)는 어느 것일까요?",
+   "choices": [
+    "playground",
+    "rule",
+    "push",
+    "excited"
+   ],
+   "answer": "excited",
+   "solutionSteps": [
+    "excited(신나는)는 어때요?를 나타내는 형용사입니다.",
+    "정답: excited"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0057",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "친구가 공을 던졌어요. 나는 공을 잡을 거예요. 뭐라고 말할까요?",
+   "choices": [
+    "I will catch the ball!",
+    "I will push the ball!",
+    "I will pull the rule!",
+    "I will catch the rule!"
+   ],
+   "answer": "I will catch the ball!",
+   "solutionSteps": [
+    "공을 잡겠다는 말은 I will catch the ball!이에요.",
+    "정답: I will catch the ball!"
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0058",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "놀이터에서 친구가 새치기를 하려고 해요. 규칙을 알려 주고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Please push the prize.",
+    "Please follow the rule.",
+    "Please catch the rule.",
+    "Please pull the prize."
+   ],
+   "answer": "Please follow the rule.",
+   "solutionSteps": [
+    "규칙을 지켜 달라고 할 때는 Please follow the rule.이라고 해요.",
+    "정답: Please follow the rule."
+   ],
+   "estimatedSeconds": 24,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0059",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "시합에서 이겨서 상을 받았어요. 친구에게 자랑하고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "I got a rule!",
+    "I got a playground!",
+    "I got a prize!",
+    "I got a push!"
+   ],
+   "answer": "I got a prize!",
+   "solutionSteps": [
+    "상을 받았다는 말은 I got a prize!예요.",
+    "정답: I got a prize!"
+   ],
+   "estimatedSeconds": 20,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0060",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ③ — 친구·놀이와 움직임",
+   "lessonId": "eng_g2_u1_l3",
+   "topic": "친구·놀이와 움직임",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "문에 ‘PULL’이라고 쓰여 있어요. 친구에게 어떻게 해 달라고 할까요?",
+   "choices": [
+    "Please push the rule.",
+    "Please catch the door.",
+    "Please prize the door.",
+    "Please pull the door."
+   ],
+   "answer": "Please pull the door.",
+   "solutionSteps": [
+    "문을 당겨 달라고 할 때는 Please pull the door.라고 해요.",
+    "정답: Please pull the door."
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ③ — 친구·놀이와 움직임’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "친구·놀이와 움직임",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0061",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘umbrella’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "우산",
+    "겉옷",
+    "바람",
+    "입다"
+   ],
+   "answer": "우산",
+   "solutionSteps": [
+    "umbrella는 ‘우산’이라는 뜻의 명사입니다.",
+    "정답: 우산"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0062",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘jacket’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "우산",
+    "겉옷",
+    "바람",
+    "가져오다"
+   ],
+   "answer": "겉옷",
+   "solutionSteps": [
+    "jacket은 ‘겉옷’이라는 뜻의 명사입니다.",
+    "정답: 겉옷"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0063",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘wind’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "우산",
+    "겉옷",
+    "바람",
+    "기다리다"
+   ],
+   "answer": "바람",
+   "solutionSteps": [
+    "wind는 ‘바람’이라는 뜻의 명사입니다.",
+    "정답: 바람"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0064",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘wear’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "가져오다",
+    "기다리다",
+    "따뜻한",
+    "입다"
+   ],
+   "answer": "입다",
+   "solutionSteps": [
+    "wear는 ‘입다’라는 뜻의 동사입니다.",
+    "정답: 입다"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0065",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘가져오다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "bring",
+    "brng",
+    "breng",
+    "bringg"
+   ],
+   "answer": "bring",
+   "solutionSteps": [
+    "‘가져오다’는 b-r-i-n-g, bring입니다.",
+    "정답: bring"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0066",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘기다리다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "waite",
+    "wait",
+    "wate",
+    "weit"
+   ],
+   "answer": "wait",
+   "solutionSteps": [
+    "‘기다리다’는 w-a-i-t, wait입니다.",
+    "정답: wait"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0067",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘따뜻한’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "wram",
+    "warmm",
+    "warm",
+    "waarm"
+   ],
+   "answer": "warm",
+   "solutionSteps": [
+    "‘따뜻한’은 w-a-r-m, warm입니다.",
+    "정답: warm"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0068",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘흐린’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "cloudey",
+    "clowdy",
+    "clouddy",
+    "cloudy"
+   ],
+   "answer": "cloudy",
+   "solutionSteps": [
+    "‘흐린’은 c-l-o-u-d-y, cloudy입니다.",
+    "정답: cloudy"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0069",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "It is raining. Don't forget your ___.",
+   "choices": [
+    "umbrella",
+    "jacket",
+    "wind",
+    "wait"
+   ],
+   "answer": "umbrella",
+   "solutionSteps": [
+    "비가 올 때는 우산(umbrella)을 챙겨요.",
+    "정답: umbrella"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0070",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "It is cold. Put on your ___.",
+   "choices": [
+    "umbrella",
+    "jacket",
+    "wind",
+    "cloudy"
+   ],
+   "answer": "jacket",
+   "solutionSteps": [
+    "날이 추우면 겉옷(jacket)을 입어요.",
+    "정답: jacket"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0071",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "The ___ is very strong today. My hat is flying!",
+   "choices": [
+    "umbrella",
+    "jacket",
+    "wind",
+    "warm"
+   ],
+   "answer": "wind",
+   "solutionSteps": [
+    "모자가 날아갈 만큼 센 것은 바람(wind)이에요.",
+    "정답: wind"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0072",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "It is ___ today. I can't see the sun.",
+   "choices": [
+    "warm",
+    "wind",
+    "wear",
+    "cloudy"
+   ],
+   "answer": "cloudy",
+   "solutionSteps": [
+    "해가 안 보이는 날씨는 흐린(cloudy)이에요.",
+    "정답: cloudy"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0073",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "Please ___ your book to school tomorrow.",
+   "choices": [
+    "bring",
+    "wear",
+    "wait",
+    "warm"
+   ],
+   "answer": "bring",
+   "solutionSteps": [
+    "책을 가져오라고 할 때는 bring을 써요.",
+    "정답: bring"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0074",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘날씨·외출과 옷차림’ 편에서 명사(이름)는 어느 것일까요?",
+   "choices": [
+    "wait",
+    "wind",
+    "wear",
+    "warm"
+   ],
+   "answer": "wind",
+   "solutionSteps": [
+    "wind(바람)는 이름을 나타내는 명사입니다.",
+    "정답: wind"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0075",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘날씨·외출과 옷차림’ 편에서 동사(하는 일)는 어느 것일까요?",
+   "choices": [
+    "umbrella",
+    "cloudy",
+    "bring",
+    "jacket"
+   ],
+   "answer": "bring",
+   "solutionSteps": [
+    "bring(가져오다)은 하는 일을 나타내는 동사입니다.",
+    "정답: bring"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0076",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘날씨·외출과 옷차림’ 편에서 형용사(상태)는 어느 것일까요?",
+   "choices": [
+    "wind",
+    "wear",
+    "wait",
+    "warm"
+   ],
+   "answer": "warm",
+   "solutionSteps": [
+    "warm(따뜻한)은 어때요?를 나타내는 형용사입니다.",
+    "정답: warm"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0077",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "하늘에 먹구름이 끼었어요. 비가 올 것 같아서 친구에게 우산을 챙기라고 말하고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Bring your umbrella.",
+    "Wear your umbrella.",
+    "Wait your umbrella.",
+    "Cloudy your umbrella."
+   ],
+   "answer": "Bring your umbrella.",
+   "solutionSteps": [
+    "우산을 챙기라고 할 때는 Bring your umbrella.라고 해요.",
+    "정답: Bring your umbrella."
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0078",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "날씨가 아주 추워요. 친구가 겉옷을 안 입었어요. 친구에게 뭐라고 말할까요?",
+   "choices": [
+    "Wind your jacket.",
+    "Wear your jacket.",
+    "Wait your jacket.",
+    "Cloudy your jacket."
+   ],
+   "answer": "Wear your jacket.",
+   "solutionSteps": [
+    "겉옷을 입으라고 할 때는 Wear your jacket.이라고 해요.",
+    "정답: Wear your jacket."
+   ],
+   "estimatedSeconds": 24,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0079",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "친구가 먼저 가려고 해요. 나를 조금 기다려 달라고 말할까요?",
+   "choices": [
+    "Please bring for me.",
+    "Please wear for me.",
+    "Please wait for me.",
+    "Please wind for me."
+   ],
+   "answer": "Please wait for me.",
+   "solutionSteps": [
+    "나를 기다려 달라고 할 때는 Please wait for me.라고 해요.",
+    "정답: Please wait for me."
+   ],
+   "estimatedSeconds": 20,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0080",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림",
+   "lessonId": "eng_g2_u1_l4",
+   "topic": "날씨·외출과 옷차림",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "오늘은 흐린 날이에요. 친구에게 날씨를 알려 줄 때 뭐라고 말할까요?",
+   "choices": [
+    "It is umbrella today.",
+    "It is jacket today.",
+    "It is wait today.",
+    "It is cloudy today."
+   ],
+   "answer": "It is cloudy today.",
+   "solutionSteps": [
+    "오늘 날씨가 흐리다고 할 때는 It is cloudy today.라고 해요.",
+    "정답: It is cloudy today."
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ④ — 날씨·외출과 옷차림’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "날씨·외출과 옷차림",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0081",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘spoon’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "숟가락",
+    "그릇",
+    "냅킨",
+    "맛보다"
+   ],
+   "answer": "숟가락",
+   "solutionSteps": [
+    "spoon은 ‘숟가락’이라는 뜻의 명사입니다.",
+    "정답: 숟가락"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0082",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘bowl’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "숟가락",
+    "그릇",
+    "냅킨",
+    "고르다"
+   ],
+   "answer": "그릇",
+   "solutionSteps": [
+    "bowl은 ‘그릇’이라는 뜻의 명사입니다.",
+    "정답: 그릇"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0083",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘napkin’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "그릇",
+    "숟가락",
+    "냅킨",
+    "따르다"
+   ],
+   "answer": "냅킨",
+   "solutionSteps": [
+    "napkin은 ‘냅킨’이라는 뜻의 명사입니다.",
+    "정답: 냅킨"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0084",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘taste’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "고르다",
+    "따르다",
+    "달콤한",
+    "맛보다"
+   ],
+   "answer": "맛보다",
+   "solutionSteps": [
+    "taste는 ‘맛보다’라는 뜻의 동사입니다.",
+    "정답: 맛보다"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0085",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘고르다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "choose",
+    "choos",
+    "chooes",
+    "chuse"
+   ],
+   "answer": "choose",
+   "solutionSteps": [
+    "‘고르다’는 c-h-o-o-s-e, choose입니다.",
+    "정답: choose"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0086",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘따르다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "puor",
+    "pour",
+    "pourr",
+    "poar"
+   ],
+   "answer": "pour",
+   "solutionSteps": [
+    "‘따르다’는 p-o-u-r, pour입니다.",
+    "정답: pour"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0087",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘달콤한’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "swet",
+    "sweete",
+    "sweet",
+    "sweatt"
+   ],
+   "answer": "sweet",
+   "solutionSteps": [
+    "‘달콤한’은 s-w-e-e-t, sweet입니다.",
+    "정답: sweet"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0088",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘짠’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "saltey",
+    "saulty",
+    "saltty",
+    "salty"
+   ],
+   "answer": "salty",
+   "solutionSteps": [
+    "‘짠’은 s-a-l-t-y, salty입니다.",
+    "정답: salty"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0089",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "I eat soup with a ___.",
+   "choices": [
+    "spoon",
+    "bowl",
+    "napkin",
+    "pour"
+   ],
+   "answer": "spoon",
+   "solutionSteps": [
+    "수프는 숟가락(spoon)으로 먹어요.",
+    "정답: spoon"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0090",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "The soup is in a big ___.",
+   "choices": [
+    "spoon",
+    "bowl",
+    "napkin",
+    "choose"
+   ],
+   "answer": "bowl",
+   "solutionSteps": [
+    "수프가 담긴 그릇은 bowl이에요.",
+    "정답: bowl"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0091",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "Put the ___ on your lap before you eat.",
+   "choices": [
+    "spoon",
+    "bowl",
+    "napkin",
+    "pour"
+   ],
+   "answer": "napkin",
+   "solutionSteps": [
+    "무릎 위에 놓는 것은 냅킨(napkin)이에요.",
+    "정답: napkin"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0092",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "Please ___ some water into the cup.",
+   "choices": [
+    "taste",
+    "choose",
+    "salty",
+    "pour"
+   ],
+   "answer": "pour",
+   "solutionSteps": [
+    "컵에 물을 따를 때는 pour를 써요.",
+    "정답: pour"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0093",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "This soup has too much salt. It is too ___.",
+   "choices": [
+    "salty",
+    "sweet",
+    "spoon",
+    "bowl"
+   ],
+   "answer": "salty",
+   "solutionSteps": [
+    "소금이 너무 많이 들어가면 짜요(salty).",
+    "정답: salty"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0094",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘음식·식당과 부탁 표현’ 편에서 명사(이름)는 어느 것일까요?",
+   "choices": [
+    "pour",
+    "bowl",
+    "choose",
+    "sweet"
+   ],
+   "answer": "bowl",
+   "solutionSteps": [
+    "bowl(그릇)은 이름을 나타내는 명사입니다.",
+    "정답: bowl"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0095",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘음식·식당과 부탁 표현’ 편에서 동사(하는 일)는 어느 것일까요?",
+   "choices": [
+    "napkin",
+    "salty",
+    "taste",
+    "spoon"
+   ],
+   "answer": "taste",
+   "solutionSteps": [
+    "taste(맛보다)는 하는 일을 나타내는 동사입니다.",
+    "정답: taste"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0096",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘음식·식당과 부탁 표현’ 편에서 형용사(상태)는 어느 것일까요?",
+   "choices": [
+    "choose",
+    "spoon",
+    "pour",
+    "sweet"
+   ],
+   "answer": "sweet",
+   "solutionSteps": [
+    "sweet(달콤한)은 어때요?를 나타내는 형용사입니다.",
+    "정답: sweet"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0097",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "식당에서 수프가 나왔어요. 수프를 한 입 먹어 보고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Can I taste the soup?",
+    "Can I pour the soup?",
+    "Can I napkin the soup?",
+    "Can I spoon the soup?"
+   ],
+   "answer": "Can I taste the soup?",
+   "solutionSteps": [
+    "수프를 맛봐도 될까요?라고 할 때는 Can I taste the soup?라고 해요.",
+    "정답: Can I taste the soup?"
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0098",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "컵이 비어 있어요. 친구에게 물을 좀 따르라고 부탁하고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Please taste me some water.",
+    "Please pour me some water.",
+    "Please choose me some water.",
+    "Please spoon me some water."
+   ],
+   "answer": "Please pour me some water.",
+   "solutionSteps": [
+    "물을 좀 따라 달라고 할 때는 Please pour me some water.라고 해요.",
+    "정답: Please pour me some water."
+   ],
+   "estimatedSeconds": 24,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0099",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "메뉴에서 먹고 싶은 음식이 두 개예요. 하나를 고르고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "I will taste this one.",
+    "I will pour this one.",
+    "I will choose this one.",
+    "I will napkin this one."
+   ],
+   "answer": "I will choose this one.",
+   "solutionSteps": [
+    "이걸 고르겠다고 할 때는 I will choose this one.이라고 해요.",
+    "정답: I will choose this one."
+   ],
+   "estimatedSeconds": 20,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0100",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현",
+   "lessonId": "eng_g2_u1_l5",
+   "topic": "음식·식당과 부탁 표현",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "친구가 내 사탕을 보고 “Is it sweet?”이라고 물었어요. 달다고 대답할까요?",
+   "choices": [
+    "Yes, it is salty.",
+    "Yes, it is a spoon.",
+    "Yes, it is a napkin.",
+    "Yes, it is sweet."
+   ],
+   "answer": "Yes, it is sweet.",
+   "solutionSteps": [
+    "달다고 대답할 때는 Yes, it is sweet.라고 해요.",
+    "정답: Yes, it is sweet."
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "음식·식당과 부탁 표현",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0101",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘corner’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "모퉁이",
+    "선반",
+    "주머니",
+    "방향을 바꾸다"
+   ],
+   "answer": "모퉁이",
+   "solutionSteps": [
+    "corner는 ‘모퉁이’라는 뜻의 명사입니다.",
+    "정답: 모퉁이"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0102",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘shelf’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "모퉁이",
+    "선반",
+    "주머니",
+    "찾다"
+   ],
+   "answer": "선반",
+   "solutionSteps": [
+    "shelf는 ‘선반’이라는 뜻의 명사입니다.",
+    "정답: 선반"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0103",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘pocket’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "선반",
+    "모퉁이",
+    "주머니",
+    "확인하다"
+   ],
+   "answer": "주머니",
+   "solutionSteps": [
+    "pocket은 ‘주머니’라는 뜻의 명사입니다.",
+    "정답: 주머니"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0104",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 2,
+   "difficulty": 4,
+   "difficultyTag": "쉬움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "word_to_meaning",
+   "kind": "choice",
+   "prompt": "영어 단어 ‘turn’의 알맞은 뜻은 무엇일까요?",
+   "choices": [
+    "찾다",
+    "확인하다",
+    "무거운",
+    "방향을 바꾸다"
+   ],
+   "answer": "방향을 바꾸다",
+   "solutionSteps": [
+    "turn은 ‘방향을 바꾸다’라는 뜻의 동사입니다.",
+    "정답: 방향을 바꾸다"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 단어→뜻",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "쉬움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0105",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘찾다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "find",
+    "faind",
+    "finnd",
+    "fand"
+   ],
+   "answer": "find",
+   "solutionSteps": [
+    "‘찾다’는 f-i-n-d, find입니다.",
+    "정답: find"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0106",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘확인하다’를 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "chek",
+    "check",
+    "chekck",
+    "cheeck"
+   ],
+   "answer": "check",
+   "solutionSteps": [
+    "‘확인하다’는 c-h-e-c-k, check입니다.",
+    "정답: check"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0107",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘무거운’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "hevy",
+    "heavvy",
+    "heavy",
+    "heavey"
+   ],
+   "answer": "heavy",
+   "solutionSteps": [
+    "‘무거운’은 h-e-a-v-y, heavy입니다.",
+    "정답: heavy"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0108",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "meaning_to_spelling",
+   "kind": "choice",
+   "prompt": "‘가벼운’을 영어로 바르게 쓴 것은 어느 것일까요?",
+   "choices": [
+    "ligh",
+    "ligth",
+    "lightt",
+    "light"
+   ],
+   "answer": "light",
+   "solutionSteps": [
+    "‘가벼운’은 l-i-g-h-t, light입니다.",
+    "정답: light"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 뜻→철자",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0109",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "The cat is sleeping in the ___ of the room.",
+   "choices": [
+    "corner",
+    "shelf",
+    "pocket",
+    "turn"
+   ],
+   "answer": "corner",
+   "solutionSteps": [
+    "방의 모퉁이는 corner예요.",
+    "정답: corner"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0110",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "Please put the book back on the ___.",
+   "choices": [
+    "pocket",
+    "shelf",
+    "corner",
+    "check"
+   ],
+   "answer": "shelf",
+   "solutionSteps": [
+    "책을 올려놓는 곳은 선반(shelf)이에요.",
+    "정답: shelf"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0111",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "My key is in my ___.",
+   "choices": [
+    "shelf",
+    "corner",
+    "pocket",
+    "turn"
+   ],
+   "answer": "pocket",
+   "solutionSteps": [
+    "열쇠를 넣어 두는 곳은 주머니(pocket)예요.",
+    "정답: pocket"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0112",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "This box is very ___. I can't lift it.",
+   "choices": [
+    "light",
+    "find",
+    "check",
+    "heavy"
+   ],
+   "answer": "heavy",
+   "solutionSteps": [
+    "들어 올릴 수 없을 만큼 무거워요(heavy).",
+    "정답: heavy"
+   ],
+   "estimatedSeconds": 18,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0113",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "sentence_blank",
+   "kind": "choice",
+   "prompt": "My bag is very ___. I can carry it easily.",
+   "choices": [
+    "light",
+    "heavy",
+    "shelf",
+    "pocket"
+   ],
+   "answer": "light",
+   "solutionSteps": [
+    "쉽게 들 수 있을 만큼 가벼워요(light).",
+    "정답: light"
+   ],
+   "estimatedSeconds": 15,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 문장 빈칸",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0114",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘방향·위치와 정리’ 편에서 명사(이름)는 어느 것일까요?",
+   "choices": [
+    "turn",
+    "shelf",
+    "find",
+    "heavy"
+   ],
+   "answer": "shelf",
+   "solutionSteps": [
+    "shelf(선반)는 이름을 나타내는 명사입니다.",
+    "정답: shelf"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0115",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘방향·위치와 정리’ 편에서 동사(하는 일)는 어느 것일까요?",
+   "choices": [
+    "corner",
+    "heavy",
+    "check",
+    "light"
+   ],
+   "answer": "check",
+   "solutionSteps": [
+    "check(확인하다)는 하는 일을 나타내는 동사입니다.",
+    "정답: check"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0116",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 3,
+   "difficulty": 6,
+   "difficultyTag": "보통",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "pos_classify",
+   "kind": "choice",
+   "prompt": "‘방향·위치와 정리’ 편에서 형용사(상태)는 어느 것일까요?",
+   "choices": [
+    "pocket",
+    "turn",
+    "shelf",
+    "heavy"
+   ],
+   "answer": "heavy",
+   "solutionSteps": [
+    "heavy(무거운)는 어때요?를 나타내는 형용사입니다.",
+    "정답: heavy"
+   ],
+   "estimatedSeconds": 10,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "template",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 품사 분류",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "보통"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0117",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "가방이 보이지 않아요. 엄마에게 가방을 찾아 달라고 부탁하고 싶어요. 뭐라고 말할까요?",
+   "choices": [
+    "Can you find my bag?",
+    "Can you check my bag?",
+    "Can you turn my bag?",
+    "Can you pocket my bag?"
+   ],
+   "answer": "Can you find my bag?",
+   "solutionSteps": [
+    "가방을 찾아 달라고 할 때는 Can you find my bag?이라고 해요.",
+    "정답: Can you find my bag?"
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0118",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "길을 걸어가다가 모퉁이에서 왼쪽으로 가야 해요. 친구에게 뭐라고 말할까요?",
+   "choices": [
+    "Check left at the corner.",
+    "Turn left at the corner.",
+    "Find left at the corner.",
+    "Pocket left at the corner."
+   ],
+   "answer": "Turn left at the corner.",
+   "solutionSteps": [
+    "모퉁이에서 왼쪽으로 돌라고 할 때는 Turn left at the corner.라고 해요.",
+    "정답: Turn left at the corner."
+   ],
+   "estimatedSeconds": 24,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0119",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "숙제를 다 했는지 다시 한번 보고 싶어요. 친구에게 뭐라고 말할까요?",
+   "choices": [
+    "Turn your answers again.",
+    "Pocket your answers again.",
+    "Check your answers again.",
+    "Shelf your answers again."
+   ],
+   "answer": "Check your answers again.",
+   "solutionSteps": [
+    "답을 다시 확인하라고 할 때는 Check your answers again.이라고 해요.",
+    "정답: Check your answers again."
+   ],
+   "estimatedSeconds": 20,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "어려움"
+   ]
+  },
+  {
+   "id": "eng-g2-01-0120",
+   "packId": "pack-eng-g2-01",
+   "subject": "english",
+   "grade": 2,
+   "semester": 1,
+   "level": 4,
+   "difficulty": 8,
+   "difficultyTag": "어려움",
+   "unit": "매일 쓰는 영어 ⑥ — 방향·위치와 정리",
+   "lessonId": "eng_g2_u1_l6",
+   "topic": "방향·위치와 정리",
+   "type": "situation_choice",
+   "kind": "choice",
+   "prompt": "선반 위에 책을 올려놓고 싶어요. 엄마에게 뭐라고 말할까요?",
+   "choices": [
+    "Can you put the book on the pocket?",
+    "Can you put the book on the corner?",
+    "Can you put the book in the heavy?",
+    "Can you put the book on the shelf?"
+   ],
+   "answer": "Can you put the book on the shelf?",
+   "solutionSteps": [
+    "책을 선반 위에 놓아 달라고 할 때는 Can you put the book on the shelf?라고 해요.",
+    "정답: Can you put the book on the shelf?"
+   ],
+   "estimatedSeconds": 22,
+   "independentlyVerified": true,
+   "lifecycle": "active",
+   "source_type": "ai_inspired",
+   "source_note": "초2 영어 ‘매일 쓰는 영어 ⑥ — 방향·위치와 정리’ 편 어휘·문형을 참고해 새로 창작 — 상황 부탁·응답",
+   "tags": [
+    "초2",
+    "영어",
+    "매일 쓰는 영어",
+    "방향·위치와 정리",
+    "어려움"
+   ]
+  }
+ ]
+}
