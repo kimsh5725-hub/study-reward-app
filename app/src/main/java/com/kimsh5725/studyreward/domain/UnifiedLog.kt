@@ -80,15 +80,24 @@ object UnifiedLog {
         else -> Category.APP
     }
 
-    /** Parse one [AppLog] JSONL line; null for anything malformed. */
-    fun parseDiagLine(line: String): Entry? {
+    /**
+     * Parse one [AppLog] JSONL line; null for anything malformed.
+     * [parentActor] is this device's signed-in parent name (아빠/엄마):
+     * the diag line only stores role=parent, and labelling it the
+     * generic "부모 기기" hid whose phone the sync came from
+     * (2026-12-29 user: 엄마 기록이 통합 로그에 안 보인다).
+     */
+    fun parseDiagLine(
+        line: String,
+        parentActor: String = "부모 기기",
+    ): Entry? {
         val atMs = TS.find(line)?.groupValues?.get(1)?.toLongOrNull()
             ?: return null
         val event = EVENT.find(line)?.groupValues?.get(1) ?: return null
         if (event !in AppLog.EVENTS) return null
         val parts = mutableListOf<String>()
         val actor = when (ROLE.find(line)?.groupValues?.get(1)) {
-            "parent" -> "부모 기기"
+            "parent" -> parentActor.ifBlank { "부모 기기" }
             "child" -> "자녀 기기"
             else -> ""
         }
@@ -171,13 +180,8 @@ object UnifiedLog {
             ?.takeIf { it.isNotBlank() } ?: return null
         val status = STATUS.find(line)?.groupValues?.get(1)
             ?.takeIf { it in setOf("정상", "오류", "차단") } ?: "정상"
-        val category = when (AUDIT_CATEGORY.find(line)?.groupValues?.get(1)) {
-            "오류" -> Category.ERROR
-            "동기화" -> Category.SYNC
-            "잠금" -> Category.LOCK
-            "활동" -> Category.ACTIVITY
-            else -> Category.APP
-        }
+        val category =
+            categoryFromLabel(AUDIT_CATEGORY.find(line)?.groupValues?.get(1))
         return Entry(
             atMs = atMs,
             category = category,
@@ -226,22 +230,90 @@ object UnifiedLog {
         )
     }
 
+    fun categoryFromLabel(label: String?): Category = when (label) {
+        "오류" -> Category.ERROR
+        "동기화" -> Category.SYNC
+        "잠금" -> Category.LOCK
+        "활동" -> Category.ACTIVITY
+        else -> Category.APP
+    }
+
+    /**
+     * One shared audit entry downloaded from Firestore
+     * (families/{id}/auditLog): a parent phone uploads its own
+     * menu/activity/sync audit lines so the other parent's unified
+     * log shows them under that parent's name. Before this, audit
+     * and diag lines lived only in each phone's local files, so
+     * 엄마's registration/sync/menu activity never reached 아빠's
+     * phone at all (2026-12-29).
+     */
+    fun fromSharedAudit(
+        atMs: Long,
+        actor: String,
+        categoryLabel: String,
+        title: String,
+        detail: String,
+        status: String,
+    ): Entry? {
+        if (atMs <= 0L || title.isBlank()) return null
+        val safeStatus = status.takeIf {
+            it in setOf("정상", "오류", "차단")
+        } ?: "정상"
+        return Entry(
+            atMs = atMs,
+            category = categoryFromLabel(categoryLabel),
+            title = title.take(120),
+            detail = detail.take(120),
+            isError = safeStatus != "정상",
+            actor = actor.take(40),
+            status = safeStatus,
+        )
+    }
+
+    /**
+     * A registered parent, synthesised from their parentPins
+     * record (actorName + updatedAtMs): registrations that happened
+     * before shared audit entries existed still show up, so 엄마
+     * appears in the log even for the original sign-up.
+     */
+    fun fromParentRegistration(actorName: String, atMs: Long): Entry? {
+        if (atMs <= 0L || actorName.isBlank()) return null
+        return Entry(
+            atMs = atMs,
+            category = Category.ACTIVITY,
+            title = "부모 등록",
+            detail = "부모 PIN 등록·동기화",
+            isError = false,
+            actor = actorName.take(40),
+            status = "정상",
+        )
+    }
+
     fun merge(
         diagText: String,
         lockEvents: List<LockEvent>,
         auditText: String = "",
         ledgerEntries: List<Entry> = emptyList(),
+        sharedEntries: List<Entry> = emptyList(),
+        parentActor: String = "부모 기기",
     ): List<Entry> {
         val diag = diagText.lines()
             .filter { it.isNotBlank() }
-            .mapNotNull { parseDiagLine(it) }
+            .mapNotNull { parseDiagLine(it, parentActor) }
         val lock = lockEvents
             .filter { it.type != LockEventType.HEARTBEAT }
             .map { fromLockEvent(it) }
         val audit = auditText.lines()
             .filter { it.isNotBlank() }
             .mapNotNull { parseAuditLine(it) }
-        return (diag + lock + audit + ledgerEntries)
+        // This phone's own audit lines come back down as shared
+        // entries too; the local copy wins so nothing shows twice.
+        fun key(e: Entry) = "${e.atMs}|${e.actor}|${e.title}"
+        val localKeys = audit.map { key(it) }.toSet()
+        val shared = sharedEntries
+            .filter { key(it) !in localKeys }
+            .distinctBy { key(it) }
+        return (diag + lock + audit + ledgerEntries + shared)
             .sortedByDescending { it.atMs }
     }
 

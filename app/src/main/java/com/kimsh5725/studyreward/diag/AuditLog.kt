@@ -26,6 +26,12 @@ object AuditLog {
     private var lastKey: String = ""
     private var lastAtMs: Long = 0L
 
+    /**
+     * Append one audit line. Returns its timestamp when the line
+     * was recorded, null when deduped/blank — the caller uploads
+     * exactly the recorded lines to the shared audit log so the
+     * other parent's phone sees them too (2026-12-29).
+     */
     fun log(
         context: Context,
         actor: String,
@@ -34,15 +40,15 @@ object AuditLog {
         detail: String = "",
         status: String = "정상",
         dedupe: Boolean = false,
-    ) {
+    ): Long? {
         val now = System.currentTimeMillis()
         val safeActor = sanitize(actor).ifBlank { "알 수 없음" }
         val safeTitle = sanitize(title)
-        if (safeTitle.isBlank()) return
+        if (safeTitle.isBlank()) return null
         synchronized(lock) {
             val key = "$safeActor|$safeTitle"
             if (dedupe && key == lastKey && now - lastAtMs < DEDUPE_MS) {
-                return
+                return null
             }
             lastKey = key
             lastAtMs = now
@@ -77,9 +83,12 @@ object AuditLog {
                     )
                 }
             } catch (e: Exception) {
-                // Logging must never break the app.
+                // Logging must never break the app. The shared
+                // upload still happens: a local write failure must
+                // not hide the activity from the other parent.
             }
         }
+        return now
     }
 
     fun exportText(context: Context): String = synchronized(lock) {

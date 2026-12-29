@@ -17,6 +17,7 @@ import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.Screen
 import com.kimsh5725.studyreward.domain.UnifiedLog
 import com.kimsh5725.studyreward.guard.GuardState
+import com.kimsh5725.studyreward.sync.FirebaseSync
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,6 +39,9 @@ internal fun MainActivity.showUnifiedLog() {
     var statusFilter = ""
     var query = ""
     var entries: List<UnifiedLog.Entry> = emptyList()
+    // Other parents' audit lines + parent registrations,
+    // downloaded from Firestore (see FirebaseSync.fetchSharedAuditEntries).
+    var sharedEntries: List<UnifiedLog.Entry> = emptyList()
     var visible: List<UnifiedLog.Entry> = emptyList()
 
     val timeFormat = SimpleDateFormat("MM/dd HH:mm:ss", Locale.KOREAN)
@@ -50,7 +54,8 @@ internal fun MainActivity.showUnifiedLog() {
             "누가 언제 어떤 메뉴·이벤트를 일으켰는지 한 목록으로 합쳐 " +
                 "최신순으로 보여줘요. 사용자·상태·종류로 걸러 볼 수 있고, " +
                 "보너스·벌점·문제풀이처럼 동기화된 기록은 다른 기기에서 " +
-                "일어난 것도 함께 보여요.",
+                "일어난 것도 함께 보여요. 다른 부모 폰의 등록·동기화·" +
+                "메뉴 기록도 엄마·아빠 이름으로 함께 보여요.",
             14f, MainActivity.COLOR_MUTED,
         ).withBottomMargin(12),
     )
@@ -201,6 +206,14 @@ internal fun MainActivity.showUnifiedLog() {
             GuardState.events(this),
             auditText = AuditLog.exportText(this),
             ledgerEntries = unifiedLogLedgerEntries(),
+            sharedEntries = sharedEntries,
+            // This phone's own sync/diag lines carry the signed-in
+            // parent's name instead of the generic "부모 기기".
+            parentActor = if (deviceRole() == "parent") {
+                currentActor().second
+            } else {
+                "부모 기기"
+            },
         )
         // An actor that vanished from the log (ring buffer rolled
         // over) must not leave the list filtered to nothing.
@@ -295,7 +308,13 @@ internal fun MainActivity.showUnifiedLog() {
         orientation = LinearLayout.HORIZONTAL
     }
     actionRow.addView(
-        compactButton("새로고침", heightDp = 44) { reload() }.apply {
+        compactButton("새로고침", heightDp = 44) {
+            reload()
+            FirebaseSync.fetchSharedAuditEntries(this) { shared ->
+                sharedEntries = shared
+                reload()
+            }
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                 .apply { rightMargin = dp(6) }
         },
@@ -333,6 +352,12 @@ internal fun MainActivity.showUnifiedLog() {
     )
     setContentView(screenWithBottom(layout, null))
     reload()
+    // Shared entries arrive async; the local list shows first and
+    // re-renders with the other parent's records when they land.
+    FirebaseSync.fetchSharedAuditEntries(this) { shared ->
+        sharedEntries = shared
+        reload()
+    }
 }
 
 /**
@@ -358,10 +383,21 @@ internal fun MainActivity.audit(
         else -> familyAdmin().children
             .firstOrNull { it.id == activeChildId }?.name ?: "자녀"
     }
-    AuditLog.log(
+    val atMs = AuditLog.log(
         this, actor = actor, category = category, title = title,
         detail = detail, status = status, dedupe = dedupe,
     )
+    // A parent phone shares its recorded audit lines so the other
+    // parent's unified log shows them under this parent's name
+    // (2026-12-29: 엄마 기록이 아빠 폰에 안 보이던 문제). Child
+    // devices stay local-only; their activity already syncs
+    // through the reward ledger.
+    if (atMs != null && deviceRole() == "parent") {
+        FirebaseSync.uploadAuditEntry(
+            this, atMs = atMs, actor = actor, category = category,
+            title = title, detail = detail, status = status,
+        )
+    }
 }
 
 /** Synced ledger rows for the unified log (cross-device actors). */

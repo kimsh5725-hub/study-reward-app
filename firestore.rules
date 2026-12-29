@@ -847,6 +847,37 @@ service cloud.firestore {
         allow delete: if isParent(familyId);
       }
 
+      // Shared audit log (2026-12-29): a signed-in parent phone
+      // uploads its own menu/activity/sync audit lines so the
+      // other parent's unified log shows them under that parent's
+      // name (엄마 기록이 아빠 폰에 안 보이던 문제 — audit lines
+      // used to live only in each phone's local files). Parent
+      // create only, append-only, fields pinned; a child device
+      // cannot forge a parent's name and its activity already
+      // syncs through the reward ledger.
+      match /auditLog/{entryId} {
+        allow read: if isMember(familyId);
+        allow create: if isParent(familyId)
+          && hasUploadStamp()
+          && request.resource.data.keys().hasOnly(
+               ['atMs', 'actor', 'category', 'title', 'detail',
+                'status', 'authUid', 'uploadedAt'])
+          && request.resource.data.atMs is int
+          && request.resource.data.atMs > 0
+          && request.resource.data.actor is string
+          && request.resource.data.actor.size() >= 1
+          && request.resource.data.actor.size() <= 40
+          && request.resource.data.category is string
+          && request.resource.data.category.size() <= 20
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.detail is string
+          && request.resource.data.detail.size() <= 120
+          && request.resource.data.status in ['정상', '오류', '차단'];
+        allow update, delete: if false;
+      }
+
       // Diagnostics summary (v0.10.32): one latest document per
       // family, overwritten on sync failure/recovery. The summary
       // is whitelisted structured-log lines only (no answers, no

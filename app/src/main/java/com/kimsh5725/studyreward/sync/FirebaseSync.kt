@@ -21,7 +21,9 @@ import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.StudyHistory
 import com.kimsh5725.studyreward.domain.SyncDocument
 import com.kimsh5725.studyreward.domain.SyncPlan
+import com.kimsh5725.studyreward.domain.UnifiedLog
 import com.kimsh5725.studyreward.guard.GuardState
+import com.kimsh5725.studyreward.guard.ParentPinGate
 import com.kimsh5725.studyreward.guard.UsageMeter
 
 /**
@@ -810,6 +812,127 @@ object FirebaseSync {
         }
     }
 
+    /**
+     * Shared audit log (2026-12-29 user: 엄마 기록이 아빠 폰 통합
+     * 로그에 안 보인다). Audit/diag lines used to live only in
+     * each phone's local files, so a parent's registration, sync
+     * and menu activity never reached the other parent's phone.
+     * A signed-in parent phone now uploads its own audit lines to
+     * families/{id}/auditLog (create-only, deterministic id, so a
+     * retry never duplicates) and the unified log page downloads
+     * them. Parent-only in rules: a child device cannot forge a
+     * parent's name, and child activity already arrives through
+     * the synced ledger. Failures stay silent apart from the local
+     * diag log — the audit upload must never surface as a sync
+     * error or recurse through [recordError].
+     */
+    fun uploadAuditEntry(
+        context: Context,
+        atMs: Long,
+        actor: String,
+        category: String,
+        title: String,
+        detail: String = "",
+        status: String = "정상",
+    ) {
+        val fid = familyId(context) ?: return
+        if (!isConfigured(context) || atMs <= 0L || title.isBlank()) return
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+        if (user.isAnonymous) return
+        val uid = user.uid
+        val actorName = actor.takeIf { it.isNotBlank() }
+            ?: ParentPinGate.records(context)
+                .firstOrNull { it.actorUid == uid }?.actorName
+            ?: "부모"
+        val safeTitle = title.take(120)
+        val docId = "audit-$atMs-" +
+            (uid + actorName + safeTitle).hashCode()
+                .toUInt().toString(16)
+        val ref = FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+            .collection("auditLog").document(docId)
+        val fields = mapOf<String, Any>(
+            "atMs" to atMs,
+            "actor" to actorName.take(40),
+            "category" to category.take(20),
+            "title" to safeTitle,
+            "detail" to detail.take(120),
+            "status" to status.take(10),
+            "authUid" to uid,
+            "uploadedAt" to FieldValue.serverTimestamp(),
+        )
+        FirebaseFirestore.getInstance().runTransaction { tx ->
+            if (tx.get(ref).exists()) false else {
+                tx.set(ref, fields)
+                true
+            }
+        }.addOnFailureListener { e ->
+            DiagLog.init(context)
+            DiagLog.log(
+                "sync_fail", role = "parent",
+                code = (e as? FirebaseFirestoreException)?.code?.name
+                    ?: e.javaClass.simpleName,
+            )
+        }
+    }
+
+    /**
+     * Download the shared audit entries plus one synthesised
+     * "부모 등록" entry per registered parent (parentPins), so a
+     * parent who registered before shared entries existed still
+     * appears in the other parent's unified log. Either source
+     * failing (offline, rules not deployed yet) still returns the
+     * other; both failing returns empty and the page keeps its
+     * local entries.
+     */
+    fun fetchSharedAuditEntries(
+        context: Context,
+        onDone: (List<UnifiedLog.Entry>) -> Unit,
+    ) {
+        val fid = familyId(context)
+        if (!isConfigured(context) || fid == null) {
+            onDone(emptyList())
+            return
+        }
+        val family = FirebaseFirestore.getInstance()
+            .collection("families").document(fid)
+        fun fetchRegistrations(shared: List<UnifiedLog.Entry>) {
+            family.collection("parentPins").get()
+                .addOnSuccessListener { snap ->
+                    val registrations = snap.documents.mapNotNull { doc ->
+                        UnifiedLog.fromParentRegistration(
+                            actorName = doc.getString("actorName")
+                                .orEmpty(),
+                            atMs = doc.getLong("updatedAtMs") ?: 0L,
+                        )
+                    }
+                    onDone(shared + registrations)
+                }
+                .addOnFailureListener { onDone(shared) }
+        }
+        family.collection("auditLog")
+            .orderBy("atMs", Query.Direction.DESCENDING)
+            .limit(300)
+            .get()
+            .addOnSuccessListener { snap ->
+                fetchRegistrations(
+                    snap.documents.mapNotNull { doc ->
+                        UnifiedLog.fromSharedAudit(
+                            atMs = doc.getLong("atMs") ?: 0L,
+                            actor = doc.getString("actor").orEmpty(),
+                            categoryLabel =
+                                doc.getString("category").orEmpty(),
+                            title = doc.getString("title").orEmpty(),
+                            detail = doc.getString("detail").orEmpty(),
+                            status = doc.getString("status")
+                                ?: "정상",
+                        )
+                    },
+                )
+            }
+            .addOnFailureListener { fetchRegistrations(emptyList()) }
+    }
+
     @Volatile
     private var immediateUploadInFlight = false
 
@@ -933,6 +1056,29 @@ object FirebaseSync {
                     "sync_ok",
                     role = if (isAnonymous(context)) "child" else "parent",
                     count = uploaded + alreadyPresent,
+                )
+            }
+            // Shared audit: a parent phone that actually uploaded
+            // (or failed) shows up in the other parent's unified
+            // log as 동기화 성공/일부 실패 under their own name.
+            // alreadyPresent-only rounds are skipped so auto-sync
+            // cannot spam the shared log.
+            if (!isAnonymous(context) &&
+                (uploaded > 0 || failed > 0)
+            ) {
+                uploadAuditEntry(
+                    context,
+                    atMs = System.currentTimeMillis(),
+                    actor = "",
+                    category = "동기화",
+                    title = if (failed > 0) {
+                        "동기화 일부 실패"
+                    } else {
+                        "동기화 성공"
+                    },
+                    detail = "새로 ${uploaded}건" +
+                        if (failed > 0) " · 대기 유지 ${failed}건" else "",
+                    status = if (failed > 0) "오류" else "정상",
                 )
             }
             val message = buildString {

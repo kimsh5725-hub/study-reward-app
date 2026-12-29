@@ -182,4 +182,65 @@ class UnifiedLogTest {
         )
         assertEquals("나은", UnifiedLog.fromLedgerEntry(quiz, "나은").actor)
     }
+
+    @Test
+    fun sharedAuditShowsOtherParentAndDedupesOwnLines() {
+        // 엄마 폰에서 올라온 공유 기록이 아빠 폰 통합 로그에
+        // 엄마 이름으로 보인다 (2026-12-29).
+        val momSync = UnifiedLog.fromSharedAudit(
+            atMs = 200L, actor = "엄마", categoryLabel = "동기화",
+            title = "동기화 성공", detail = "새로 3건", status = "정상",
+        )!!
+        assertEquals("엄마", momSync.actor)
+        assertEquals(UnifiedLog.Category.SYNC, momSync.category)
+
+        val registration =
+            UnifiedLog.fromParentRegistration("엄마", 100L)!!
+        assertEquals("부모 등록", registration.title)
+        assertEquals("엄마", registration.actor)
+        assertNull(UnifiedLog.fromParentRegistration("", 100L))
+        assertNull(
+            UnifiedLog.fromSharedAudit(
+                0L, "엄마", "앱", "부모 홈 메뉴", "", "정상",
+            ),
+        )
+
+        // 내 폰 기록이 공유로 되돌아와도 한 번만 보인다.
+        val localAudit =
+            """{"ts":300,"actor":"아빠","category":"앱","title":"부모 홈 메뉴","detail":"","status":"정상"}"""
+        val ownShared = UnifiedLog.fromSharedAudit(
+            atMs = 300L, actor = "아빠", categoryLabel = "앱",
+            title = "부모 홈 메뉴", detail = "", status = "정상",
+        )!!
+        val merged = UnifiedLog.merge(
+            "", emptyList(), auditText = localAudit,
+            sharedEntries = listOf(momSync, registration, ownShared),
+        )
+        assertEquals(listOf(300L, 200L, 100L), merged.map { it.atMs })
+        assertEquals(2, merged.count { it.actor == "엄마" })
+        assertEquals(
+            2,
+            UnifiedLog.filter(
+                merged, UnifiedLog.Category.ALL, "", actor = "엄마",
+            ).size,
+        )
+    }
+
+    @Test
+    fun diagParentActorUsesSignedInParentName() {
+        val line = AppLog.encode(100L, "sync_ok", role = "parent")!!
+        assertEquals(
+            "엄마",
+            UnifiedLog.parseDiagLine(line, parentActor = "엄마")!!.actor,
+        )
+        // 이름이 비면 기존 "부모 기기" 표시로 돌아간다.
+        assertEquals(
+            "부모 기기",
+            UnifiedLog.parseDiagLine(line, parentActor = "")!!.actor,
+        )
+        assertEquals(
+            "부모 기기",
+            UnifiedLog.parseDiagLine(line)!!.actor,
+        )
+    }
 }

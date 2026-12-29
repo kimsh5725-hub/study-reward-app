@@ -248,7 +248,10 @@ internal fun MainActivity.addHomeDeviceCardBody(
         // 탑3 영역 전체를 누르면 기록 탭 앱·사용으로 바로
         // 이동한다 (2026-12-29 사용자 요청). 자녀는 홈에서
         // 선택된 자녀(prefs)가 이 기기에 연결된 경우 그 자녀,
-        // 아니면 기기에 연결된 유일한 자녀로 정한다.
+        // 아니면 이 기기에 연결된 첫 자녀로 정한다. 다자녀
+        // 공유 기기에서 선택값이 비었을 때 singleOrNull()이
+        // null이라 '기록 보기'가 눌러도 무반응이던 엣지 수정
+        // (2026-12-29 제미나이 리뷰).
         val usageSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -261,7 +264,7 @@ internal fun MainActivity.addHomeDeviceCardBody(
                 )
                 val childId = selectedChildId
                     ?.takeIf { it in linkedDevice.childIds }
-                    ?: linkedDevice.childIds.singleOrNull()
+                    ?: linkedDevice.childIds.firstOrNull()
                 if (childId != null && !navDebounced()) {
                     goTab {
                         showChildHistory(
