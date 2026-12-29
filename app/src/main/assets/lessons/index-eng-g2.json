@@ -1,0 +1,469 @@
+{
+  "schemaVersion": 1,
+  "id": "dapulgo-eng-g2-index",
+  "title": "다풀고 초2 영어 기초 단어 시리즈 (매일 쓰는 영어 1~6편)",
+  "grade": 2,
+  "semester": 1,
+  "subject": "english",
+  "totalLessons": 6,
+  "readyLessons": 6,
+  "updatedAt": "2026-12-30T01:53:52+09:00",
+  "seriesNote": "상훈 님 확정 스타일(기준 샘플 l1) 그대로 6편. 6편 전체 고유 어휘 48개(중복 0), 모든 편 명사·동사·형용사 배치 + 품사 분류 퀴즈 1문항 포함. 앱 assets/lessons의 수학(math) 레슨과 공존하도록 subject: english 단독 메타.",
+  "bridge": {
+    "speak": "window.DapulgoBridge.speak(text)",
+    "stopSpeak": "window.DapulgoBridge.stopSpeak()",
+    "onLessonComplete": "window.DapulgoBridge.onLessonComplete(lessonId)",
+    "lessonIdArgCount": 1,
+    "callOnceOnStep6Complete": true,
+    "fallback": "window.speechSynthesis (영어 단어·예문 en-US / 한글 안내 ko-KR)",
+    "speakLanguageRule": "한 번의 speak 호출에는 한 언어만 — 영어는 영어 단독 문장(또는 AI MP3 직접 재생), 한글 안내는 한글 단독 문장",
+    "englishAudio": "편별 HTML에 en-US Aoede MP3 키 맵 내장 → HTML Audio(playbackRate 1.0 / 🐢 0.75) 직접 재생. 매핑·재생 실패 시에만 브리지 speak(영어 단독) → speechSynthesis(en-US) 폴백"
+  },
+  "quizTotal": 4,
+  "rewardWording": "neutral — 보상은 설정에 따라 지급돼요",
+  "audio": {
+    "voice": "en-us-aoede",
+    "voiceCli": "Aoede",
+    "locale": "en-US",
+    "bucket": "dalto-bridge.firebasestorage.app",
+    "prefix": "dapulgo/lessons/tts/en-us-aoede/",
+    "manifestUrl": "https://firebasestorage.googleapis.com/v0/b/dalto-bridge.firebasestorage.app/o/dapulgo%2Flessons%2Ftts%2Fen-us-aoede%2Fmanifest.json?alt=media",
+    "keyScheme": "sha1(normalized_text)[:12] — normalized = trim + collapse whitespace, sha1 hex lowercase",
+    "slowPlaybackRate": 0.75,
+    "totalUniqueLines": 154,
+    "totalBytes": 1978424,
+    "totalSeconds": 233.6,
+    "cardButtons": {
+      "normal": "🔊 단어 보통 속도",
+      "slow": "🐢 단어 0.75배속"
+    }
+  },
+  "notes": {
+    "file": "index와 같은 폴더에 두는 HTML 파일명",
+    "order": "단원 안에서의 순서",
+    "ready": "true면 file·bytes·sha256이 채워져 앱에 바로 넣을 수 있음",
+    "sha256": "파일 SHA-256 해시의 앞 16자리",
+    "id": "lessonId와 같은 값 (브리지 onLessonComplete 인자)",
+    "subject": "과목 코드. 수학은 math, 영어는 english로 공존"
+  },
+  "units": [
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "lessonIds": [
+        "eng_g2_u1_l1",
+        "eng_g2_u1_l2",
+        "eng_g2_u1_l3",
+        "eng_g2_u1_l4",
+        "eng_g2_u1_l5",
+        "eng_g2_u1_l6"
+      ],
+      "readyCount": 6
+    }
+  ],
+  "lessons": [
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "order": 1,
+      "id": "eng_g2_u1_l1",
+      "lessonId": "eng_g2_u1_l1",
+      "title": "매일 쓰는 영어 ① — 기분과 학교 단어 8개 (명사·동사·형용사)",
+      "file": "dapulgo-eng-g2-u1-l1-everyday.html",
+      "ready": true,
+      "bytes": 48917,
+      "sha256": "f90ccade46b78915",
+      "words": [
+        {
+          "en": "lunch",
+          "kr": "점심",
+          "pos": "noun"
+        },
+        {
+          "en": "hungry",
+          "kr": "배고픈",
+          "pos": "adj"
+        },
+        {
+          "en": "thirsty",
+          "kr": "목이 마른",
+          "pos": "adj"
+        },
+        {
+          "en": "library",
+          "kr": "도서관",
+          "pos": "noun"
+        },
+        {
+          "en": "careful",
+          "kr": "조심하는",
+          "pos": "adj"
+        },
+        {
+          "en": "share",
+          "kr": "나누다",
+          "pos": "verb"
+        },
+        {
+          "en": "borrow",
+          "kr": "빌리다",
+          "pos": "verb"
+        },
+        {
+          "en": "help",
+          "kr": "돕다",
+          "pos": "verb"
+        }
+      ],
+      "audio": {
+        "voice": "en-us-aoede",
+        "locale": "en-US",
+        "lines": 26,
+        "speechEvents": {
+          "word": 8,
+          "example": 8,
+          "card": 8,
+          "dialogue": 2,
+          "quiz": 5
+        }
+      }
+    },
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "order": 2,
+      "id": "eng_g2_u1_l2",
+      "lessonId": "eng_g2_u1_l2",
+      "title": "매일 쓰는 영어 ② — 집과 하루 일과 단어 8개 (명사·동사·형용사)",
+      "file": "dapulgo-eng-g2-u1-l2-home.html",
+      "ready": true,
+      "bytes": 48988,
+      "sha256": "aa26c47f02cafb81",
+      "words": [
+        {
+          "en": "morning",
+          "kr": "아침",
+          "pos": "noun"
+        },
+        {
+          "en": "pillow",
+          "kr": "베개",
+          "pos": "noun"
+        },
+        {
+          "en": "kitchen",
+          "kr": "부엌",
+          "pos": "noun"
+        },
+        {
+          "en": "wash",
+          "kr": "씻다",
+          "pos": "verb"
+        },
+        {
+          "en": "brush",
+          "kr": "닦다",
+          "pos": "verb"
+        },
+        {
+          "en": "fold",
+          "kr": "접다",
+          "pos": "verb"
+        },
+        {
+          "en": "clean",
+          "kr": "깨끗한",
+          "pos": "adj"
+        },
+        {
+          "en": "tidy",
+          "kr": "깔끔한",
+          "pos": "adj"
+        }
+      ],
+      "audio": {
+        "voice": "en-us-aoede",
+        "locale": "en-US",
+        "lines": 26,
+        "speechEvents": {
+          "word": 8,
+          "example": 8,
+          "card": 8,
+          "dialogue": 2,
+          "quiz": 5
+        }
+      }
+    },
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "order": 3,
+      "id": "eng_g2_u1_l3",
+      "lessonId": "eng_g2_u1_l3",
+      "title": "매일 쓰는 영어 ③ — 친구·놀이와 움직임 단어 8개 (명사·동사·형용사)",
+      "file": "dapulgo-eng-g2-u1-l3-play.html",
+      "ready": true,
+      "bytes": 48877,
+      "sha256": "f055688754cb3cd6",
+      "words": [
+        {
+          "en": "playground",
+          "kr": "놀이터",
+          "pos": "noun"
+        },
+        {
+          "en": "rule",
+          "kr": "규칙",
+          "pos": "noun"
+        },
+        {
+          "en": "prize",
+          "kr": "상",
+          "pos": "noun"
+        },
+        {
+          "en": "push",
+          "kr": "밀다",
+          "pos": "verb"
+        },
+        {
+          "en": "pull",
+          "kr": "당기다",
+          "pos": "verb"
+        },
+        {
+          "en": "catch",
+          "kr": "잡다",
+          "pos": "verb"
+        },
+        {
+          "en": "excited",
+          "kr": "신나는",
+          "pos": "adj"
+        },
+        {
+          "en": "brave",
+          "kr": "용감한",
+          "pos": "adj"
+        }
+      ],
+      "audio": {
+        "voice": "en-us-aoede",
+        "locale": "en-US",
+        "lines": 26,
+        "speechEvents": {
+          "word": 8,
+          "example": 8,
+          "card": 8,
+          "dialogue": 2,
+          "quiz": 5
+        }
+      }
+    },
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "order": 4,
+      "id": "eng_g2_u1_l4",
+      "lessonId": "eng_g2_u1_l4",
+      "title": "매일 쓰는 영어 ④ — 날씨·외출과 옷차림 단어 8개 (명사·동사·형용사)",
+      "file": "dapulgo-eng-g2-u1-l4-weather.html",
+      "ready": true,
+      "bytes": 48778,
+      "sha256": "6ab5b9eab158fc7b",
+      "words": [
+        {
+          "en": "umbrella",
+          "kr": "우산",
+          "pos": "noun"
+        },
+        {
+          "en": "jacket",
+          "kr": "겉옷",
+          "pos": "noun"
+        },
+        {
+          "en": "wind",
+          "kr": "바람",
+          "pos": "noun"
+        },
+        {
+          "en": "wear",
+          "kr": "입다",
+          "pos": "verb"
+        },
+        {
+          "en": "bring",
+          "kr": "가져오다",
+          "pos": "verb"
+        },
+        {
+          "en": "wait",
+          "kr": "기다리다",
+          "pos": "verb"
+        },
+        {
+          "en": "warm",
+          "kr": "따뜻한",
+          "pos": "adj"
+        },
+        {
+          "en": "cloudy",
+          "kr": "흐린",
+          "pos": "adj"
+        }
+      ],
+      "audio": {
+        "voice": "en-us-aoede",
+        "locale": "en-US",
+        "lines": 26,
+        "speechEvents": {
+          "word": 8,
+          "example": 8,
+          "card": 8,
+          "dialogue": 2,
+          "quiz": 5
+        }
+      }
+    },
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "order": 5,
+      "id": "eng_g2_u1_l5",
+      "lessonId": "eng_g2_u1_l5",
+      "title": "매일 쓰는 영어 ⑤ — 음식·식당과 부탁 표현 단어 8개 (명사·동사·형용사)",
+      "file": "dapulgo-eng-g2-u1-l5-food.html",
+      "ready": true,
+      "bytes": 49065,
+      "sha256": "a4386efddce42d2f",
+      "words": [
+        {
+          "en": "spoon",
+          "kr": "숟가락",
+          "pos": "noun"
+        },
+        {
+          "en": "bowl",
+          "kr": "그릇",
+          "pos": "noun"
+        },
+        {
+          "en": "napkin",
+          "kr": "냅킨",
+          "pos": "noun"
+        },
+        {
+          "en": "taste",
+          "kr": "맛보다",
+          "pos": "verb"
+        },
+        {
+          "en": "choose",
+          "kr": "고르다",
+          "pos": "verb"
+        },
+        {
+          "en": "pour",
+          "kr": "따르다",
+          "pos": "verb"
+        },
+        {
+          "en": "sweet",
+          "kr": "달콤한",
+          "pos": "adj"
+        },
+        {
+          "en": "salty",
+          "kr": "짠",
+          "pos": "adj"
+        }
+      ],
+      "audio": {
+        "voice": "en-us-aoede",
+        "locale": "en-US",
+        "lines": 26,
+        "speechEvents": {
+          "word": 8,
+          "example": 8,
+          "card": 8,
+          "dialogue": 2,
+          "quiz": 5
+        }
+      }
+    },
+    {
+      "subject": "english",
+      "unit": 1,
+      "unitTitle": "매일 쓰는 영어",
+      "order": 6,
+      "id": "eng_g2_u1_l6",
+      "lessonId": "eng_g2_u1_l6",
+      "title": "매일 쓰는 영어 ⑥ — 방향·위치와 정리 단어 8개 (명사·동사·형용사)",
+      "file": "dapulgo-eng-g2-u1-l6-place.html",
+      "ready": true,
+      "bytes": 48849,
+      "sha256": "e36145b0a7f211ad",
+      "words": [
+        {
+          "en": "corner",
+          "kr": "모퉁이",
+          "pos": "noun"
+        },
+        {
+          "en": "shelf",
+          "kr": "선반",
+          "pos": "noun"
+        },
+        {
+          "en": "pocket",
+          "kr": "주머니",
+          "pos": "noun"
+        },
+        {
+          "en": "turn",
+          "kr": "방향을 바꾸다",
+          "pos": "verb"
+        },
+        {
+          "en": "find",
+          "kr": "찾다",
+          "pos": "verb"
+        },
+        {
+          "en": "check",
+          "kr": "확인하다",
+          "pos": "verb"
+        },
+        {
+          "en": "heavy",
+          "kr": "무거운",
+          "pos": "adj"
+        },
+        {
+          "en": "light",
+          "kr": "가벼운",
+          "pos": "adj"
+        }
+      ],
+      "audio": {
+        "voice": "en-us-aoede",
+        "locale": "en-US",
+        "lines": 24,
+        "speechEvents": {
+          "word": 8,
+          "example": 8,
+          "card": 8,
+          "dialogue": 2,
+          "quiz": 5
+        }
+      }
+    }
+  ]
+}

@@ -42,6 +42,7 @@ object ProblemPackLoader {
         "pack-math-g2-1000-a.json",
         "pack-math-g2-1000-b.json",
         "pack-math-g2-mid-400.json",
+        "pack-eng-g2-01.json",
     )
     private const val SAMPLE_PACK_FILE = "pack-sample.json"
 

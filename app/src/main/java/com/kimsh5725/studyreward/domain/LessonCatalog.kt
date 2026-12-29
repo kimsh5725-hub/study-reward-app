@@ -28,6 +28,7 @@ object LessonCatalog {
      */
     enum class Subject(val idPrefix: String, val label: String) {
         MATH("g2s2", "2학년 2학기 수학"),
+        ENGLISH("eng_g2", "2학년 영어"),
     }
 
     data class Lesson(
@@ -101,8 +102,40 @@ object LessonCatalog {
         )
     }
 
+    /** 영어 기본 카탈로그 (index-eng-g2.json이 없을 때). */
+    val englishUnits: List<Unit> = listOf(
+        Unit(
+            subject = Subject.ENGLISH,
+            number = 101,
+            title = "매일 쓰는 영어",
+            lessons = listOf(
+                "everyday" to "기분과 학교",
+                "home" to "집과 하루 일과",
+                "play" to "친구·놀이와 움직임",
+                "weather" to "날씨·외출과 옷차림",
+                "food" to "음식·식당과 부탁 표현",
+                "place" to "방향·위치와 정리",
+            ).mapIndexed { index, (slug, title) ->
+                val part = index + 1
+                Lesson(
+                    id = "eng_g2_u1_l$part",
+                    subject = Subject.ENGLISH,
+                    unit = 101,
+                    part = part,
+                    title = "${part}편 · $title",
+                    assetPath =
+                        "lessons/dapulgo-eng-g2-u1-l$part-$slug.html",
+                )
+            },
+        ),
+    )
+
+    val englishLessons: List<Lesson> =
+        englishUnits.flatMap { it.lessons }
+
     /** 전체 순서로 펼친 레슨 목록 (순차 잠금 기준). */
-    val lessons: List<Lesson> = units.flatMap { it.lessons }
+    val lessons: List<Lesson> =
+        units.flatMap { it.lessons } + englishLessons
 
     fun lesson(id: String): Lesson? = lessons.firstOrNull { it.id == id }
 
@@ -166,6 +199,59 @@ object LessonCatalog {
         }
     }
 
+    /**
+     * 영어 index-eng-g2.json을 영어 기본 카탈로그에 겹친다.
+     * 수학 withIndexJson과 같은 규칙(모르는 ID 무시, 파일명만).
+     */
+    fun withEnglishIndexJson(json: String?): List<Unit> {
+        if (json.isNullOrBlank()) return englishUnits
+        val overrides = try {
+            val array = JSONObject(json).optJSONArray("lessons")
+                ?: return englishUnits
+            buildMap<String, Pair<String, String>> {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val id = normalizeLessonId(
+                        item.optString("id"),
+                    ) ?: continue
+                    val title = if (item.isNull("title")) {
+                        ""
+                    } else {
+                        item.optString("title").trim()
+                    }
+                    val file = if (item.isNull("file")) {
+                        ""
+                    } else {
+                        item.optString("file").trim()
+                            .substringAfterLast('/')
+                    }
+                    if (title.isNotEmpty() || file.isNotEmpty()) {
+                        put(id, title to file)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return englishUnits
+        }
+        if (overrides.isEmpty()) return englishUnits
+        return englishUnits.map { unit ->
+            unit.copy(
+                lessons = unit.lessons.map { lesson ->
+                    val (title, file) = overrides[lesson.id]
+                        ?: return@map lesson
+                    lesson.copy(
+                        title = title.ifEmpty { lesson.title },
+                        assetPath = if (file.isEmpty()) {
+                            lesson.assetPath
+                        } else {
+                            "lessons/$file"
+                        },
+                    )
+                },
+            )
+        }
+    }
+
     /** 완료 기록의 원장 sessionId (자녀별·레슨별 멱등 키). */
     fun completionEntryId(childId: String, lessonId: String): String =
         "lesson-$childId-$lessonId"
@@ -194,11 +280,22 @@ object LessonCatalog {
      */
     fun isUnlocked(lesson: Lesson, completedIds: Set<String>): Boolean {
         if (lesson.id in completedIds) return true
+        if (lesson.subject == Subject.ENGLISH) {
+            val index = englishLessons.indexOfFirst {
+                it.id == lesson.id
+            }
+            return index == 0 ||
+                (index > 0 &&
+                    englishLessons[index - 1].id in completedIds)
+        }
         return when {
             lesson.part > BASIC_PARTS_PER_UNIT ->
                 lessonId(lesson.unit, lesson.part - 1) in completedIds
             else -> {
-                val basic = lessons.filter { it.part <= BASIC_PARTS_PER_UNIT }
+                val basic = lessons.filter {
+                    it.subject == Subject.MATH &&
+                        it.part <= BASIC_PARTS_PER_UNIT
+                }
                 val index = basic.indexOfFirst { it.id == lesson.id }
                 if (index <= 0) index == 0
                 else basic[index - 1].id in completedIds
@@ -208,6 +305,11 @@ object LessonCatalog {
 
     /** 추천 순서: 기본 체인 전체 먼저, 그다음 심화. */
     fun recommendedOrder(): List<Lesson> =
-        lessons.filter { it.part <= BASIC_PARTS_PER_UNIT } +
-            lessons.filter { it.part > BASIC_PARTS_PER_UNIT }
+        lessons.filter {
+            it.subject == Subject.MATH &&
+                it.part <= BASIC_PARTS_PER_UNIT
+        } + lessons.filter {
+            it.subject == Subject.MATH &&
+                it.part > BASIC_PARTS_PER_UNIT
+        } + englishLessons
 }

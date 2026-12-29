@@ -63,6 +63,7 @@ import com.kimsh5725.studyreward.guard.UsageMeter
 import com.kimsh5725.studyreward.domain.*
 import android.widget.Switch
 import com.kimsh5725.studyreward.domain.Question
+import com.kimsh5725.studyreward.domain.QuestionPickResult
 import com.kimsh5725.studyreward.domain.QuestionKind
 import com.kimsh5725.studyreward.domain.QuizSession
 import com.kimsh5725.studyreward.domain.RewardCalculator
@@ -3733,7 +3734,7 @@ class MainActivity : Activity() {
     }
 
     /** Question ids a parent reported for [childId] (v0.10.81). */
-    private fun reportedQuestionIds(childId: String): Set<String> =
+    internal fun reportedQuestionIds(childId: String): Set<String> =
         loadStudyHistory().reportedQuestionIds(childId) +
             loadRewardLedger().entries
                 .filter {
@@ -7063,42 +7064,24 @@ class MainActivity : Activity() {
         val questionCount = childPrefInt(
             KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN,
         ).coerceIn(1, 30)
-        val result = QuestionPicker.pick(
-            pool = questions,
-            count = questionCount,
-            context = QuestionPickerContext(
-                checkedUnits = settings.checkedUnits,
-                difficultyTags = settings.difficultyTags,
-                rules = settings.rules,
-                excludedIds = reportedQuestionIds(activeChildId),
-            ),
-            recentIds = loadStudyHistory().recentQuestionIds(activeChildId),
+        // 3종 봉투(수학만·영어만·섞어서)로 과목을 나눠 뽑는다.
+        val (envelopePicked, envelopeReason) =
+            pickEnvelopeQuiz(questionCount)
+        var picked = envelopePicked
+        val result = QuestionPickResult(
+            questions = picked,
+            usedFallback = false,
+            fallbackReasons = listOfNotNull(envelopeReason),
+            ruleMatchedCount = picked.size,
+            requestedCount = questionCount,
         )
-        var picked = result.questions
         if (picked.isEmpty()) {
-            // 문제팩이 비어 있는 등 예외 상황의 최후 안전망.
-            // 단 신고 문항·체크한 단원 밖·프롬프트 제외 단원·제외 유형·제외 난이도는
-            // 여기서도 되살리지 않는다(2026-12-27 뮤즈 리뷰 MEDIUM).
-            val safePool = questions.filter { q ->
-                q.id !in reportedQuestionIds(activeChildId) &&
-                    (settings.checkedUnits.isEmpty() ||
-                        QuestionCatalog.unitKeyOf(q) in settings.checkedUnits) &&
-                    (settings.rules.excludeUnits.isEmpty() ||
-                        QuestionCatalog.unitKeyOf(q) !in settings.rules.excludeUnits) &&
-                    (settings.rules.excludedKinds.isEmpty() ||
-                        q.kind !in settings.rules.excludedKinds) &&
-                    (settings.rules.excludedDifficulties.isEmpty() ||
-                        QuestionCatalog.difficultyTagOf(q) !in settings.rules.excludedDifficulties) &&
-                    (settings.difficultyTags.isEmpty() ||
-                        QuestionCatalog.difficultyTagOf(q) in settings.difficultyTags)
-            }
-            picked = QuestionSelection.pick(safePool, questionCount, emptyList())
-        }
-        if (picked.isEmpty()) {
-            // 체크한 범위에 낼 문항이 하나도 없다 — 범위 밖으로 넘어가지 않고 안내만 한다.
-            val reason = result.fallbackReasons.firstOrNull()
-                ?: "체크한 문항 범위에 출제할 문제가 없어요."
-            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                envelopeReason
+                    ?: "체크한 문항 범위에 출제할 문제가 없어요.",
+                Toast.LENGTH_LONG,
+            ).show()
             return
         }
         // 프롬프트가 "반영 대기"였다면 이번 출제에 규칙을 문제팩에 적용했으므로
@@ -7650,6 +7633,8 @@ class MainActivity : Activity() {
         val settings = loadRewardSettings()
         val studyBonus = loadStudyBonusSettings()
         val rewardEligible = current.questions.all { it.isRewardEligible }
+        // 봉투 감쇠는 기준 점수 통과 정산 때만 (미달은 재도전).
+        settleEnvelope(result.score, settings.thresholdScore)
         val ledgerBefore = loadRewardLedger()
         val breakdown = if (rewardEligible) {
             settings.breakdown(
@@ -10440,7 +10425,7 @@ class MainActivity : Activity() {
         ).associateWith { savedRewardValue(it, childId) }
 
     /** 자녀별 문항 설정(단원/난이도/프롬프트/해석 규칙/반영 상태). */
-    private fun loadQuestionSettings(childId: String): QuestionSettings =
+    internal fun loadQuestionSettings(childId: String): QuestionSettings =
         QuestionSettings.deserialize(
             childPrefString(KEY_QUESTION_SETTINGS, childId, "") ?: "",
         )

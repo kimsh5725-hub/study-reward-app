@@ -36,7 +36,14 @@ internal fun MainActivity.loadLessonUnits(): List<LessonCatalog.Unit> {
     } catch (e: Exception) {
         null
     }
-    return LessonCatalog.withIndexJson(json)
+    val englishJson = try {
+        assets.open("lessons/index-eng-g2.json")
+            .bufferedReader().use { it.readText() }
+    } catch (e: Exception) {
+        null
+    }
+    return LessonCatalog.withIndexJson(json) +
+        LessonCatalog.withEnglishIndexJson(englishJson)
 }
 
 internal fun MainActivity.lessonAssetExists(assetPath: String): Boolean = try {
@@ -65,9 +72,8 @@ internal fun MainActivity.showStudyTab() {
     )
     if (!studyUnitsTouched) {
         // 처음 열면 지금 풀 차례인 레슨이 있는 단원을 펼쳐 둔다.
-        val recommended = allLessons
-            .filter { it.part <= LessonCatalog.BASIC_PARTS_PER_UNIT } +
-            allLessons.filter { it.part > LessonCatalog.BASIC_PARTS_PER_UNIT }
+        val recommended = LessonCatalog.recommendedOrder()
+            .filter { rec -> allLessons.any { it.id == rec.id } }
         val current = recommended.firstOrNull {
             it.id !in completed &&
                 LessonCatalog.isUnlocked(it, completed)
@@ -79,7 +85,8 @@ internal fun MainActivity.showStudyTab() {
     layout.addView(subHeader("공부하기"))
     layout.addView(
         text(
-            "${LessonCatalog.Subject.MATH.label} · 완료 " +
+            "${LessonCatalog.Subject.MATH.label} · " +
+                "${LessonCatalog.Subject.ENGLISH.label} · 완료 " +
                 "${completed.size}/${allLessons.size}편\n" +
                 "앞 레슨을 끝까지 보면 다음 레슨이 열려요. " +
                 "중간에 나가면 보상이 없어요.",
@@ -111,7 +118,13 @@ internal fun MainActivity.showStudyTab() {
         }
         header.addView(
             text(
-                "${unit.number}단원 · ${unit.title}",
+                if (unit.subject ==
+                    LessonCatalog.Subject.ENGLISH
+                ) {
+                    "영어 ${unit.number - 100}단원 · ${unit.title}"
+                } else {
+                    "${unit.number}단원 · ${unit.title}"
+                },
                 18f, MainActivity.COLOR_INK, bold = true,
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -434,7 +447,11 @@ internal class LessonBridge(private val activity: MainActivity) {
         // AI 음성(manifest 키)이 있으면 그걸 재생하고, 없거나
         // 실패하면 기존 기기 TTS로 읽는다 (2026-12-28).
         // 키는 자르기 전 원문 대사 기준이라 raw를 넘긴다.
-        LessonVoice.speak(activity, raw) {
+        LessonVoice.speak(
+            activity,
+            raw,
+            voice = LessonVoice.voiceForText(raw),
+        ) {
             // @JavascriptInterface 스레드에서 불리므로 TTS 호출은
             // UI 스레드로 넘긴다. 한글 없는 영문 구간(영어 레슨의
             // 어휘·예문)은 미국 영어 음성으로 읽어야 발음이 산다

@@ -37,8 +37,22 @@ internal object LessonVoice {
     private const val BASE_URL =
         "https://firebasestorage.googleapis.com/v0/b/" +
             "dalto-bridge.firebasestorage.app/o/"
-    private const val TTS_PREFIX =
-        "dapulgo/lessons/tts/ko-kr-storyteller-9"
+    /** voice별 prefix·manifest·캐시 분리 (2026-12-30 영어). */
+    enum class Voice(val id: String) {
+        KO("ko-kr-storyteller-9"),
+        EN("en-us-aoede"),
+    }
+
+    /** 한글이 있으면 한국어, 없으면 영어 음성. */
+    fun voiceForText(text: String): Voice =
+        if (text.any { it in '가'..'힣' || it in 'ㄱ'..'ㆎ' }) {
+            Voice.KO
+        } else {
+            Voice.EN
+        }
+
+    private fun ttsPrefix(voice: Voice): String =
+        "dapulgo/lessons/tts/${voice.id}"
     private const val MANIFEST_MAX_AGE_MS = 24L * 60 * 60 * 1000
     private const val MANIFEST_MAX_BYTES = 2L * 1024 * 1024
     private const val MP3_MAX_BYTES = 2L * 1024 * 1024
@@ -54,11 +68,11 @@ internal object LessonVoice {
     // 전역 락 뒤에서 기다리지 않게 한다.
     private val downloadLocks = ConcurrentHashMap<String, Any>()
 
-    @Volatile
-    private var lastManifestFailureMs = 0L
+    private val lastManifestFailureMs =
+        ConcurrentHashMap<Voice, Long>()
 
-    @Volatile
-    private var manifest: LessonVoiceManifest.Manifest? = null
+    private val manifests =
+        ConcurrentHashMap<Voice, LessonVoiceManifest.Manifest>()
 
     @Volatile
     private var lifecycleRegistered = false
@@ -86,6 +100,7 @@ internal object LessonVoice {
     fun speak(
         activity: MainActivity,
         rawText: String,
+        voice: Voice = Voice.KO,
         fallback: () -> Unit,
     ) {
         registerLifecycle(activity)
@@ -96,14 +111,14 @@ internal object LessonVoice {
             activity.stopSpeaking()
             io.execute {
                 val file = try {
-                    val loaded = ensureManifest(activity)
+                    val loaded = ensureManifest(activity, voice)
                     if (loaded == null) {
                         null
                     } else if (key !in loaded.keys) {
                         logVoiceFail("KEY_MISS", loaded.keys.size)
                         null
                     } else {
-                        cachedOrDownload(activity, key)
+                        cachedOrDownload(activity, voice, key)
                     }
                 } catch (e: Exception) {
                     null
@@ -126,7 +141,12 @@ internal object LessonVoice {
         val appContext = context.applicationContext
         io.execute {
             try {
-                val loaded = ensureManifest(appContext)
+                val voice = if (lessonId.startsWith("eng_")) {
+                    Voice.EN
+                } else {
+                    Voice.KO
+                }
+                val loaded = ensureManifest(appContext, voice)
                     ?: return@execute
                 // manifest 레슨 ID 표기가 앱 ID(g2s2_u1_l1)와
                 // 하이픈 표기 등으로 다를 수 있어 변형을 함께 본다.
@@ -147,7 +167,7 @@ internal object LessonVoice {
                         return@execute
                     }
                 for (key in keys) {
-                    cachedOrDownload(appContext, key)
+                    cachedOrDownload(appContext, voice, key)
                 }
             } catch (e: Exception) {
                 // 미리받기 실패는 재생 시점 폴백으로 충분하다.
@@ -256,8 +276,13 @@ internal object LessonVoice {
         }
     }
 
-    private fun voiceDir(context: Context): File =
-        File(context.filesDir, "lesson_tts").apply { mkdirs() }
+    private fun voiceDir(
+        context: Context,
+        voice: Voice,
+    ): File = File(
+        context.filesDir,
+        "lesson_tts/${voice.id}",
+    ).apply { mkdirs() }
 
     private fun objectUrl(path: String): String =
         BASE_URL + URLEncoder.encode(path, "UTF-8") + "?alt=media"
@@ -269,11 +294,15 @@ internal object LessonVoice {
      */
     private fun ensureManifest(
         context: Context,
+        voice: Voice,
     ): LessonVoiceManifest.Manifest? {
-        manifest?.let { return it }
+        manifests[voice]?.let { return it }
         synchronized(manifestLock) {
-            manifest?.let { return it }
-            val cacheFile = File(voiceDir(context), "manifest.json")
+            manifests[voice]?.let { return it }
+            val cacheFile = File(
+                voiceDir(context, voice),
+                "manifest.json",
+            )
             val cacheAge = System.currentTimeMillis() -
                 cacheFile.lastModified()
             val cacheFresh = cacheFile.isFile &&
@@ -293,7 +322,7 @@ internal object LessonVoice {
                 }
             var parsed = if (cacheFresh) tryParse() else null
             if (parsed != null) {
-                manifest = parsed
+                manifests[voice] = parsed
                 return parsed
             }
             // 캐시가 신선해도 파싱이 안 되면(스키마 변경·깨진
@@ -303,12 +332,14 @@ internal object LessonVoice {
             // 갱신한다 (대사마다 갱신하면 계속 쓰는 동안
             // 재시도가 무기한 밀린다).
             val recentlyFailed = System.currentTimeMillis() -
-                lastManifestFailureMs < 60_000
+                (lastManifestFailureMs[voice] ?: 0L) < 60_000
             var attempted = false
             if (!recentlyFailed) {
                 attempted = true
                 val code = download(
-                    objectUrl("$TTS_PREFIX/manifest.json"),
+                    objectUrl(
+                        "${ttsPrefix(voice)}/manifest.json",
+                    ),
                     cacheFile,
                     MANIFEST_MAX_BYTES,
                 )
@@ -337,9 +368,9 @@ internal object LessonVoice {
                 }
             }
             if (parsed != null) {
-                manifest = parsed
+                manifests[voice] = parsed
             } else if (attempted) {
-                lastManifestFailureMs =
+                lastManifestFailureMs[voice] =
                     System.currentTimeMillis()
             }
             return parsed
@@ -348,6 +379,7 @@ internal object LessonVoice {
 
     private fun cachedOrDownload(
         context: Context,
+        voice: Voice,
         key: String,
     ): File? {
         // 키는 sha1 앞자리라 파일명으로 안전하지만, manifest가
@@ -355,12 +387,18 @@ internal object LessonVoice {
         if (!key.matches(Regex("[0-9a-f]{12}"))) return null
         // 미리받기와 재생 다운로드가 같은 .part를 겹쳐 쓰지 않게
         // 키 단위로만 직렬화한다 (다른 키는 병렬 다운로드).
-        val lock = downloadLocks.computeIfAbsent(key) { Any() }
+        val lock = downloadLocks.computeIfAbsent(
+            "${voice.id}_$key",
+        ) { Any() }
         synchronized(lock) {
-            val file = File(voiceDir(context), "$key.mp3")
+            // 캐시 파일명도 voice별로 분리한다.
+            val file = File(
+                voiceDir(context, voice),
+                "${voice.id}_$key.mp3",
+            )
             if (file.isFile && file.length() > 0) return file
             val code = download(
-                objectUrl("$TTS_PREFIX/$key.mp3"),
+                objectUrl("${ttsPrefix(voice)}/$key.mp3"),
                 file,
                 MP3_MAX_BYTES,
             )
