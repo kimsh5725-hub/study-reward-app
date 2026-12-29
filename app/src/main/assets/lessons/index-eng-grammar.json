@@ -1,0 +1,508 @@
+{
+  "schemaVersion": 1,
+  "id": "dapulgo-eng-g2-grammar-unit2-index",
+  "title": "다풀고 초2 영어 맞춤 문법 Unit 2 카탈로그 (기초 문법 8편)",
+  "grade": 2,
+  "semester": 1,
+  "subject": "english",
+  "totalLessons": 8,
+  "readyLessons": 8,
+  "updatedAt": "2026-12-30T01:50:00+09:00",
+  "sampleNote": "상훈 님 요청으로 나은이 학습 범위에 맞춘 초2 영어 맞춤 문법 Unit 2 — 1~8편. 앱 assets/lessons/index.json의 수학(math) 레슨과 공존하도록 subject: english로 분리한 단독 메타.",
+  "bridge": {
+    "speak": "window.DapulgoBridge.speak(text)",
+    "stopSpeak": "window.DapulgoBridge.stopSpeak()",
+    "onLessonComplete": "window.DapulgoBridge.onLessonComplete(lessonId)",
+    "lessonIdArgCount": 1,
+    "callOnceOnStep6Complete": true,
+    "speechSplit": "ko-KR(한글 단독) / en-US(영문 단독) 완전 분리 — DapulgoBridge.speak에 한글+영문 혼합 호출 0건",
+    "slowListen": "🐢 천천히 듣기(0.75배속) — Web Speech rate 0.75, WebView(브리지)에선 보통 속도 폴백",
+    "fallback": "window.speechSynthesis (영어 단어·문장 en-US / 한글 안내 ko-KR)"
+  },
+  "quizTotal": 4,
+  "rewardWording": "neutral — 보상은 설정에 따라 지급돼요",
+  "notes": {
+    "file": "index와 같은 폴더에 두는 HTML 파일명",
+    "order": "단원 안에서의 순서(1~8)",
+    "ready": "true면 file·bytes·sha256이 채워져 앱에 바로 넣을 수 있음",
+    "sha256": "파일 SHA-256 해시의 앞 16자리",
+    "id": "lessonId와 같은 값 (브리지 onLessonComplete 인자)",
+    "subject": "과목 코드. 수학은 math, 영어는 english로 공존"
+  },
+  "units": [
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "lessonIds": [
+        "eng_g2_u2_l1",
+        "eng_g2_u2_l2",
+        "eng_g2_u2_l3",
+        "eng_g2_u2_l4",
+        "eng_g2_u2_l5",
+        "eng_g2_u2_l6",
+        "eng_g2_u2_l7",
+        "eng_g2_u2_l8"
+      ],
+      "readyCount": 8
+    }
+  ],
+  "lessons": [
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 1,
+      "id": "eng_g2_u2_l1",
+      "lessonId": "eng_g2_u2_l1",
+      "title": "1편 · 인칭 대명사 (I, you, he, she, it, we, they)",
+      "file": "dapulgo-eng-g2-u2-l1-pronouns.html",
+      "ready": true,
+      "bytes": 51497,
+      "sha256": "b9c433cb2bdd19cb",
+      "cards": [
+        {
+          "en": "I",
+          "kr": "나는 · 내가",
+          "tag": "1인칭"
+        },
+        {
+          "en": "you",
+          "kr": "너는 · 여러분",
+          "tag": "2인칭"
+        },
+        {
+          "en": "he",
+          "kr": "그는 (남자 한 명)",
+          "tag": "3인칭"
+        },
+        {
+          "en": "she",
+          "kr": "그녀는 (여자 한 명)",
+          "tag": "3인칭"
+        },
+        {
+          "en": "it",
+          "kr": "그것 (사물·동물)",
+          "tag": "3인칭"
+        },
+        {
+          "en": "we",
+          "kr": "우리는",
+          "tag": "1인칭 복수"
+        },
+        {
+          "en": "they",
+          "kr": "그들은 (여러 명)",
+          "tag": "3인칭 복수"
+        },
+        {
+          "en": "It's",
+          "kr": "그것은 ~이에요 (It is 줄임말)",
+          "tag": "줄임말"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 2,
+      "id": "eng_g2_u2_l2",
+      "lessonId": "eng_g2_u2_l2",
+      "title": "2편 · he / his / him 한눈에 정리!",
+      "file": "dapulgo-eng-g2-u2-l2-he-his-him.html",
+      "ready": true,
+      "bytes": 52483,
+      "sha256": "4aad10acf55fd57a",
+      "cards": [
+        {
+          "en": "he",
+          "kr": "그는 (주어 자리)",
+          "tag": "주어"
+        },
+        {
+          "en": "his",
+          "kr": "그의 (소유)",
+          "tag": "소유"
+        },
+        {
+          "en": "him",
+          "kr": "그를 · 그에게 (받는 자리)",
+          "tag": "목적어"
+        },
+        {
+          "en": "I · my · me",
+          "kr": "나는 · 나의 · 나를",
+          "tag": "1인칭"
+        },
+        {
+          "en": "she · her · her",
+          "kr": "그녀는 · 그녀의 · 그녀를",
+          "tag": "3인칭"
+        },
+        {
+          "en": "we · our · us",
+          "kr": "우리는 · 우리의 · 우리를",
+          "tag": "1인칭 복수"
+        },
+        {
+          "en": "they · their · them",
+          "kr": "그들은 · 그들의 · 그들을",
+          "tag": "3인칭 복수"
+        },
+        {
+          "en": "with him",
+          "kr": "그와 함께 (전치사 + him)",
+          "tag": "전치사 뒤"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 3,
+      "id": "eng_g2_u2_l3",
+      "lessonId": "eng_g2_u2_l3",
+      "title": "3편 · 단수 · 복수 & is / are (a / an, -s / -es)",
+      "file": "dapulgo-eng-g2-u2-l3-singular-plural.html",
+      "ready": true,
+      "bytes": 51297,
+      "sha256": "e45859e62d4f81b8",
+      "cards": [
+        {
+          "en": "a book",
+          "kr": "책 한 권 (자음소리 앞 a)",
+          "tag": "단수 a"
+        },
+        {
+          "en": "an apple",
+          "kr": "사과 하나 (모음소리 앞 an)",
+          "tag": "단수 an"
+        },
+        {
+          "en": "an orange",
+          "kr": "오렌지 하나 (a·e·i·o·u 앞엔 an)",
+          "tag": "단수 an"
+        },
+        {
+          "en": "books",
+          "kr": "책들 (복수 -s)",
+          "tag": "복수 -s"
+        },
+        {
+          "en": "boxes",
+          "kr": "상자들 (-es: x·s·ch·sh 뒤)",
+          "tag": "복수 -es"
+        },
+        {
+          "en": "is",
+          "kr": "~이에요 (하나일 때)",
+          "tag": "단수 is"
+        },
+        {
+          "en": "are",
+          "kr": "~이에요 (둘 이상일 때)",
+          "tag": "복수 are"
+        },
+        {
+          "en": "children",
+          "kr": "아이들 (child → children)",
+          "tag": "불규칙"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 4,
+      "id": "eng_g2_u2_l4",
+      "lessonId": "eng_g2_u2_l4",
+      "title": "4편 · do / does 의문문 (+ 3인칭 단수 -s / -es)",
+      "file": "dapulgo-eng-g2-u2-l4-do-does.html",
+      "ready": true,
+      "bytes": 51747,
+      "sha256": "d2cad4e19060e265",
+      "cards": [
+        {
+          "en": "Do you ...?",
+          "kr": "너는 ~해? (I·you·we·they → Do)",
+          "tag": "Do"
+        },
+        {
+          "en": "Does he ...?",
+          "kr": "그는 ~해? (he·she·it → Does)",
+          "tag": "Does"
+        },
+        {
+          "en": "Yes, I do.",
+          "kr": "응, 그래 (No, I don't.)",
+          "tag": "짧은 대답"
+        },
+        {
+          "en": "Yes, he does.",
+          "kr": "응, 그래 (No, he doesn't.)",
+          "tag": "짧은 대답"
+        },
+        {
+          "en": "He plays ...",
+          "kr": "그는 ~해요 (3인칭 단수 동사 -s)",
+          "tag": "3인칭 -s"
+        },
+        {
+          "en": "She watches ...",
+          "kr": "그녀는 ~해요 (o·s·x·ch·sh 뒤 -es)",
+          "tag": "3인칭 -es"
+        },
+        {
+          "en": "Does she watch ...?",
+          "kr": "의문문 뒤엔 동사원형! (-s가 사라져요)",
+          "tag": "동사원형"
+        },
+        {
+          "en": "They play ...",
+          "kr": "I·you·we·they + 동사원형 (s 없음)",
+          "tag": "동사원형"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 5,
+      "id": "eng_g2_u2_l5",
+      "lessonId": "eng_g2_u2_l5",
+      "title": "5편 · 위치 전치사 (in / on / under / next to / between) + Where is ...?",
+      "file": "dapulgo-eng-g2-u2-l5-prepositions.html",
+      "ready": true,
+      "bytes": 51586,
+      "sha256": "115fc4fb721cc02a",
+      "cards": [
+        {
+          "en": "in",
+          "kr": "~안에",
+          "tag": "위치"
+        },
+        {
+          "en": "on",
+          "kr": "~위에 (표면)",
+          "tag": "위치"
+        },
+        {
+          "en": "under",
+          "kr": "~아래에",
+          "tag": "위치"
+        },
+        {
+          "en": "next to",
+          "kr": "~옆에",
+          "tag": "위치"
+        },
+        {
+          "en": "between",
+          "kr": "~사이에",
+          "tag": "위치"
+        },
+        {
+          "en": "Where is ...?",
+          "kr": "~는 어디에 있어요?",
+          "tag": "질문"
+        },
+        {
+          "en": "It is on ...",
+          "kr": "그것은 ~위에 있어요 (대답)",
+          "tag": "대답"
+        },
+        {
+          "en": "Where are ...?",
+          "kr": "~들은 어디에 있어요? (여러 개)",
+          "tag": "질문"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 6,
+      "id": "eng_g2_u2_l6",
+      "lessonId": "eng_g2_u2_l6",
+      "title": "6편 · 지금 하는 중 (am/is/are + -ing) & 할 수 있어요 (can / can't)",
+      "file": "dapulgo-eng-g2-u2-l6-ing-and-can.html",
+      "ready": true,
+      "bytes": 51600,
+      "sha256": "fc64b1c3a9b61988",
+      "cards": [
+        {
+          "en": "I am ...ing",
+          "kr": "나는 지금 ~하는 중 (I → am)",
+          "tag": "현재진행"
+        },
+        {
+          "en": "She is ...ing",
+          "kr": "그녀는 지금 ~하는 중 (he·she·it → is)",
+          "tag": "현재진행"
+        },
+        {
+          "en": "They are ...ing",
+          "kr": "그들은 지금 ~하는 중 (we·they → are)",
+          "tag": "현재진행"
+        },
+        {
+          "en": "run → running",
+          "kr": "짧은 모음+자음은 끝자음 한 번 더!",
+          "tag": "-ing 규칙"
+        },
+        {
+          "en": "can",
+          "kr": "~할 수 있어요",
+          "tag": "할 수 있어요"
+        },
+        {
+          "en": "can't",
+          "kr": "~할 수 없어요 (can + not)",
+          "tag": "못 해요"
+        },
+        {
+          "en": "Can you ...?",
+          "kr": "~할 수 있니? (대답: Yes, I can.)",
+          "tag": "질문"
+        },
+        {
+          "en": "every day vs now",
+          "kr": "매일 하는 일(현재형) vs 지금 하는 중(-ing)",
+          "tag": "비교"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 7,
+      "id": "eng_g2_u2_l7",
+      "lessonId": "eng_g2_u2_l7",
+      "title": "7편 · 어제 이야기! 과거형 (was/were, -ed, went/ate/saw/had, Did you...?)",
+      "file": "dapulgo-eng-g2-u2-l7-past-tense.html",
+      "ready": true,
+      "bytes": 51151,
+      "sha256": "a32b1524e949f6ef",
+      "cards": [
+        {
+          "en": "was",
+          "kr": "~이었어요 (I · he · she · it)",
+          "tag": "과거 be"
+        },
+        {
+          "en": "were",
+          "kr": "~이었어요 (you · we · they)",
+          "tag": "과거 be"
+        },
+        {
+          "en": "played",
+          "kr": "~했어요 (규칙 -ed)",
+          "tag": "과거 -ed"
+        },
+        {
+          "en": "go → went",
+          "kr": "갔어요 (불규칙)",
+          "tag": "불규칙"
+        },
+        {
+          "en": "eat → ate",
+          "kr": "먹었어요 (불규칙)",
+          "tag": "불규칙"
+        },
+        {
+          "en": "see → saw",
+          "kr": "봤어요 (불규칙)",
+          "tag": "불규칙"
+        },
+        {
+          "en": "have → had",
+          "kr": "가졌어요 · 했어요 (불규칙)",
+          "tag": "불규칙"
+        },
+        {
+          "en": "Did you ...?",
+          "kr": "~했니? · No, I didn't.",
+          "tag": "과거 질문"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    },
+    {
+      "subject": "english",
+      "unit": 2,
+      "unitTitle": "기초 문법 Unit 2 — 인칭·격·단수복수·do/does·전치사·현재진행·과거·비교",
+      "order": 8,
+      "id": "eng_g2_u2_l8",
+      "lessonId": "eng_g2_u2_l8",
+      "title": "8편 · There is / There are & 비교급·최상급 (bigger/biggest, taller/tallest, faster/fastest)",
+      "file": "dapulgo-eng-g2-u2-l8-there-and-compare.html",
+      "ready": true,
+      "bytes": 51839,
+      "sha256": "09f5f3aaeb57c429",
+      "cards": [
+        {
+          "en": "There is ...",
+          "kr": "~가 하나 있어요",
+          "tag": "하나"
+        },
+        {
+          "en": "There are ...",
+          "kr": "~가 여러 개 있어요",
+          "tag": "여러 개"
+        },
+        {
+          "en": "bigger",
+          "kr": "더 큰 (~보다)",
+          "tag": "비교급"
+        },
+        {
+          "en": "biggest",
+          "kr": "가장 큰 (최상급)",
+          "tag": "최상급"
+        },
+        {
+          "en": "taller",
+          "kr": "더 키가 큰",
+          "tag": "비교급"
+        },
+        {
+          "en": "tallest",
+          "kr": "가장 키가 큰",
+          "tag": "최상급"
+        },
+        {
+          "en": "faster",
+          "kr": "더 빠른",
+          "tag": "비교급"
+        },
+        {
+          "en": "fastest",
+          "kr": "가장 빠른",
+          "tag": "최상급"
+        }
+      ],
+      "quizTotal": 4,
+      "wordOrderPuzzles": 2
+    }
+  ]
+}
