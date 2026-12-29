@@ -40,6 +40,9 @@ object DeviceRinger {
     private const val CHANNEL_ID = "device_ring"
     private const val NOTIFICATION_ID = 4301
     private const val ACTION_STOP = "com.kimsh5725.studyreward.action.STOP_RING"
+    private const val PREFS = "device_ringer"
+    private const val KEY_PREVIOUS_ALARM_VOLUME = "previous_alarm_volume"
+    private const val KEY_RAISED_ALARM_VOLUME = "raised_alarm_volume"
 
     private val handler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
@@ -47,6 +50,12 @@ object DeviceRinger {
     private var onFinished: ((String) -> Unit)? = null
     private var stopReceiver: BroadcastReceiver? = null
     private var wakeLock: PowerManager.WakeLock? = null
+
+    // Alarm volume before we raised it to max, and the max we set.
+    // Persisted so a process death mid-ring does not leave the alarm
+    // stream at max forever; restored on stop / next start.
+    private var previousAlarmVolume: Int? = null
+    private var raisedAlarmVolume: Int? = null
 
     val isRinging: Boolean get() = activeRequestMs > 0L
 
@@ -74,8 +83,19 @@ object DeviceRinger {
 
         val audio = appContext.getSystemService(Context.AUDIO_SERVICE)
             as? AudioManager
+        // A previous ring may have died with the process before
+        // restoring; put that volume back before saving the new one.
+        restoreAlarmVolume(appContext)
         audio?.let {
             val max = it.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            previousAlarmVolume =
+                it.getStreamVolume(AudioManager.STREAM_ALARM)
+            raisedAlarmVolume = max
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_PREVIOUS_ALARM_VOLUME, previousAlarmVolume ?: max)
+                .putInt(KEY_RAISED_ALARM_VOLUME, max)
+                .commit()
             it.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
         }
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -141,6 +161,45 @@ object DeviceRinger {
     }
 
     /** Returns true when something was actually ringing. */
+    /**
+     * Put the alarm volume back to what it was before the ring.
+     * Only when it still sits at the max we set — if someone changed
+     * it during the ring, their value wins.
+     */
+    private fun restoreAlarmVolume(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previous = previousAlarmVolume
+            ?: if (prefs.contains(KEY_PREVIOUS_ALARM_VOLUME)) {
+                prefs.getInt(KEY_PREVIOUS_ALARM_VOLUME, -1).takeIf { it >= 0 }
+            } else {
+                null
+            }
+        val raised = raisedAlarmVolume
+            ?: if (prefs.contains(KEY_RAISED_ALARM_VOLUME)) {
+                prefs.getInt(KEY_RAISED_ALARM_VOLUME, -1).takeIf { it >= 0 }
+            } else {
+                null
+            }
+        previousAlarmVolume = null
+        raisedAlarmVolume = null
+        prefs.edit()
+            .remove(KEY_PREVIOUS_ALARM_VOLUME)
+            .remove(KEY_RAISED_ALARM_VOLUME)
+            .commit()
+        if (previous == null || raised == null) return
+        val audio = context.getSystemService(Context.AUDIO_SERVICE)
+            as? AudioManager ?: return
+        try {
+            if (audio.getStreamVolume(AudioManager.STREAM_ALARM) == raised) {
+                audio.setStreamVolume(
+                    AudioManager.STREAM_ALARM, previous, 0,
+                )
+            }
+        } catch (_: Exception) {
+            // Volume restore is best-effort; never block stopping.
+        }
+    }
+
     private fun stopInternal(context: Context?): Boolean {
         val wasRinging = activeRequestMs > 0L
         handler.removeCallbacksAndMessages(null)
@@ -166,6 +225,7 @@ object DeviceRinger {
             }
         }
         stopReceiver = null
+        if (ctx != null) restoreAlarmVolume(ctx)
         try {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (_: Exception) {

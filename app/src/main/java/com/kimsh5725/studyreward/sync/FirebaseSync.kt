@@ -60,6 +60,10 @@ object FirebaseSync {
     private const val KEY_LAST_DIAG_MS = "last_diag_upload_ms"
     private const val DIAG_THROTTLE_MS = 10 * 60_000L
 
+    // Last listenLedger full-backfill (500-cap page-through) time.
+    @Volatile
+    private var lastLedgerBackfillMs: Long = 0L
+
     data class UploadResult(
         val uploaded: Int,
         val alreadyPresent: Int,
@@ -140,7 +144,7 @@ object FirebaseSync {
     fun lastErrorMs(context: Context): Long =
         prefs(context).getLong(KEY_LAST_ERROR_MS, 0L)
 
-    private fun recordError(context: Context, op: String, e: Exception) {
+    internal fun recordError(context: Context, op: String, e: Exception) {
         val code = (e as? FirebaseFirestoreException)?.code?.name
             ?: e.javaClass.simpleName
         prefs(context).edit()
@@ -544,13 +548,35 @@ object FirebaseSync {
             .collection("ledger")
             .orderBy("createdAtMs", Query.Direction.DESCENDING)
             .limit(500)
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    recordError(appContext, "원장 실시간 수신", error)
+                    return@addSnapshotListener
+                }
                 if (snap == null) return@addSnapshotListener
                 val remote = snap.documents.mapNotNull { doc ->
                     parseLedgerEntry(doc.id, doc.data ?: emptyMap())
                 }
                 val fresh = UsageMeter.mergeRemoteLedger(appContext, remote)
                 if (fresh.isNotEmpty()) onFresh(fresh)
+                // A full page means older entries exist beyond the
+                // newest 500 and this listener will never see them
+                // (fresh install / long offline). Page through the
+                // whole ledger once in a while; merge dedupes by
+                // sessionId, so replays pay nothing twice.
+                if (snap.documents.size >= 500) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastLedgerBackfillMs >= DIAG_THROTTLE_MS) {
+                        lastLedgerBackfillMs = now
+                        fetchLedgerEntries(appContext) { all ->
+                            if (all != null) {
+                                val olderFresh =
+                                    UsageMeter.mergeRemoteLedger(appContext, all)
+                                if (olderFresh.isNotEmpty()) onFresh(olderFresh)
+                            }
+                        }
+                    }
+                }
             }
     }
 
@@ -576,7 +602,11 @@ object FirebaseSync {
             .whereGreaterThanOrEqualTo("createdAtMs", sinceMs)
             .orderBy("createdAtMs", Query.Direction.DESCENDING)
             .limit(100)
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    recordError(context.applicationContext, "퀴즈 알림 수신", error)
+                    return@addSnapshotListener
+                }
                 if (snap == null) return@addSnapshotListener
                 // Newest 100, handed over oldest-first so alerts
                 // post in session order.

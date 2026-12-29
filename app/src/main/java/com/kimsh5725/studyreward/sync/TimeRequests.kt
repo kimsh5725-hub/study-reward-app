@@ -227,17 +227,27 @@ object TimeRequests {
                         // Resolve the local profile first, then claim + grant
                         // inside runCatching.
                         val snapshot = runCatching { UsageMeter.snapshot(appContext) }.getOrNull()
-                        if (snapshot?.wallet?.child(request.childId) != null) {
-                            runCatching {
-                                if (claimOnce(appContext, KEY_APPLIED_BONUS_IDS, request.id)) {
-                                    UsageMeter.grantBonus(
-                                        appContext, request.childId,
-                                        request.bonusMinutes,
-                                        actorName = request.actorName,
-                                        ledgerEntryId =
-                                            "bonus-request-" + request.id,
-                                    )
-                                }
+                        if (snapshot?.wallet?.child(request.childId) != null &&
+                            !hasClaimed(appContext, KEY_APPLIED_BONUS_IDS, request.id)
+                        ) {
+                            // Grant first, claim only on success: claiming
+                            // first meant a grantBonus failure (or process
+                            // death between the two) left the id marked
+                            // applied and the bonus was never paid. The
+                            // deterministic ledgerEntryId dedupes the
+                            // entry, so two listeners racing the grant
+                            // still pay exactly once.
+                            val granted = runCatching {
+                                UsageMeter.grantBonus(
+                                    appContext, request.childId,
+                                    request.bonusMinutes,
+                                    actorName = request.actorName,
+                                    ledgerEntryId =
+                                        "bonus-request-" + request.id,
+                                )
+                            }.getOrDefault(false)
+                            if (granted) {
+                                claimOnce(appContext, KEY_APPLIED_BONUS_IDS, request.id)
                             }
                         }
                     }
@@ -365,17 +375,26 @@ object TimeRequests {
      * cannot both claim the same bonus/reply.
      */
     @Synchronized
-    private fun claimOnce(context: Context, key: String, id: String): Boolean {
+    private fun hasClaimed(context: Context, key: String, id: String): Boolean =
+        id in claimedIds(context, key)
+
+    private fun claimedIds(context: Context, key: String): List<String> {
         val p = prefs(context)
-        val orderedKey = "${key}_ordered"
-        val raw = p.getString(orderedKey, null)
+        val raw = p.getString("${key}_ordered", null)
         // One-time migration from the legacy unordered StringSet: sort
         // once so the carried-over ids are deterministic.
-        val existing = if (raw != null) {
+        return if (raw != null) {
             OrderedIdSet.parse(raw)
         } else {
             p.getStringSet(key, emptySet())?.toList()?.sorted() ?: emptyList()
         }
+    }
+
+    @Synchronized
+    private fun claimOnce(context: Context, key: String, id: String): Boolean {
+        val p = prefs(context)
+        val orderedKey = "${key}_ordered"
+        val existing = claimedIds(context, key)
         val (next, added) = OrderedIdSet.add(existing, id)
         if (!added) return false
         // commit() (not apply) so MainActivity and LockActivity listeners

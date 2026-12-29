@@ -601,13 +601,20 @@ service cloud.firestore {
              && request.resource.data.requestedByName.size() <= 40)
             || (request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly(['status', 'updatedAt'])
+                && resource.data.status in ['requested', 'acked']
                 && request.resource.data.status == 'stopped')
           )
           && request.resource.data.updatedAt == request.time;
         allow update: if isBoundDevice(familyId, deviceId)
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'ackAtMs', 'stoppedAtMs', 'updatedAt'])
-          && request.resource.data.status in ['acked', 'stopped', 'done']
+          // State machine: ack only a fresh request; stop/done only
+          // a request that is still live. A finished command cannot
+          // be resurrected by a late ack.
+          && ((request.resource.data.status == 'acked'
+                && resource.data.status == 'requested')
+              || (request.resource.data.status in ['stopped', 'done']
+                && resource.data.status in ['requested', 'acked']))
           && (!('ackAtMs' in request.resource.data)
             || request.resource.data.ackAtMs is int)
           && (!('stoppedAtMs' in request.resource.data)
@@ -657,7 +664,7 @@ service cloud.firestore {
       match /locationRequests/{deviceId} {
         allow get: if isParent(familyId) || isBoundDevice(familyId, deviceId);
         allow list: if isParent(familyId);
-        allow create, update: if isParent(familyId)
+        allow create: if isParent(familyId)
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'status', 'requestedAtMs', 'requestedByUid',
                 'requestedByName', 'respondedAtMs', 'message', 'updatedAt'])
@@ -671,7 +678,26 @@ service cloud.firestore {
           && request.resource.data.respondedAtMs == 0
           && request.resource.data.message == ''
           && request.resource.data.updatedAt == request.time;
+        // Re-request overwrites the whole document, but never with
+        // an older requestedAtMs than the one it replaces (replay).
+        allow update: if isParent(familyId)
+          && request.resource.data.keys().hasOnly(
+               ['deviceId', 'status', 'requestedAtMs', 'requestedByUid',
+                'requestedByName', 'respondedAtMs', 'message', 'updatedAt'])
+          && request.resource.data.deviceId == deviceId
+          && request.resource.data.status == 'requested'
+          && request.resource.data.requestedAtMs is int
+          && (!('requestedAtMs' in resource.data)
+              || request.resource.data.requestedAtMs
+                   >= resource.data.requestedAtMs)
+          && request.resource.data.requestedByUid == request.auth.uid
+          && request.resource.data.requestedByName is string
+          && request.resource.data.requestedByName.size() <= 40
+          && request.resource.data.respondedAtMs == 0
+          && request.resource.data.message == ''
+          && request.resource.data.updatedAt == request.time;
         allow update: if isBoundDevice(familyId, deviceId)
+          && resource.data.status == 'requested'
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'respondedAtMs', 'message', 'updatedAt'])
           && request.resource.data.status in ['done', 'failed']
@@ -942,6 +968,7 @@ service cloud.firestore {
           || resource.data.authUid == request.auth.uid || isNonAnonymous());
       allow list: if false;
       allow create: if signedIn()
+        && code.matches('[0-9]{6}')
         && request.resource.data.authUid == request.auth.uid
         && request.resource.data.status == 'pending'
         && request.resource.data.createdAt == request.time
@@ -961,7 +988,15 @@ service cloud.firestore {
             && request.resource.data.status == 'approved'
             && resource.data.expiresAtMs > request.time.toMillis()
             && request.resource.data.familyId is string
+            && request.resource.data.familyId.size() > 0
+            && request.resource.data.familyId.size() <= 128
+            // The approver must actually be a parent of the family
+            // being recorded -- holding/guessing a code is not
+            // enough to bind a device into someone else's family.
+            && isParent(request.resource.data.familyId)
             && request.resource.data.deviceId is string
+            && request.resource.data.deviceId.size() > 0
+            && request.resource.data.deviceId.size() <= 128
             && request.resource.data.childIds is list
             && request.resource.data.childIds.size() >= 1
             && request.resource.data.childIds.size() <= 8)

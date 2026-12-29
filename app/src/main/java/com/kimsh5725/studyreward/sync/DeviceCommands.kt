@@ -124,7 +124,12 @@ object DeviceCommands {
         onState: (RingState?) -> Unit,
     ): ListenerRegistration? {
         val ref = doc(context, deviceId) ?: return null
-        return ref.addSnapshotListener { snap, _ ->
+        val appContext = context.applicationContext
+        return ref.addSnapshotListener { snap, error ->
+            if (error != null) {
+                FirebaseSync.recordError(appContext, "벨소리 상태 수신", error)
+                return@addSnapshotListener
+            }
             if (snap == null || !snap.exists()) {
                 onState(null)
                 return@addSnapshotListener
@@ -154,7 +159,11 @@ object DeviceCommands {
         val deviceId = FamilyAuth.pairedDeviceId(context) ?: return null
         val ref = doc(context, deviceId) ?: return null
         val appContext = context.applicationContext
-        return ref.addSnapshotListener { snap, _ ->
+        return ref.addSnapshotListener { snap, error ->
+            if (error != null) {
+                FirebaseSync.recordError(appContext, "벨소리 명령 수신", error)
+                return@addSnapshotListener
+            }
             if (snap == null || !snap.exists()) return@addSnapshotListener
             val status = snap.getString("status") ?: return@addSnapshotListener
             val requestedAtMs = snap.getLong("requestedAtMs") ?: 0L
