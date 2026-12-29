@@ -66,6 +66,25 @@ class CarryoverTest {
     }
 
     @Test
+    fun plannedCarryLabelShowsTotalWithBreakdown() {
+        // 2026-12-30 user report: existing 58 + added 24 at 80% must
+        // read as a total of 82, not as "+24분" alone.
+        assertEquals(
+            "내일 이월 예정 총 82분 (기존 58 + 추가 24)",
+            Carryover.plannedCarryLabel(58, 24),
+        )
+        assertEquals(
+            "내일 이월 예정 총 24분",
+            Carryover.plannedCarryLabel(0, 24),
+        )
+        // Child mode avoids the word 이월 (2026-12-30 user).
+        assertEquals(
+            "내일 아껴둘 시간 총 82분 (아껴둔 58 + 추가 24)",
+            Carryover.plannedCarryLabel(58, 24, forChild = true),
+        )
+    }
+
+    @Test
     fun spendDrainsTodayBeforeCarried() {
         val buckets = CarryoverBuckets(carriedMinutes = 200, todayRemainingMinutes = 30)
         val small = Carryover.spend(buckets, 20)

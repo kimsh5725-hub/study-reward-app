@@ -88,6 +88,36 @@ object Carryover {
         else buckets.todayRemainingMinutes * config.ratioPercent / 100
 
     /**
+     * Child-home notice for tomorrow's carryover. [plannedMinutes] is
+     * only the amount added at reset; the existing carried balance is
+     * preserved untouched, so the headline number must be the total
+     * (existing + planned) or it reads as if the balance shrinks to
+     * the added amount (2026-12-30 user report: existing 58 + added
+     * 24 showed as "+24분" and looked wrong at an 80% ratio). The
+     * breakdown is spelled out when there is an existing balance.
+     */
+    fun plannedCarryLabel(
+        existingCarriedMinutes: Int,
+        plannedMinutes: Int,
+        forChild: Boolean = false,
+    ): String {
+        val existing = existingCarriedMinutes.coerceAtLeast(0)
+        val planned = plannedMinutes.coerceAtLeast(0)
+        val total = existing + planned
+        // "이월" is hard for a child to read (2026-12-30 user): child
+        // mode says 아껴둔 시간, parent preview keeps 이월.
+        return when {
+            forChild && existing > 0 ->
+                "내일 아껴둘 시간 총 ${total}분 " +
+                    "(아껴둔 ${existing} + 추가 ${planned})"
+            forChild -> "내일 아껴둘 시간 총 ${total}분"
+            existing > 0 ->
+                "내일 이월 예정 총 ${total}분 (기존 ${existing} + 추가 ${planned})"
+            else -> "내일 이월 예정 총 ${total}분"
+        }
+    }
+
+    /**
      * 06:00 settlement. Returns the buckets for the new day before
      * today's base grant is added to [CarryoverBuckets.todayRemainingMinutes]
      * by the caller: today's bucket always resets to 0 here, and the

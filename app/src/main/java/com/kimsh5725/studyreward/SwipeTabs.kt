@@ -677,12 +677,34 @@ internal fun MainActivity.screenWithBottom(
         if (key == SwipeTabsPolicy.SETTINGS_COMMON ||
             tag != null
         ) {
-            listOf(700L, 3000L).forEach { delay ->
+            // Capture only a settled page for the same child: while
+            // a swipe is in flight the content may be mid-change,
+            // and if the selected child changed since scheduling the
+            // tag is stale. Reschedule briefly instead of dropping
+            // the capture outright (2026-12-30 Gemini review).
+            fun scheduleCapture(delay: Long, retriesLeft: Int) {
                 column.postDelayed({
-                    if (column.isAttachedToWindow) {
-                        SwipeSnapshots.captureView(key, tag, column)
+                    if (!column.isAttachedToWindow) {
+                        return@postDelayed
                     }
+                    if (tag != null &&
+                        selectedChildIdForSwipe() != tag
+                    ) {
+                        return@postDelayed
+                    }
+                    val inFlight = (pager as? SwipePagerLayout)
+                        ?.isSwipeInFlight == true
+                    if (inFlight) {
+                        if (retriesLeft > 0) {
+                            scheduleCapture(700L, retriesLeft - 1)
+                        }
+                        return@postDelayed
+                    }
+                    SwipeSnapshots.captureView(key, tag, column)
                 }, delay)
+            }
+            listOf(700L, 3000L).forEach { delay ->
+                scheduleCapture(delay, retriesLeft = 5)
             }
         }
     }

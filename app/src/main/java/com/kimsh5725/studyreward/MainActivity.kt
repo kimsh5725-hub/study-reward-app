@@ -2390,7 +2390,10 @@ class MainActivity : Activity() {
                 listOf(
                     "오늘 기본" to minuteLabel(childDisplay.baseMin * 60),
                     "오늘 보너스" to minuteLabel(childDisplay.bonusMin * 60),
-                    "이월" to minuteLabel(childDisplay.carriedMin * 60),
+                    // Child mode avoids 이월 (2026-12-30 user);
+                    // parent preview keeps it.
+                    (if (previewChildId != null) "이월" else "아껴둔 시간") to
+                        minuteLabel(childDisplay.carriedMin * 60),
                     "오늘 벌점" to if (todayPenaltySec > 0) {
                         "-${minuteLabel(childDisplay.penaltyMin * 60)}"
                     } else {
@@ -2400,9 +2403,18 @@ class MainActivity : Activity() {
             ),
         )
         if (plannedCarryMin > 0) {
+            // plannedCarryMin is only the amount added at reset; the
+            // existing 이월 balance above is preserved, so show the
+            // total with the breakdown (2026-12-30 user choice).
+            // Existing uses the tile's carried minutes so the numbers
+            // on screen add up.
             gauge.addView(
                 text(
-                    "내일 이월 예정 +${plannedCarryMin}분",
+                    Carryover.plannedCarryLabel(
+                        existingCarriedMinutes = childDisplay.carriedMin,
+                        plannedMinutes = plannedCarryMin,
+                        forChild = previewChildId == null,
+                    ),
                     13f, COLOR_MUTED,
                 ).apply { maxLines = 1 }.withBottomMargin(4),
             )
@@ -6997,7 +7009,6 @@ class MainActivity : Activity() {
             ),
         )
     }
-
     private fun startQuiz() {
         // 문항 설정 본체 + #203 프롬프트 규칙 (2026-12-27): 체크한 단원·난이도와
         // 저장된 해석 규칙으로 문제팩의 고정 ID 문항을 고르고, 조건에 맞는 문항이
