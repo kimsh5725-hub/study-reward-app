@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.140",
+            date = "2026-12-29",
+            items = listOf(
+                "[위치·기록] 탭을 스와이프로 오갈 때 하얀 배경이 표시됐다 사라지던 현상을 고쳤어요. 미리보기 골격이 순백 카드색이라 실제 화면과 달라 번쩍였는데, 배경에 녹는 연한 색으로 바꿨고, 위치 지도는 타일이 로딩되는 동안 배경색으로 덮어 하얀 격자가 보이지 않게 했어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.139",
             date = "2026-12-29",
             items = listOf(

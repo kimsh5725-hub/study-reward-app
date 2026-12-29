@@ -2116,6 +2116,25 @@ class ParentLocationActivity : Activity() {
             map,
             FrameLayout.LayoutParams(-1, -1),
         )
+        // Tile-loading cover: a fresh MapView paints a white
+        // grid until its tiles arrive, which reads as a white
+        // background flashing on every entry to this tab
+        // (2026-12-29 user report). Cover the frame with the
+        // page bg colour and fade it out once the map is ready
+        // and tiles have had a moment to land; the safety
+        // timeout removes it even if getMapAsync never fires.
+        val mapCover = View(this).apply {
+            setBackgroundColor(tokens.bg)
+            isClickable = false
+            isFocusable = false
+        }
+        frame.addView(
+            mapCover,
+            FrameLayout.LayoutParams(-1, -1),
+        )
+        mapCover.postDelayed({
+            if (mapCover.parent === frame) frame.removeView(mapCover)
+        }, 3000)
         // 지도 위 버튼은 글자 없이 아이콘만, 둘 다 우측 상단에
         // 나란히 둔다 (2026-12-26 v0.10.74 리포트: 텍스트 버튼이
         // 길고, 실시간 버튼만 왼쪽에 있어 시선이 갈렸다).
@@ -2151,6 +2170,16 @@ class ParentLocationActivity : Activity() {
         }
         map.getMapAsync { ready ->
             naverMap = ready
+            mapCover.postDelayed({
+                if (mapCover.parent === frame) {
+                    mapCover.animate().alpha(0f).setDuration(250)
+                        .withEndAction {
+                            if (mapCover.parent === frame) {
+                                frame.removeView(mapCover)
+                            }
+                        }
+                }
+            }, 800)
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false
             ready.addOnCameraChangeListener { _, _ ->

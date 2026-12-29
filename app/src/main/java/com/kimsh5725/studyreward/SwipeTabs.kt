@@ -131,11 +131,14 @@ internal fun swipePlaceholderPage(
 ): View {
     fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
-    val cardColor = if (card != 0) {
-        card
-    } else {
-        (muted and 0x00FFFFFF) or (0x2E shl 24)
-    }
+    // Skeleton boxes must not use the opaque card colour: the
+    // real 기록 page has no white cards (list rows sit directly
+    // on the cream bg), so pure-white boxes read as a white
+    // background flashing in and out during the swipe
+    // (2026-12-29 user report). A faint muted tint over the bg
+    // keeps the shape hint without the flash. [card] stays in
+    // the signature for callers but is deliberately unused.
+    val cardColor = (muted and 0x00FFFFFF) or (0x24 shl 24)
     fun skeletonBox(heightDp: Int): View = View(context).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
