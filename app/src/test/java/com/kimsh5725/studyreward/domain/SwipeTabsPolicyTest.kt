@@ -89,6 +89,48 @@ class SwipeTabsPolicyTest {
     }
 
     @Test
+    fun locationNeighborSnapshotsStayWithTheirChild() {
+        assertTrue(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.RECORD_LOCATION,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.SETTINGS_TIME,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.SETTINGS_REWARD,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.SETTINGS_COMMON,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.PARENT_LOCATION,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.RECORD_QUIZ,
+            ),
+        )
+        // Same child: usable. Another child or unknown child:
+        // never show that child's page, even mid-swipe.
+        assertTrue(SwipeTabsPolicy.snapshotUsable("child-a", "child-a"))
+        assertFalse(SwipeTabsPolicy.snapshotUsable("child-a", "child-b"))
+        assertFalse(SwipeTabsPolicy.snapshotUsable("child-a", null))
+        // Untagged = child-independent page (설정-공통).
+        assertTrue(SwipeTabsPolicy.snapshotUsable(null, "child-a"))
+        assertTrue(SwipeTabsPolicy.snapshotUsable(null, null))
+    }
+
+    @Test
     fun rubberBandIsReducedAndCapped() {
         assertEquals(35f, SwipeTabsPolicy.rubberBand(100f, 72f), 0.001f)
         assertEquals(72f, SwipeTabsPolicy.rubberBand(1000f, 72f), 0.001f)

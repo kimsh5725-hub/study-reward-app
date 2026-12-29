@@ -48,6 +48,36 @@ object SwipeTabsPolicy {
         CHILD_SETTINGS,
     )
 
+    /**
+     * Pages next to a location page across the Activity
+     * boundary: 기록-위치 and 설정-시간 neighbour the map tab,
+     * 설정-보상 and 설정-공통 neighbour 설정-위치. These are
+     * the MainActivity pages whose last-seen snapshot the
+     * location Activity slides in (see SwipeSnapshots), because
+     * neither side can render the other inside its window.
+     */
+    val locationNeighborKeys: Set<String> = setOf(
+        RECORD_LOCATION, SETTINGS_TIME,
+        SETTINGS_REWARD, SETTINGS_COMMON,
+    )
+
+    fun isLocationNeighbor(key: String): Boolean =
+        key in locationNeighborKeys
+
+    /**
+     * A stored snapshot may stand in for the page only when it
+     * was taken for the same child: showing another child's
+     * location or records, even for the length of a swipe,
+     * would leak across children. An untagged snapshot is a
+     * child-independent page (설정-공통) and fits anyone; a
+     * child-tagged snapshot never fits an unknown child.
+     */
+    fun snapshotUsable(
+        storedTag: String?,
+        requestedTag: String?,
+    ): Boolean = storedTag == null ||
+        (requestedTag != null && storedTag == requestedTag)
+
     /** (previous, next) keys in the chain [key] belongs to. */
     fun neighbors(key: String): Pair<String?, String?> {
         val chain = when {

@@ -40,12 +40,14 @@ import com.kimsh5725.studyreward.BuildConfig
 import com.kimsh5725.studyreward.R
 import com.kimsh5725.studyreward.SwipePage
 import com.kimsh5725.studyreward.SwipePagerLayout
+import com.kimsh5725.studyreward.SwipeSnapshots
 import com.kimsh5725.studyreward.SwipeSpec
 import com.kimsh5725.studyreward.swipePlaceholderPage
 import com.kimsh5725.studyreward.diag.AuditLog
 import com.kimsh5725.studyreward.domain.AppTheme
 import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.LocationPolicy
+import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
 import com.kimsh5725.studyreward.ui.applyThemeWindowBackground
@@ -91,6 +93,9 @@ class ParentLocationActivity : Activity() {
     private var fullscreenButton: Button? = null
     private var mapButtonsRow: LinearLayout? = null
     private var shellFrame: FrameLayout? = null
+    // Pager area (above the bottom tab bar): the region the
+    // swipe snapshot captures and the arrival cover fills.
+    private var swipePager: View? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var realtimeRequestedAtMs: Long = 0L
     private var realtimeTimeout: Runnable? = null
@@ -507,17 +512,31 @@ class ParentLocationActivity : Activity() {
         // (위치 스와이프 깜빡임, 2026-12-29). Skeleton shapes
         // match the real pages' header/tab rows.
         fun placeholder(
+            key: String,
             label: String,
             headerLabel: String,
             tabLabels: List<String>,
             selectedTab: Int,
-        ): View = swipePlaceholderPage(
-            this, label, "놓으면 열려요",
-            bg = tokens.bg, ink = tokens.ink,
-            muted = tokens.muted, card = tokens.card,
-            tabLabels = tabLabels, selectedTab = selectedTab,
-            headerLabel = headerLabel, skeleton = "list",
-        )
+        ): View =
+            // The neighbour's last-seen snapshot slides in
+            // with its content, like every in-window tab; the
+            // skeleton is only for a page not visited yet in
+            // this process (SwipeSnapshots, 2026-12-29 user
+            // report: 위치에서 나올 때 빈 페이지에서 다시 그려짐).
+            SwipeSnapshots.previewView(
+                this, key,
+                if (key == SwipeTabsPolicy.SETTINGS_COMMON) {
+                    null
+                } else {
+                    childId
+                },
+            ) ?: swipePlaceholderPage(
+                this, label, "놓으면 열려요",
+                bg = tokens.bg, ink = tokens.ink,
+                muted = tokens.muted, card = tokens.card,
+                tabLabels = tabLabels, selectedTab = selectedTab,
+                headerLabel = headerLabel, skeleton = "list",
+            )
         val settingsTabs =
             listOf("시간", "문항", "보상", "위치", "공통")
         val swipeSpec = if (settingsMode) {
@@ -526,6 +545,7 @@ class ParentLocationActivity : Activity() {
                     "보상",
                     {
                         placeholder(
+                            SwipeTabsPolicy.SETTINGS_REWARD,
                             "보상", "설정", settingsTabs, 2,
                         )
                     },
@@ -535,6 +555,7 @@ class ParentLocationActivity : Activity() {
                     "공통",
                     {
                         placeholder(
+                            SwipeTabsPolicy.SETTINGS_COMMON,
                             "공통", "설정", settingsTabs, 4,
                         )
                     },
@@ -547,6 +568,7 @@ class ParentLocationActivity : Activity() {
                     "기록",
                     {
                         placeholder(
+                            SwipeTabsPolicy.RECORD_LOCATION,
                             "기록", "기록",
                             listOf(
                                 "학습·풀이", "보너스·감점",
@@ -561,6 +583,7 @@ class ParentLocationActivity : Activity() {
                     "설정",
                     {
                         placeholder(
+                            SwipeTabsPolicy.SETTINGS_TIME,
                             "설정", "설정", settingsTabs, 0,
                         )
                     },
@@ -577,8 +600,42 @@ class ParentLocationActivity : Activity() {
                 LinearLayout.LayoutParams(-1, 0, 1f),
             )
         }
+        val pager = SwipePagerLayout(
+            this, scrollColumn, swipeSpec, tokens.bg,
+        )
+        swipePager = pager
+        val pagerFrame = FrameLayout(this).apply {
+            addView(pager, FrameLayout.LayoutParams(-1, -1))
+        }
+        // Arrival cover: the last-seen location page stays on
+        // screen while the map and route reload underneath,
+        // instead of this page redrawing from blank on every
+        // entry (2026-12-29 user report). It fades once the
+        // real content has had a moment to land; the safety
+        // delay is the same either way, so a slow load simply
+        // reveals the page as it is then.
+        SwipeSnapshots.bitmapFor(
+            if (settingsMode) {
+                SwipeTabsPolicy.SETTINGS_LOCATION
+            } else {
+                SwipeTabsPolicy.PARENT_LOCATION
+            },
+            childId,
+        )?.let { bitmap ->
+            val cover = SwipeSnapshots.imageView(this, bitmap)
+            pagerFrame.addView(
+                cover, FrameLayout.LayoutParams(-1, -1),
+            )
+            cover.postDelayed({
+                cover.animate().alpha(0f).setDuration(250L)
+                    .withEndAction {
+                        (cover.parent as? ViewGroup)
+                            ?.removeView(cover)
+                    }
+            }, 1400L)
+        }
         column.addView(
-            SwipePagerLayout(this, scrollColumn, swipeSpec, tokens.bg),
+            pagerFrame,
             LinearLayout.LayoutParams(-1, 0, 1f),
         )
         column.addView(bottomNavBar())
@@ -615,11 +672,45 @@ class ParentLocationActivity : Activity() {
     override fun onResume() {
         super.onResume()
         mapView?.onResume()
+        // Refresh the swipe snapshot once the map tiles and
+        // route have landed, and again after slower async
+        // lists, so the next entry slides in current content
+        // (SwipeSnapshots). Captures are skipped once this
+        // window is leaving.
+        listOf(2000L, 5000L).forEach { delay ->
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    captureSwipeSnapshot()
+                }
+            }, delay)
+        }
     }
 
     override fun onPause() {
+        // Last chance to snapshot the page as the user leaves
+        // it (scroll position, selected day, map camera).
+        captureSwipeSnapshot()
         mapView?.onPause()
         super.onPause()
+    }
+
+    private fun captureSwipeSnapshot() {
+        val pager = swipePager ?: return
+        if (childId.isBlank() || mapFullscreen) return
+        if ((pager as? SwipePagerLayout)?.isSwipeInFlight ==
+            true
+        ) {
+            return
+        }
+        SwipeSnapshots.captureWindow(
+            this, pager,
+            if (settingsMode) {
+                SwipeTabsPolicy.SETTINGS_LOCATION
+            } else {
+                SwipeTabsPolicy.PARENT_LOCATION
+            },
+            childId,
+        )
     }
 
     override fun onStop() {
@@ -3003,6 +3094,16 @@ class ParentLocationActivity : Activity() {
     }
 
     private fun openMainTab(tab: String) {
+        // Let MainActivity cover the arriving page with its
+        // snapshot until the real content settles
+        // (SwipeSnapshots.consumeArrival in screenWithBottom).
+        SwipeSnapshots.arrivalKey = when (tab) {
+            "history_location" -> SwipeTabsPolicy.RECORD_LOCATION
+            "settings_time" -> SwipeTabsPolicy.SETTINGS_TIME
+            "settings_reward" -> SwipeTabsPolicy.SETTINGS_REWARD
+            "settings_common" -> SwipeTabsPolicy.SETTINGS_COMMON
+            else -> null
+        }
         val main = Intent().setClassName(
             packageName,
             "com.kimsh5725.studyreward.MainActivity",

@@ -55,13 +55,16 @@ import com.kimsh5725.studyreward.location.ParentQuizAlerts
  * re-renders the neighbour for real; the preview column is then
  * discarded. Cancelling slides back and discards it.
  *
- * Two neighbours are never preview-rendered and show a labelled
- * placeholder page instead, because rendering them has side
- * effects a peek must not trigger:
+ * Two neighbours are never preview-rendered, because rendering
+ * them has side effects a peek must not trigger:
  *  - 위치 (지도): a separate Activity (ParentLocationActivity)
  *    with a Naver MapView; it cannot live inside this window.
+ *    Its last-seen snapshot slides in instead (SwipeSnapshots),
+ *    falling back to a labelled skeleton placeholder on the
+ *    first visit; the location Activity does the same with
+ *    snapshots of the pages that neighbour it.
  *  - 자녀 홈: rendering it starts metering/sync and can request
- *    permissions.
+ *    permissions, so it shows a labelled placeholder page.
  * Parent home is preview-rendered only when it would not pop a
  * notification-permission request mid-drag.
  *
@@ -321,6 +324,15 @@ internal class SwipePagerLayout(
      */
     private var committedAway = false
     private val resetAfterCommit = Runnable { resetCommittedAway() }
+
+    /**
+     * True while a preview covers (part of) this page. The
+     * location Activity must not snapshot itself then, or the
+     * neighbour placeholder that slid in would be stored as
+     * the location page's own snapshot.
+     */
+    val isSwipeInFlight: Boolean
+        get() = dragging || animating || committedAway
     private var velocityTracker: VelocityTracker? = null
 
     init {
@@ -642,13 +654,71 @@ internal fun MainActivity.screenWithBottom(
     } else {
         null
     }
-    if (spec != null) {
-        root.addView(
-            SwipePagerLayout(this, column, spec, homeBg),
-            LinearLayout.LayoutParams(-1, 0, 1f),
+    val pager: View = if (spec != null) {
+        SwipePagerLayout(this, column, spec, homeBg)
+    } else {
+        column
+    }
+    if (key != null && spec != null &&
+        SwipeTabsPolicy.isLocationNeighbor(key)
+    ) {
+        // Keep this page's last-seen snapshot for the location
+        // Activity to slide in when swiping out of 위치
+        // (SwipeSnapshots). Two captures: one once the page
+        // settles, one after async lists have had time to
+        // land. 설정-공통 is child-independent (untagged);
+        // the rest are tagged with the selected child so a
+        // snapshot never stands in for another child.
+        val tag = if (key == SwipeTabsPolicy.SETTINGS_COMMON) {
+            null
+        } else {
+            selectedChildIdForSwipe()
+        }
+        if (key == SwipeTabsPolicy.SETTINGS_COMMON ||
+            tag != null
+        ) {
+            listOf(700L, 3000L).forEach { delay ->
+                column.postDelayed({
+                    if (column.isAttachedToWindow) {
+                        SwipeSnapshots.captureView(key, tag, column)
+                    }
+                }, delay)
+            }
+        }
+    }
+    // Arriving back from the location Activity by swipe: the
+    // snapshot that slid in over there covers this page until
+    // the real content settles, instead of the page redrawing
+    // from blank the moment this window covers the location
+    // window (2026-12-29 user report).
+    val arrivalBitmap = if (key != null && spec != null &&
+        SwipeSnapshots.consumeArrival(key)
+    ) {
+        SwipeSnapshots.bitmapFor(
+            key,
+            if (key == SwipeTabsPolicy.SETTINGS_COMMON) {
+                null
+            } else {
+                selectedChildIdForSwipe()
+            },
         )
     } else {
-        root.addView(column, LinearLayout.LayoutParams(-1, 0, 1f))
+        null
+    }
+    if (arrivalBitmap != null) {
+        val frame = FrameLayout(this)
+        frame.addView(pager, FrameLayout.LayoutParams(-1, -1))
+        val cover = SwipeSnapshots.imageView(this, arrivalBitmap)
+        frame.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        cover.postDelayed({
+            cover.animate().alpha(0f).setDuration(250L)
+                .withEndAction {
+                    (cover.parent as? ViewGroup)?.removeView(cover)
+                }
+        }, 700L)
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+    } else {
+        root.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
     }
     bottomNav()?.let { root.addView(it) }
     return root
@@ -856,7 +926,14 @@ private fun MainActivity.swipePageFor(
         SwipeTabsPolicy.PARENT_LOCATION -> SwipePage(
             label = "위치",
             preview = {
-                swipePlaceholder(
+                // Last-seen location page slides in like every
+                // other tab's real preview; the skeleton is
+                // only for the first visit (SwipeSnapshots).
+                SwipeSnapshots.previewView(
+                    this,
+                    SwipeTabsPolicy.PARENT_LOCATION,
+                    selectedChildId,
+                ) ?: swipePlaceholder(
                     "위치", "지도 화면이에요. 놓으면 열려요",
                     iconRes = R.drawable.ic_dapulgo_location_tint,
                     skeleton = "map",
@@ -907,7 +984,11 @@ private fun MainActivity.swipePageFor(
         SwipeTabsPolicy.SETTINGS_LOCATION -> SwipePage(
             label = "위치",
             preview = {
-                swipePlaceholder(
+                SwipeSnapshots.previewView(
+                    this,
+                    SwipeTabsPolicy.SETTINGS_LOCATION,
+                    selectedChildId,
+                ) ?: swipePlaceholder(
                     "위치", "위치 설정이에요. 놓으면 열려요",
                     iconRes = R.drawable.ic_dapulgo_location_tint,
                     tabLabels = listOf("시간", "문항", "보상", "위치", "공통"),
