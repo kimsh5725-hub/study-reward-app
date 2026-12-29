@@ -11,11 +11,13 @@ class LessonCatalogTest {
     @Test
     fun catalogHasSixUnitsWithFiveLessonsEach() {
         assertEquals(6, LessonCatalog.units.size)
-        assertEquals(30, LessonCatalog.lessons.size)
+        assertEquals(36, LessonCatalog.lessons.size)
         assertEquals("네 자리 수", LessonCatalog.units[0].title)
         assertEquals("규칙 찾기", LessonCatalog.units[5].title)
         assertEquals("g2s2_u1_l1", LessonCatalog.lessons.first().id)
-        assertEquals("g2s2_u6_l5", LessonCatalog.lessons.last().id)
+        assertEquals("eng_g2_u1_l6", LessonCatalog.lessons.last().id)
+        assertEquals(1, LessonCatalog.englishUnits.size)
+        assertEquals(6, LessonCatalog.englishLessons.size)
     }
 
     @Test
@@ -23,8 +25,7 @@ class LessonCatalogTest {
         // #248: 영어 확장 시 과목 접두·표시명을 한곳에서 바꾼다.
         assertTrue(
             LessonCatalog.lessons.all {
-                it.subject == LessonCatalog.Subject.MATH &&
-                    it.id.startsWith(it.subject.idPrefix + "_")
+                it.id.startsWith(it.subject.idPrefix + "_")
             },
         )
         assertEquals("2학년 2학기 수학", LessonCatalog.Subject.MATH.label)
@@ -65,9 +66,26 @@ class LessonCatalogTest {
         )
         // 추천 순서는 기본 18편 먼저, 심화 12편 뒤.
         val recommended = LessonCatalog.recommendedOrder()
-        assertEquals(30, recommended.size)
+        assertEquals(36, recommended.size)
         assertEquals("g2s2_u6_l3", recommended[17].id)
         assertEquals("g2s2_u1_l4", recommended[18].id)
+        // 영어 체인은 수학과 분리돼 순차로 열린다.
+        assertTrue(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("eng_g2_u1_l1")!!, emptySet(),
+            ),
+        )
+        assertFalse(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("eng_g2_u1_l2")!!, emptySet(),
+            ),
+        )
+        assertTrue(
+            LessonCatalog.isUnlocked(
+                LessonCatalog.lesson("eng_g2_u1_l2")!!,
+                setOf("eng_g2_u1_l1"),
+            ),
+        )
         // 완료한 레슨은 다시 볼 수 있다.
         assertTrue(LessonCatalog.isUnlocked(lessons[0], unit1Done))
     }
