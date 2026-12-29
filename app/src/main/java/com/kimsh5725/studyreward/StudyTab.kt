@@ -57,9 +57,21 @@ internal fun MainActivity.lessonAssetExists(assetPath: String): Boolean = try {
  * 공부하기 상단 과목 탭 선택 (2026-12-30 사용자 지시: 수학·영어
  * 탭을 상단에 나눠 달라). 단원 펼침 상태(expandedStudyUnits)와
  * 같은 수명으로, 화면을 다시 그려도 고른 과목이 유지된다.
- * null이면 처음 열 때 지금 풀 차례인 레슨의 과목으로 정한다.
+ * 자녀별로 따로 기억하고, 처음 열 때 지금 풀 차례인 레슨의
+ * 과목으로 정한다.
  */
-private var selectedStudySubject: LessonCatalog.Subject? = null
+private val selectedStudySubjectByChild =
+    mutableMapOf<String, LessonCatalog.Subject>()
+
+/** 단원 표시 이름: 영어는 내부 번호(101~) 대신 영어 1단원처럼 쓴다. */
+private fun studyUnitLabel(
+    subject: LessonCatalog.Subject,
+    number: Int,
+): String = if (subject == LessonCatalog.Subject.ENGLISH) {
+    "영어 ${number - 100}단원"
+} else {
+    "${number}단원"
+}
 
 /**
  * 공부하기 탭: 상단 수학/영어 탭으로 과목을 나누고, 고른 과목의
@@ -89,23 +101,24 @@ internal fun MainActivity.showStudyTab() {
         } ?: allLessons.first()
         expandedStudyUnits.clear()
         expandedStudyUnits.add(current.unit)
-        if (selectedStudySubject == null) {
-            selectedStudySubject = units.firstOrNull {
-                it.number == current.unit
-            }?.subject ?: LessonCatalog.Subject.MATH
+        if (selectedStudySubjectByChild[child.id] == null) {
+            selectedStudySubjectByChild[child.id] =
+                units.firstOrNull {
+                    it.number == current.unit
+                }?.subject ?: LessonCatalog.Subject.MATH
         }
     }
     val subjects = listOf(
         LessonCatalog.Subject.MATH,
         LessonCatalog.Subject.ENGLISH,
     )
-    val selectedSubject = selectedStudySubject
+    val selectedSubject = selectedStudySubjectByChild[child.id]
         ?.takeIf { subject -> units.any { it.subject == subject } }
         ?: subjects.firstOrNull { subject ->
             units.any { it.subject == subject }
         }
         ?: LessonCatalog.Subject.MATH
-    selectedStudySubject = selectedSubject
+    selectedStudySubjectByChild[child.id] = selectedSubject
     val visibleUnits = units.filter { it.subject == selectedSubject }
     val visibleLessons = visibleUnits.flatMap { it.lessons }
     val visibleDone = visibleLessons.count { it.id in completed }
@@ -135,7 +148,7 @@ internal fun MainActivity.showStudyTab() {
             "$subjectName $subjectDone/${subjectLessons.size}",
         ) {
             if (!navDebounced() && !isSelected) {
-                selectedStudySubject = subject
+                selectedStudySubjectByChild[child.id] = subject
                 // 고른 과목에 펼쳐진 단원이 없으면 지금 풀 차례인
                 // 단원(없으면 첫 단원)을 펼쳐 둔다.
                 val subjectUnits = units.filter {
@@ -202,7 +215,8 @@ internal fun MainActivity.showStudyTab() {
             isClickable = true
             isFocusable = true
             contentDescription =
-                "${unit.number}단원 ${unit.title} " +
+                "${studyUnitLabel(unit.subject, unit.number)} " +
+                    "${unit.title} " +
                     if (expanded) "접기" else "펼치기"
             setOnClickListener {
                 if (navDebounced()) return@setOnClickListener
@@ -329,7 +343,8 @@ internal fun MainActivity.showLessonPlayer(lesson: LessonCatalog.Lesson) {
     )
     topBar.addView(
         text(
-            "${lesson.unit}단원 · ${lesson.title}",
+            "${studyUnitLabel(lesson.subject, lesson.unit)} · " +
+                lesson.title,
             16f, MainActivity.COLOR_INK, bold = true, center = true,
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
