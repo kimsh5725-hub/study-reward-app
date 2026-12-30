@@ -628,7 +628,7 @@ class ParentLocationActivity : Activity() {
         // Arrival cover: the last-seen location page stays on
         // screen while the map and route reload underneath,
         // instead of this page redrawing from blank on every
-        // entry (2026-12-29 user report). It fades once the
+        // entry (2026-12-29 user report). It is cut away once the
         // real content has had a moment to land; the safety
         // delay is the same either way, so a slow load simply
         // reveals the page as it is then.
@@ -644,12 +644,10 @@ class ParentLocationActivity : Activity() {
             pagerFrame.addView(
                 cover, FrameLayout.LayoutParams(-1, -1),
             )
+            // No fade-out (see SwipeTabs arrival cover):
+            // fading showed snapshot and real page doubled.
             cover.postDelayed({
-                cover.animate().alpha(0f).setDuration(250L)
-                    .withEndAction {
-                        (cover.parent as? ViewGroup)
-                            ?.removeView(cover)
-                    }
+                (cover.parent as? ViewGroup)?.removeView(cover)
             }, 1400L)
         }
         column.addView(

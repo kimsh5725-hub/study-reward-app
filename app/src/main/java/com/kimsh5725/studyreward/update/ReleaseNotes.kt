@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.161",
+            date = "2026-12-30",
+            items = listOf(
+                "[스와이프] 위치 탭을 오갈 때 옆 페이지 높이가 안 맞아 다시 맞춰지고, 넘어간 뒤에도 이전 화면이 겹쳐 보이던 것을 고쳤어요. 옆 페이지를 위쪽 기준으로 그대로 그리고, 도착 후 겹쳐 보이던 반투명 전환을 없앴어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.160",
             date = "2026-12-30",
             items = listOf(

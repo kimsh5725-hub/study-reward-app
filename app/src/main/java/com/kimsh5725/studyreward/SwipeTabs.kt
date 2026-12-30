@@ -732,11 +732,13 @@ internal fun MainActivity.screenWithBottom(
         frame.addView(pager, FrameLayout.LayoutParams(-1, -1))
         val cover = SwipeSnapshots.imageView(this, arrivalBitmap)
         frame.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        // No fade-out: fading the snapshot over the real page
+        // showed both at once as a doubled, offset ghost
+        // (2026-12-30 user video). The snapshot is now drawn
+        // top-anchored at natural aspect, so a straight cut
+        // to the real page lines up.
         cover.postDelayed({
-            cover.animate().alpha(0f).setDuration(250L)
-                .withEndAction {
-                    (cover.parent as? ViewGroup)?.removeView(cover)
-                }
+            (cover.parent as? ViewGroup)?.removeView(cover)
         }, 700L)
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
     } else {

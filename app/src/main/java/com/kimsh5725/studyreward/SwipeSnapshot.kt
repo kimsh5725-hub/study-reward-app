@@ -4,12 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
-import android.widget.ImageView
 import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
 
 /**
@@ -80,14 +81,8 @@ internal object SwipeSnapshots {
         return imageView(context, bitmap)
     }
 
-    fun imageView(context: Context, bitmap: Bitmap): ImageView =
-        ImageView(context).apply {
-            setImageBitmap(bitmap)
-            // The snapshot was taken at this page's exact size
-            // on this device, so stretching to fill reproduces
-            // the page 1:1 (half resolution, slightly soft
-            // while sliding, replaced by the real page).
-            scaleType = ImageView.ScaleType.FIT_XY
+    fun imageView(context: Context, bitmap: Bitmap): View =
+        SnapshotView(context, bitmap).apply {
             // Arrival covers sit over the pager for ~1s; they
             // must never become the touch target or a swipe
             // started right after arriving is swallowed.
@@ -96,6 +91,51 @@ internal object SwipeSnapshots {
             importantForAccessibility =
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+
+    /**
+     * Draws a snapshot at the pager's width, anchored to the
+     * top, instead of stretching it to the pager's height
+     * (2026-12-30 user video: 스와이프하면 옆 페이지와 높이가
+     * 안 맞아 다시 맞춰지고, 넘어간 뒤에도 화면이 이상해짐).
+     * The two activities' pager areas differ in height (their
+     * bottom tab bars are not the same height), so FIT_XY
+     * stretched the neighbour page vertically while sliding
+     * and it snapped back to its real height on arrival.
+     * Top-anchored at natural aspect, the header/tab rows line
+     * up with the real page exactly; any height difference is
+     * absorbed at the bottom, filled with the snapshot's own
+     * background colour so the page underneath never shows
+     * through a transparent or short bitmap.
+     */
+    private class SnapshotView(
+        context: Context,
+        private val bitmap: Bitmap,
+    ) : View(context) {
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val bgPaint = Paint().apply {
+            color = try {
+                bitmap.getPixel(0, 0)
+            } catch (e: Exception) {
+                0
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (width <= 0 || height <= 0) return
+            canvas.drawRect(
+                0f, 0f, width.toFloat(), height.toFloat(), bgPaint,
+            )
+            val destHeight =
+                width * bitmap.height / maxOf(1, bitmap.width)
+            canvas.drawBitmap(
+                bitmap,
+                null,
+                Rect(0, 0, width, destHeight),
+                paint,
+            )
+        }
+    }
 
     /** Capture a plain view hierarchy (no surfaces) at half size. */
     fun captureView(key: String, tag: String?, view: View) {
@@ -107,6 +147,14 @@ internal object SwipeSnapshots {
                 Bitmap.Config.ARGB_8888,
             )
             val canvas = Canvas(bitmap)
+            // Fill with the page background first: areas the
+            // hierarchy does not paint (below a short scroll
+            // content, around cards) would otherwise stay
+            // transparent and let the page underneath show
+            // through the sliding preview.
+            (view.background as? ColorDrawable)?.let {
+                canvas.drawColor(it.color)
+            }
             canvas.scale(
                 bitmap.width.toFloat() / view.width,
                 bitmap.height.toFloat() / view.height,
