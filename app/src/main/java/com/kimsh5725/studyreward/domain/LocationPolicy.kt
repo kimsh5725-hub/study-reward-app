@@ -772,11 +772,19 @@ object LocationPolicy {
                     detourRatio >= SPIKE_SPARSE_DETOUR_RATIO
             val poorAccuracyDetour =
                 // No accuracy is poor accuracy, not perfect:
-                // null used to bypass this guard entirely.
-                (b.accuracyM ?: Double.MAX_VALUE) >=
-                    SPIKE_POOR_ACCURACY_M &&
-                    offLine > SPIKE_OFF_LINE_M &&
-                    detourRatio >= SPIKE_POOR_ACCURACY_DETOUR_RATIO
+                // null used to bypass this guard entirely. It
+                // keeps the higher sparse ratio, though: a
+                // plain road corner tops out near 1.41, above
+                // the 1.35 poor-accuracy ratio, and old points
+                // without accuracy must not lose real corners.
+                offLine > SPIKE_OFF_LINE_M &&
+                    ((b.accuracyM != null &&
+                        b.accuracyM >= SPIKE_POOR_ACCURACY_M &&
+                        detourRatio >=
+                        SPIKE_POOR_ACCURACY_DETOUR_RATIO) ||
+                        (b.accuracyM == null &&
+                            detourRatio >=
+                            SPIKE_SPARSE_DETOUR_RATIO))
             val teleportDetour =
                 maxOf(
                     legSpeedKmh(ab, gapAbMs),
