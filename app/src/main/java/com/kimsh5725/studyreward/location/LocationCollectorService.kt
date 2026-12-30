@@ -483,7 +483,7 @@ class LocationCollectorService : Service(), LocationListener {
                         signals[index],
                         mainExecutor,
                     ) { location ->
-                        if (answered) return@getCurrentLocation
+                        if (!answered) {
                         val isGps = provider ==
                             LocationManager.GPS_PROVIDER
                         val accurateEnough = location != null &&
@@ -504,6 +504,7 @@ class LocationCollectorService : Service(), LocationListener {
                                 mainHandler.removeCallbacks(timeout)
                                 finish(heldNetworkFix)
                             }
+                        }
                         }
                     }
                 } catch (_: SecurityException) {

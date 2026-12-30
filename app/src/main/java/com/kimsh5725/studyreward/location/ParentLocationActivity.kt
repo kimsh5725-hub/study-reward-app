@@ -1218,9 +1218,9 @@ class ParentLocationActivity : Activity() {
         }?.let { listeners += it }
         if (childId.isNotBlank()) {
             LocationSync.listenChildEvents(this, childId) { events ->
-                val hadNewer = events.maxOfOrNull {
+                val hadNewer = (events.maxOfOrNull {
                     it.recordedAtMs
-                } ?: 0L > (placeEvents.maxOfOrNull {
+                } ?: 0L) > (placeEvents.maxOfOrNull {
                     it.recordedAtMs
                 } ?: 0L)
                 placeEvents = events
