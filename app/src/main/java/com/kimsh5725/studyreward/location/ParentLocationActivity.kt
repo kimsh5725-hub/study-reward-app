@@ -1532,7 +1532,8 @@ class ParentLocationActivity : Activity() {
         if (parts.size != 3) return key
         val cal = Calendar.getInstance()
         cal.set(parts[0], parts[1] - 1, parts[2])
-        cal.add(Calendar.DAY_OF_YEAR, -1)        return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
     }
 
     /** Registered places as stay-merge areas (같은 집 병합). */

@@ -497,7 +497,8 @@ class MainActivity : Activity() {
             prefs().edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
         }
         return inferred
-    }    private fun setDeviceRole(role: String) {
+    }
+    private fun setDeviceRole(role: String) {
         prefs().edit().putString(KEY_DEVICE_ROLE, role).apply()
     }
     private fun clearDeviceRole() {
@@ -1510,7 +1511,8 @@ class MainActivity : Activity() {
         // to join with a P- code and an existing parent approves it
         // in 공통 설정. Initial implementation; real spouse testing
         // waits for stabilization.
-        layout.addView(sectionLabel("이미 가족이 있어요"))        val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
+        layout.addView(sectionLabel("이미 가족이 있어요"))
+        val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
         if (pendingJoin != null) {
             val joinCard = card()
             joinCard.addView(
@@ -2508,7 +2510,8 @@ class MainActivity : Activity() {
                 isFocusable = true
                 contentDescription = "틀린 문제 ${wrongCount}개 다시 보기"
                 setOnClickListener { showTodayWrong(child.id) }
-            }            val wrongRow = LinearLayout(this).apply {
+            }
+            val wrongRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
@@ -3007,7 +3010,8 @@ class MainActivity : Activity() {
             },
         )
         promptCard.addView(head.withBottomMargin(12))
-        addPrompt(promptCard, question.prompt, 28f, bottomMarginDp = 0)        sticky.addView(promptCard)
+        addPrompt(promptCard, question.prompt, 28f, bottomMarginDp = 0)
+        sticky.addView(promptCard)
         val noteKey = "challenge-" + question.id
         layout.addView(solutionNoteSection(noteKey))
         var picked: String? = null
@@ -9494,7 +9498,8 @@ class MainActivity : Activity() {
         val perPointBox = modeBox()
         val thresholdBox = modeBox()
         val bandsBox = modeBox()
-        valuesCard.addView(perPointBox)        valuesCard.addView(thresholdBox)
+        valuesCard.addView(perPointBox)
+        valuesCard.addView(thresholdBox)
         valuesCard.addView(bandsBox)
         val minutesPerPoint = labeledInput(
             perPointBox,
@@ -10492,7 +10497,8 @@ class MainActivity : Activity() {
         val editor = prefs().edit()
         fun str(key: String) {
             values[key]?.let { editor.putString(childKey(key, childId), it) }
-        }        fun flag(key: String) {
+        }
+        fun flag(key: String) {
             values[key]?.let { editor.putBoolean(childKey(key, childId), it.toBoolean()) }
         }
         fun int(key: String, range: IntRange, default: Int) {
