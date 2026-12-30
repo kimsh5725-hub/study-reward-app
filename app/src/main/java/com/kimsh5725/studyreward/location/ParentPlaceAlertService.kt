@@ -385,7 +385,7 @@ class ParentPlaceAlertService : Service() {
                 // The event's own child, so the tap opens that
                 // child's route even when another child was
                 // selected last (2026-12-30).
-                putExtra(EXTRA_PLACE_EVENT_CHILD_ID, event.childId)
+                putExtra(ParentPlaceAlerts.EXTRA_PLACE_EVENT_CHILD_ID, event.childId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
