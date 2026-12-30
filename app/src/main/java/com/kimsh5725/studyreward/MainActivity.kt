@@ -1983,6 +1983,11 @@ class MainActivity : Activity() {
      * the breakdown tiles and 벌점 line move with the hero number.
      */
     private fun startChildHomeTick(childId: String, deviceId: String) {
+        // Swipe-preview renders must never arm a charging tick
+        // (2026-12-30 critical drain).
+        if (swipePreviewRendering) return
+        val generation =
+            com.kimsh5725.studyreward.domain.ChargeGate.claimTick()
         val view = childHomeRemainingView
         stopChildHomeTick()
         childHomeRemainingView = view
@@ -1990,6 +1995,9 @@ class MainActivity : Activity() {
         var lastElapsedMs = android.os.SystemClock.elapsedRealtime()
         val tick = object : Runnable {
             override fun run() {
+                if (!com.kimsh5725.studyreward.domain.ChargeGate
+                        .isCurrentTick(generation)
+                ) return
                 val view = childHomeRemainingView ?: return
                 if (screen != Screen.CHILD_HOME) return
                 ticks += 1
@@ -2057,7 +2065,12 @@ class MainActivity : Activity() {
      * exact remainder at zero so the lock engages on time).
      */
     private fun chargeChildHomeSeconds(elapsedSec: Int) {
-        var remainder = GuardState.meterRemainderSec(this) + elapsedSec
+        val gatedSec = com.kimsh5725.studyreward.domain.ChargeGate
+            .chargeableSeconds(
+                android.os.SystemClock.elapsedRealtime(), elapsedSec,
+            )
+        if (gatedSec <= 0) return
+        var remainder = GuardState.meterRemainderSec(this) + gatedSec
         val today = todayKey()
         while (remainder > 0) {
             val snap = UsageMeter.snapshot(this)
@@ -4761,6 +4774,7 @@ class MainActivity : Activity() {
                 }
             }
             val deltas = deltasRemote
+                ?.filter { it.deviceId != pairedId }
             if (deltas != null && deltas.isNotEmpty()) {
                 val appliedDeltas = UsageMeter.applyRemoteDeltas(this, deltas)
                 if (appliedDeltas > 0) changed = true

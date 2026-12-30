@@ -526,7 +526,10 @@ class LockGuardService : AccessibilityService() {
             meterCarryMs = 0L
             return
         }
-        var remainder = GuardState.meterRemainderSec(this) + elapsedSec
+        val gatedSec = com.kimsh5725.studyreward.domain.ChargeGate
+            .chargeableSeconds(elapsedNowMs, elapsedSec)
+        if (gatedSec <= 0) return
+        var remainder = GuardState.meterRemainderSec(this) + gatedSec
         while (remainder > 0) {
             // Flush a full 60s delta, or the exact remainder when it
             // reaches the usable total so the lock engages at zero

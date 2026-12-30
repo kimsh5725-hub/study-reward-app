@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.171",
+            date = "2026-12-30",
+            items = listOf(
+                "[긴급] 남은 시간이 실제 시간보다 몇 배 빠르게 줄어들던 문제를 막았어요. 어떤 경로로든 실제 지난 시간보다 많이 차감될 수 없게 차감 속도를 잠갔어요.",
+                "[긴급] 화면을 넘길 때 보이는 미리보기 화면에서는 시간 차감이 시작되지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.170",
             date = "2026-12-30",
             items = listOf(
