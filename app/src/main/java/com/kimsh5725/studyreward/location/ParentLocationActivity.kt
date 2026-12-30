@@ -50,6 +50,7 @@ import com.kimsh5725.studyreward.domain.LocationPolicy
 import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
+import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.ui.applyThemeWindowBackground
 import com.naver.maps.geometry.LatLng
 import com.naver.maps.geometry.LatLngBounds
@@ -245,6 +246,14 @@ class ParentLocationActivity : Activity() {
         // edge-to-edge에서는 window 배경까지 칠해야 상단바 뒤가
         // 테마 색으로 바뀐다 (2026-12-27).
         applyThemeWindowBackground(tokens.bg)
+        // Same system-bar insets as MainActivity: without them
+        // this window's pager area was taller than Main's by the
+        // status+navigation bar heights, so swipe snapshots of
+        // the neighbouring pages never lined up in height with
+        // the page on screen (2026-12-30 user report: 업데이트해도
+        // 높이 안맞아, 잔상은 없어졌어). The root padding below
+        // therefore no longer adds the status-bar height itself.
+        applySystemBarInsets()
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
@@ -262,16 +271,15 @@ class ParentLocationActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // 화면이 상태바 뒤까지 차오르므로 제목·상단 탭이
-            // 상태바와 겹치지 않게 그 높이만큼 내린다. 다른 설정
-            // 분류에서 위치로 넘어오면 탭 위치가 위로 튀던 원인
-            // (2026-12-26 v0.10.75 리포트).
             // L20: 설정-위치는 다른 설정 분류(MainActivity
             // screenLayout dp14 + subHeader)와 같은 상단 여백·
             // 헤더 높이를 써야 탭 줄이 위아래로 틀어지지 않는다.
+            // 상태바 높이는 applySystemBarInsets가 콘텐츠 프레임
+            // 패딩으로 이미 반영하므로 여기서 더하지 않는다
+            // (2026-12-30 스와이프 높이 불일치 수정).
             setPadding(
                 dp(16),
-                statusBarHeightPx() + dp(14),
+                dp(14),
                 dp(16), dp(24),
             )
             setBackgroundColor(tokens.bg)
@@ -2333,12 +2341,12 @@ class ParentLocationActivity : Activity() {
                 contentDescription = "지도 전체화면 닫기"
                 tooltipText = "지도 전체화면 닫기"
             }
-            // 전체화면 프레임은 상태바 뒤까지 차오르므로, 버튼 줄을
-            // 상태바 높이만큼 내려 상단바와 겹치지 않게 한다
-            // (v0.10.74 리포트: 클릭이 상단바랑 겹침).
+            // 전체화면 프레임은 인셋 패딩 안쪽(상태바 아래)까지만
+            // 차오르므로 버튼 줄은 기본 여백이면 된다
+            // (2026-12-30 인셋 통일; 예전 상태바 높이 가산 제거).
             mapButtonsRow?.let { row ->
                 (row.layoutParams as? FrameLayout.LayoutParams)?.let {
-                    it.topMargin = statusBarHeightPx() + dp(10)
+                    it.topMargin = dp(10)
                     row.layoutParams = it
                 }
             }
@@ -3466,12 +3474,6 @@ class ParentLocationActivity : Activity() {
         }
     }
 
-    private fun statusBarHeightPx(): Int {
-        val id = resources.getIdentifier(
-            "status_bar_height", "dimen", "android",
-        )
-        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
-    }
 
     /** L12: 한 줄·같은 높이의 작은 버튼. */
     private fun smallButton(label: String, action: () -> Unit): Button =

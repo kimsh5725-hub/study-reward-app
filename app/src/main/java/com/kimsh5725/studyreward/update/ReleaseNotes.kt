@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.162",
+            date = "2026-12-30",
+            items = listOf(
+                "[스와이프] 위치 탭을 오갈 때 옆 페이지와 높이가 안 맞던 것을 마저 고쳤어요. 위치 화면만 다른 화면과 상단·하단 여백 처리 방식이 달라 페이지 높이가 어긋나 있었어요. 이제 모든 화면이 같은 높이로 넘어가요.",
+            ),
+        ),
+        Entry(
             version = "0.10.161",
             date = "2026-12-30",
             items = listOf(
