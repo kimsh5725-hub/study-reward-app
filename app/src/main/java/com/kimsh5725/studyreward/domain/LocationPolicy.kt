@@ -173,9 +173,14 @@ object LocationPolicy {
     const val SPIKE_SPARSE_OFF_LINE_M = 80.0
     const val SPIKE_SPARSE_DETOUR_RATIO = 1.6
     // A fix this unsure of itself, sitting off the A-C line,
-    // is not evidence the route really bent through it.
+    // is not evidence the route really bent through it. The
+    // ratio must still clear a plain right-angle road corner
+    // (~1.41): at 1.35 a corner whose fix had no accuracy
+    // (now counted as poor) was dropped as a spike, which
+    // CI #298 caught. 1.5 keeps the corner and still drops
+    // a real jumped fix, whose detour runs far higher.
     const val SPIKE_POOR_ACCURACY_M = 80.0
-    const val SPIKE_POOR_ACCURACY_DETOUR_RATIO = 1.35
+    const val SPIKE_POOR_ACCURACY_DETOUR_RATIO = 1.5
     // Faster than any leg a child actually travels: the point
     // teleported out and back.
     const val SPIKE_MAX_LEG_SPEED_KMH = 150.0
@@ -773,16 +778,19 @@ object LocationPolicy {
             val poorAccuracyDetour =
                 // No accuracy is poor accuracy, not perfect:
                 // null used to bypass this guard entirely. It
-                // keeps the higher sparse ratio, though: a
-                // plain road corner tops out near 1.41, above
-                // the 1.35 poor-accuracy ratio, and old points
-                // without accuracy must not lose real corners.
+                // keeps the higher sparse ratio and sparse
+                // gaps, though: a plain road corner tops out
+                // near 1.41, above the 1.35 poor-accuracy
+                // ratio, and a dense turn without accuracy is
+                // a real turn, not a spike.
                 offLine > SPIKE_OFF_LINE_M &&
                     ((b.accuracyM != null &&
                         b.accuracyM >= SPIKE_POOR_ACCURACY_M &&
                         detourRatio >=
                         SPIKE_POOR_ACCURACY_DETOUR_RATIO) ||
                         (b.accuracyM == null &&
+                            gapAbMs >= SPIKE_SPARSE_GAP_MS &&
+                            gapBcMs >= SPIKE_SPARSE_GAP_MS &&
                             detourRatio >=
                             SPIKE_SPARSE_DETOUR_RATIO))
             val teleportDetour =

@@ -284,6 +284,18 @@ class LocationPolicyTest {
             rp(37.5050, 127.0056, 30 * min, "car"),
         )
         assertEquals(3, LocationPolicy.despike(corner).size)
+        // The same corner with an explicitly poor accuracy
+        // also stays: poor accuracy alone does not turn a
+        // ~1.41 corner into a spike (CI #298).
+        val poorCorner = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            LocationPolicy.RoutePoint(
+                37.5050, 127.0000, 15 * min, "car",
+                accuracyM = 82.0,
+            ),
+            rp(37.5050, 127.0056, 30 * min, "car"),
+        )
+        assertEquals(3, LocationPolicy.despike(poorCorner).size)
         // The same sharp bend recorded densely (vehicle cadence)
         // is a real turn, not a spike.
         val denseTurn = listOf(
@@ -459,14 +471,15 @@ class LocationPolicyTest {
             ),
         )
         assertEquals(6, LocationPolicy.despike(accurate).size)
-        // Null accuracy bends the line like poor accuracy.
+        // Null accuracy in a sparse stretch bends the line
+        // like poor accuracy (a dense null turn stays, above).
         val nullBend = listOf(
             rp(37.5000, 127.0000, 0L, "car"),
             LocationPolicy.RoutePoint(
-                37.5040, 127.0080, 1 * min, "car",
+                37.5040, 127.0080, 15 * min, "car",
                 accuracyM = null,
             ),
-            rp(37.5080, 127.0000, 2 * min, "car"),
+            rp(37.5080, 127.0000, 30 * min, "car"),
         )
         assertEquals(2, LocationPolicy.despike(nullBend).size)
     }
