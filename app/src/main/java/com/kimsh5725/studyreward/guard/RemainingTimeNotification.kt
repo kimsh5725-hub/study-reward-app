@@ -88,7 +88,16 @@ object RemainingTimeNotification {
         return notification
     }
 
+    @Volatile
+    private var lastNotifiedKey: String? = null
+
     fun update(context: Context, childName: String, totalSec: Int, locked: Boolean = false) {
+        // 1s metering refresh (2026-12-30 safety patch): skip the
+        // NotificationManager IPC when nothing visible changed
+        // (locked at 0, paused, same second re-rendered).
+        val key = "$totalSec|$locked|${isLocationSharing(context)}"
+        if (key == lastNotifiedKey) return
+        lastNotifiedKey = key
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         try {
             manager.notify(NOTIFICATION_ID, build(context, totalSec, locked))

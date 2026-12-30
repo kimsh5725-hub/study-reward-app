@@ -1164,6 +1164,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        allowanceListener?.remove(); allowanceListener = null
+        allowanceListenerChildId = null
         parentRequestListener?.remove(); parentRequestListener = null
         parentLocationListeners.values.forEach { it?.remove() }
         parentLocationListeners.clear()
@@ -2014,7 +2016,8 @@ class MainActivity : Activity() {
                 lastElapsedMs = nowElapsedMs
                 if (elapsedSec > 0 && previewChildId == null &&
                     FamilyAuth.pairedDeviceId(this@MainActivity) != null &&
-                    !GuardState.isLocked(this@MainActivity)
+                    !GuardState.isLocked(this@MainActivity) &&
+                    !GuardState.emergencyDisabled(this@MainActivity)
                 ) {
                     chargeChildHomeSeconds(elapsedSec)
                 }
@@ -2130,7 +2133,9 @@ class MainActivity : Activity() {
 
     /** #196: paired child device without the accessibility watchdog. */
     private fun childPermissionBlocked(): Boolean =
-        ChildPermissionGate.decide(
+        // Emergency release (offline parent PIN) lifts the gate too:
+        // accessibility may stay off until the lock is re-enabled.
+        !GuardState.emergencyDisabled(this) && ChildPermissionGate.decide(
             isChildDevice = isChildDevice(),
             paired = FamilyAuth.pairedDeviceId(this) != null,
             accessibilityOn = guardAccessibilityOn(),

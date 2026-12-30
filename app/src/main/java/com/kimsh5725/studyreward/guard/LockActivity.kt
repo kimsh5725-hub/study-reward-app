@@ -570,6 +570,7 @@ class LockActivity : Activity() {
                 topMargin = dp(20); bottomMargin = dp(4)
             }
         })
+        var emergencyMode = false
         root.addView(text("부모님이 바로 풀어주기", 14f, muted = true).apply {
             gravity = Gravity.START
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -580,6 +581,41 @@ class LockActivity : Activity() {
             root.addView(text("먼저 부모 모드에서 PIN을 설정해 주세요.", 14f, muted = true))
         } else {
             root.addView(text("엄마·아빠 중 한 분이 본인 PIN 6자리를 눌러 주세요", 13f, muted = true))
+            // Offline emergency release (2026-12-30 safety patch):
+            // PIN is verified on-device only, so this works with no
+            // network/server. 잠시 풀기 keeps the short grace;
+            // 비상 해제 turns the lock feature itself off until a
+            // parent re-enables it in 잠금·권한 설정.
+            val modeRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(10)
+                }
+            }
+            lateinit var graceButton: Button
+            lateinit var emergencyButton: Button
+            fun renderMode() {
+                graceButton.alpha = if (emergencyMode) 0.45f else 1f
+                emergencyButton.alpha = if (emergencyMode) 1f else 0.45f
+            }
+            graceButton = Button(this).apply {
+                text = "잠시 풀기"
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                setOnClickListener { emergencyMode = false; renderMode() }
+            }
+            emergencyButton = Button(this).apply {
+                text = "비상 해제(잠금 끄기)"
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    leftMargin = dp(10)
+                }
+                setOnClickListener { emergencyMode = true; renderMode() }
+            }
+            modeRow.addView(graceButton)
+            modeRow.addView(emergencyButton)
+            root.addView(modeRow)
+            renderMode()
             val dots = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -625,7 +661,15 @@ class LockActivity : Activity() {
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
-                            if (!preview) {
+                            if (!preview && emergencyMode) {
+                                GuardState.setEmergencyDisabled(this, true)
+                                LockReconciler.reconcile(this)
+                                Toast.makeText(
+                                    this,
+                                    "잠금을 비상 해제했어요. 다시 켜려면 잠금·권한 설정에서 켜 주세요.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            } else if (!preview) {
                                 // Parent unlock is an explicit override: keep
                                 // the lock off for a short grace window while
                                 // the derived lock would still say 0 minutes.

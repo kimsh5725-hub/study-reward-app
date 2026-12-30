@@ -41,6 +41,40 @@ data class GuardConfig(
 )
 
 object GuardPolicy {
+    /**
+     * Safety packages that must stay reachable while locked
+     * (2026-12-30 safety patch): phone/in-call, SMS, emergency,
+     * and the update/install path so a fixed build can always be
+     * installed over a locked device. GuardState adds the actual
+     * default dialer/SMS/IME and resolved installer on top.
+     */
+    val SAFETY_PACKAGES: Set<String> = setOf(
+        // 전화·통화 중 화면·긴급전화
+        "com.samsung.android.dialer",
+        "com.google.android.dialer",
+        "com.android.dialer",
+        "com.samsung.android.incallui",
+        "com.android.incallui",
+        "com.android.server.telecom",
+        "com.android.emergency",
+        "com.samsung.android.emergency",
+        // 문자
+        "com.samsung.android.messaging",
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        // 업데이트·설치기
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.samsung.android.packageinstaller",
+        "com.android.vending",
+        "com.sec.android.app.samsungapps",
+        "com.wssyncmldm",
+        "com.samsung.android.softwareupdate",
+        "com.google.android.gms",
+    )
+
+    fun isSafetyPackage(pkg: String): Boolean = pkg in SAFETY_PACKAGES
+
     val DEFAULT_CONFIG = GuardConfig()
     const val GRACE_MS = 2_500L
     const val REPEAT_WINDOW_MS = 60_000L
@@ -82,7 +116,9 @@ object GuardPolicy {
         trigger: GuardTrigger = GuardTrigger.OTHER,
         config: GuardConfig = DEFAULT_CONFIG,
     ): GuardDecision {
-        if (pkg == ownPkg) return GuardDecision(GuardAction.ALLOW, trigger = trigger)
+        if (pkg == ownPkg || isSafetyPackage(pkg)) {
+            return GuardDecision(GuardAction.ALLOW, trigger = trigger)
+        }
         if (locked) {
             return if (pkg in allowedPackages) {
                 GuardDecision(GuardAction.ALLOW, trigger = trigger)

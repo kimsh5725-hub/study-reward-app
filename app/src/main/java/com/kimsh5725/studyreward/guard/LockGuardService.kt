@@ -146,6 +146,12 @@ class LockGuardService : AccessibilityService() {
         // Single lock source of truth (#1 P0-1): derive the flag from
         // the remaining time before judging the foreground window.
         LockReconciler.reconcile(this, now)
+        if (GuardState.emergencyDisabled(this)) {
+            lockOverlay.hide()
+            lastMeterElapsedMs = 0L
+            lastMeterPkg = null
+            return
+        }
         val pkg = rootInActiveWindow?.packageName?.toString()
         if (pkg != null && pkg != lastForegroundPkg) {
             onForeground(pkg)
@@ -348,6 +354,7 @@ class LockGuardService : AccessibilityService() {
     }
 
     private fun onForeground(pkg: String) {
+        if (GuardState.emergencyDisabled(this)) return
         val now = System.currentTimeMillis()
         val previous = lastForegroundPkg
         lastForegroundPkg = pkg

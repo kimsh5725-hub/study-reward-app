@@ -969,6 +969,15 @@ object FirebaseSync {
     @Volatile
     private var immediateUploadQueued = false
 
+    @Volatile
+    private var immediateUploadFailures = 0
+
+    @Volatile
+    private var immediateUploadNextAllowedMs = 0L
+
+    private val immediateUploadExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor()
+
     /**
      * #195: upload pending records right now, outside MainActivity.
      * LockGuardService calls this immediately after each 60s
@@ -989,8 +998,18 @@ object FirebaseSync {
                 immediateUploadQueued = true
                 return
             }
+            // Backoff (2026-12-30 safety patch): after outright
+            // failures (quota 429 etc.) do not hammer Firestore
+            // every metering minute; records stay pending and the
+            // next trigger after the delay retries.
+            if (System.currentTimeMillis() < immediateUploadNextAllowedMs) {
+                return
+            }
             immediateUploadInFlight = true
         }
+        // Snapshot + pending-document scan off the main thread:
+        // the guard tick calls this every charged minute.
+        immediateUploadExecutor.execute {
         val snap = UsageMeter.snapshot(appContext)
         val history = StudyHistory.deserialize(
             appContext.getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
@@ -1011,14 +1030,30 @@ object FirebaseSync {
             includeSettleEntries =
                 FamilyAuth.pairedDeviceId(appContext) != null,
         )
-        uploadPending(appContext, docs) {
+        uploadPending(appContext, docs) { result ->
             val rerun = synchronized(this) {
                 immediateUploadInFlight = false
                 val queued = immediateUploadQueued
                 immediateUploadQueued = false
-                queued
+                if (result.failed > 0 && result.uploaded == 0 &&
+                    result.alreadyPresent == 0
+                ) {
+                    immediateUploadFailures += 1
+                    immediateUploadNextAllowedMs =
+                        com.kimsh5725.studyreward.domain.UploadBackoff
+                            .nextAllowedAtMs(
+                                System.currentTimeMillis(),
+                                immediateUploadFailures,
+                            )
+                    false
+                } else {
+                    immediateUploadFailures = 0
+                    immediateUploadNextAllowedMs = 0L
+                    queued
+                }
             }
             if (rerun) uploadPendingNow(appContext)
+        }
         }
     }
 

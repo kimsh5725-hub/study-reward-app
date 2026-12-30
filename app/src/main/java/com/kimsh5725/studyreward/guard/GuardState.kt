@@ -2,6 +2,8 @@ package com.kimsh5725.studyreward.guard
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
@@ -41,6 +43,7 @@ object GuardState {
     private const val KEY_HEARTBEAT_APPLIED_MIN = "heartbeat_applied_min"
     private const val KEY_HEARTBEAT_APPLIED_AT = "heartbeat_applied_at"
     private const val KEY_APP_POLICY_APPLIED_AT = "app_policy_applied_at_ms"
+    private const val KEY_EMERGENCY_DISABLED = "emergency_lock_disabled"
     private const val MAX_QUEUED_EVENTS = 500
 
     private fun prefs(context: Context) =
@@ -86,6 +89,22 @@ object GuardState {
         prefs(context).edit().remove(KEY_PARENT_UNLOCK_UNTIL).apply()
     }
 
+    /**
+     * Offline emergency release (2026-12-30 safety patch): a parent
+     * PIN on the lock screen turns the lock feature itself off on
+     * this device, with no server involved, until a parent turns
+     * it back on in 잠금·권한 설정. Metering stops too, so time
+     * does not drain while the lock is emergency-disabled.
+     */
+    fun emergencyDisabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_EMERGENCY_DISABLED, false)
+
+    fun setEmergencyDisabled(context: Context, disabled: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_EMERGENCY_DISABLED, disabled)
+            .apply()
+    }
+
     fun allowedPackages(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_ALLOWED, emptySet()) ?: emptySet()
 
@@ -95,8 +114,18 @@ object GuardState {
      * emergency app. Without these, C05's own phone/message shortcuts
      * would bounce straight back into a re-lock (pickle review HIGH).
      */
+    @Volatile
+    private var systemAllowedCache: Pair<Long, Set<String>>? = null
+
     fun systemAllowedPackages(context: Context): Set<String> {
-        val packages = mutableSetOf("com.android.emergency")
+        // Called several times per 1s guard tick; resolving the
+        // dialer/SMS/IME/installer each time is main-thread waste.
+        val now = System.currentTimeMillis()
+        systemAllowedCache?.let { (at, cached) ->
+            if (now - at < 60_000L) return cached
+        }
+        val packages = com.kimsh5725.studyreward.domain.GuardPolicy
+            .SAFETY_PACKAGES.toMutableSet()
         try {
             val telecom = context.getSystemService(TelecomManager::class.java)
             telecom?.defaultDialerPackage?.let { packages.add(it) }
@@ -111,7 +140,20 @@ object GuardState {
             ime?.let { ComponentName.unflattenFromString(it)?.packageName }
                 ?.let { packages.add(it) }
         } catch (e: Exception) { /* best effort */ }
-        return packages
+        // The actual installer/updater on this device, whatever
+        // OEM package it is, so the update window is never covered.
+        try {
+            val install = Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(
+                    Uri.parse("content://com.kimsh5725.studyreward/update.apk"),
+                    "application/vnd.android.package-archive",
+                )
+            context.packageManager.resolveActivity(install, 0)
+                ?.activityInfo?.packageName?.let { packages.add(it) }
+        } catch (e: Exception) { /* best effort */ }
+        val result = packages.toSet()
+        systemAllowedCache = now to result
+        return result
     }
 
     /** Parent-chosen allowed apps plus the system basics. */

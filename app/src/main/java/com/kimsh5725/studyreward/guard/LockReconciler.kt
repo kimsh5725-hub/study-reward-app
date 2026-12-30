@@ -30,6 +30,20 @@ object LockReconciler {
 
     @Synchronized
     fun reconcile(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (GuardState.emergencyDisabled(context)) {
+            // Offline parent-PIN emergency release: lock stays off
+            // (even fail-closed paths) until a parent re-enables it
+            // in 잠금·권한 설정.
+            applyDecision(
+                context,
+                LockRule.Decision(
+                    locked = false, usableRemainingSec = 0,
+                    hasProfile = true, reason = LockRule.REASON_TIME,
+                ),
+                nowMs,
+            )
+            return false
+        }
         if (FamilyAuth.pairedDeviceId(context) == null) {
             // Not a paired child device: never engage the guard here.
             val stale = GuardState.isLocked(context)

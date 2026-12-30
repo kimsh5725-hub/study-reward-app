@@ -36,6 +36,16 @@ object UsageMeter {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    // Snapshot cache (2026-12-30 safety patch): the 1s guard tick,
+    // home tick, reconcile and notification refresh each called
+    // snapshot(), re-parsing family+ledger+wallet JSON every time
+    // on the main thread. Raw prefs strings are the cache key:
+    // unchanged strings + same reward day = same snapshot, since
+    // settlement/penalty side effects only run on change.
+    private var cachedRaw: Triple<String?, String?, String?>? = null
+    private var cachedDayKey: String? = null
+    private var cachedSnapshot: Snapshot? = null
+
     /**
      * Load + run the 06:00 settlement/refill if the reward day moved
      * on. Wallet and ledger are saved in one edit so a process death
@@ -45,11 +55,19 @@ object UsageMeter {
     @Synchronized
     fun snapshot(context: Context, nowMs: Long = System.currentTimeMillis()): Snapshot {
         val prefs = prefs(context)
-        val family = FamilyAdminState.deserialize(prefs.getString(KEY_FAMILY_ADMIN, null))
-        val ledger = RewardLedger.deserialize(prefs.getString(KEY_REWARD_LEDGER, null))
-        val storedWallet = TimeWalletState.deserialize(
-            prefs.getString(KEY_TIME_WALLET, null),
-        )
+        val rawFamily = prefs.getString(KEY_FAMILY_ADMIN, null)
+        val rawLedger = prefs.getString(KEY_REWARD_LEDGER, null)
+        val rawWallet = prefs.getString(KEY_TIME_WALLET, null)
+        val raw = Triple(rawFamily, rawLedger, rawWallet)
+        val requestedDay = RewardDayKey.of(nowMs)
+        cachedSnapshot?.let { cached ->
+            if (cachedRaw == raw && cachedDayKey == requestedDay) {
+                return cached.copy(settlements = emptyList())
+            }
+        }
+        val family = FamilyAdminState.deserialize(rawFamily)
+        val ledger = RewardLedger.deserialize(rawLedger)
+        val storedWallet = TimeWalletState.deserialize(rawWallet)
         val requestedDayKey = RewardDayKey.of(nowMs)
         val settled = DailySettlement.settleDay(
             family = family,
@@ -87,7 +105,19 @@ object UsageMeter {
                 editor.commit()
             }
         }
-        return Snapshot(family, wallet, settled.ledger, effectiveDayKey, settled.events)
+        val result = Snapshot(
+            family, wallet, settled.ledger, effectiveDayKey, settled.events,
+        )
+        // Cache against the post-write raw values so the next 1s
+        // tick hits instead of re-parsing what we just wrote.
+        cachedRaw = Triple(
+            prefs.getString(KEY_FAMILY_ADMIN, null),
+            prefs.getString(KEY_REWARD_LEDGER, null),
+            prefs.getString(KEY_TIME_WALLET, null),
+        )
+        cachedDayKey = requestedDay
+        cachedSnapshot = result
+        return result
     }
 
     /**

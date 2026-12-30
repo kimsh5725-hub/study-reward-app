@@ -61,6 +61,7 @@ class GuardSettingsActivity : Activity() {
                 "공통 설정 → 기기 관리 → 기기별 설정에서 정해요."),
         )
         permissionSection(layout)
+        emergencySection(layout)
         timelineSection(layout)
         homeButtonSection(layout)
         setContentView(ScrollView(this).apply { addView(layout) })
@@ -90,6 +91,32 @@ class GuardSettingsActivity : Activity() {
      * condition), and finishing returns to MainActivity, whose
      * onResume re-renders the child home / lifts the gate.
      */
+    /**
+     * Offline emergency release state (2026-12-30 safety patch):
+     * the lock screen PIN can turn the lock off with no server;
+     * this is where a parent turns it back on.
+     */
+    private fun emergencySection(layout: LinearLayout) {
+        layout.addView(section("비상 해제"))
+        val card = card()
+        val disabled = GuardState.emergencyDisabled(this)
+        card.addView(body(
+            if (disabled) {
+                "잠금이 비상 해제된 상태예요. 시간 차감과 잠금이 모두 멈춰 있어요."
+            } else {
+                "잠금이 정상 동작 중이에요. 잠금 화면에서 부모님 PIN으로 서버 없이 비상 해제할 수 있어요."
+            },
+        ))
+        if (disabled) {
+            card.addView(button("잠금 다시 켜기") {
+                GuardState.setEmergencyDisabled(this, false)
+                LockReconciler.reconcile(this)
+                show()
+            })
+        }
+        layout.addView(card)
+    }
+
     private fun homeButtonSection(layout: LinearLayout) {
         val accessibilityOn = isAccessibilityEnabled()
         val listenerOn = isNotificationListenerEnabled()
