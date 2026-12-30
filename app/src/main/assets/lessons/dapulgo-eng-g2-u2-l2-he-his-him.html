@@ -713,7 +713,7 @@ fb.className='fb show good';
 fb.innerHTML=(qfirst?'⭐ 한 번에 정답! ':'🎉 정답! ')+q.ex;
 sfx.ok();confetti(12);speakKo(q.sp);
 if(q.say)after(900,function(){speakEn(q.say,false)});
-var nb=$('#nq5');nb.hidden=false;
+var nb=$('#nq5');nb.hidden=false;$('#next').disabled=!(qi===3);
 nb.textContent=qi<3?'다음 문제 →':'완료 화면 보기 🎉';
 }else{
 qfirst=false;
@@ -763,7 +763,7 @@ $('#steps').scrollTop=0;
 $('#fill').style.width=(n/6*100)+'%';
 $('#pnum').textContent=n+' / 6';
 $('#prev').disabled=(n===1);
-$('#next').disabled=(n===6);
+$('#next').disabled=(n===6||(n===5&&!(qi===3&&qdone)));
 if(n===1)playS1();
 else if(n===2)playS2();
 else if(n===3)playS3();
@@ -807,7 +807,7 @@ S.sfx=!S.sfx;updTog();
 if(S.sfx)sfx.ok();
 });
 $('#prev').addEventListener('click',function(){if(S.step>1){sfx.tick();go(S.step-1)}});
-$('#next').addEventListener('click',function(){if(S.step<6){sfx.tick();go(S.step+1)}});
+$('#next').addEventListener('click',function(){if(S.step===5){if(qi===3&&qdone){finished=true;sfx.ok();go(6)}}else if(S.step<5){sfx.tick();go(S.step+1)}});
 $('#re1').addEventListener('click',function(){sfx.pop();speakKo(DATA.texts.S1T)});
 $('#re4').addEventListener('click',function(){sfx.pop();buildMatch()});
 $('#go4b').addEventListener('click',function(){
