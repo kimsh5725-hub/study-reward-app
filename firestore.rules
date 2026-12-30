@@ -497,7 +497,8 @@ service cloud.firestore {
         allow create: if hasUploadStamp() && (
           isParent(familyId)
           || isBoundDevice(familyId, request.resource.data.deviceId)
-        )          && request.resource.data.seq is int
+        )
+          && request.resource.data.seq is int
           && request.resource.data.hash is string
           && request.resource.data.prevHash is string;
         allow update, delete: if false;
@@ -1003,7 +1004,8 @@ service cloud.firestore {
       // resource == null arm keeps probing a not-yet-minted code from
       // erroring out as PERMISSION_DENIED (the app no longer reads
       // first, but keep the rule total so a future existence check
-      // is safe); it reveals nothing beyond "not minted yet".      allow get: if signedIn()
+      // is safe); it reveals nothing beyond "not minted yet".
+      allow get: if signedIn()
         && (resource == null
           || resource.data.authUid == request.auth.uid || isNonAnonymous());
       allow list: if false;
