@@ -1457,12 +1457,7 @@ class ParentLocationActivity : Activity() {
         carryStartMs = null
         LocationSync.fetchRoute(this, childId, prevDayKey(requestedDay)) { prev, _ ->
             if (dayKey != requestedDay) return@fetchRoute
-            prevStays = prev?.let {
-                LocationPolicy.staySegments(
-                    it.map { pt -> Triple(pt.lat, pt.lng, pt.recordedAtMs) },
-                    stayPlaces(),
-                )
-            } ?: emptyList()
+            prevStays = prev?.let { staysFor(it) } ?: emptyList()
             carryStartMs = LocationPolicy.carryStartMs(
                 prevStays, currentStays(), stayPlaces(),
             )
@@ -1512,16 +1507,36 @@ class ParentLocationActivity : Activity() {
             ?.settings?.intervalMinutes
             ?: LocationPolicy.DEFAULT_INTERVAL_MINUTES
 
-    /** All stays (RouteLog visits); list/pins filter from here. */
-    private fun currentStays(): List<LocationPolicy.StaySegment> =
+    /**
+     * All stays (RouteLog visits); list/pins filter from here.
+     * Built from the same despiked points the line draws, so a
+     * jumped fix the line skips cannot still stand as a
+     * numbered stay (2026-12-30 user report: the line and the
+     * 2번 pin both went through a place never visited).
+     */
+    private fun staysFor(
+        points: List<LocationSync.Point>,
+    ): List<LocationPolicy.StaySegment> =
         LocationPolicy.staySegments(
-            routePoints.map { Triple(it.lat, it.lng, it.recordedAtMs) },
+            LocationPolicy.despike(
+                points.sortedBy { it.recordedAtMs }.map {
+                    LocationPolicy.RoutePoint(
+                        it.lat, it.lng, it.recordedAtMs, it.mode,
+                        it.accuracyM,
+                    )
+                },
+            ).map { Triple(it.lat, it.lng, it.recordedAtMs) },
             stayPlaces(),
         )
 
+    private fun currentStays(): List<LocationPolicy.StaySegment> =
+        staysFor(routePoints)
+
     private fun routePointList(): List<LocationPolicy.RoutePoint> =
         routePoints.map {
-            LocationPolicy.RoutePoint(it.lat, it.lng, it.recordedAtMs, it.mode)
+            LocationPolicy.RoutePoint(
+                it.lat, it.lng, it.recordedAtMs, it.mode, it.accuracyM,
+            )
         }
 
     /** Registered place (집·학교·학원) covering a stay, if any. */

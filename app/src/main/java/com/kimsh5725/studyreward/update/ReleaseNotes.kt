@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.159",
+            date = "2026-12-30",
+            items = listOf(
+                "[위치] 동선에서 한 번만 찍힌 좌표가 번호 핀을 받던 것을 고쳤어요. 번호는 실제로 머문 거점에만 붙고, 선은 튄 좌표만 걸러내서 가지 않은 곳으로 그어지지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.158",
             date = "2026-12-30",
             items = listOf(

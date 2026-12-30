@@ -262,6 +262,75 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun despikeRemovesSparseJumpButKeepsCornerAndDenseTurn() {
+        val min = 60_000L
+        // Home -> one fix jumped ~700m east -> school, sampled
+        // sparsely: the old return ratio (next fix is the
+        // school, not back near home) kept it and the line
+        // detoured through a place never visited (2026-12-30).
+        val sparseJump = listOf(
+            rp(37.5000, 127.0000, 0L, "stop"),
+            rp(37.5040, 127.0080, 15 * min, "walk"),
+            rp(37.5080, 127.0000, 30 * min, "stop"),
+        )
+        assertEquals(2, LocationPolicy.despike(sparseJump).size)
+        // A plain road corner at the same sparse cadence stays:
+        // its detour ratio tops out near 1.41.
+        val corner = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            rp(37.5050, 127.0000, 15 * min, "car"),
+            rp(37.5050, 127.0056, 30 * min, "car"),
+        )
+        assertEquals(3, LocationPolicy.despike(corner).size)
+        // The same sharp bend recorded densely (vehicle cadence)
+        // is a real turn, not a spike.
+        val denseTurn = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            rp(37.5040, 127.0080, 1 * min, "car"),
+            rp(37.5080, 127.0000, 2 * min, "car"),
+        )
+        assertEquals(3, LocationPolicy.despike(denseTurn).size)
+        // But a dense point whose own accuracy is poor and
+        // which bends the line is dropped.
+        val poorAccuracy = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            LocationPolicy.RoutePoint(
+                37.5040, 127.0080, 1 * min, "car", accuracyM = 120.0,
+            ),
+            rp(37.5080, 127.0000, 2 * min, "car"),
+        )
+        assertEquals(2, LocationPolicy.despike(poorAccuracy).size)
+    }
+
+    @Test
+    fun representativeStaysSkipSingleSampleMiddleStay() {
+        val min = 60_000L
+        fun stay(start: Long, end: Long, count: Int) =
+            LocationPolicy.StaySegment(start, end, count, 37.5, 127.0)
+        // Home, one jumped fix 20 minutes later, school: the
+        // spaced rule alone numbered the lone fix as stay 2
+        // while 방문 거점 counted 2 (2026-12-30 user report).
+        val stays = listOf(
+            stay(0, 30 * min, 3),
+            stay(50 * min, 50 * min, 1),
+            stay(70 * min, 200 * min, 5),
+        )
+        val keep = LocationPolicy.representativeStays(stays)
+        assertEquals(listOf(true, false, true), keep)
+        assertEquals(2, LocationPolicy.representativeNumber(keep, 2))
+        // A real middle place (2 samples) still earns a number.
+        val withPlace = listOf(
+            stay(0, 30 * min, 3),
+            stay(50 * min, 52 * min, 2),
+            stay(70 * min, 200 * min, 5),
+        )
+        assertEquals(
+            listOf(true, true, true),
+            LocationPolicy.representativeStays(withPlace),
+        )
+    }
+
+    @Test
     fun drawSegmentsBreakWalkStopCar() {
         val min = 60_000L
         val points = listOf(

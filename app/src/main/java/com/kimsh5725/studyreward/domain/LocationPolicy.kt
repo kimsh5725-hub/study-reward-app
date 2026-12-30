@@ -161,6 +161,24 @@ object LocationPolicy {
     const val SPIKE_MIN_LEG_M = 40.0
     const val SPIKE_OFF_LINE_M = 35.0
     const val SPIKE_RETURN_RATIO = 2.6
+    // Sparse sampling (both legs at least this far apart in
+    // time): a lone point far off the A-C line whose detour
+    // ratio clears a plain road corner (a right-angle corner
+    // tops out near 1.41) is a jumped fix, not a turn
+    // (2026-12-30 user report: one eastward fix between home
+    // and school drew the route through a place never visited,
+    // and the old 2.6 return ratio never caught it because
+    // the next fix was the school, not back near home).
+    const val SPIKE_SPARSE_GAP_MS = 5 * 60 * 1000L
+    const val SPIKE_SPARSE_OFF_LINE_M = 80.0
+    const val SPIKE_SPARSE_DETOUR_RATIO = 1.6
+    // A fix this unsure of itself, sitting off the A-C line,
+    // is not evidence the route really bent through it.
+    const val SPIKE_POOR_ACCURACY_M = 80.0
+    const val SPIKE_POOR_ACCURACY_DETOUR_RATIO = 1.35
+    // Faster than any leg a child actually travels: the point
+    // teleported out and back.
+    const val SPIKE_MAX_LEG_SPEED_KMH = 150.0
     const val CAR_FAR_DISTANCE_M = 1500.0
     const val CAR_FAR_SPEED_KMH = 6.0
 
@@ -553,6 +571,14 @@ object LocationPolicy {
      * RoutePath.representatives: stays the list numbers — the
      * first, the last, ones stayed at for the base interval
      * (15m), and ones at least that far after the last kept stay.
+     *
+     * A middle stay must also be a 방문 거점 ([StaySegment.isPlace]:
+     * 1 minute or 2 samples). The spaced rule alone numbered a
+     * single jumped fix between home and school as stay 2 while
+     * the 방문 거점 count said 2 places (2026-12-30 user report);
+     * one sample is a point on the way, never a numbered stay.
+     * First and last stay numbered regardless: they are where
+     * the day started and where the child is now.
      */
     fun representativeStays(
         stays: List<StaySegment>,
@@ -571,7 +597,7 @@ object LocationPolicy {
             val stay = stays[i]
             val stayed = stay.endMs - stay.startMs >= periodMs
             val spaced = stay.startMs - lastKeptStart >= periodMs
-            if (stayed || spaced) {
+            if (stay.isPlace && (stayed || spaced)) {
                 keep[i] = true
                 lastKeptStart = stay.startMs            }
         }
@@ -647,6 +673,7 @@ object LocationPolicy {
         val lng: Double,
         val recordedAtMs: Long,
         val mode: String,
+        val accuracyM: Double? = null,
     )
 
     /** One drawn line: move session + mode decide colour and dash. */
@@ -662,6 +689,16 @@ object LocationPolicy {
      * over the thresholds). Real U-turns stay on the road line or
      * keep A-C long, so they survive. Display only; stored points
      * are never deleted.
+     *
+     * The return rule alone misses a jumped fix whose next point
+     * is the destination rather than back near A (home -> jumped
+     * fix -> school, 2026-12-30), so three narrower rules join
+     * it, each still requiring B to sit off the A-C line: sparse
+     * sampling with a detour no road corner makes, a fix whose
+     * own accuracy radius covers the bend, and a leg faster
+     * than real travel. Dense vehicle points keep the old rule
+     * only, so a real sharp turn recorded every minute or two
+     * is never straightened away.
      */
     fun despike(points: List<RoutePoint>): List<RoutePoint> {
         if (points.size < 3) return points
@@ -673,12 +710,44 @@ object LocationPolicy {
             val ab = distanceM(a.lat, a.lng, b.lat, b.lng)
             val bc = distanceM(b.lat, b.lng, c.lat, c.lng)
             val ac = distanceM(a.lat, a.lng, c.lat, c.lng)
+            val offLine = offLineM(a, b, c)
             // ac == 0: B jumped away and the next fix landed back
             // on exactly A's coordinates; the return ratio is
             // unbounded, so it is a spike too (Gemini review).
+            val detourRatio = if (ac <= 0.0) {
+                Double.POSITIVE_INFINITY
+            } else {
+                (ab + bc) / ac
+            }
+            val gapAbMs = b.recordedAtMs - a.recordedAtMs
+            val gapBcMs = c.recordedAtMs - b.recordedAtMs
+            fun legSpeedKmh(meters: Double, gapMs: Long): Double =
+                if (gapMs <= 0L) {
+                    if (meters > 0.0) Double.POSITIVE_INFINITY else 0.0
+                } else {
+                    meters / (gapMs / 1000.0) * 3.6
+                }
+            val sparseDetour =
+                gapAbMs >= SPIKE_SPARSE_GAP_MS &&
+                    gapBcMs >= SPIKE_SPARSE_GAP_MS &&
+                    offLine > SPIKE_SPARSE_OFF_LINE_M &&
+                    detourRatio >= SPIKE_SPARSE_DETOUR_RATIO
+            val poorAccuracyDetour =
+                (b.accuracyM ?: 0.0) >= SPIKE_POOR_ACCURACY_M &&
+                    offLine > SPIKE_OFF_LINE_M &&
+                    detourRatio >= SPIKE_POOR_ACCURACY_DETOUR_RATIO
+            val teleportDetour =
+                maxOf(
+                    legSpeedKmh(ab, gapAbMs),
+                    legSpeedKmh(bc, gapBcMs),
+                ) > SPIKE_MAX_LEG_SPEED_KMH &&
+                    offLine > SPIKE_OFF_LINE_M &&
+                    detourRatio >= SPIKE_POOR_ACCURACY_DETOUR_RATIO
             val spike = ab >= SPIKE_MIN_LEG_M && bc >= SPIKE_MIN_LEG_M &&
-                offLineM(a, b, c) > SPIKE_OFF_LINE_M &&
-                (ac <= 0.0 || (ab + bc) / ac >= SPIKE_RETURN_RATIO)
+                offLine > SPIKE_OFF_LINE_M &&
+                (detourRatio >= SPIKE_RETURN_RATIO ||
+                    sparseDetour || poorAccuracyDetour ||
+                    teleportDetour)
             if (!spike) out += b
         }
         out += points.last()
