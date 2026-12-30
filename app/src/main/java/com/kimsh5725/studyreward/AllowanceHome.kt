@@ -26,10 +26,12 @@ internal fun MainActivity.ensureAllowanceListener(childId: String) {
         val key = requests.joinToString(",") { it.id + ":" + it.status }
         val oldKey = allowanceRequests.joinToString(",") { it.id + ":" + it.status }
         allowanceRequests = requests
-        if (key != oldKey && screen == Screen.CHILD_HOME &&
-            previewChildId == null
-        ) {
-            showChildHome()
+        if (key != oldKey && allowanceListenerChildId == childId) {
+            when {
+                screen == Screen.CHILD_HOME -> showChildHome()
+                screen == Screen.PARENT_HOME -> showParentHome()
+                else -> Unit
+            }
         }
     }
 }
@@ -158,3 +160,64 @@ internal fun MainActivity.allowanceRequestDialog(child: ChildProfile, balanceWon
         .setNegativeButton("취소", null).show()
 }
 
+/**
+ * 부모 홈·아이 화면 미리보기용 읽기 전용 용돈 카드
+ * (2026-12-30 사용자: 부모 홈에서 자녀 용돈이 안 보임).
+ * 자녀 홈 카드와 같은 계산(동기화된 적립 합계 − 정산 완료액)을
+ * 쓰고, 요청 버튼은 자녀 기기 카드에만 둔다. 정산 합산은
+ * 수신자(엄마/아빠) 필터가 없는 listenAllowance 기준이라
+ * 다른 부모에게 보낸 요청의 정산도 빠지지 않는다.
+ */
+internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout {
+    ensureAllowanceListener(child.id)
+    val requests = if (allowanceListenerChildId == child.id) {
+        allowanceRequests
+    } else {
+        emptyList()
+    }
+    val history = loadStudyHistory()
+    val settled = AllowancePayout.settledWon(
+        requests
+            .filter { it.status == TimeRequests.STATUS_GRANTED }
+            .map { it.requestedAmount },
+    )
+    val balance = AllowancePayout.balanceWon(
+        history.allowanceBalanceWon(child.id), settled,
+    )
+    val todayWon = history.allowanceAccruedOn(child.id, todayKey())
+    val pending = requests.firstOrNull { it.isPending }
+    val card = homeCard()
+    val head = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+    }
+    head.addView(
+        text("현재 용돈", 16f, MainActivity.COLOR_INK, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            maxLines = 1
+        },
+    )
+    head.addView(
+        text(
+            "${"%,d".format(balance)}원", 20f,
+            MainActivity.COLOR_PRIMARY_DARK, bold = true,
+        ).apply { maxLines = 1 },
+    )
+    card.addView(head.withBottomMargin(6))
+    val detail = when {
+        pending != null ->
+            "용돈 ${"%,d".format(pending.requestedAmount)}원 요청 중 · " +
+                "${com.kimsh5725.studyreward.domain.MessageRecipient.label(pending.recipient)}께 보냈어요"
+        !loadAllowanceSettings(child.id).enabled && balance == 0 ->
+            "용돈 적립이 꺼져 있어요. 보상 설정에서 켤 수 있어요."
+        else ->
+            "오늘 +${"%,d".format(todayWon)}원 적립" +
+                if (settled > 0) {
+                    " · 지금까지 정산 ${"%,d".format(settled)}원"
+                } else {
+                    ""
+                }
+    }
+    card.addView(text(detail, 14f, MainActivity.COLOR_MUTED))
+    return card
+}

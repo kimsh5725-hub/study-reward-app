@@ -2508,6 +2508,8 @@ class MainActivity : Activity() {
         if (previewChildId == null) {
             ensureAllowanceListener(child.id)
             layout.addView(allowanceHomeCard(child))
+        } else {
+            layout.addView(parentAllowanceCard(child))
         }
         val wrongCount = loadStudyHistory().todayWrongCount(child.id, todayKey())
         if (wrongCount > 0) {
@@ -4508,6 +4510,7 @@ class MainActivity : Activity() {
         )
         bonusCard.addView(infoButtons)
         cardBox.addView(bonusCard)
+        cardBox.addView(parentAllowanceCard(managed))
 
         // Box 2: 오늘 문제풀이 카드 (확정 시안).
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
