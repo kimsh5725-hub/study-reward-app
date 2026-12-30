@@ -83,6 +83,7 @@ internal object SwipeSnapshots {
 
     fun imageView(context: Context, bitmap: Bitmap): View =
         SnapshotView(context, bitmap).apply {
+            tag = SWIPE_SNAPSHOT_TAG
             // Arrival covers sit over the pager for ~1s; they
             // must never become the touch target or a swipe
             // started right after arriving is swallowed.

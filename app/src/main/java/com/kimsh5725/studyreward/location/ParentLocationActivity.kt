@@ -543,6 +543,7 @@ class ParentLocationActivity : Activity() {
             headerLabel: String,
             tabLabels: List<String>,
             selectedTab: Int,
+            bodyOnly: Boolean = false,
         ): View =
             // The neighbour's last-seen snapshot slides in
             // with its content, like every in-window tab; the
@@ -560,8 +561,12 @@ class ParentLocationActivity : Activity() {
                 this, label, "놓으면 열려요",
                 bg = tokens.bg, ink = tokens.ink,
                 muted = tokens.muted, card = tokens.card,
-                tabLabels = tabLabels, selectedTab = selectedTab,
-                headerLabel = headerLabel, skeleton = "list",
+                // 설정 내부 탭: body-only skeleton under the
+                // fixed header/tab bar (2026-12-30 user video).
+                tabLabels = if (bodyOnly) null else tabLabels,
+                selectedTab = selectedTab,
+                headerLabel = if (bodyOnly) "" else headerLabel,
+                skeleton = "list",
             )
         val settingsTabs =
             listOf("시간", "문항", "보상", "위치", "공통")
@@ -573,9 +578,11 @@ class ParentLocationActivity : Activity() {
                         placeholder(
                             SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
                             "용돈 보상", "설정", settingsTabs, 2,
+                            bodyOnly = true,
                         )
                     },
                     keepPreviewOnCommit = true,
+                    bodyOnly = true,
                 ) { openMainTab("settings_reward_allowance") },
                 next = SwipePage(
                     "공통",
@@ -583,9 +590,11 @@ class ParentLocationActivity : Activity() {
                         placeholder(
                             SwipeTabsPolicy.SETTINGS_COMMON,
                             "공통", "설정", settingsTabs, 4,
+                            bodyOnly = true,
                         )
                     },
                     keepPreviewOnCommit = true,
+                    bodyOnly = true,
                 ) { openMainTab("settings_common") },
             )
         } else {
@@ -617,6 +626,32 @@ class ParentLocationActivity : Activity() {
                 ) { openMainTab("settings_time") },
             )
         }
+        // 설정-위치: pin the 설정 header/tab bar above the body
+        // like the other 설정 screens, so an 내부 탭 swipe
+        // slides only the body (2026-12-30 user video). The
+        // 위치 tab itself keeps the whole-page slide.
+        val fixedHeader = if (settingsMode && root.childCount > 2) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(tokens.bg)
+                setPadding(
+                    root.paddingLeft, root.paddingTop,
+                    root.paddingRight, 0,
+                )
+                repeat(2) {
+                    val row = root.getChildAt(0)
+                    root.removeViewAt(0)
+                    addView(row)
+                }
+            }.also {
+                root.setPadding(
+                    root.paddingLeft, 0,
+                    root.paddingRight, root.paddingBottom,
+                )
+            }
+        } else {
+            null
+        }
         val scrollColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(tokens.bg)
@@ -627,7 +662,7 @@ class ParentLocationActivity : Activity() {
             )
         }
         val pager = SwipePagerLayout(
-            this, scrollColumn, swipeSpec, tokens.bg,
+            this, scrollColumn, swipeSpec, tokens.bg, fixedHeader,
         )
         swipePager = pager
         val pagerFrame = FrameLayout(this).apply {

@@ -155,6 +155,81 @@ class SwipeTabsPolicyTest {
     }
 
     @Test
+    fun innerTabMovesKeepTheSharedHeaderFixed() {
+        // 기록 내부 탭 and 설정 내부 탭 (incl. 설정-위치) slide
+        // only the body under the fixed header/tab bar.
+        assertTrue(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.RECORD_QUIZ,
+                SwipeTabsPolicy.RECORD_BONUS,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.RECORD_USAGE,
+                SwipeTabsPolicy.RECORD_LOCATION,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+                SwipeTabsPolicy.SETTINGS_LOCATION,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.SETTINGS_LOCATION,
+                SwipeTabsPolicy.SETTINGS_COMMON,
+            ),
+        )
+        // Bottom-tab crossings slide the whole page, header too.
+        assertFalse(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.PARENT_HOME,
+                SwipeTabsPolicy.RECORD_QUIZ,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.RECORD_LOCATION,
+                SwipeTabsPolicy.PARENT_LOCATION,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.PARENT_LOCATION,
+                SwipeTabsPolicy.SETTINGS_TIME,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.sameInnerGroup(
+                SwipeTabsPolicy.RECORD_LOCATION,
+                SwipeTabsPolicy.SETTINGS_TIME,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.hasFixedHeader(
+                SwipeTabsPolicy.RECORD_QUIZ,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.hasFixedHeader(
+                SwipeTabsPolicy.SETTINGS_COMMON,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.hasFixedHeader(
+                SwipeTabsPolicy.PARENT_HOME,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.hasFixedHeader(
+                SwipeTabsPolicy.PARENT_LOCATION,
+            ),
+        )
+    }
+
+    @Test
     fun rubberBandIsReducedAndCapped() {
         assertEquals(35f, SwipeTabsPolicy.rubberBand(100f, 72f), 0.001f)
         assertEquals(72f, SwipeTabsPolicy.rubberBand(1000f, 72f), 0.001f)

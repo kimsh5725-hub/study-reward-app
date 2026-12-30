@@ -51,6 +51,31 @@ object SwipeTabsPolicy {
     )
 
     /**
+     * 기록/설정 내부 탭 groups: moving inside one group keeps the
+     * shared header (title, date row for 기록, underline tab bar)
+     * fixed and slides only the body below it (2026-12-30 user
+     * video: 내부 탭 이동인데 전체 페이지가 같이 이동). Crossing
+     * between bottom tabs (홈/위치) still slides the whole page.
+     */
+    val recordGroup: Set<String> = setOf(
+        RECORD_QUIZ, RECORD_BONUS, RECORD_USAGE, RECORD_LOCATION,
+    )
+    val settingsGroup: Set<String> = setOf(
+        SETTINGS_TIME, SETTINGS_QUESTIONS, SETTINGS_REWARD_TIME,
+        SETTINGS_REWARD_ALLOWANCE, SETTINGS_LOCATION,
+        SETTINGS_COMMON,
+    )
+
+    /** True when [key] has a shared 기록/설정 header to fix. */
+    fun hasFixedHeader(key: String): Boolean =
+        key in recordGroup || key in settingsGroup
+
+    /** True when [fromKey] -> [toKey] stays inside one group. */
+    fun sameInnerGroup(fromKey: String, toKey: String): Boolean =
+        (fromKey in recordGroup && toKey in recordGroup) ||
+            (fromKey in settingsGroup && toKey in settingsGroup)
+
+    /**
      * Pages next to a location page across the Activity
      * boundary: 기록-위치 and 설정-시간 neighbour the map tab,
      * 설정-보상(용돈) and 설정-공통 neighbour 설정-위치. These are

@@ -3,6 +3,7 @@ package com.kimsh5725.studyreward
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -83,6 +84,15 @@ internal const val SWIPE_GUARD_TAG = "dapulgo-swipe-guard"
 /** Tag on the bottom tab bar so previews can drop it. */
 internal const val BOTTOM_NAV_TAG = "dapulgo-bottom-nav"
 
+/** Tag on the fixed 기록/설정 header inside a swipe pager. */
+internal const val SWIPE_HEADER_TAG = "dapulgo-swipe-header"
+
+/** Tag on the sliding body below a fixed header. */
+internal const val SWIPE_BODY_TAG = "dapulgo-swipe-body"
+
+/** Tag on snapshot preview views (whole page incl. header). */
+internal const val SWIPE_SNAPSHOT_TAG = "dapulgo-swipe-snapshot"
+
 /**
  * One neighbouring page: [preview] builds the column shown while
  * dragging (null = no preview, rubber-band only), [commit] runs
@@ -103,6 +113,13 @@ internal class SwipePage(
     val label: String,
     val preview: () -> View?,
     val keepPreviewOnCommit: Boolean = false,
+    /**
+     * 기록/설정 내부 탭 이동: [preview] is only the body below
+     * the shared header, which stays fixed while dragging
+     * (2026-12-30 user video). A whole-page snapshot preview is
+     * cropped to its body part by the pager instead.
+     */
+    val bodyOnly: Boolean = false,
     val commit: () -> Unit,
 )
 
@@ -200,8 +217,10 @@ internal fun swipePlaceholderPage(
             })
         }
         if (skeleton != null) {
-            if (tabLabels == null) {
+            if (tabLabels == null && headerLabel.isNotEmpty()) {
                 // Real page header: centred title, 44dp tall.
+                // An empty headerLabel is a body-only placeholder
+                // sliding under a fixed header: no header row.
                 addView(TextView(context).apply {
                     text = label
                     textSize = 18f
@@ -300,6 +319,14 @@ internal class SwipePagerLayout(
     private val currentPage: View,
     private val spec: SwipeSpec,
     bgColor: Int,
+    /**
+     * Shared 기록/설정 header pinned above [currentPage] (the
+     * body). It stays put for 내부 탭 (bodyOnly) neighbours and
+     * slides with the body only when crossing to another bottom
+     * tab. The pager still covers the header area so a drag
+     * starting on the title/tab bar pages like any other.
+     */
+    private val fixedHeader: View? = null,
 ) : FrameLayout(context) {
 
     private val touchSlop =
@@ -338,6 +365,37 @@ internal class SwipePagerLayout(
     init {
         setBackgroundColor(bgColor)
         addView(currentPage, LayoutParams(-1, -1))
+        val header = fixedHeader
+        if (header != null) {
+            addView(
+                header,
+                LayoutParams(-1, -2, Gravity.TOP),
+            )
+            // Body sits below the header; its height is only
+            // known after measure, so follow layout changes
+            // (font scale / rotation) instead of guessing dp.
+            header.addOnLayoutChangeListener { _, top, _, bottom,
+                _, oldTop, _, oldBottom ->
+                val headerHeight = bottom - top
+                if (headerHeight != oldBottom - oldTop) {
+                    val params =
+                        currentPage.layoutParams as LayoutParams
+                    if (params.topMargin != headerHeight) {
+                        params.topMargin = headerHeight
+                        currentPage.layoutParams = params
+                    }
+                }
+            }
+        }
+    }
+
+    private val headerHeight: Int
+        get() = fixedHeader?.height ?: 0
+
+    /** Header follows the body only on bottom-tab crossings. */
+    private fun moveHeader(dx: Float, page: SwipePage?) {
+        fixedHeader?.translationX =
+            if (page != null && !page.bodyOnly) dx else 0f
     }
 
     private fun pageFor(direction: Int): SwipePage? =
@@ -406,6 +464,7 @@ internal class SwipePagerLayout(
         val page = pageFor(direction)
         if (page == null) {
             removePreview()
+            moveHeader(0f, null)
             currentPage.translationX =
                 SwipeTabsPolicy.rubberBand(dx, dp(72).toFloat())
             return
@@ -423,12 +482,33 @@ internal class SwipePagerLayout(
                 preview.importantForAccessibility =
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 preview.elevation = dp(2).toFloat()
-                addView(preview, LayoutParams(-1, -1))
+                // 내부 탭: the preview body slides in below the
+                // fixed header. A snapshot preview still holds
+                // the whole page at the same top offset, so clip
+                // its header part away and only its body shows
+                // under the fixed header.
+                val params = if (fixedHeader != null &&
+                    page.bodyOnly
+                ) {
+                    if (preview.tag == SWIPE_SNAPSHOT_TAG) {
+                        preview.clipBounds = Rect(
+                            0, headerHeight, width, height,
+                        )
+                        LayoutParams(-1, -1)
+                    } else {
+                        LayoutParams(-1, -1)
+                            .apply { topMargin = headerHeight }
+                    }
+                } else {
+                    LayoutParams(-1, -1)
+                }
+                addView(preview, params)
             }
         }
         val preview = previewView
         if (preview == null) {
             // Preview build failed: rubber-band, tap still works.
+            moveHeader(0f, null)
             currentPage.translationX =
                 SwipeTabsPolicy.rubberBand(dx, dp(72).toFloat())
             return
@@ -439,6 +519,7 @@ internal class SwipePagerLayout(
             dx.coerceIn(0f, width.toFloat())
         }
         currentPage.translationX = clamped
+        moveHeader(clamped, page)
         preview.translationX = clamped + direction * width
     }
 
@@ -463,6 +544,7 @@ internal class SwipePagerLayout(
             )
         if (width <= 0) {
             removePreview()
+            moveHeader(0f, null)
             currentPage.translationX = 0f
             if (commit) page?.commit()
             return
@@ -474,6 +556,17 @@ internal class SwipePagerLayout(
             if (commit) 0f else direction * width.toFloat()
         preview?.animate()
             ?.translationX(targetPreview)
+            ?.setDuration(220L)
+            ?.setInterpolator(DecelerateInterpolator())
+            ?.start()
+        fixedHeader?.animate()
+            ?.translationX(
+                if (page != null && !page.bodyOnly) {
+                    targetCurrent
+                } else {
+                    0f
+                },
+            )
             ?.setDuration(220L)
             ?.setInterpolator(DecelerateInterpolator())
             ?.start()
@@ -496,6 +589,7 @@ internal class SwipePagerLayout(
                 } else {
                     animating = false
                     removePreview()
+                    moveHeader(0f, null)
                     currentPage.translationX = 0f
                     if (commit) page?.commit()
                 }
@@ -509,6 +603,7 @@ internal class SwipePagerLayout(
         removeCallbacks(resetAfterCommit)
         animating = false
         removePreview()
+        moveHeader(0f, null)
         currentPage.translationX = 0f
     }
 
@@ -528,6 +623,7 @@ internal class SwipePagerLayout(
 
     override fun onDetachedFromWindow() {
         currentPage.animate().cancel()
+        fixedHeader?.animate()?.cancel()
         previewView?.animate()?.cancel()
         // A detach cancels the settle animation without its end
         // action; reset every drag flag/offset here or a reattach
@@ -537,6 +633,7 @@ internal class SwipePagerLayout(
         dragging = false
         committedAway = false
         removeCallbacks(resetAfterCommit)
+        moveHeader(0f, null)
         currentPage.translationX = 0f
         removePreview()
         velocityTracker?.recycle()
@@ -557,7 +654,12 @@ internal class SwipePagerLayout(
         ) {
             return true
         }
-        return hitGuarded(currentPage, event.x, event.y)
+        // currentPage is the body below any fixed header, so
+        // translate into its coordinates; a touch on the header
+        // itself (negative y) is never a guarded start.
+        return hitGuarded(
+            currentPage, event.x, event.y - currentPage.top,
+        )
     }
 
     private fun hitGuarded(view: View, x: Float, y: Float): Boolean {
@@ -607,7 +709,72 @@ internal class SwipePagerLayout(
  * swipe-preview render), the content column is wrapped in a
  * [SwipePagerLayout] and the bottom tab bar stays fixed below it.
  * Every other screen renders exactly as before.
+ *
+ * 기록/설정 screens additionally split their shared header
+ * (title, 기록 date row, underline tab bar) out of the scroll
+ * content: the header is pinned above the body, so an 내부 탭
+ * swipe slides only the body and a vertical scroll keeps the
+ * tab bar reachable (2026-12-30 user video: 내부 탭 이동인데
+ * 전체 페이지가 같이 이동). The split also runs for swipe-preview
+ * renders, so a neighbour's body can be lifted out on its own.
  */
+
+/** True for the underline tab bar every 기록/설정 screen builds. */
+private fun isUnderlineTabBar(view: View): Boolean {
+    if (view !is LinearLayout ||
+        view.orientation != LinearLayout.HORIZONTAL ||
+        view.childCount < 3
+    ) {
+        return false
+    }
+    return (0 until view.childCount).all { index ->
+        val tab = view.getChildAt(index)
+        tab is LinearLayout &&
+            tab.orientation == LinearLayout.VERTICAL &&
+            tab.childCount == 2 &&
+            tab.getChildAt(0) is TextView
+    }
+}
+
+/**
+ * Lift the header rows (everything up to and including the
+ * underline tab bar) out of [content] into a pinned container,
+ * or null when the screen has no such tab bar near the top.
+ */
+private fun MainActivity.extractFixedHeader(
+    content: LinearLayout,
+    bg: Int,
+): View? {
+    var tabIndex = -1
+    for (index in 0 until minOf(4, content.childCount)) {
+        if (isUnderlineTabBar(content.getChildAt(index))) {
+            tabIndex = index
+            break
+        }
+    }
+    if (tabIndex < 1 || content.childCount <= tabIndex + 1) {
+        return null
+    }
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(bg)
+        setPadding(
+            content.paddingLeft, content.paddingTop,
+            content.paddingRight, 0,
+        )
+        tag = SWIPE_HEADER_TAG
+    }
+    repeat(tabIndex + 1) {
+        val row = content.getChildAt(0)
+        content.removeViewAt(0)
+        header.addView(row)
+    }
+    content.setPadding(
+        content.paddingLeft, 0,
+        content.paddingRight, content.paddingBottom,
+    )
+    return header
+}
 internal fun MainActivity.screenWithBottom(
     content: LinearLayout,
     bottom: View?,
@@ -621,9 +788,18 @@ internal fun MainActivity.screenWithBottom(
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(homeBg)
     }
+    // 기록/설정: pin the shared header above the sliding body.
+    val fixedHeader = if (key != null && sticky == null &&
+        SwipeTabsPolicy.hasFixedHeader(key)
+    ) {
+        extractFixedHeader(content, homeBg)
+    } else {
+        null
+    }
     val column = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(homeBg)
+        tag = SWIPE_BODY_TAG
     }
     if (sticky != null) {
         column.addView(LinearLayout(this).apply {
@@ -654,8 +830,14 @@ internal fun MainActivity.screenWithBottom(
     } else {
         null
     }
-    val pager: View = if (spec != null) {
-        SwipePagerLayout(this, column, spec, homeBg)
+    // With a fixed header the pager is also the assembly that
+    // pins it above the body, even for a swipe-preview render
+    // (empty spec: never attached, so it cannot intercept).
+    val pager: View = if (spec != null || fixedHeader != null) {
+        SwipePagerLayout(
+            this, column, spec ?: SwipeSpec(null, null),
+            homeBg, fixedHeader,
+        )
     } else {
         column
     }
@@ -683,8 +865,8 @@ internal fun MainActivity.screenWithBottom(
             // tag is stale. Reschedule briefly instead of dropping
             // the capture outright (2026-12-30 Gemini review).
             fun scheduleCapture(delay: Long, retriesLeft: Int) {
-                column.postDelayed({
-                    if (!column.isAttachedToWindow) {
+                pager.postDelayed({
+                    if (!pager.isAttachedToWindow) {
                         return@postDelayed
                     }
                     if (tag != null &&
@@ -700,7 +882,9 @@ internal fun MainActivity.screenWithBottom(
                         }
                         return@postDelayed
                     }
-                    SwipeSnapshots.captureView(key, tag, column)
+                    // Whole page incl. any fixed header, so the
+                    // location Activity can slide it in as-is.
+                    SwipeSnapshots.captureView(key, tag, pager)
                 }, delay)
             }
             listOf(700L, 3000L).forEach { delay ->
@@ -835,6 +1019,7 @@ private fun MainActivity.swipePlaceholder(
     tabLabels: List<String>? = null,
     selectedTab: Int = -1,
     skeleton: String? = null,
+    headerLabel: String = "설정",
 ): View = swipePlaceholderPage(
     this, label, sub,
     bg = MainActivity.COLOR_BG,
@@ -844,6 +1029,7 @@ private fun MainActivity.swipePlaceholder(
     tabLabels = tabLabels,
     selectedTab = selectedTab,
     card = MainActivity.COLOR_CARD,
+    headerLabel = headerLabel,
     skeleton = skeleton,
 )
 
@@ -852,13 +1038,15 @@ private fun MainActivity.realSwipePage(
     label: String,
     build: () -> Unit,
     commit: () -> Unit,
+    bodyOnly: Boolean = false,
 ): SwipePage = SwipePage(
     label = label,
     preview = {
-        renderSwipePreview(build) ?: swipePlaceholder(
+        renderSwipePreview(build, bodyOnly) ?: swipePlaceholder(
             label, "놓으면 열려요",
         )
     },
+    bodyOnly = bodyOnly,
     commit = commit,
 )
 
@@ -867,11 +1055,14 @@ private fun MainActivity.swipePageFor(
     fromKey: String,
 ): SwipePage? {
     val selectedChildId = selectedChildIdForSwipe()
+    // 기록/설정 내부 탭 이동은 헤더 고정 + 본문만 슬라이드.
+    val bodyOnly = SwipeTabsPolicy.sameInnerGroup(fromKey, key)
     fun needChildPage(label: String): SwipePage = SwipePage(
         label = label,
         preview = {
             swipePlaceholder(label, "먼저 아이를 추가해 주세요")
         },
+        bodyOnly = bodyOnly,
         commit = {
             Toast.makeText(
                 this, "먼저 아이를 추가해 주세요.", Toast.LENGTH_LONG,
@@ -945,6 +1136,7 @@ private fun MainActivity.swipePageFor(
                         )
                     }
                 },
+                bodyOnly = bodyOnly,
             )
         }
         SwipeTabsPolicy.PARENT_LOCATION -> SwipePage(
@@ -1007,6 +1199,7 @@ private fun MainActivity.swipePageFor(
                     policyDraftCapture?.invoke()
                     show()
                 },
+                bodyOnly = bodyOnly,
             )
         }
         SwipeTabsPolicy.SETTINGS_LOCATION -> SwipePage(
@@ -1017,14 +1210,16 @@ private fun MainActivity.swipePageFor(
                     SwipeTabsPolicy.SETTINGS_LOCATION,
                     selectedChildId,
                 ) ?: swipePlaceholder(
+                    // Body-only skeleton: the 설정 header/tab
+                    // bar above stays fixed while this slides.
                     "위치", "위치 설정이에요. 놓으면 열려요",
                     iconRes = R.drawable.ic_dapulgo_location_tint,
-                    tabLabels = listOf("시간", "문항", "보상", "위치", "공통"),
-                    selectedTab = 3,
                     skeleton = "list",
+                    headerLabel = "",
                 )
             },
             keepPreviewOnCommit = true,
+            bodyOnly = bodyOnly,
             commit = {
                 captureRewardDraft()
                 policyDraftCapture?.invoke()
@@ -1101,6 +1296,7 @@ private fun MainActivity.swipePageFor(
  */
 internal fun MainActivity.renderSwipePreview(
     build: () -> Unit,
+    bodyOnly: Boolean = false,
 ): View? {
     val content = findViewById<ViewGroup>(android.R.id.content)
         ?: return null
@@ -1155,7 +1351,28 @@ internal fun MainActivity.renderSwipePreview(
                 // screen, so only the column slides.
                 val first = neighbourRoot.getChildAt(0)
                 neighbourRoot.removeView(first)
-                first
+                if (bodyOnly && first is ViewGroup) {
+                    // 기록/설정 내부 탭: lift only the body out
+                    // of the neighbour pager; its header copy is
+                    // discarded because the real header stays
+                    // fixed above the sliding body.
+                    var body: View? = null
+                    for (index in 0 until first.childCount) {
+                        val child = first.getChildAt(index)
+                        if (child.tag == SWIPE_BODY_TAG) {
+                            body = child
+                            break
+                        }
+                    }
+                    if (body != null) {
+                        first.removeView(body)
+                        body
+                    } else {
+                        first
+                    }
+                } else {
+                    first
+                }
             } else {
                 neighbourRoot
             }
