@@ -554,11 +554,14 @@ internal class SwipePagerLayout(
         if (previewDirection != direction) {
             removePreview()
             previewDirection = direction
+            // Preview build AND attach are both guarded: an
+            // attach failure (already-parented view etc.) used
+            // to escape the preview() try/catch and crash the
+            // drag (문항->보상 100% crash, 2026-12-31). On any
+            // failure drop the preview and rubber-band; the
+            // underline tab tap still reaches the page.
             previewView = try {
-                page.preview()
-            } catch (e: Exception) {
-                null
-            }?.also { preview ->
+                page.preview()?.also { preview ->
                 (preview as? ViewGroup)?.descendantFocusability =
                     ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 preview.importantForAccessibility =
@@ -645,6 +648,11 @@ internal class SwipePagerLayout(
                 } else {
                     addView(preview, params)
                 }
+                }
+            } catch (e: Exception) {
+                previewBodyOnly = false
+                previewKeepSubHeader = false
+                null
             }
         }
         val preview = previewView
@@ -690,7 +698,14 @@ internal class SwipePagerLayout(
             removePreview()
             moveHeader(0f, bodyOnly = true)
             currentPage.translationX = 0f
-            if (commit) page?.commit()
+            if (commit) {
+                try {
+                    page?.commit()
+                } catch (e: Exception) {
+                    // Stay on the current page rather than crash;
+                    // the tab tap still reaches the neighbour.
+                }
+            }
             return
         }
         animating = true
@@ -732,13 +747,26 @@ internal class SwipePagerLayout(
                     // swallowed until the reset.
                     committedAway = true
                     postDelayed(resetAfterCommit, 1500L)
-                    page.commit()
+                    try {
+                        page.commit()
+                    } catch (e: Exception) {
+                        resetCommittedAway()
+                    }
                 } else {
                     animating = false
                     removePreview()
                     moveHeader(0f, bodyOnly = true)
                     currentPage.translationX = 0f
-                    if (commit) page?.commit()
+                    if (commit) {
+                        try {
+                            page?.commit()
+                        } catch (e: Exception) {
+                            // Draft-capture/commit failure must not
+                            // crash the swipe (2026-12-31 문항->보상);
+                            // the current page stays usable and the
+                            // underline tab tap still works.
+                        }
+                    }
                 }
             }
             .start()
@@ -1661,6 +1689,13 @@ internal fun MainActivity.renderSwipePreview(
                             // row slides in on top of the body
                             // instead of popping in on commit.
                             first.removeView(sub)
+                            // Defensive: a still-parented child
+                            // would throw on addView below and
+                            // crash the drag; detach explicitly.
+                            (sub.parent as? ViewGroup)
+                                ?.removeView(sub)
+                            (bodyView.parent as? ViewGroup)
+                                ?.removeView(bodyView)
                             LinearLayout(this).apply {
                                 orientation =
                                     LinearLayout.VERTICAL
@@ -1696,7 +1731,8 @@ internal fun MainActivity.renderSwipePreview(
                 neighbourRoot
             }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
+        if (e is OutOfMemoryError) throw e
         column = null
     } finally {
         swipeCapturingRoot = false

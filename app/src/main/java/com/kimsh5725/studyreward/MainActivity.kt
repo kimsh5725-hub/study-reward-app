@@ -4274,8 +4274,11 @@ class MainActivity : Activity() {
             layout.addView(pagerRow.withBottomMargin(10))
         }
 
-        // Swipe container: children consume touches, so intercept a
-        // clear horizontal drag before they see it (v0.10.6 fix).
+        // Swipe container for the child-name header card only
+        // (2026-12-31 user request): swiping the header changes
+        // the child, swiping anywhere else on home pages to the
+        // next menu tab. Children consume touches, so intercept
+        // a clear horizontal drag before they see it (v0.10.6).
         val cardBox = object : LinearLayout(this) {
             private var downX = 0f
             private var downY = 0f
@@ -4326,7 +4329,8 @@ class MainActivity : Activity() {
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            // Card swipe wins over tab swipe (SwipeTabs.kt).
+            // Header swipe wins over tab swipe (SwipeTabs.kt);
+            // the rest of home is not guarded, so it tab-swipes.
             if (family.children.size > 1) tag = SWIPE_GUARD_TAG
         }
 
@@ -4420,6 +4424,7 @@ class MainActivity : Activity() {
             )
         }
         cardBox.addView(headerCard)
+        layout.addView(cardBox)
 
         val info = homeCard()
         val remainingHead = LinearLayout(this).apply {
@@ -4525,7 +4530,7 @@ class MainActivity : Activity() {
                 showChildHome()
             }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f) },
         )
-        cardBox.addView(info)
+        layout.addView(info)
 
         // 오늘 받은 보너스 카드 (#244): cumulative credits today by
         // source (spending does not lower it), buttons live here.
@@ -4559,8 +4564,8 @@ class MainActivity : Activity() {
             ),
         )
         bonusCard.addView(infoButtons)
-        cardBox.addView(bonusCard)
-        cardBox.addView(parentAllowanceCard(managed.toChildProfile(weekdayIndex())))
+        layout.addView(bonusCard)
+        layout.addView(parentAllowanceCard(managed.toChildProfile(weekdayIndex())))
 
         // Box 2: 오늘 문제풀이 카드 (확정 시안).
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
@@ -4582,7 +4587,7 @@ class MainActivity : Activity() {
         historyBox.addView(moveRow("풀이·사용·위치 이력 보기") {
             goDeeper({ showParentHome() }) { showChildHistory(managed.id) }
         })
-        cardBox.addView(historyBox)
+        layout.addView(historyBox)
 
         // Box 3: {자녀} 기기 정보 카드 (2026-12-26 사용자 제안).
         // 연결 기기마다 현재 위치·배터리, 벨소리 울리기 버튼
@@ -4641,8 +4646,7 @@ class MainActivity : Activity() {
             addressFor = ::homeAddressFor,
             onRing = { ringDeviceDialog(it) },
         )
-        cardBox.addView(deviceCard)
-        layout.addView(cardBox)
+        layout.addView(deviceCard)
         if (cardSlideFrom != 0) {
             val from = cardSlideFrom
             cardSlideFrom = 0

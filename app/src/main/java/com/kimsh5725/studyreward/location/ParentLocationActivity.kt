@@ -55,9 +55,11 @@ import com.kimsh5725.studyreward.ui.applySystemBarInsets
 import com.kimsh5725.studyreward.ui.applyThemeWindowBackground
 import com.naver.maps.geometry.LatLng
 import com.naver.maps.geometry.LatLngBounds
+import com.naver.maps.map.CameraPosition
 import com.naver.maps.map.CameraUpdate
 import com.naver.maps.map.MapView
 import com.naver.maps.map.NaverMap
+import com.naver.maps.map.NaverMapOptions
 import com.naver.maps.map.NaverMapSdk
 import com.naver.maps.map.overlay.CircleOverlay
 import com.naver.maps.map.overlay.Marker
@@ -2306,6 +2308,61 @@ class ParentLocationActivity : Activity() {
         }
     }
 
+    private var lastCameraSaveMs: Long = 0L
+
+    /** Last camera shown for this child, or null on first visit. */
+    private fun lastMapCamera(): CameraPosition? {
+        if (childId.isBlank()) return null
+        val prefs = getSharedPreferences(
+            "parent_settings", Context.MODE_PRIVATE,
+        )
+        val prefix = "map_last_camera_$childId"
+        if (!prefs.contains(prefix + "_lat")) return null
+        val lat = java.lang.Double.longBitsToDouble(
+            prefs.getLong(prefix + "_lat", 0L),
+        )
+        val lng = java.lang.Double.longBitsToDouble(
+            prefs.getLong(prefix + "_lng", 0L),
+        )
+        val zoom = java.lang.Double.longBitsToDouble(
+            prefs.getLong(prefix + "_zoom", 0L),
+        )
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
+            zoom !in 1.0..21.0
+        ) {
+            return null
+        }
+        return CameraPosition(LatLng(lat, lng), zoom)
+    }
+
+    /** Remember the camera (throttled) for the next entry. */
+    private fun saveMapCamera(position: CameraPosition) {
+        if (childId.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - lastCameraSaveMs < 1000L) return
+        lastCameraSaveMs = now
+        val prefix = "map_last_camera_$childId"
+        getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putLong(
+                prefix + "_lat",
+                java.lang.Double.doubleToRawLongBits(
+                    position.target.latitude,
+                ),
+            )
+            .putLong(
+                prefix + "_lng",
+                java.lang.Double.doubleToRawLongBits(
+                    position.target.longitude,
+                ),
+            )
+            .putLong(
+                prefix + "_zoom",
+                java.lang.Double.doubleToRawLongBits(position.zoom),
+            )
+            .apply()
+    }
+
     /**
      * Creates the Naver map inside [container]. Location mode calls
      * this up front; settings mode only when the parent explicitly
@@ -2321,7 +2378,23 @@ class ParentLocationActivity : Activity() {
         // 경로라 인증이 거부된다. NCP_KEY_ID + setClient 이중 적용.
         NaverMapSdk.getInstance(this).client =
             NaverMapSdk.NcpKeyClient(BuildConfig.NAVER_MAP_KEY_ID)
-        val map = MapView(this)
+        // Start the map at the last camera for this child
+        // (2026-12-31 user report: 위치 진입마다 지도가 2초 뒤에
+        // 뜸). Without this the MapView first loads tiles for
+        // the SDK default camera, then drawRoute fitBounds
+        // moves it and the real area's tiles load again.
+        // Seeding NaverMapOptions.camera at creation loads
+        // only the area that will actually be shown, usually
+        // straight from the tile cache.
+        val initialCamera = lastMapCamera()
+        val map = if (initialCamera != null) {
+            MapView(
+                this,
+                NaverMapOptions().camera(initialCamera),
+            )
+        } else {
+            MapView(this)
+        }
         mapView = map
         // 작은 지도도 ScrollView 안이라, 핀치줌아웃 때 부모
         // 스크롤이 두 번째 손가락 터치를 가로채 줌이 거의 안
@@ -2420,6 +2493,7 @@ class ParentLocationActivity : Activity() {
             ready.uiSettings.isZoomControlEnabled = false
             ready.addOnCameraChangeListener { _, _ ->
                 applyPinZoomScale()
+                saveMapCamera(ready.cameraPosition)
             }
             ready.setOnMapClickListener { _, coord ->
                 if (!settingsMode) return@setOnMapClickListener
