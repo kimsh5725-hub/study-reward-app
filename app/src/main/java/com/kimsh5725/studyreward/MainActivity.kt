@@ -1807,7 +1807,10 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawable(rounded(COLOR_BG, null, 28))
         dialog.show()
         dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            minOf(
+                (resources.displayMetrics.widthPixels * 0.92).toInt(),
+                dp(560),
+            ),
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
         )
         return dialog
@@ -2821,6 +2824,13 @@ class MainActivity : Activity() {
             ).withBottomMargin(4),
         )
         layout.addView(locationCard)
+        // Child-mode update check (2026-12-30 user).
+        val updateCard = card()
+        settingsRow(
+            updateCard, "업데이트 확인",
+            value = "v${AppUpdater.currentVersionName(this)}",
+        ) { checkForUpdate(manual = true) }
+        layout.addView(updateCard)
         layout.addView(
             text(
                 "다풀고 v${AppUpdater.currentVersionName(this)}",

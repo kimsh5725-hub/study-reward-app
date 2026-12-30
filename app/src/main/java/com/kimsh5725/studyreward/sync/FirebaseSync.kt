@@ -600,7 +600,10 @@ object FirebaseSync {
                             when {
                                 maxUploadedMs > 0L -> maxUploadedMs
                                 incremental -> cursor
-                                else -> startedAt
+                                // No uploadedAt yet: device clock may
+                                // run ahead of the server, so keep the
+                                // cursor a day back (Gemini edge case).
+                                else -> startedAt - FULL_RECONCILE_MS
                             },
                         )
                         if (!incremental) {
@@ -778,7 +781,7 @@ object FirebaseSync {
                         when {
                             maxUploadedMs > 0L -> maxUploadedMs
                             incremental -> cursor
-                            else -> startedAt
+                            else -> startedAt - FULL_RECONCILE_MS
                         },
                     )
                     if (!incremental) {
@@ -928,7 +931,10 @@ object FirebaseSync {
                             when {
                                 maxUploadedMs > 0L -> maxUploadedMs
                                 incremental -> cursor
-                                else -> startedAt
+                                // No uploadedAt yet: device clock may
+                                // run ahead of the server, so keep the
+                                // cursor a day back (Gemini edge case).
+                                else -> startedAt - FULL_RECONCILE_MS
                             },
                         )
                         if (!incremental) {

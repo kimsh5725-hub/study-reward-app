@@ -71,6 +71,10 @@ internal object LessonVoice {
     private val lastManifestFailureMs =
         ConcurrentHashMap<Voice, Long>()
 
+    // Key-miss manifest refresh throttle (per voice).
+    private val lastKeyMissRefreshMs =
+        ConcurrentHashMap<Voice, Long>()
+
     private val manifests =
         ConcurrentHashMap<Voice, LessonVoiceManifest.Manifest>()
 
@@ -111,7 +115,20 @@ internal object LessonVoice {
             activity.stopSpeaking()
             io.execute {
                 val file = try {
-                    val loaded = ensureManifest(activity, voice)
+                    var loaded = ensureManifest(activity, voice)
+                    if (loaded != null && key !in loaded.keys) {
+                        // New lines may have been published since the
+                        // cached manifest: refresh once (throttled)
+                        // instead of missing until the 24h expiry.
+                        val now = System.currentTimeMillis()
+                        val last = lastKeyMissRefreshMs[voice] ?: 0L
+                        if (now - last >= 5 * 60_000L) {
+                            lastKeyMissRefreshMs[voice] = now
+                            loaded = ensureManifest(
+                                activity, voice, forceRefresh = true,
+                            ) ?: loaded
+                        }
+                    }
                     if (loaded == null) {
                         null
                     } else if (key !in loaded.keys) {
@@ -295,19 +312,49 @@ internal object LessonVoice {
     private fun ensureManifest(
         context: Context,
         voice: Voice,
+        forceRefresh: Boolean = false,
     ): LessonVoiceManifest.Manifest? {
-        manifests[voice]?.let { return it }
+        if (!forceRefresh) manifests[voice]?.let { return it }
         synchronized(manifestLock) {
-            manifests[voice]?.let { return it }
+            if (!forceRefresh) manifests[voice]?.let { return it }
             val cacheFile = File(
                 voiceDir(context, voice),
                 "manifest.json",
             )
             val cacheAge = System.currentTimeMillis() -
                 cacheFile.lastModified()
-            val cacheFresh = cacheFile.isFile &&
+            // App update invalidates the cached manifest: new
+            // lessons/lines ship with the build, so a pre-update
+            // manifest would key-miss them for up to 24h. The
+            // version stamp lives next to the cache file; a failed
+            // refresh still falls back to the old cache below.
+            val versionFile = File(
+                voiceDir(context, voice),
+                "manifest.version",
+            )
+            val currentVersion = try {
+                val info = context.packageManager
+                    .getPackageInfo(context.packageName, 0)
+                if (android.os.Build.VERSION.SDK_INT >=
+                    android.os.Build.VERSION_CODES.P
+                ) {
+                    info.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    info.versionCode.toLong()
+                }
+            } catch (e: Exception) {
+                -1L
+            }
+            val stampedVersion = try {
+                versionFile.readText().trim().toLong()
+            } catch (e: Exception) {
+                -1L
+            }
+            val cacheFresh = !forceRefresh && cacheFile.isFile &&
                 cacheFile.length() > 0 &&
-                cacheAge in 0 until MANIFEST_MAX_AGE_MS
+                cacheAge in 0 until MANIFEST_MAX_AGE_MS &&
+                stampedVersion == currentVersion
             fun tryParse(): LessonVoiceManifest.Manifest? =
                 if (cacheFile.isFile) {
                     try {
@@ -355,6 +402,14 @@ internal object LessonVoice {
                     parsed = tryParse()
                     if (parsed == null) {
                         logVoiceFail("MANIFEST_PARSE")
+                    } else {
+                        try {
+                            versionFile.writeText(
+                                currentVersion.toString(),
+                            )
+                        } catch (e: Exception) {
+                            // Stamp is best-effort; age expiry remains.
+                        }
                     }
                 }
             }

@@ -18,7 +18,9 @@ import android.os.Build
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.TextUtils
@@ -494,8 +496,9 @@ class LockActivity : Activity() {
                 button.setTextColor(
                     Color.parseColor(if (selected) "#FFFFFF" else CORAL_DARK),
                 )
-                button.background = rounded(
+                button.background = ripple(
                     if (selected) CORAL else CORAL_SOFT, 14,
+                    if (selected) null else BORDER,
                 )
             }
         }
@@ -607,18 +610,45 @@ class LockActivity : Activity() {
             lateinit var graceButton: Button
             lateinit var emergencyButton: Button
             fun renderMode() {
-                graceButton.alpha = if (emergencyMode) 0.45f else 1f
-                emergencyButton.alpha = if (emergencyMode) 1f else 0.45f
+                // App-styled toggle, not raw Android buttons
+                // (2026-12-30 user): selected = coral pill,
+                // unselected = soft fill with border, both ripple.
+                graceButton.background = ripple(
+                    if (emergencyMode) CORAL_SOFT else CORAL, 16,
+                    if (emergencyMode) BORDER else null,
+                )
+                graceButton.setTextColor(
+                    Color.parseColor(
+                        if (emergencyMode) CORAL_DARK else "#FFFFFF",
+                    ),
+                )
+                emergencyButton.background = ripple(
+                    if (emergencyMode) CORAL else CORAL_SOFT, 16,
+                    if (emergencyMode) null else BORDER,
+                )
+                emergencyButton.setTextColor(
+                    Color.parseColor(
+                        if (emergencyMode) "#FFFFFF" else CORAL_DARK,
+                    ),
+                )
             }
             graceButton = Button(this).apply {
                 text = "잠시 풀기"
+                textSize = 15f
                 isAllCaps = false
+                typeface = Typeface.DEFAULT_BOLD
+                stateListAnimator = null
+                elevation = 0f
                 layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                 setOnClickListener { emergencyMode = false; renderMode() }
             }
             emergencyButton = Button(this).apply {
                 text = "비상 해제(잠금 끄기)"
+                textSize = 15f
                 isAllCaps = false
+                typeface = Typeface.DEFAULT_BOLD
+                stateListAnimator = null
+                elevation = 0f
                 layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                     leftMargin = dp(10)
                 }
@@ -736,7 +766,11 @@ class LockActivity : Activity() {
                         )
                         typeface = Typeface.DEFAULT_BOLD
                         gravity = Gravity.CENTER
-                        background = if (key == "취소") null else rounded(SURFACE, 20)
+                        background = if (key == "취소") {
+                            ripple(BG, 20, null)
+                        } else {
+                            ripple(SURFACE, 20, BORDER)
+                        }
                         elevation = if (key == "취소") 0f else dp(2).toFloat()
                         isClickable = true
                         layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
@@ -756,7 +790,10 @@ class LockActivity : Activity() {
         dialog.window?.setBackgroundDrawable(rounded(BG, 28))
         dialog.show()
         dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            minOf(
+                (resources.displayMetrics.widthPixels * 0.92).toInt(),
+                dp(560),
+            ),
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
         )
     }
@@ -770,12 +807,30 @@ class LockActivity : Activity() {
             if (stroke != null) setStroke(dp(1), Color.parseColor(stroke))
         }
 
-    private fun rounded(fill: String, radiusDp: Int): GradientDrawable =
+    private fun rounded(
+        fill: String,
+        radiusDp: Int,
+        stroke: String? = null,
+    ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(Color.parseColor(fill))
+            if (stroke != null) {
+                setStroke(dp(1), Color.parseColor(stroke))
+            }
         }
+
+    /** Rounded fill with a pressed ripple (PIN pad design). */
+    private fun ripple(
+        fill: String,
+        radiusDp: Int,
+        stroke: String?,
+    ): RippleDrawable = RippleDrawable(
+        ColorStateList.valueOf(Color.parseColor(CORAL_SOFT)),
+        rounded(fill, radiusDp, stroke),
+        rounded("#FFFFFF", radiusDp),
+    )
 
     private fun text(value: String, sizeSp: Float, bold: Boolean = false, muted: Boolean = false) =
         TextView(this).apply {
@@ -793,8 +848,9 @@ class LockActivity : Activity() {
         isAllCaps = false
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.WHITE)
-        background = rounded(CORAL, 999)
-        elevation = dp(4).toFloat()
+        background = ripple(CORAL, 999, null)
+        stateListAnimator = null
+        elevation = dp(2).toFloat()
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(64),
         ).apply { topMargin = dp(28) }

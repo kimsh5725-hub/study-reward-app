@@ -199,6 +199,16 @@ object ParentPinGate {
                 fetchFailed = lastFetchFailed(context),
             )
         }
+        // Failure delay first: hashing (PBKDF2) before this check
+        // let repeated taps burn CPU while already throttled.
+        val delayLeft = delayRemainingMs(context, nowMs)
+        if (delayLeft > 0L) {
+            return Outcome(
+                ParentUnlockPolicy.Result.DELAYED,
+                prefs.getInt(KEY_FAILS, 0),
+                delayLeft,
+            )
+        }
         // Any parent's PIN unlocks; the match names the actor.
         val matched = ParentPinCrypto.matchAny(pin, records)
         val legacyMatches = matched == null && legacyHash != null &&
