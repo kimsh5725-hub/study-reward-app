@@ -18,14 +18,21 @@ import com.kimsh5725.studyreward.sync.TimeRequests
 
 /** Child: 용돈 요청 상태(pending/정산 합산)를 홈 카드에 반영. */
 internal fun MainActivity.ensureAllowanceListener(childId: String) {
+    // Swipe preview peek must not swap the listener (Gemini edge 1):
+    // cancelling the peek would drop the live child's requests.
+    if (swipePreviewRendering) return
     if (allowanceListener != null && allowanceListenerChildId == childId) return
     allowanceListener?.remove()
     allowanceListenerChildId = childId
-    allowanceRequests = emptyList()
+    // Keep the previous child's list out of this child's card, but
+    // restore this child's cached list so settled stays deducted.
+    allowanceRequests = allowanceCacheByChild[childId] ?: emptyList()
     allowanceListener = TimeRequests.listenAllowance(this, childId) { requests ->
         val key = requests.joinToString(",") { it.id + ":" + it.status }
         val oldKey = allowanceRequests.joinToString(",") { it.id + ":" + it.status }
         allowanceRequests = requests
+        allowanceCacheByChild[childId] = requests
+        allowanceLoadedChildIds.add(childId)
         if (key != oldKey && allowanceListenerChildId == childId) {
             when {
                 screen == Screen.CHILD_HOME -> showChildHome()
@@ -169,11 +176,14 @@ internal fun MainActivity.allowanceRequestDialog(child: ChildProfile, balanceWon
  * 다른 부모에게 보낸 요청의 정산도 빠지지 않는다.
  */
 internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout {
-    ensureAllowanceListener(child.id)
-    val requests = if (allowanceListenerChildId == child.id) {
-        allowanceRequests
-    } else {
-        emptyList()
+    if (!swipePreviewRendering) ensureAllowanceListener(child.id)
+    // Gemini edge 2: before this child's first snapshot, settled is
+    // unknown — show loading instead of the pre-settlement total.
+    val loaded = child.id in allowanceLoadedChildIds ||
+        allowanceCacheByChild.containsKey(child.id)
+    val requests = when {
+        allowanceListenerChildId == child.id -> allowanceRequests
+        else -> allowanceCacheByChild[child.id] ?: emptyList()
     }
     val history = loadStudyHistory()
     val settled = AllowancePayout.settledWon(
@@ -199,12 +209,13 @@ internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout
     )
     head.addView(
         text(
-            "${"%,d".format(balance)}원", 20f,
+            if (loaded) "${"%,d".format(balance)}원" else "불러오는 중…", 20f,
             MainActivity.COLOR_PRIMARY_DARK, bold = true,
         ).apply { maxLines = 1 },
     )
     card.addView(head.withBottomMargin(6))
     val detail = when {
+        !loaded -> "정산 내역을 불러오고 있어요."
         pending != null ->
             "용돈 ${"%,d".format(pending.requestedAmount)}원 요청 중 · " +
                 "${com.kimsh5725.studyreward.domain.MessageRecipient.label(pending.recipient)}께 보냈어요"

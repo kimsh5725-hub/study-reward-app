@@ -127,6 +127,7 @@ class MainActivity : Activity() {
     private var currentAnswerProvider: (() -> String)? = null
     /** Draft input to prefill on the next showQuestion (resume). */
     private var pendingDraftInput: String? = null
+    private var pendingQuizDraftSave: Runnable? = null
     internal var onHome = true
     internal var screen: Screen = Screen.ROLE_SELECT
     
@@ -203,6 +204,10 @@ class MainActivity : Activity() {
     internal var allowanceListener:
         com.google.firebase.firestore.ListenerRegistration? = null
     internal var allowanceListenerChildId: String? = null
+    /** Per-child allowance snapshot cache (자녀 전환 과표시 방지). */
+    internal val allowanceCacheByChild =
+        mutableMapOf<String, List<TimeRequests.TimeRequest>>()
+    internal val allowanceLoadedChildIds = mutableSetOf<String>()
     /** Parent-home 현재 위치 card: latest fix per linked device. */
     private var parentLocationLatest: Map<String, LocationSync.Latest?> =
         emptyMap()
@@ -442,7 +447,6 @@ class MainActivity : Activity() {
     }
 
     internal fun applyThemeForScreen() {
-        // P0 (2026-12-26): a parent device must never fall into the
         // child theme/menus from a shared screen; only an explicit
         // child preview uses the child theme there.
         val parentRole = if (previewChildId == null &&
@@ -785,7 +789,6 @@ class MainActivity : Activity() {
      * leaks into a child screen. Returns true when handled.
      */
     private fun handleWidgetIntent(intent: Intent?): Boolean {
-        // Parent notification deep links (2026-12-27 user report):
         // the quiz/place notifications always carried a
         // dapulgo:// URI, but nothing parsed intent.data, so a tap
         // just brought the current screen (e.g. the child preview)
@@ -1063,7 +1066,6 @@ class MainActivity : Activity() {
                 is AppUpdater.CheckResult.Available -> {
                     val info = result.info
                     // Same version already downloading: do not pop the
-                    // update dialog again on every launch (2026-12-27
                     // duplicate-download report). Manual check only
                     // tells the user it is already on its way.
                     if (AppUpdater.isDownloadInProgress(this, info)) {
@@ -1509,7 +1511,6 @@ class MainActivity : Activity() {
                 showOnboardingGuide(child = false)
             }
         }.withBottomMargin(8))
-        // Co-parent join (2026-12-24): a spouse whose family already
         // exists must NOT create a second family here. They request
         // to join with a P- code and an existing parent approves it
         // in 공통 설정. Initial implementation; real spouse testing
@@ -1992,7 +1993,6 @@ class MainActivity : Activity() {
                 val view = childHomeRemainingView ?: return
                 if (screen != Screen.CHILD_HOME) return
                 ticks += 1
-                // v0.10.48 (user 2026-12-25): time on the child home
                 // itself counts too. LockGuardService never meters
                 // our own package (quiz/settings stay free), so the
                 // home tick charges the shared meter remainder per
@@ -2227,7 +2227,6 @@ class MainActivity : Activity() {
         val walletChild = snap.wallet.child(child.id)
         val rewardBalanceMin = snap.ledger.balanceMinutes(child.id)
         // Parent preview: child device's own published snapshot,
-        // verbatim (2026-12-28). No snapshot yet = say so; parent
         // recalculation is never dressed up as the child screen.
         val remoteHome = if (previewChildId != null) {
             ensureParentDevicePolicyListeners(
@@ -2418,7 +2417,6 @@ class MainActivity : Activity() {
                 listOf(
                     "오늘 기본" to minuteLabel(childDisplay.baseMin * 60),
                     "오늘 보너스" to minuteLabel(childDisplay.bonusMin * 60),
-                    // Child mode avoids 이월 (2026-12-30 user);
                     // parent preview keeps it.
                     (if (previewChildId != null) "이월" else "아껴둔 시간") to
                         minuteLabel(childDisplay.carriedMin * 60),
@@ -2433,7 +2431,6 @@ class MainActivity : Activity() {
         if (plannedCarryMin > 0) {
             // plannedCarryMin is only the amount added at reset; the
             // existing 이월 balance above is preserved, so show the
-            // total with the breakdown (2026-12-30 user choice).
             // Existing uses the tile's carried minutes so the numbers
             // on screen add up.
             gauge.addView(
@@ -2596,7 +2593,6 @@ class MainActivity : Activity() {
         if (previewChildId == null) {
             ensureChildRequestListener()
             // No "부모와 연결하기" on the child home (user
-            // 2026-12-24): child mode only starts after pairing, so
             // the button was dead weight here. Theme, parent
             // settings and the lock preview moved to the 설정 tab
             // (showChildSettings); pairing status / re-pair lives
@@ -2748,7 +2744,6 @@ class MainActivity : Activity() {
         }
         if (paired) {
             // Pairing request stays reachable even when paired
-            // (re-pair / new parent device), user rule 2026-12-23.
             settingsRow(parentCard, "페어링 다시 요청하기") {
                 goDeeper({ showChildSettings() }) { showChildPairing() }
             }
@@ -2945,9 +2940,7 @@ class MainActivity : Activity() {
         val reported = reportedQuestionIds(child.id)
         // 신고 문항은 절대 제외한다(전부 신고돼도 전체 풀로 되살리지 않음).
         val usable = questions.filterNot { it.id in reported }
-        // 2026-12-27 뮤즈 리뷰 MEDIUM 2: 도전 문제에도 일반 문제와 같은 절대 기준을
         // 일관되게 적용한다 — 체크한 단원·난이도 체크·프롬프트 excludeUnits와
-        // 부정으로 하드 제외된 유형·난이도(2026-12-27 뮤즈 MEDIUM: 가중치 0이 아니라 scope 제외).
         val settings = loadQuestionSettings(child.id)
         val scope = usable.filter { q ->
             val key = QuestionCatalog.unitKeyOf(q)
@@ -3109,7 +3102,9 @@ class MainActivity : Activity() {
                 layout.addView(numericKeypad { activeInput })
             }
         }
+        var challengeSubmitted = false
         val submit = primaryButton("도전 제출하기") {
+            if (challengeSubmitted) return@primaryButton
             val answer = when (question.kind) {
                 QuestionKind.CHOICE -> picked
                 QuestionKind.SHORT -> input.text.toString().trim().ifEmpty { null }
@@ -3120,6 +3115,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "답을 먼저 입력해 주세요.", Toast.LENGTH_SHORT).show()
                 return@primaryButton
             }
+            challengeSubmitted = true
             val succeeded = QuizSession.isCorrect(question, answer)
             recordChallengeAttempt(child.id, if (succeeded) "success" else "fail")
             var bonus = 0
@@ -3427,7 +3423,6 @@ class MainActivity : Activity() {
                 showRecordDetail(record, parentMode, wrongOnly = index == 1)
             },
         )
-        // One question at a time (2026-12-26 user): the whole
         // session used to render on one scrolling page. Prev/next
         // buttons page through the current tab's questions.
         val filtered = orderedIds.withIndex().filter { (_, questionId) ->
@@ -4120,7 +4115,6 @@ class MainActivity : Activity() {
             RemainingTimeNotification.cancel(this)
         }
         ensureParentRequestListener()
-        // 문제풀이 부모 알림 (2026-12-26): default on, off switch in
         // 공통 설정. Starting from the parent home (foreground)
         // satisfies the FGS start restrictions; the service then
         // keeps listening with the app closed.
@@ -4168,7 +4162,6 @@ class MainActivity : Activity() {
                 text("아직 등록된 자녀가 없어요", 18f, COLOR_INK, bold = true, center = true)
                     .withBottomMargin(12),
             )
-            // Child first (user rule 2026-12-23): no pairing a child
             // device before a child exists to pair it to.
             empty.addView(
                 text(
@@ -4418,7 +4411,6 @@ class MainActivity : Activity() {
                 ).withBottomMargin(12),
             )
         }
-        // #244 (2026-12-27 user): remaining time is one card with
         // its four deducting parts; today's received bonus is a
         // separate cumulative card below, so "남은 보너스" and
         // "오늘 받은 보너스" never get read as the same number.
@@ -4510,7 +4502,7 @@ class MainActivity : Activity() {
         )
         bonusCard.addView(infoButtons)
         cardBox.addView(bonusCard)
-        cardBox.addView(parentAllowanceCard(managed))
+        cardBox.addView(parentAllowanceCard(managed.toChildProfile(weekdayIndex())))
 
         // Box 2: 오늘 문제풀이 카드 (확정 시안).
         val stats = ParentHomeModel.todayStats(ledger, managed.id, todayKey())
@@ -4603,7 +4595,6 @@ class MainActivity : Activity() {
         }
 
         // 확인 할 일: anomalies only. The sync-backlog item was
-        // removed from the parent home (2026-12-24 user); sync state
         // stays visible in 개발자 설정.
         val anomalies = ParentHomeModel.anomalyCount(
             GuardState.events(this),
@@ -5438,7 +5429,6 @@ class MainActivity : Activity() {
      */
     private fun showParentSettingsHub(childId: String?) {
         audit("부모 설정 메뉴", dedupe = true)
-        // 상단 탭 방식 (2026-12-25): no list hub; 설정 opens on the
         // 시간 tab and the tab bar on each category screen switches
         // straight between 시간·문항·보상·위치·공통 (S2).
         if (childId != null) {
@@ -5770,7 +5760,6 @@ class MainActivity : Activity() {
 
         // ---- 앱·기타 ----
         // Rarely touched items (PIN change, device role) sit in this
-        // last card (user direction 2026-12-23). No app-deletion
         // protection here: that is a child-device-only setting.
         layout.addView(
             sectionLabelWithHelp(
@@ -6022,7 +6011,6 @@ class MainActivity : Activity() {
         )
         val diagText = DiagLog.exportText(this)
         val diagLines = diagText.lines().count { it.isNotBlank() }
-        // Unified log page (2026-12-28): diagnostics + lock events
         // in one filterable list, not copy/share only.
         settingsRow(diagCard, "통합 로그") {
             goDeeper({ showDeveloperSettings() }) { showUnifiedLog() }
@@ -6728,7 +6716,6 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 // Tentative state only: saved after approval succeeds,
-                // discarded if pairing fails (user rule 2026-12-23).
                 var current = familyAdmin()
                 val childIds = selectedChildIds.toMutableList()
                 if (createNew) {
@@ -7102,7 +7089,6 @@ class MainActivity : Activity() {
         // 문항 설정 본체 + #203 프롬프트 규칙 (2026-12-27): 체크한 단원·난이도와
         // 저장된 해석 규칙으로 문제팩의 고정 ID 문항을 고르고, 조건에 맞는 문항이
         // 없거나 부족하면 QuestionPicker가 전체 풀로 안전하게 폴백한다.
-        // 최근 문제 회피: 방금 푼 문제는 뒤로 밀어 새 문제가 먼저 나오게 한다 (2026-12-26).
         val settings = loadQuestionSettings(activeChildId)
         val questionCount = childPrefInt(
             KEY_QUESTIONS_PER_RUN, activeChildId, QUESTIONS_PER_RUN,
@@ -7190,7 +7176,17 @@ class MainActivity : Activity() {
         prefs().edit().remove(draftKey(childId)).apply()
     }
 
+    /** Keypad/choice taps: coalesce draft writes (렉 방지). */
+    internal fun scheduleSaveQuizDraft() {
+        pendingQuizDraftSave?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable { saveQuizDraft() }
+        pendingQuizDraftSave = runnable
+        mainHandler.postDelayed(runnable, 600L)
+    }
+
     internal fun saveQuizDraft() {
+        pendingQuizDraftSave?.let { mainHandler.removeCallbacks(it) }
+        pendingQuizDraftSave = null
         val current = session ?: return
         if (previewChildId != null || queue.isEmpty()) return
         val draft = QuizDraft(
@@ -7206,6 +7202,8 @@ class MainActivity : Activity() {
             currentInput = currentAnswerProvider?.invoke() ?: "",
             savedAtMs = System.currentTimeMillis(),
             elapsedSeconds = currentSessionElapsedSeconds(),
+            submittedFirstIds = current.submittedFirstIds().toList(),
+            submittedRetryIds = current.submittedRetryIds().toList(),
         )
         prefs().edit().putString(draftKey(activeChildId), draft.serialize())
             .apply()
@@ -7223,10 +7221,14 @@ class MainActivity : Activity() {
         sessionSegmentStartedAtMs = System.currentTimeMillis()
         session = QuizSession(picked).apply {
             draft.firstAnswers.forEach { (id, answer) ->
-                if (picked.any { it.id == id }) answerFirst(id, answer)
+                if (picked.any { it.id == id }) {
+                    restoreFirst(id, answer, id in draft.submittedFirstIds)
+                }
             }
             draft.retryAnswers.forEach { (id, answer) ->
-                if (picked.any { it.id == id }) answerRetry(id, answer)
+                if (picked.any { it.id == id }) {
+                    restoreRetry(id, answer, id in draft.submittedRetryIds)
+                }
             }
         }
         queue = resumedQueue
@@ -7254,6 +7256,12 @@ class MainActivity : Activity() {
             null
         }
         currentAnswerProvider = null
+        // Submitted questions are view-only (첫 제출 답 고정).
+        val answerLocked = if (retryPhase) {
+            session?.isRetrySubmitted(question.id) == true
+        } else {
+            session?.isFirstSubmitted(question.id) == true
+        }
         val layout = screenLayout()
 
         // Header: phase pill + position + quit, then one progress
@@ -7303,7 +7311,6 @@ class MainActivity : Activity() {
                 gravity = Gravity.END
             },
         )
-        // Small speaker icon beside the prompt (2026-12-24 user order:
         // 문제+작은 스피커 → 풀이노트 → 정답 입력).
         promptHead.addView(
             compactButton("", heightDp = 40) { speak(question) }.apply {
@@ -7328,6 +7335,14 @@ class MainActivity : Activity() {
             }.withBottomMargin(12))
         }
 
+        if (answerLocked) {
+            layout.addView(
+                text(
+                    "이미 제출한 문제예요. 답은 바꿀 수 없어요.",
+                    15f, COLOR_MUTED, bold = true,
+                ).withBottomMargin(8),
+            )
+        }
         // 풀이노트: 접기/크게보기 토글 + 일부 지우개 (인라인 확장).
         layout.addView(solutionNoteSection(question.id))
 
@@ -7367,12 +7382,13 @@ class MainActivity : Activity() {
                 val choiceViews = mutableListOf<TextView>()
                 fun makeChoice(choice: String): TextView {
                     val choiceView = choiceCard(choice) {
+                        if (answerLocked) return@choiceCard
                         selectedChoice = choice
                         for (other in choiceViews) {
                             val label = other.tag as String
                             styleChoice(other, label, selected = label == choice)
                         }
-                        saveQuizDraft()
+                        scheduleSaveQuizDraft()
                     }
                     if (choice == selectedChoice) {
                         styleChoice(choiceView, choice, selected = true)
@@ -7481,6 +7497,10 @@ class MainActivity : Activity() {
             }
         }
 
+        if (answerLocked) {
+            shortInput.isEnabled = false
+            unitInputs.forEach { it.isEnabled = false }
+        }
         val last = queueIndex == queue.size - 1
         val next = primaryButton(if (last) " 제출하기" else "다음 문제  ▶") {
             val answer = when (question.kind) {
@@ -7508,10 +7528,12 @@ class MainActivity : Activity() {
                 return@primaryButton
             }
             val current = session ?: return@primaryButton
-            if (retryPhase) {
-                current.answerRetry(question.id, answer)
-            } else {
-                current.answerFirst(question.id, answer)
+            if (!answerLocked) {
+                if (retryPhase) {
+                    current.submitRetry(question.id, answer)
+                } else {
+                    current.submitFirst(question.id, answer)
+                }
             }
             if (last && !retryPhase && !reviewDone) {
                 showReviewCheck()
@@ -7531,7 +7553,8 @@ class MainActivity : Activity() {
                 // back, so returning forward restores it as-is.
                 val currentAnswer = currentAnswerProvider?.invoke()?.trim().orEmpty()
                 val current = session
-                if (current != null && currentAnswer.isNotEmpty() &&
+                if (current != null && !answerLocked &&
+                    currentAnswer.isNotEmpty() &&
                     !QuizSession.isAllBlankUnitInput(currentAnswer)
                 ) {
                     if (retryPhase) {
@@ -7566,7 +7589,7 @@ class MainActivity : Activity() {
         layout.addView(text("한 번 더 확인하기", 26f, COLOR_INK, bold = true).withBottomMargin(8))
         val settings = loadRewardSettings()
         layout.addView(text(
-            "제출하면 점수가 정해져요. 답을 다시 보고 고칠 수 있어요." +
+            "제출하면 점수가 정해져요. 낸 답은 바꿀 수 없으니 한 번 더 봐요." +
                 if (settings.perfectBonusEnabled && settings.perfectBonusMinutes > 0) {
                     " 처음에 전부 맞히면  스페셜 +${settings.perfectBonusMinutes}분!"
                 } else {
@@ -7582,7 +7605,7 @@ class MainActivity : Activity() {
                 if (mine.isNullOrBlank()) "내 답: 아직 없어요" else "내 답: ${formatAnswer(question, mine)}",
                 16f, if (mine.isNullOrBlank()) COLOR_DANGER else COLOR_MUTED,
             ).withBottomMargin(8))
-            item.addView(compactButton("이 문제 다시 보기", heightDp = 44) {
+            item.addView(compactButton("이 문제 보기", heightDp = 44) {
                 queue = current.questions
                 queueIndex = index
                 retryPhase = false
@@ -8202,7 +8225,6 @@ class MainActivity : Activity() {
                     this, updated.familyName, updated.children,
                 ) { }
             }
-            // User 2026-12-25 (v0.10.38): a brand-new child goes
             // straight to the pairing-code approval dialog with
             // the child pre-selected. The old route (register a
             // device name/type, then home) ended unpaired while
@@ -8762,7 +8784,6 @@ class MainActivity : Activity() {
             // 검색해서 추가: 전체 목록을 쏟지 않고 허용 앱+검색 결과만.
             // A listener re-render rebuilds this box; remember whether
             // the parent was mid-search so focus/keyboard survive it
-            // instead of the input silently going dead (2026-12-29).
             val searchHadFocus = liveSearchInput?.hasFocus() == true
             liveSearchInput = null
             box.removeAllViews()
@@ -8839,7 +8860,6 @@ class MainActivity : Activity() {
                     )
                     // compactButton defaults to MATCH_PARENT width;
                     // in this horizontal row that squeezed the app
-                    // label to zero width (2026-12-29 screenshot:
                     // search results showed only full-width 추가
                     // buttons, no app names). Pin a fixed width.
                     row.addView(compactButton("빼기") {
@@ -8963,7 +8983,6 @@ class MainActivity : Activity() {
 
         fun renderUsage(policy: DeviceAppPolicy?) {
             usageBox.removeAllViews()
-            // Battery (separate from location, 2026-12-27) above usage.
             val batteryPolicy = policy?.takeIf { it.batteryLevel != null }
             if (batteryPolicy != null && batteryPolicy.batteryLevel != null) {
                 val level = batteryPolicy.batteryLevel
@@ -9024,7 +9043,6 @@ class MainActivity : Activity() {
         }
 
         // 실시간 리스너: 자녀 게시가 이 화면에 바로 반영된다.
-        // Split signatures (2026-12-29): usage/battery publishes
         // (every ~5 min from the child) used to rebuild the whole
         // allowed-app box, recreating the search EditText mid-typing
         // and dropping focus/keyboard. They now refresh only the
@@ -9358,7 +9376,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // 시간/용돈 tabs (2026-12-24 user): time rewards and money
         // rewards were interleaved in one long scroll (the special
         // bonus card mixed 추가 시간 and 추가 용돈). Each tab keeps
         // its own inputs; both boxes stay in the hierarchy (one
@@ -9479,7 +9496,6 @@ class MainActivity : Activity() {
         )
         val modeCard = card()
         val modeGroup = RadioGroup(this)
-        // One rule only (user 2026-12-24): the mixed mode is gone, and
         // a saved MIXED_LONGEST falls back to ①. Checking goes through
         // RadioGroup.check after all buttons exist -- setting
         // isChecked on buttons before they join the group left two
@@ -9522,7 +9538,6 @@ class MainActivity : Activity() {
             ),
         )
         val valuesCard = card()
-        // Only the selected mode's inputs show (user 2026-12-24);
         // each mode's inputs live in their own box so they toggle as
         // one. The per-attempt cap and question count below are
         // common to every mode and stay visible.
@@ -9894,7 +9909,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // ① 문항: 문제 수 + 도전 문제 사용. 도전 보너스 시간은 보상 탭으로 이동(2026-12-27).
         layout.addView(
             sectionLabelWithHelp(
                 "문항", "문항",
@@ -10309,7 +10323,6 @@ class MainActivity : Activity() {
 
         // Full-map values: 문항 inputs from this screen only. Reward keys
         // are written by 보상 화면만, so each tab saves only its own keys
-        // and never overwrites the other tab's saved/draft values (2026-12-27).
         fun currentValues(): Map<String, String> {
             return mapOf(
                 KEY_QUESTIONS_PER_RUN to questionsPerRun.text.toString().trim(),
@@ -10826,7 +10839,6 @@ class MainActivity : Activity() {
             .show()
     }
     // ---------- view helpers ----------
-    // Shared view builders: MainActivityViews.kt (split 2026-12-27).
 
 
     internal fun screenLayout(): LinearLayout {
@@ -10854,7 +10866,6 @@ class MainActivity : Activity() {
             val iconRes: Int,
             val action: () -> Unit,
         )
-        // P0 (2026-12-26): child tabs (문제풀기 included) only ever
         // render on a child device. A parent device that somehow
         // lands on a child screen keeps the parent menu instead of
         // silently switching modes.
@@ -10974,7 +10985,6 @@ class MainActivity : Activity() {
     }
 
     // screenWithBottom / quizBottomBar / scrollContentToBottom:
-    // SwipeTabs.kt (moved 2026-12-29, swipe paging + size limit).
 
     /** 확정 시안 흰 카드: radius 26, 옅은 테두리 (큰 섹션 1장). */
     internal fun homeCard(): LinearLayout =
@@ -11393,7 +11403,6 @@ class MainActivity : Activity() {
             background = rounded(COLOR_BG, COLOR_BORDER, 10)
             setPadding(dp(2), dp(4), dp(2), dp(4))
             // Read-only display: value changes only via -/+ and chips,
-            // so it can never be typed out of range (2026-12-23).
             inputType = InputType.TYPE_NULL
             isFocusable = false
             isFocusableInTouchMode = false

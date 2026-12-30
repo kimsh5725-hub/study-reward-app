@@ -195,7 +195,9 @@ internal fun MainActivity.numericKeypad(target: () -> EditText?): LinearLayout {
                         },
                     )
                     input.setSelection(input.text.length)
-                    saveQuizDraft()
+                    // Debounced: serializing the whole draft on every
+                    // key tap lagged more as answers piled up.
+                    scheduleSaveQuizDraft()
                 }
             }
             row.addView(keyView)
@@ -214,4 +216,3 @@ internal fun MainActivity.styleAnswerInput(input: EditText, focused: Boolean) {
         strokeDp = 2,
     )
 }
-

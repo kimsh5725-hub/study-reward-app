@@ -23,14 +23,57 @@ class QuizSession(val questions: List<Question>) {
     private val firstAnswers = mutableMapOf<String, String>()
     private val retryAnswers = mutableMapOf<String, String>()
 
+    // 제출(다음 문제/제출하기)된 문항은 잠근다 (2026-12-30 제보:
+    // 이전 문제로 돌아가 답을 고쳐 100점이 됐는데 보상 시간은
+    // 첫 제출 기준으로 안 나감). 점수·보상은 첫 제출 답으로 고정.
+    private val submittedFirst = mutableSetOf<String>()
+    private val submittedRetry = mutableSetOf<String>()
+
+    /** Half-typed/draft answer; ignored once submitted. */
     fun answerFirst(questionId: String, answer: String) {
         require(questions.any { it.id == questionId }) { "unknown question: $questionId" }
+        if (questionId in submittedFirst) return
         firstAnswers[questionId] = answer
     }
 
     fun answerRetry(questionId: String, answer: String) {
         require(questions.any { it.id == questionId }) { "unknown question: $questionId" }
+        if (questionId in submittedRetry) return
         retryAnswers[questionId] = answer
+    }
+
+    /** Record + lock: the first submitted answer is final. */
+    fun submitFirst(questionId: String, answer: String) {
+        answerFirst(questionId, answer)
+        submittedFirst.add(questionId)
+    }
+
+    fun submitRetry(questionId: String, answer: String) {
+        answerRetry(questionId, answer)
+        submittedRetry.add(questionId)
+    }
+
+    fun isFirstSubmitted(questionId: String): Boolean =
+        questionId in submittedFirst
+
+    fun isRetrySubmitted(questionId: String): Boolean =
+        questionId in submittedRetry
+
+    fun submittedFirstIds(): Set<String> = submittedFirst.toSet()
+
+    fun submittedRetryIds(): Set<String> = submittedRetry.toSet()
+
+    /** Draft restore only: re-apply answers and their locks. */
+    fun restoreFirst(questionId: String, answer: String, submitted: Boolean) {
+        require(questions.any { it.id == questionId }) { "unknown question: $questionId" }
+        firstAnswers[questionId] = answer
+        if (submitted) submittedFirst.add(questionId)
+    }
+
+    fun restoreRetry(questionId: String, answer: String, submitted: Boolean) {
+        require(questions.any { it.id == questionId }) { "unknown question: $questionId" }
+        retryAnswers[questionId] = answer
+        if (submitted) submittedRetry.add(questionId)
     }
 
     fun firstAnswer(questionId: String): String? = firstAnswers[questionId]

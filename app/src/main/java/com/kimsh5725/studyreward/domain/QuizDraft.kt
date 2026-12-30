@@ -27,6 +27,9 @@ data class QuizDraft(
     val savedAtMs: Long,
     /** Active solving seconds so far, excluding time away (v0.10.29). */
     val elapsedSeconds: Long = 0L,
+    /** Submitted (locked) question ids (v0.10.170). */
+    val submittedFirstIds: List<String> = emptyList(),
+    val submittedRetryIds: List<String> = emptyList(),
 ) {
     /** 1-based position for the 이어서 풀기 (n/m) label. */
     val progressLabel: String
@@ -55,6 +58,8 @@ data class QuizDraft(
             enc(currentInput),
             savedAtMs.toString(),
             elapsedSeconds.toString(),
+            encList(submittedFirstIds),
+            encList(submittedRetryIds),
         ).joinToString("\n")
     }
 
@@ -62,8 +67,11 @@ data class QuizDraft(
         fun deserialize(raw: String?): QuizDraft? {
             if (raw.isNullOrBlank()) return null
             val lines = raw.split("\n")
-            // 12 lines: pre-v0.10.29 (no elapsed time).
-            if ((lines.size != 12 && lines.size != 13) || lines[0] != "v1") {
+            // 12 lines: pre-v0.10.29 (no elapsed), 13: pre-v0.10.170
+            // (no submitted locks), 15: current.
+            if ((lines.size != 12 && lines.size != 13 &&
+                    lines.size != 15) || lines[0] != "v1"
+            ) {
                 return null
             }
             fun dec(value: String): String = URLDecoder.decode(value, "UTF-8")
@@ -94,10 +102,20 @@ data class QuizDraft(
                 retryAnswers = decMap(lines[9]),
                 currentInput = dec(lines[10]),
                 savedAtMs = lines[11].toLongOrNull() ?: 0L,
-                elapsedSeconds = if (lines.size == 13) {
+                elapsedSeconds = if (lines.size >= 13) {
                     lines[12].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 } else {
                     0L
+                },
+                submittedFirstIds = if (lines.size == 15) {
+                    decList(lines[13])
+                } else {
+                    emptyList()
+                },
+                submittedRetryIds = if (lines.size == 15) {
+                    decList(lines[14])
+                } else {
+                    emptyList()
                 },
             )
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ScrollView
@@ -41,6 +42,14 @@ internal class SolutionNoteView(
 
     private var eraserPoint: Pair<Float, Float>? = null
 
+    // Completed-stroke Path cache (2026-12-30 lag report): onDraw
+    // used to drawLine every segment and allocate a Pair per point
+    // on every ACTION_MOVE frame, so cost grew with every stroke.
+    private var cachedPaths: List<Path> = emptyList()
+    private var cachedWidth = -1
+    private var cachedRefHeightPx = -1f
+    private var pathsDirty = true
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0x3A, 0x3A, 0x3C)
         strokeWidth = 6f
@@ -63,33 +72,53 @@ internal class SolutionNoteView(
         strokes = SolutionNote.decode(encoded)
             .map { it.toMutableList() }
             .toMutableList()
+        pathsDirty = true
         invalidate()
     }
 
     fun clear() {
         strokes.clear()
+        pathsDirty = true
         invalidate()
         onChange("")
     }
 
-    private fun toPx(point: Pair<Int, Int>): Pair<Float, Float> =
-        point.first / 1000f * width to point.second / 1000f * refHeightPx
+    private fun pxX(point: Pair<Int, Int>): Float =
+        point.first / 1000f * width
+
+    private fun pxY(point: Pair<Int, Int>): Float =
+        point.second / 1000f * refHeightPx
+
+    private fun strokePath(stroke: List<Pair<Int, Int>>): Path {
+        val path = Path()
+        if (stroke.isEmpty()) return path
+        path.moveTo(pxX(stroke[0]), pxY(stroke[0]))
+        if (stroke.size == 1) {
+            // Zero-length line with round cap renders as a dot.
+            path.lineTo(pxX(stroke[0]), pxY(stroke[0]))
+        }
+        for (i in 1 until stroke.size) {
+            path.lineTo(pxX(stroke[i]), pxY(stroke[i]))
+        }
+        return path
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
-        for (stroke in strokes) {
-            if (stroke.size == 1) {
-                val (x, y) = toPx(stroke[0])
-                canvas.drawPoint(x, y, paint)
-                continue
-            }
-            for (i in 1 until stroke.size) {
-                val (x1, y1) = toPx(stroke[i - 1])
-                val (x2, y2) = toPx(stroke[i])
-                canvas.drawLine(x1, y1, x2, y2, paint)
-            }
+        if (pathsDirty || cachedWidth != width ||
+            cachedRefHeightPx != refHeightPx
+        ) {
+            // All but the in-progress last stroke are cached; the
+            // last stroke is rebuilt per frame (one path, no allocs
+            // per point beyond the Path itself).
+            cachedPaths = strokes.dropLast(1).map { strokePath(it) }
+            cachedWidth = width
+            cachedRefHeightPx = refHeightPx
+            pathsDirty = false
         }
+        for (path in cachedPaths) canvas.drawPath(path, paint)
+        strokes.lastOrNull()?.let { canvas.drawPath(strokePath(it), paint) }
         eraserPoint?.let { (x, y) ->
             canvas.drawCircle(x, y, eraserRadiusPx, eraserPaint)
         }
@@ -133,6 +162,7 @@ internal class SolutionNoteView(
                 // Drop the partial stroke the first finger started.
                 if (!eraserMode && strokes.isNotEmpty()) {
                     strokes.removeAt(strokes.lastIndex)
+                    pathsDirty = true
                 }
                 eraserPoint = null
                 multiTouchY = centroidY(event)
@@ -176,6 +206,8 @@ internal class SolutionNoteView(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // Stroke finished: fold it into the cache next draw.
+                pathsDirty = true
                 parent?.requestDisallowInterceptTouchEvent(false)
                 eraserPoint = null
                 multiTouchY = null
@@ -194,5 +226,6 @@ internal class SolutionNoteView(
         strokes = SolutionNote.eraseNear(
             strokes, point.first, point.second, radiusX, radiusY,
         ).map { it.toMutableList() }.toMutableList()
+        pathsDirty = true
     }
 }

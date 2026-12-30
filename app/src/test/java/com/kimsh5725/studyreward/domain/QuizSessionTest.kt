@@ -113,6 +113,24 @@ class QuizSessionTest {
     }
 
     @Test
+    fun `submitted answer cannot be changed by going back`() {
+        val session = QuizSession(listOf(question("a", "7"), question("b", "12")))
+        session.submitFirst("a", "8")
+        // Going back and fixing it must not change the first answer.
+        session.answerFirst("a", "7")
+        session.submitFirst("a", "7")
+        assertEquals("8", session.firstAnswer("a"))
+        assertTrue(session.isFirstSubmitted("a"))
+        session.submitFirst("b", "12")
+        assertEquals(50, session.result().score)
+        // Retry answers lock the same way.
+        session.submitRetry("a", "9")
+        session.answerRetry("a", "7")
+        assertEquals("9", session.retryAnswer("a"))
+        assertEquals(50, session.result().score)
+    }
+
+    @Test
     fun `unanswered questions count as wrong`() {
         val session = QuizSession(listOf(question("a", "7"), question("b", "12")))
         session.answerFirst("a", "7")

@@ -21,6 +21,7 @@ class QuizDraftTest {
         currentInput = "7",
         savedAtMs = 1234L,
         elapsedSeconds = 95L,
+        submittedFirstIds = listOf("q1"),
     )
 
     @Test
