@@ -193,7 +193,7 @@ object LocationPolicy {
     const val SCATTER_CLUSTER_RADIUS_M = 120.0
     const val SCATTER_CLUSTER_MIN = 3
     const val SCATTER_CLUSTER_RATIO = 0.4
-    const val SCATTER_MIN_DISTANCE_M = 200.0
+    const val SCATTER_MIN_DISTANCE_M = 100.0
     const val SCATTER_MIN_ACCURACY_M = 40.0
     const val CAR_FAR_DISTANCE_M = 1500.0
     const val CAR_FAR_SPEED_KMH = 6.0
@@ -690,6 +690,7 @@ object LocationPolicy {
         val recordedAtMs: Long,
         val mode: String,
         val accuracyM: Double? = null,
+        val provider: String? = null,
     )
 
     /** One drawn line: move session + mode decide colour and dash. */
@@ -718,7 +719,7 @@ object LocationPolicy {
      */
     fun despike(points: List<RoutePoint>): List<RoutePoint> {
         if (points.size < 3) return points
-        val clustered = removeScatter(points)
+        val clustered = trimJumpedEnds(removeScatter(points))
         if (clustered.size < 3) return clustered
         val out = mutableListOf(clustered.first())
         for (i in 1 until clustered.size - 1) {
@@ -777,16 +778,99 @@ object LocationPolicy {
      * see the SCATTER_* constants. Display only, like [despike];
      * stored points and stay detection keep every fix.
      */
+    /**
+     * The newest fix has no next point for the A-B-C pass, so a
+     * single jumped fix at the end used to be drawn (and pinned
+     * red) unconditionally. Drop an end point only when it sits
+     * far from a tight cluster of its recent neighbours AND the
+     * fix itself is untrustworthy (no accuracy, poor accuracy,
+     * or a network fix worse than 25m): an accurate GPS arrival
+     * moves the pin at once, and two points in a row at the new
+     * place are a real move, never trimmed.
+     */
+    private fun trimJumpedEnds(
+        points: List<RoutePoint>,
+    ): List<RoutePoint> {
+        if (points.size < 5) return points
+        fun untrustworthy(point: RoutePoint): Boolean {
+            val accuracy = point.accuracyM
+            return accuracy == null ||
+                accuracy >= SCATTER_MIN_ACCURACY_M ||
+                (point.provider == "network" && accuracy > 25.0)
+        }
+        fun farFromCluster(
+            point: RoutePoint,
+            neighbours: List<RoutePoint>,
+        ): Boolean {
+            if (neighbours.size < SCATTER_MIN_NEIGHBORS) {
+                return false
+            }
+            val medianLat = neighbours.map { it.lat }.sorted()
+                .let { it[it.size / 2] }
+            val medianLng = neighbours.map { it.lng }.sorted()
+                .let { it[it.size / 2] }
+            if (distanceM(
+                    point.lat, point.lng, medianLat, medianLng,
+                ) < SCATTER_MIN_DISTANCE_M
+            ) {
+                return false
+            }
+            val clusteredCount = neighbours.count { neighbour ->
+                distanceM(
+                    neighbour.lat, neighbour.lng,
+                    medianLat, medianLng,
+                ) <= SCATTER_CLUSTER_RADIUS_M
+            }
+            return clusteredCount >= SCATTER_CLUSTER_MIN &&
+                clusteredCount >=
+                neighbours.size * SCATTER_CLUSTER_RATIO
+        }
+        var result = points
+        val last = result.last()
+        val beforeLast = result.dropLast(1).filter {
+            last.recordedAtMs - it.recordedAtMs in
+                0..SCATTER_WINDOW_MS
+        }
+        // A neighbour already near the end point means the move
+        // continued; keep it.
+        val continued = beforeLast.any {
+            distanceM(it.lat, it.lng, last.lat, last.lng) <=
+                SCATTER_CLUSTER_RADIUS_M
+        }
+        if (!continued && untrustworthy(last) &&
+            farFromCluster(last, beforeLast)
+        ) {
+            result = result.dropLast(1)
+        }
+        if (result.size < 5) return result
+        val first = result.first()
+        val afterFirst = result.drop(1).filter {
+            it.recordedAtMs - first.recordedAtMs in
+                0..SCATTER_WINDOW_MS
+        }
+        val continuedFirst = afterFirst.any {
+            distanceM(it.lat, it.lng, first.lat, first.lng) <=
+                SCATTER_CLUSTER_RADIUS_M
+        }
+        if (!continuedFirst && untrustworthy(first) &&
+            farFromCluster(first, afterFirst)
+        ) {
+            result = result.drop(1)
+        }
+        return result
+    }
+
     private fun removeScatter(
         points: List<RoutePoint>,
     ): List<RoutePoint> {
         if (points.size <= SCATTER_MIN_NEIGHBORS) return points
         return points.filterIndexed { index, point ->
-            if ((point.accuracyM ?: 0.0) <
-                SCATTER_MIN_ACCURACY_M
-            ) {
-                return@filterIndexed true
-            }
+            // No accuracy gate: a jumped indoor fix often reports
+            // a flattering 15-39m (or no accuracy at all), which
+            // used to bypass this pass entirely (2026-12-30).
+            // The cluster shape below is the guard instead, plus
+            // the continuation check: a point with a neighbour
+            // already near it is a real move, not scatter.
             val neighbors = points.filterIndexed { otherIndex, other ->
                 otherIndex != index &&
                     Math.abs(
@@ -796,6 +880,22 @@ object LocationPolicy {
             if (neighbors.size < SCATTER_MIN_NEIGHBORS) {
                 return@filterIndexed true
             }
+            val hasBefore = neighbors.any {
+                it.recordedAtMs < point.recordedAtMs
+            }
+            val hasAfter = neighbors.any {
+                it.recordedAtMs > point.recordedAtMs
+            }
+            if (!hasBefore || !hasAfter) {
+                return@filterIndexed true
+            }
+            val continued = neighbors.any { neighbor ->
+                distanceM(
+                    neighbor.lat, neighbor.lng,
+                    point.lat, point.lng,
+                ) <= SCATTER_CLUSTER_RADIUS_M
+            }
+            if (continued) return@filterIndexed true
             val medianLat = neighbors.map { it.lat }.sorted()
                 .let { it[it.size / 2] }
             val medianLng = neighbors.map { it.lng }.sorted()

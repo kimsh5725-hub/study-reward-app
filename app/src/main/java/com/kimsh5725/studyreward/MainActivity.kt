@@ -497,8 +497,7 @@ class MainActivity : Activity() {
             prefs().edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
         }
         return inferred
-    }
-    private fun setDeviceRole(role: String) {
+    }    private fun setDeviceRole(role: String) {
         prefs().edit().putString(KEY_DEVICE_ROLE, role).apply()
     }
     private fun clearDeviceRole() {
@@ -796,7 +795,12 @@ class MainActivity : Activity() {
                 return true
             }
             is NotificationDeepLink.PlaceEvent -> {
-                openPlaceEvent(link.eventId)
+                openPlaceEvent(
+                    link.eventId,
+                    intent?.getStringExtra(
+                        ParentPlaceAlerts.EXTRA_PLACE_EVENT_CHILD_ID,
+                    ),
+                )
                 return true
             }
             null -> Unit
@@ -967,13 +971,23 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Place notification tap: the location tab, not the current screen. */
-    private fun openPlaceEvent(@Suppress("UNUSED_PARAMETER") eventId: String) {
+    /** Place notification tap: that event's child's location tab. */
+    private fun openPlaceEvent(
+        eventId: String,
+        eventChildId: String? = null,
+    ) {
         fun open() {
             previewChildId = null
-            showParentLocation(
-                prefs().getString(KEY_LAST_SELECTED_CHILD, null),
-            )
+            // Prefer the event's child (extra, then the loaded
+            // event list for notifications sent by older
+            // builds); last-selected is only the fallback.
+            val target = eventChildId
+                ?.takeIf { familyAdmin().child(it) != null }
+                ?: historyPlaceEvents
+                    .firstOrNull { it.id == eventId }?.childId
+                    ?.takeIf { familyAdmin().child(it) != null }
+                ?: prefs().getString(KEY_LAST_SELECTED_CHILD, null)
+            showParentLocation(target)
         }
         if (isChildDevice()) {
             showChildHome()
@@ -997,8 +1011,7 @@ class MainActivity : Activity() {
             BackNavigation.actionFor(
                 screen, previewChildId != null, shared,
                 hasPreviousPage = backStack.isNotEmpty(),
-            )
-        ) {
+            )        ) {
             BackAction.TO_PREVIOUS_PAGE -> {
                 val previous = backStack.removeAt(backStack.lastIndex)
                 previous()
@@ -1497,8 +1510,7 @@ class MainActivity : Activity() {
         // to join with a P- code and an existing parent approves it
         // in 공통 설정. Initial implementation; real spouse testing
         // waits for stabilization.
-        layout.addView(sectionLabel("이미 가족이 있어요"))
-        val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
+        layout.addView(sectionLabel("이미 가족이 있어요"))        val pendingJoin = FamilyAuth.pendingParentJoinCode(this)
         if (pendingJoin != null) {
             val joinCard = card()
             joinCard.addView(
@@ -1997,8 +2009,7 @@ class MainActivity : Activity() {
                 }
                 val previewId = previewChildId
                 if (previewId != null) {
-                    // Preview shows the child device's published
-                    // snapshot as-is; only a newer snapshot redraws.
+                    // Preview shows the child device's published                    // snapshot as-is; only a newer snapshot redraws.
                     // Never tick down from parent-side values.
                     val remote = remoteChildHome(previewId)
                     if ((remote?.childHomeUpdatedAtMs ?: 0L) !=
@@ -2497,8 +2508,7 @@ class MainActivity : Activity() {
                 isFocusable = true
                 contentDescription = "틀린 문제 ${wrongCount}개 다시 보기"
                 setOnClickListener { showTodayWrong(child.id) }
-            }
-            val wrongRow = LinearLayout(this).apply {
+            }            val wrongRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
@@ -2997,8 +3007,7 @@ class MainActivity : Activity() {
             },
         )
         promptCard.addView(head.withBottomMargin(12))
-        addPrompt(promptCard, question.prompt, 28f, bottomMarginDp = 0)
-        sticky.addView(promptCard)
+        addPrompt(promptCard, question.prompt, 28f, bottomMarginDp = 0)        sticky.addView(promptCard)
         val noteKey = "challenge-" + question.id
         layout.addView(solutionNoteSection(noteKey))
         var picked: String? = null
@@ -3497,8 +3506,7 @@ class MainActivity : Activity() {
         if (parentMode) {
             val actions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                    topMargin = dp(4)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {                    topMargin = dp(4)
                     bottomMargin = dp(12)
                 }
             }
@@ -3997,8 +4005,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     if (result.ok) showParentHome()
                 }
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
-        )
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },        )
         card.addView(buttonRow)
         return card
     }
@@ -4497,8 +4504,7 @@ class MainActivity : Activity() {
         historyBox.addView(
             infoColumns(
                 listOf(
-                    "풀이" to "${stats.sessions}회",
-                    "문항" to "${stats.questions}문제",
+                    "풀이" to "${stats.sessions}회",                    "문항" to "${stats.questions}문제",
                     "정답" to "${stats.correct}개",
                     "획득" to "+${stats.creditedMinutes}분",
                 ),
@@ -4997,8 +5003,7 @@ class MainActivity : Activity() {
                 lastAutoSyncMs = 0L
                 autoSyncNow("bonus")
             } else {
-                UsageMeter.grantBonus(
-                    this, childId, minutes, actorName = actorName,
+                UsageMeter.grantBonus(                    this, childId, minutes, actorName = actorName,
                     ledgerEntryId = "bonus-request-" + request.id,
                     actorUid = actorUid,
                 )
@@ -5497,8 +5502,7 @@ class MainActivity : Activity() {
     internal fun showCommonSettings(childId: String? = null) {
         audit("공통 설정 메뉴", dedupe = true)
         navTab = "settings"
-        screen = Screen.PARENT_SUB
-        stopSpeaking(); onHome = false
+        screen = Screen.PARENT_SUB        stopSpeaking(); onHome = false
         val state = familyAdmin()
         val layout = screenLayout()
         layout.addView(subHeader("설정", showBack = false))
@@ -5997,8 +6001,7 @@ class MainActivity : Activity() {
         val diagText = DiagLog.exportText(this)
         val diagLines = diagText.lines().count { it.isNotBlank() }
         // Unified log page (2026-12-28): diagnostics + lock events
-        // in one filterable list, not copy/share only.
-        settingsRow(diagCard, "통합 로그") {
+        // in one filterable list, not copy/share only.        settingsRow(diagCard, "통합 로그") {
             goDeeper({ showDeveloperSettings() }) { showUnifiedLog() }
         }
         diagCard.addView(
@@ -6497,8 +6500,7 @@ class MainActivity : Activity() {
      * the entered profile is discarded with the pairing.
      */
     private fun approvePairingDialog(
-        preselectChildId: String? = null,
-        preselectDeviceId: String? = null,
+        preselectChildId: String? = null,        preselectDeviceId: String? = null,
     ) {
         val state = familyAdmin()
         val form = LinearLayout(this).apply {
@@ -6997,8 +6999,7 @@ class MainActivity : Activity() {
             text(
                 if (maxMin > 0) {
                     if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분"
-                } else {
-                    "보상 규칙 설정 전이에요"
+                } else {                    "보상 규칙 설정 전이에요"
                 },
                 34f, COLOR_MINT, bold = true, center = true,
             ),
@@ -7497,8 +7498,7 @@ class MainActivity : Activity() {
         }
         val prev = if (queueIndex > 0) {
             compactButton("◀ 이전", heightDp = 58) {
-                // Keep the current typed/selected answer before moving
-                // back, so returning forward restores it as-is.
+                // Keep the current typed/selected answer before moving                // back, so returning forward restores it as-is.
                 val currentAnswer = currentAnswerProvider?.invoke()?.trim().orEmpty()
                 val current = session
                 if (current != null && currentAnswer.isNotEmpty() &&
@@ -7997,8 +7997,7 @@ class MainActivity : Activity() {
             autoSyncNow("penalty")
             Toast.makeText(
                 this,
-                if (outcome.appliedSec > 0) {
-                    "$label 적용 · 남은 시간 " +
+                if (outcome.appliedSec > 0) {                    "$label 적용 · 남은 시간 " +
                         TimePools.format(outcome.remainingSec)
                 } else {
                     "차감할 남은 시간이 없어요."
@@ -8497,8 +8496,7 @@ class MainActivity : Activity() {
         val layout = screenLayout()
         layout.addView(subHeader("기기·페어링"))
         val addedChild = preselectChildId?.let { state.child(it) }
-        if (addedChild != null) {
-            val note = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        if (addedChild != null) {            val note = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
             note.addView(
                 text(
                     "${addedChild.name} 프로필을 저장했어요",
@@ -8997,8 +8995,7 @@ class MainActivity : Activity() {
         // and dropping focus/keyboard. They now refresh only the
         // usage card; the search box re-renders only when the
         // installed list, allowed set, or publish error changes.
-        // Labels are part of the apps signature so a renamed app is
-        // searchable by its new name without waiting for another
+        // Labels are part of the apps signature so a renamed app is        // searchable by its new name without waiting for another
         // field to change.
         val generation = ++deviceAppSettingsGeneration
         var lastAppsSignature: String? = null
@@ -9497,8 +9494,7 @@ class MainActivity : Activity() {
         val perPointBox = modeBox()
         val thresholdBox = modeBox()
         val bandsBox = modeBox()
-        valuesCard.addView(perPointBox)
-        valuesCard.addView(thresholdBox)
+        valuesCard.addView(perPointBox)        valuesCard.addView(thresholdBox)
         valuesCard.addView(bandsBox)
         val minutesPerPoint = labeledInput(
             perPointBox,
@@ -9997,8 +9993,7 @@ class MainActivity : Activity() {
             header.addView(
                 textButton("전체 선택") {
                     bulkUpdating = true
-                    units.forEach { unit ->
-                        checkedUnits += unit.key
+                    units.forEach { unit ->                        checkedUnits += unit.key
                         unitChecks[unit.key]?.isChecked = true
                     }
                     bulkUpdating = false
@@ -10497,8 +10492,7 @@ class MainActivity : Activity() {
         val editor = prefs().edit()
         fun str(key: String) {
             values[key]?.let { editor.putString(childKey(key, childId), it) }
-        }
-        fun flag(key: String) {
+        }        fun flag(key: String) {
             values[key]?.let { editor.putBoolean(childKey(key, childId), it.toBoolean()) }
         }
         fun int(key: String, range: IntRange, default: Int) {
@@ -10997,8 +10991,7 @@ class MainActivity : Activity() {
                         emptyList()
                     }
                     runOnUiThread { applyResult(results) }
-                }.start()
-            }
+                }.start()            }
         } catch (e: Exception) {
             homeAddressPending -= key
         }
@@ -11497,8 +11490,7 @@ class MainActivity : Activity() {
         private const val KEY_PERFECT_MINUTES = "perfect_bonus_minutes"
         private const val KEY_PERFECT_WON = "perfect_bonus_won"
         private const val KEY_PERFECT_CAP_EXEMPT = "perfect_bonus_cap_exempt"
-        private const val KEY_ALLOWANCE_ENABLED = "allowance_enabled"
-        private const val KEY_ALLOWANCE_WON_PER_POINT = "allowance_won_per_point"
+        private const val KEY_ALLOWANCE_ENABLED = "allowance_enabled"        private const val KEY_ALLOWANCE_WON_PER_POINT = "allowance_won_per_point"
         private const val KEY_ALLOWANCE_CAP = "allowance_cap_per_attempt"
         private const val KEY_CHALLENGE_ENABLED = "challenge_enabled"
         private const val KEY_CHALLENGE_BONUS_MINUTES = "challenge_bonus_minutes"

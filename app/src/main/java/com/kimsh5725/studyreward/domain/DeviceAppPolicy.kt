@@ -134,8 +134,12 @@ data class DeviceAppPolicy(
             "com.samsung.android.messaging",
             "com.google.android.apps.messaging",
             "com.android.mms",
-            // 삼성페이 / 삼성월렛
+            // 삼성페이 / 삼성월렛 (보조 패키지 포함: 본체가
+            // 비활성·숨김이어도 이쪽이 실제 실행 패키지일 수
+            // 있다 — 제미나이 보완 2026-12-30)
             "com.samsung.android.spay",
+            "com.samsung.android.spayfw",
+            "com.samsung.android.samsungpass",
             // 연락처
             "com.samsung.android.contacts",
             "com.google.android.contacts",

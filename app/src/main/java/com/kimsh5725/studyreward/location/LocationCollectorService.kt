@@ -449,6 +449,11 @@ class LocationCollectorService : Service(), LocationListener {
             }
             var answered = false
             var pending = providers.size
+            // A fast NETWORK fix must not cancel a pending GPS
+            // fix (2026-12-30 jumped coordinates): hold it and
+            // let GPS win, unless the network fix is accurate
+            // enough on its own or GPS never answers.
+            var heldNetworkFix: Location? = null
             val signals = providers.map { CancellationSignal() }
             fun finish(fix: Location?) {
                 if (answered) return
@@ -465,7 +470,7 @@ class LocationCollectorService : Service(), LocationListener {
                     onDone(false, "지금 위치를 찾지 못했어요.")
                 }
             }
-            val timeout = Runnable { finish(null) }
+            val timeout = Runnable { finish(heldNetworkFix) }
             timeouts += timeout
             mainHandler.postDelayed(timeout, 20_000L)
             val mainExecutor = Executor { runnable ->
@@ -478,12 +483,27 @@ class LocationCollectorService : Service(), LocationListener {
                         signals[index],
                         mainExecutor,
                     ) { location ->
-                        if (!answered && location != null) {
+                        if (answered) return@getCurrentLocation
+                        val isGps = provider ==
+                            LocationManager.GPS_PROVIDER
+                        val accurateEnough = location != null &&
+                            location.hasAccuracy() &&
+                            location.accuracy <= 25f
+                        if (location != null &&
+                            (isGps || accurateEnough ||
+                                LocationManager.GPS_PROVIDER
+                                !in providers)
+                        ) {
                             mainHandler.removeCallbacks(timeout)
                             finish(location)
-                        } else if (!answered && --pending <= 0) {
-                            mainHandler.removeCallbacks(timeout)
-                            finish(null)
+                        } else {
+                            if (location != null) {
+                                heldNetworkFix = location
+                            }
+                            if (--pending <= 0) {
+                                mainHandler.removeCallbacks(timeout)
+                                finish(heldNetworkFix)
+                            }
                         }
                     }
                 } catch (_: SecurityException) {
@@ -497,8 +517,7 @@ class LocationCollectorService : Service(), LocationListener {
                     if (--pending <= 0 && !answered) {
                         mainHandler.removeCallbacks(timeout)
                         finish(null)
-                    }
-                }
+                    }                }
             }
         } else if (lastKnown != null) {
             maybeUpload(lastKnown, source, force, onDone)
@@ -533,6 +552,37 @@ class LocationCollectorService : Service(), LocationListener {
             location.speed * 3.6
         } else {
             null
+        }
+        // Stale fixes (old lastKnown, delayed callbacks) must
+        // not be recorded as if they were now: they drew the
+        // route at a place the child had already left.
+        val fixAgeMs = System.currentTimeMillis() - recordedAtMs
+        val maxAgeMs = if (force) 2 * 60_000L else 5 * 60_000L
+        if (fixAgeMs > maxAgeMs) {
+            onDone(false, "오래된 위치라 기록하지 않았어요.")
+            return
+        }
+        // Jump guard: an implausibly fast single fix with weak
+        // accuracy (or a network fix) is indoor scatter, not
+        // travel. Accurate GPS fixes always pass.
+        val prevFix = LocationConsent.lastFix(this)
+        if (prevFix != null) {
+            val elapsedMs = recordedAtMs - prevFix.first
+            val jumpM = LocationPolicy.distanceM(
+                prevFix.second, prevFix.third,
+                location.latitude, location.longitude,
+            )
+            val weakFix = accuracyM == null ||
+                accuracyM > 25.0 ||
+                location.provider ==
+                LocationManager.NETWORK_PROVIDER
+            if (weakFix && elapsedMs in 1..(10 * 60_000L) &&
+                jumpM > 300.0 &&
+                jumpM / (elapsedMs / 1000.0) * 3.6 > 120.0
+            ) {
+                onDone(true, "튀는 좌표라 기록하지 않았어요.")
+                return
+            }
         }
         if (remoteEnabled) {
             evaluatePlaces(
@@ -601,6 +651,7 @@ class LocationCollectorService : Service(), LocationListener {
             recordedAtMs = recordedAtMs,
             source = source,
             mode = mode.name.lowercase(),
+            provider = location.provider,
             recordPoint = recordPoint,
         ) { result ->
             if (result.ok && recordPoint) {

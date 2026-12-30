@@ -55,6 +55,7 @@ object LocationSync {
         val recordedAtMs: Long,
         val source: String,
         val mode: String,
+        val provider: String? = null,
     )
 
     data class Latest(
@@ -70,6 +71,7 @@ object LocationSync {
         // 위치와 함께 올라오며, 구버전 자녀 앱은 보내지 않는다.
         val batteryLevel: Int? = null,
         val batteryCharging: Boolean = false,
+        val provider: String? = null,
     )
 
     data class Place(
@@ -635,6 +637,7 @@ object LocationSync {
         recordedAtMs: Long,
         source: String,
         mode: String = "stop",
+        provider: String? = null,
         recordPoint: Boolean = true,
         onDone: (Result) -> Unit = {},
     ) {
@@ -659,6 +662,12 @@ object LocationSync {
         )
         if (accuracyM != null && accuracyM >= 0.0) {
             base["accuracyM"] = accuracyM
+        }
+        // Which provider produced the fix (gps/network/passive):
+        // without it a jumped network fix could not be told
+        // apart from a real GPS arrival afterwards.
+        if (provider in setOf("gps", "network", "passive")) {
+            base["provider"] = provider!!
         }
         // Battery is NOT carried here anymore (2026-12-27 user:
         // 위치와 배터리는 분리): DeviceAppPolicySync publishes it on
@@ -778,6 +787,7 @@ object LocationSync {
             batteryLevel = snap.getLong("batteryLevel")?.toInt()
                 ?.takeIf { it in 0..100 },
             batteryCharging = snap.getBoolean("batteryCharging") ?: false,
+            provider = snap.getString("provider"),
         )
     }
 
@@ -796,6 +806,7 @@ object LocationSync {
             recordedAtMs = snap.getLong("recordedAtMs") ?: 0L,
             source = snap.getString("source") ?: "",
             mode = snap.getString("mode") ?: "",
+            provider = snap.getString("provider"),
         )
     }
 }

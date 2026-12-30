@@ -75,6 +75,8 @@
         <package android:name="com.google.android.apps.messaging" />
         <package android:name="com.android.mms" />
         <package android:name="com.samsung.android.spay" />
+        <package android:name="com.samsung.android.spayfw" />
+        <package android:name="com.samsung.android.samsungpass" />
         <package android:name="com.samsung.android.contacts" />
         <package android:name="com.google.android.contacts" />
         <package android:name="com.android.contacts" />

@@ -497,8 +497,7 @@ service cloud.firestore {
         allow create: if hasUploadStamp() && (
           isParent(familyId)
           || isBoundDevice(familyId, request.resource.data.deviceId)
-        )
-          && request.resource.data.seq is int
+        )          && request.resource.data.seq is int
           && request.resource.data.hash is string
           && request.resource.data.prevHash is string;
         allow update, delete: if false;
@@ -749,7 +748,8 @@ service cloud.firestore {
         allow create, update: if isBoundDevice(familyId, deviceId)
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'childIds', 'lat', 'lng', 'accuracyM',
-                'recordedAtMs', 'source', 'mode', 'authUid', 'updatedAt',
+                'recordedAtMs', 'source', 'mode', 'provider',
+                'authUid', 'updatedAt',
                 'batteryLevel', 'batteryCharging'])
           && request.resource.data.deviceId == deviceId
           && request.resource.data.childIds is list
@@ -768,6 +768,9 @@ service cloud.firestore {
           && request.resource.data.recordedAtMs > 0
           && request.resource.data.source in ['periodic', 'realtime']
           && request.resource.data.mode in ['stop', 'walk', 'car']
+          && (!('provider' in request.resource.data)
+            || request.resource.data.provider
+               in ['gps', 'network', 'passive'])
           && request.resource.data.authUid == request.auth.uid
           && (!('batteryLevel' in request.resource.data)
             || (request.resource.data.batteryLevel is int
@@ -789,7 +792,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'childId', 'dayKey', 'lat', 'lng',
                 'accuracyM', 'recordedAtMs', 'source', 'mode',
-                'authUid', 'uploadedAt'])
+                'provider', 'authUid', 'uploadedAt'])
           && request.resource.data.dayKey is string
           && request.resource.data.dayKey.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
           && request.resource.data.lat is number
@@ -804,7 +807,10 @@ service cloud.firestore {
           && request.resource.data.recordedAtMs is int
           && request.resource.data.recordedAtMs > 0
           && request.resource.data.source in ['periodic', 'realtime']
-          && request.resource.data.mode in ['stop', 'walk', 'car'];
+          && request.resource.data.mode in ['stop', 'walk', 'car']
+          && (!('provider' in request.resource.data)
+            || request.resource.data.provider
+               in ['gps', 'network', 'passive']);
         allow update: if false;
         // Parent retention cleanup (30 days) and archived-child purge.
         allow delete: if isParent(familyId);
@@ -997,8 +1003,7 @@ service cloud.firestore {
       // resource == null arm keeps probing a not-yet-minted code from
       // erroring out as PERMISSION_DENIED (the app no longer reads
       // first, but keep the rule total so a future existence check
-      // is safe); it reveals nothing beyond "not minted yet".
-      allow get: if signedIn()
+      // is safe); it reveals nothing beyond "not minted yet".      allow get: if signedIn()
         && (resource == null
           || resource.data.authUid == request.auth.uid || isNonAnonymous());
       allow list: if false;

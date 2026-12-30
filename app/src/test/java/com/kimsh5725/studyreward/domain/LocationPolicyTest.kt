@@ -353,6 +353,60 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun despikeRemovesFlatteringAccuracyScatterAndJumpedEnd() {
+        val min = 60_000L
+        fun stay(ms: Long) = LocationPolicy.RoutePoint(
+            37.5000, 127.0000, ms, "stop", accuracyM = 20.0,
+            provider = "gps",
+        )
+        // A jumped fix reporting a flattering 25m used to bypass
+        // the scatter pass (accuracy gate was 40m).
+        val flattering = listOf(
+            stay(0L), stay(1 * min), stay(2 * min),
+            LocationPolicy.RoutePoint(
+                37.5030, 127.0030, 3 * min, "stop",
+                accuracyM = 25.0, provider = "network",
+            ),
+            stay(4 * min), stay(5 * min), stay(6 * min),
+        )
+        assertEquals(
+            6, LocationPolicy.despike(flattering).size,
+        )
+        // The newest point has no next fix: a lone weak jumped
+        // end is trimmed so the red pin stays at the stay.
+        val jumpedEnd = listOf(
+            stay(0L), stay(1 * min), stay(2 * min),
+            stay(3 * min), stay(4 * min),
+            LocationPolicy.RoutePoint(
+                37.5040, 127.0040, 5 * min, "stop",
+                accuracyM = null, provider = "network",
+            ),
+        )
+        assertEquals(
+            5, LocationPolicy.despike(jumpedEnd).size,
+        )
+        // An accurate GPS arrival at the end is a real move.
+        val gpsArrival = jumpedEnd.dropLast(1) +
+            LocationPolicy.RoutePoint(
+                37.5040, 127.0040, 5 * min, "walk",
+                accuracyM = 10.0, provider = "gps",
+            )
+        assertEquals(
+            6, LocationPolicy.despike(gpsArrival).size,
+        )
+        // Two weak points in a row at the new place continued
+        // the move, so both stay.
+        val continued = jumpedEnd +
+            LocationPolicy.RoutePoint(
+                37.5041, 127.0041, 6 * min, "stop",
+                accuracyM = null, provider = "network",
+            )
+        assertEquals(
+            7, LocationPolicy.despike(continued).size,
+        )
+    }
+
+    @Test
     fun representativeStaysSkipSingleSampleMiddleStay() {
         val min = 60_000L
         fun stay(start: Long, end: Long, count: Int) =

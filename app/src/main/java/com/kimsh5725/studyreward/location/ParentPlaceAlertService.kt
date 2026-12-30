@@ -41,6 +41,8 @@ import java.util.Locale
  * means a restart notifies what arrived meanwhile exactly once.
  */
 object ParentPlaceAlerts {
+    const val EXTRA_PLACE_EVENT_CHILD_ID =
+        "place_event_child_id"
     private const val PREFS = "parent_place_alerts"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_WATERMARK_MS = "watermark_ms"
@@ -377,9 +379,13 @@ class ParentPlaceAlertService : Service() {
         // place alert overwrite another.
         val openIntent = PendingIntent.getActivity(
             this,
-            0,
+            event.id.hashCode(),
             Intent(this, MainActivity::class.java).apply {
                 data = Uri.parse("dapulgo://place-event/" + Uri.encode(event.id))
+                // The event's own child, so the tap opens that
+                // child's route even when another child was
+                // selected last (2026-12-30).
+                putExtra(EXTRA_PLACE_EVENT_CHILD_ID, event.childId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

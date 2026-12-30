@@ -109,7 +109,12 @@ object DeviceAppPolicySync {
             } catch (e: Exception) {
                 null
             }
-            resolved?.let {
+            // No default handler: resolveActivity returns the
+            // system resolver ("android") — never list that as
+            // an allow-able app (제미나이 보완 2026-12-30).
+            resolved?.takeIf {
+                it.activityInfo.packageName != "android"
+            }?.let {
                 found += InstalledApp(
                     label = it.loadLabel(pm).toString(),
                     packageName = it.activityInfo.packageName,
@@ -497,8 +502,7 @@ object DeviceAppPolicySync {
         ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
             .addOnSuccessListener {
                 prefs.edit()
-                    .putString("wallet_fingerprint", fingerprint)
-                    .putLong("wallet_published_at_ms", System.currentTimeMillis())
+                    .putString("wallet_fingerprint", fingerprint)                    .putLong("wallet_published_at_ms", System.currentTimeMillis())
                     .apply()
             }
             .addOnFailureListener { e ->

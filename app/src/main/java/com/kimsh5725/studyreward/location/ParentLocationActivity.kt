@@ -497,8 +497,7 @@ class ParentLocationActivity : Activity() {
         // 위치 탭은 날짜 → 지도 → 위치 로그(세션)만 남긴다.
         eventsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
+            visibility = View.GONE        }
         root.addView(eventsBox)
 
         if (!settingsMode) root.addView(
@@ -656,7 +655,7 @@ class ParentLocationActivity : Activity() {
             // fading showed snapshot and real page doubled.
             cover.postDelayed({
                 (cover.parent as? ViewGroup)?.removeView(cover)
-            }, 1400L)
+            }, 600L)
         }
         column.addView(
             pagerFrame,
@@ -696,6 +695,17 @@ class ParentLocationActivity : Activity() {
     override fun onResume() {
         super.onResume()
         mapView?.onResume()
+        // Returning to an already-created location screen used
+        // to keep the route from when it was first built, so
+        // the map lagged behind place alerts (2026-12-30).
+        // Re-fetch today's route on every resume.
+        if (!settingsMode && childId.isNotBlank() &&
+            dayKey == LocationPolicy.dayKey(
+                System.currentTimeMillis(),
+            )
+        ) {
+            refreshRoute()
+        }
         // Refresh the swipe snapshot once the map tiles and
         // route have landed, and again after slower async
         // lists, so the next entry slides in current content
@@ -997,8 +1007,7 @@ class ParentLocationActivity : Activity() {
                 LocationPolicy.INTERVAL_MINUTES.map { "${it}분" },
                 LocationPolicy.INTERVAL_MINUTES
                     .indexOf(settings.intervalMinutes),
-            ) { picked ->
-                save(
+            ) { picked ->                save(
                     settings.copy(
                         intervalMinutes =
                             LocationPolicy.INTERVAL_MINUTES[picked],
@@ -1113,9 +1122,23 @@ class ParentLocationActivity : Activity() {
     private fun listenLatestAndRequests() {
         deviceIds.forEach { deviceId ->
             LocationSync.listenLatest(this, deviceId) { latest ->
+                val previous = latestByDevice[deviceId]
                 latestByDevice = latestByDevice + (deviceId to latest)
                 updateLatestStatus()
                 drawRoute()
+                // A newer fix while the screen is open means the
+                // route gained a point; refetch so line, pins
+                // and list move together instead of only the
+                // red pin advancing.
+                if (!settingsMode && latest != null &&
+                    latest.recordedAtMs >
+                    (previous?.recordedAtMs ?: 0L) &&
+                    dayKey == LocationPolicy.dayKey(
+                        System.currentTimeMillis(),
+                    )
+                ) {
+                    refreshRoute()
+                }
             }?.let { listeners += it }
             LocationSync.listenRequest(this, deviceId) { request ->
                 if (request == null) return@listenRequest
@@ -1195,8 +1218,20 @@ class ParentLocationActivity : Activity() {
         }?.let { listeners += it }
         if (childId.isNotBlank()) {
             LocationSync.listenChildEvents(this, childId) { events ->
+                val hadNewer = events.maxOfOrNull {
+                    it.recordedAtMs
+                } ?: 0L > (placeEvents.maxOfOrNull {
+                    it.recordedAtMs
+                } ?: 0L)
                 placeEvents = events
                 renderEvents()
+                if (hadNewer && !settingsMode &&
+                    dayKey == LocationPolicy.dayKey(
+                        System.currentTimeMillis(),
+                    )
+                ) {
+                    refreshRoute()
+                }
             }?.let { listeners += it }
         }
     }
@@ -1497,8 +1532,7 @@ class ParentLocationActivity : Activity() {
         if (parts.size != 3) return key
         val cal = Calendar.getInstance()
         cal.set(parts[0], parts[1] - 1, parts[2])
-        cal.add(Calendar.DAY_OF_YEAR, -1)
-        return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, -1)        return SimpleDateFormat("yyyy-MM-dd", Locale.KOREAN).format(cal.time)
     }
 
     /** Registered places as stay-merge areas (같은 집 병합). */
@@ -1528,7 +1562,7 @@ class ParentLocationActivity : Activity() {
                 points.sortedBy { it.recordedAtMs }.map {
                     LocationPolicy.RoutePoint(
                         it.lat, it.lng, it.recordedAtMs, it.mode,
-                        it.accuracyM,
+                        it.accuracyM, it.provider,
                     )
                 },
             ).map { Triple(it.lat, it.lng, it.recordedAtMs) },
@@ -1541,7 +1575,8 @@ class ParentLocationActivity : Activity() {
     private fun routePointList(): List<LocationPolicy.RoutePoint> =
         routePoints.map {
             LocationPolicy.RoutePoint(
-                it.lat, it.lng, it.recordedAtMs, it.mode, it.accuracyM,
+                it.lat, it.lng, it.recordedAtMs, it.mode,
+                it.accuracyM, it.provider,
             )
         }
 
@@ -1997,8 +2032,7 @@ class ParentLocationActivity : Activity() {
                 color = (tokens.primary and 0x00FFFFFF) or (40 shl 24)
                 outlineWidth = dp(2)
                 outlineColor = tokens.primary
-                this.map = map
-            }
+                this.map = map            }
             markers += Marker().apply {
                 position = center
                 // 장소 핀은 없애고 장소명만 남긴다 (2026-12-28
@@ -2497,8 +2531,7 @@ class ParentLocationActivity : Activity() {
                 dialogMap?.moveCamera(
                     CameraUpdate.scrollAndZoomTo(picked!!, 16.0),
                 )
-                renderPicked()
-            }
+                renderPicked()            }
             when {
                 results.isEmpty() -> Toast.makeText(
                     this,
@@ -2997,8 +3030,7 @@ class ParentLocationActivity : Activity() {
                             }
                             LocationSync.savePlace(
                                 this, existing?.id, name,
-                                coord.latitude, coord.longitude,
-                                radii[radiusIndex],
+                                coord.latitude, coord.longitude,                                radii[radiusIndex],
                                 (enterIds + exitIds).distinct(),
                                 enterIds, exitIds,
                                 familyPlace = familyPlace,
@@ -3497,8 +3529,7 @@ class ParentLocationActivity : Activity() {
         }
     }
 
-    companion object {
-        const val EXTRA_CHILD_ID = "child_id"
+    companion object {        const val EXTRA_CHILD_ID = "child_id"
         const val EXTRA_CHILD_NAME = "child_name"
         const val EXTRA_DEVICE_IDS = "device_ids"
         const val EXTRA_DEVICE_NAMES = "device_names"

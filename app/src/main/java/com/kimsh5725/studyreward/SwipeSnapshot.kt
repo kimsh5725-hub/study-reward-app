@@ -137,13 +137,15 @@ internal object SwipeSnapshots {
         }
     }
 
-    /** Capture a plain view hierarchy (no surfaces) at half size. */
+    /** Capture a plain view hierarchy (no surfaces) full size.
+     * Half size read as blurry for the whole arrival cover
+     * (2026-12-30); one page bitmap in memory is affordable. */
     fun captureView(key: String, tag: String?, view: View) {
         if (view.width <= 0 || view.height <= 0) return
         try {
             val bitmap = Bitmap.createBitmap(
-                maxOf(1, view.width / 2),
-                maxOf(1, view.height / 2),
+                maxOf(1, view.width),
+                maxOf(1, view.height),
                 Bitmap.Config.ARGB_8888,
             )
             val canvas = Canvas(bitmap)
@@ -171,7 +173,7 @@ internal object SwipeSnapshots {
 
     /**
      * Capture [anchor]'s window area, including surface
-     * content (the Naver map), at half size.
+     * content (the Naver map), at full size.
      */
     fun captureWindow(
         activity: Activity,
@@ -201,14 +203,7 @@ internal object SwipeSnapshots {
                 activity.window, rect, full,
                 { result ->
                     if (result == PixelCopy.SUCCESS) {
-                        val half = Bitmap.createScaledBitmap(
-                            full,
-                            maxOf(1, full.width / 2),
-                            maxOf(1, full.height / 2),
-                            true,
-                        )
-                        if (half !== full) full.recycle()
-                        entries[key] = Entry(half, tag)
+                        entries[key] = Entry(full, tag)
                     } else {
                         full.recycle()
                     }
