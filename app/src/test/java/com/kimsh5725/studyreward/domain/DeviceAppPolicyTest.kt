@@ -51,6 +51,17 @@ class DeviceAppPolicyTest {
         )
     }
 
+    @Test
+    fun `default app packages cover phone messages and samsung pay`() {
+        // 2026-12-30: launcher-only list hid these from allowed-app
+        // search; the child merges installed ones from this list.
+        val pkgs = DeviceAppPolicy.DEFAULT_APP_PACKAGES
+        assertTrue("com.samsung.android.dialer" in pkgs)
+        assertTrue("com.samsung.android.messaging" in pkgs)
+        assertTrue("com.samsung.android.spay" in pkgs)
+        assertEquals(pkgs.size, pkgs.distinct().size)
+    }
+
     private val searchApps = listOf(
         InstalledApp("카카오톡", "com.kakao.talk"),
         InstalledApp("카카오맵", "net.daum.android.map"),

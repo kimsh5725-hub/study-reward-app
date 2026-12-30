@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.160",
+            date = "2026-12-30",
+            items = listOf(
+                "[허용 앱] 전화·메시지·삼성페이 같은 기본앱이 허용 앱 검색에 안 뜨던 것을 고쳤어요. 런처에 뜨는 앱만 모으던 목록에 기본 전화·메시지 앱과 삼성페이/삼성월렛 등 기본앱을 함께 넣어요. 자녀 기기 업데이트 후 목록이 다시 올라오면 검색해서 허용할 수 있어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.159",
             date = "2026-12-30",
             items = listOf(

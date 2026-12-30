@@ -58,22 +58,82 @@ object DeviceAppPolicySync {
         val message: String,
     )
 
-    /** Launcher apps on this device (no broad package-query permission). */
+    /**
+     * Apps the parent may allow on this device (no broad
+     * package-query permission): launcher apps plus the default
+     * system apps. 전화·메시지·삼성페이 can have no launcher entry
+     * on a Galaxy child device, so a launcher-only list hid them
+     * from the allowed-app search (2026-12-30 user report, 목록
+     * 47개). Default handlers (dialer/SMS), the APP_* categories
+     * and the known default packages are merged in; duplicates
+     * collapse in [DeviceAppPolicy.normalizeInstalled].
+     */
     fun localInstalledApps(context: Context): List<InstalledApp> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        @Suppress("DEPRECATION")
-        val resolved = try {
-            context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-        } catch (e: Exception) {
-            emptyList()
-        }
-        return DeviceAppPolicy.normalizeInstalled(
-            resolved.map {
-                InstalledApp(
-                    label = it.loadLabel(context.packageManager).toString(),
+        val pm = context.packageManager
+        val found = mutableListOf<InstalledApp>()
+        fun query(intent: Intent) {
+            @Suppress("DEPRECATION")
+            val resolved = try {
+                pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            resolved.forEach {
+                found += InstalledApp(
+                    label = it.loadLabel(pm).toString(),
                     packageName = it.activityInfo.packageName,
                 )
-            },
+            }
+        }
+        query(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
+        listOf(
+            Intent.CATEGORY_APP_MESSAGING,
+            Intent.CATEGORY_APP_BROWSER,
+            Intent.CATEGORY_APP_CALENDAR,
+            Intent.CATEGORY_APP_CONTACTS,
+            Intent.CATEGORY_APP_EMAIL,
+            Intent.CATEGORY_APP_GALLERY,
+            Intent.CATEGORY_APP_MAPS,
+        ).forEach { category ->
+            query(Intent(Intent.ACTION_MAIN).addCategory(category))
+        }
+        // The actual default dialer / SMS app on this device,
+        // whatever package the OEM chose.
+        listOf(
+            Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:")),
+            Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:")),
+        ).forEach { intent ->
+            @Suppress("DEPRECATION")
+            val resolved = try {
+                pm.resolveActivity(intent, PackageManager.MATCH_ALL)
+            } catch (e: Exception) {
+                null
+            }
+            resolved?.let {
+                found += InstalledApp(
+                    label = it.loadLabel(pm).toString(),
+                    packageName = it.activityInfo.packageName,
+                )
+            }
+        }
+        // Known default packages (삼성페이 등): included only when
+        // actually installed and enabled on this device.
+        DeviceAppPolicy.DEFAULT_APP_PACKAGES.forEach { pkg ->
+            val info = try {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkg, 0)
+            } catch (e: Exception) {
+                null
+            }
+            if (info != null && info.enabled) {
+                found += InstalledApp(
+                    label = pm.getApplicationLabel(info).toString(),
+                    packageName = pkg,
+                )
+            }
+        }
+        return DeviceAppPolicy.normalizeInstalled(
+            found,
             ownPackage = context.packageName,
         )
     }

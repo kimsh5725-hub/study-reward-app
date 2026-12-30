@@ -115,6 +115,52 @@ data class DeviceAppPolicy(
         /** Cap the published list so a device doc stays small. */
         const val MAX_INSTALLED_APPS = 300
 
+        /**
+         * Default/system apps that must appear in the allowed-app
+         * search even when they have no launcher entry on the child
+         * device (2026-12-30 user: 전화·메시지·삼성페이가 허용 앱
+         * 검색에 안 뜸 — the published list was launcher apps only,
+         * 47개). The child device checks each package directly and
+         * merges the ones actually installed; AndroidManifest
+         * <queries> declares the same packages for Android 11+
+         * package visibility. Keep the two lists in sync.
+         */
+        val DEFAULT_APP_PACKAGES = listOf(
+            // 전화
+            "com.samsung.android.dialer",
+            "com.google.android.dialer",
+            "com.android.dialer",
+            // 메시지
+            "com.samsung.android.messaging",
+            "com.google.android.apps.messaging",
+            "com.android.mms",
+            // 삼성페이 / 삼성월렛
+            "com.samsung.android.spay",
+            // 연락처
+            "com.samsung.android.contacts",
+            "com.google.android.contacts",
+            "com.android.contacts",
+            // 카메라·갤러리
+            "com.sec.android.app.camera",
+            "com.google.android.GoogleCamera",
+            "com.android.camera2",
+            "com.sec.android.gallery3d",
+            "com.google.android.apps.photos",
+            // 시계·캘린더
+            "com.sec.android.app.clockpackage",
+            "com.google.android.deskclock",
+            "com.samsung.android.calendar",
+            "com.google.android.calendar",
+            // 파일·브라우저·이메일
+            "com.samsung.android.myfiles",
+            "com.sec.android.app.myfiles",
+            "com.google.android.documentsui",
+            "com.sec.android.app.sbrowser",
+            "com.android.chrome",
+            "com.samsung.android.email.provider",
+            "com.google.android.gm",
+        )
+
         /** One allowed-app search pass over a device's installed list. */
         data class AppSearchResult(
             /** Not-yet-allowed matches, best first, capped at the limit. */
