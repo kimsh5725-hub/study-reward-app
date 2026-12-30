@@ -94,6 +94,13 @@ internal const val SWIPE_BODY_TAG = "dapulgo-swipe-body"
 internal const val SWIPE_SNAPSHOT_TAG = "dapulgo-swipe-snapshot"
 
 /**
+ * Tag on a preview that could only be built as a whole page
+ * (its header could not be split out), so the pager falls
+ * back to a whole-page slide for that transition.
+ */
+internal const val SWIPE_WHOLE_PAGE_TAG = "dapulgo-swipe-whole-page"
+
+/**
  * One neighbouring page: [preview] builds the column shown while
  * dragging (null = no preview, rubber-band only), [commit] runs
  * the real navigation on release.
@@ -340,6 +347,15 @@ internal class SwipePagerLayout(
     private var dragging = false
     private var animating = false
     private var previewView: View? = null
+    /**
+     * Whether the current preview actually slides body-only
+     * under the fixed header. Decided when the preview is
+     * built: a bodyOnly page still falls back to a whole-page
+     * slide when this screen has no fixed header, the preview
+     * is a whole page, or a snapshot's recorded header height
+     * does not line up with this screen's (Gemini review).
+     */
+    private var previewBodyOnly = false
     /** +1 = next page (drag left), -1 = prev page (drag right). */
     private var previewDirection = 0
     /**
@@ -374,8 +390,8 @@ internal class SwipePagerLayout(
             // Body sits below the header; its height is only
             // known after measure, so follow layout changes
             // (font scale / rotation) instead of guessing dp.
-            header.addOnLayoutChangeListener { _, top, _, bottom,
-                _, oldTop, _, oldBottom ->
+            header.addOnLayoutChangeListener { _, _, top, _, bottom,
+                _, _, oldTop, _, oldBottom ->
                 val headerHeight = bottom - top
                 if (headerHeight != oldBottom - oldTop) {
                     val params =
@@ -392,10 +408,17 @@ internal class SwipePagerLayout(
     private val headerHeight: Int
         get() = fixedHeader?.height ?: 0
 
-    /** Header follows the body only on bottom-tab crossings. */
-    private fun moveHeader(dx: Float, page: SwipePage?) {
-        fixedHeader?.translationX =
-            if (page != null && !page.bodyOnly) dx else 0f
+    /** Fixed-header height for snapshot capture, 0 if none. */
+    internal val fixedHeaderHeightPx: Int
+        get() = headerHeight
+
+    /**
+     * Header follows the body only on whole-page slides
+     * (bottom-tab crossings and fallbacks); it stays pinned
+     * for body-only 내부 탭 slides and rubber-banding.
+     */
+    private fun moveHeader(dx: Float, bodyOnly: Boolean) {
+        fixedHeader?.translationX = if (bodyOnly) 0f else dx
     }
 
     private fun pageFor(direction: Int): SwipePage? =
@@ -464,7 +487,7 @@ internal class SwipePagerLayout(
         val page = pageFor(direction)
         if (page == null) {
             removePreview()
-            moveHeader(0f, null)
+            moveHeader(0f, bodyOnly = true)
             currentPage.translationX =
                 SwipeTabsPolicy.rubberBand(dx, dp(72).toFloat())
             return
@@ -481,34 +504,74 @@ internal class SwipePagerLayout(
                     ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 preview.importantForAccessibility =
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                preview.elevation = dp(2).toFloat()
                 // 내부 탭: the preview body slides in below the
-                // fixed header. A snapshot preview still holds
-                // the whole page at the same top offset, so clip
-                // its header part away and only its body shows
-                // under the fixed header.
-                val params = if (fixedHeader != null &&
-                    page.bodyOnly
+                // fixed header. That only works when this screen
+                // actually split its header out and the preview
+                // is a body; otherwise this transition falls
+                // back to a whole-page slide (Gemini review: a
+                // failed extractFixedHeader on either side must
+                // not leave a header-less body sliding).
+                var bodyOnly = SwipeTabsPolicy.bodyOnlyEffective(
+                    requested = page.bodyOnly,
+                    hasFixedHeader = fixedHeader != null,
+                    previewWholePage =
+                        preview.tag == SWIPE_WHOLE_PAGE_TAG,
+                )
+                var clipTop: Int? = null
+                if (bodyOnly &&
+                    preview.tag == SWIPE_SNAPSHOT_TAG
                 ) {
-                    if (preview.tag == SWIPE_SNAPSHOT_TAG) {
-                        preview.clipBounds = Rect(
-                            0, headerHeight, width, height,
+                    // A snapshot preview still holds the whole
+                    // page; clip its header part away so only
+                    // its body shows under the fixed header.
+                    // Clip by the snapshot's own recorded header
+                    // height, not this screen's: the two windows
+                    // can differ (font scale/padding), and a
+                    // mismatch falls back to sliding the whole
+                    // snapshot instead of cutting its body.
+                    val snapshot =
+                        preview as? SwipeSnapshots.SnapshotView
+                    clipTop = snapshot?.let {
+                        SwipeTabsPolicy.snapshotClipTop(
+                            snapshotHeaderPx =
+                                it.snapshotHeaderHeightPx,
+                            snapshotWidthPx = it.snapshotWidthPx,
+                            pagerWidthPx = width,
+                            currentHeaderPx = headerHeight,
+                            tolerancePx = dp(2),
                         )
-                        LayoutParams(-1, -1)
-                    } else {
-                        LayoutParams(-1, -1)
-                            .apply { topMargin = headerHeight }
                     }
+                    if (clipTop == null) {
+                        bodyOnly = false
+                    } else {
+                        preview.clipBounds =
+                            Rect(0, clipTop ?: 0, width, height)
+                    }
+                }
+                previewBodyOnly = bodyOnly
+                // Body-only previews stay below the fixed header
+                // in both child order and elevation, or they
+                // paint over it while sliding (Gemini review).
+                preview.elevation =
+                    if (bodyOnly) 0f else dp(2).toFloat()
+                val params = if (bodyOnly && clipTop == null) {
+                    LayoutParams(-1, -1)
+                        .apply { topMargin = headerHeight }
                 } else {
                     LayoutParams(-1, -1)
                 }
-                addView(preview, params)
+                val header = fixedHeader
+                if (bodyOnly && header != null) {
+                    addView(preview, indexOfChild(header), params)
+                } else {
+                    addView(preview, params)
+                }
             }
         }
         val preview = previewView
         if (preview == null) {
             // Preview build failed: rubber-band, tap still works.
-            moveHeader(0f, null)
+            moveHeader(0f, bodyOnly = true)
             currentPage.translationX =
                 SwipeTabsPolicy.rubberBand(dx, dp(72).toFloat())
             return
@@ -519,7 +582,7 @@ internal class SwipePagerLayout(
             dx.coerceIn(0f, width.toFloat())
         }
         currentPage.translationX = clamped
-        moveHeader(clamped, page)
+        moveHeader(clamped, previewBodyOnly)
         preview.translationX = clamped + direction * width
     }
 
@@ -544,7 +607,7 @@ internal class SwipePagerLayout(
             )
         if (width <= 0) {
             removePreview()
-            moveHeader(0f, null)
+            moveHeader(0f, bodyOnly = true)
             currentPage.translationX = 0f
             if (commit) page?.commit()
             return
@@ -561,11 +624,7 @@ internal class SwipePagerLayout(
             ?.start()
         fixedHeader?.animate()
             ?.translationX(
-                if (page != null && !page.bodyOnly) {
-                    targetCurrent
-                } else {
-                    0f
-                },
+                if (previewBodyOnly) 0f else targetCurrent,
             )
             ?.setDuration(220L)
             ?.setInterpolator(DecelerateInterpolator())
@@ -589,7 +648,7 @@ internal class SwipePagerLayout(
                 } else {
                     animating = false
                     removePreview()
-                    moveHeader(0f, null)
+                    moveHeader(0f, bodyOnly = true)
                     currentPage.translationX = 0f
                     if (commit) page?.commit()
                 }
@@ -603,7 +662,7 @@ internal class SwipePagerLayout(
         removeCallbacks(resetAfterCommit)
         animating = false
         removePreview()
-        moveHeader(0f, null)
+        moveHeader(0f, bodyOnly = true)
         currentPage.translationX = 0f
     }
 
@@ -619,6 +678,7 @@ internal class SwipePagerLayout(
         previewView?.let { removeView(it) }
         previewView = null
         previewDirection = 0
+        previewBodyOnly = false
     }
 
     override fun onDetachedFromWindow() {
@@ -633,7 +693,7 @@ internal class SwipePagerLayout(
         dragging = false
         committedAway = false
         removeCallbacks(resetAfterCommit)
-        moveHeader(0f, null)
+        moveHeader(0f, bodyOnly = true)
         currentPage.translationX = 0f
         removePreview()
         velocityTracker?.recycle()
@@ -826,7 +886,11 @@ internal fun MainActivity.screenWithBottom(
     val spec = if (key != null && !swipePreviewRendering &&
         previewChildId == null
     ) {
-        swipeSpecFor(key)
+        // Body-only 내부 탭 slides need this screen's header
+        // split out above; if extractFixedHeader failed, the
+        // neighbours preview as whole pages and slide whole
+        // instead of losing their header (Gemini review).
+        swipeSpecFor(key, allowBodyOnly = fixedHeader != null)
     } else {
         null
     }
@@ -997,12 +1061,19 @@ private fun MainActivity.scrollContentToBottom(from: View) {
  * the underline tabs call, and child tabs call the same show*()
  * the child bottom bar calls.
  */
-internal fun MainActivity.swipeSpecFor(key: String): SwipeSpec? {
+internal fun MainActivity.swipeSpecFor(
+    key: String,
+    allowBodyOnly: Boolean = true,
+): SwipeSpec? {
     val (prevKey, nextKey) = SwipeTabsPolicy.neighbors(key)
     if (prevKey == null && nextKey == null) return null
     return SwipeSpec(
-        prev = prevKey?.let { swipePageFor(it, fromKey = key) },
-        next = nextKey?.let { swipePageFor(it, fromKey = key) },
+        prev = prevKey?.let {
+            swipePageFor(it, fromKey = key, allowBodyOnly)
+        },
+        next = nextKey?.let {
+            swipePageFor(it, fromKey = key, allowBodyOnly)
+        },
     )
 }
 
@@ -1044,6 +1115,9 @@ private fun MainActivity.realSwipePage(
     preview = {
         renderSwipePreview(build, bodyOnly) ?: swipePlaceholder(
             label, "놓으면 열려요",
+            // Body-only placeholder: no header row of its own
+            // under the fixed header.
+            headerLabel = if (bodyOnly) "" else "설정",
         )
     },
     bodyOnly = bodyOnly,
@@ -1053,14 +1127,21 @@ private fun MainActivity.realSwipePage(
 private fun MainActivity.swipePageFor(
     key: String,
     fromKey: String,
+    allowBodyOnly: Boolean = true,
 ): SwipePage? {
     val selectedChildId = selectedChildIdForSwipe()
     // 기록/설정 내부 탭 이동은 헤더 고정 + 본문만 슬라이드.
-    val bodyOnly = SwipeTabsPolicy.sameInnerGroup(fromKey, key)
+    // allowBodyOnly is false when the current screen's header
+    // could not be split out: whole-page fallback.
+    val bodyOnly = allowBodyOnly &&
+        SwipeTabsPolicy.sameInnerGroup(fromKey, key)
     fun needChildPage(label: String): SwipePage = SwipePage(
         label = label,
         preview = {
-            swipePlaceholder(label, "먼저 아이를 추가해 주세요")
+            swipePlaceholder(
+                label, "먼저 아이를 추가해 주세요",
+                headerLabel = if (bodyOnly) "" else "설정",
+            )
         },
         bodyOnly = bodyOnly,
         commit = {
@@ -1215,7 +1296,7 @@ private fun MainActivity.swipePageFor(
                     "위치", "위치 설정이에요. 놓으면 열려요",
                     iconRes = R.drawable.ic_dapulgo_location_tint,
                     skeleton = "list",
-                    headerLabel = "",
+                    headerLabel = if (bodyOnly) "" else "설정",
                 )
             },
             keepPreviewOnCommit = true,
@@ -1355,22 +1436,34 @@ internal fun MainActivity.renderSwipePreview(
                     // 기록/설정 내부 탭: lift only the body out
                     // of the neighbour pager; its header copy is
                     // discarded because the real header stays
-                    // fixed above the sliding body.
+                    // fixed above the sliding body. That needs
+                    // the neighbour to have split its header out
+                    // too: without a header child, its header
+                    // rows are still inside the body column, so
+                    // tag the whole page and let the pager fall
+                    // back to a whole-page slide (Gemini review).
                     var body: View? = null
+                    var hasHeader = false
                     for (index in 0 until first.childCount) {
                         val child = first.getChildAt(index)
                         if (child.tag == SWIPE_BODY_TAG) {
                             body = child
-                            break
+                        }
+                        if (child.tag == SWIPE_HEADER_TAG) {
+                            hasHeader = true
                         }
                     }
-                    if (body != null) {
+                    if (body != null && hasHeader) {
                         first.removeView(body)
                         body
                     } else {
+                        first.tag = SWIPE_WHOLE_PAGE_TAG
                         first
                     }
                 } else {
+                    if (bodyOnly) {
+                        first.tag = SWIPE_WHOLE_PAGE_TAG
+                    }
                     first
                 }
             } else {

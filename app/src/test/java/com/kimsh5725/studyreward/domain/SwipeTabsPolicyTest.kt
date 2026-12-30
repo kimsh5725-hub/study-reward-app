@@ -230,6 +230,100 @@ class SwipeTabsPolicyTest {
     }
 
     @Test
+    fun bodyOnlyFallsBackWhenEitherHeaderSplitFailed() {
+        // Both sides split: body-only slide under fixed header.
+        assertTrue(
+            SwipeTabsPolicy.bodyOnlyEffective(
+                requested = true,
+                hasFixedHeader = true,
+                previewWholePage = false,
+            ),
+        )
+        // Current screen could not split its header out.
+        assertFalse(
+            SwipeTabsPolicy.bodyOnlyEffective(
+                requested = true,
+                hasFixedHeader = false,
+                previewWholePage = false,
+            ),
+        )
+        // Neighbour preview is a whole page (its header rows
+        // are still inside the body column).
+        assertFalse(
+            SwipeTabsPolicy.bodyOnlyEffective(
+                requested = true,
+                hasFixedHeader = true,
+                previewWholePage = true,
+            ),
+        )
+        // Bottom-tab crossings never slide body-only.
+        assertFalse(
+            SwipeTabsPolicy.bodyOnlyEffective(
+                requested = false,
+                hasFixedHeader = true,
+                previewWholePage = false,
+            ),
+        )
+    }
+
+    @Test
+    fun snapshotClipUsesRecordedHeaderHeight() {
+        // Same width, same header height: clip at the header.
+        assertEquals(
+            240,
+            SwipeTabsPolicy.snapshotClipTop(
+                snapshotHeaderPx = 240,
+                snapshotWidthPx = 1080,
+                pagerWidthPx = 1080,
+                currentHeaderPx = 240,
+                tolerancePx = 6,
+            ),
+        )
+        // Snapshot taken at half width scales back up.
+        assertEquals(
+            240,
+            SwipeTabsPolicy.snapshotClipTop(
+                snapshotHeaderPx = 120,
+                snapshotWidthPx = 540,
+                pagerWidthPx = 1080,
+                currentHeaderPx = 242,
+                tolerancePx = 6,
+            ),
+        )
+        // Header heights disagree beyond tolerance (font
+        // scale/padding): do not clip, slide whole instead.
+        assertNull(
+            SwipeTabsPolicy.snapshotClipTop(
+                snapshotHeaderPx = 280,
+                snapshotWidthPx = 1080,
+                pagerWidthPx = 1080,
+                currentHeaderPx = 240,
+                tolerancePx = 6,
+            ),
+        )
+        // Header height not recorded at capture time.
+        assertNull(
+            SwipeTabsPolicy.snapshotClipTop(
+                snapshotHeaderPx = 0,
+                snapshotWidthPx = 1080,
+                pagerWidthPx = 1080,
+                currentHeaderPx = 240,
+                tolerancePx = 6,
+            ),
+        )
+        // Current header not laid out yet.
+        assertNull(
+            SwipeTabsPolicy.snapshotClipTop(
+                snapshotHeaderPx = 240,
+                snapshotWidthPx = 1080,
+                pagerWidthPx = 1080,
+                currentHeaderPx = 0,
+                tolerancePx = 6,
+            ),
+        )
+    }
+
+    @Test
     fun rubberBandIsReducedAndCapped() {
         assertEquals(35f, SwipeTabsPolicy.rubberBand(100f, 72f), 0.001f)
         assertEquals(72f, SwipeTabsPolicy.rubberBand(1000f, 72f), 0.001f)

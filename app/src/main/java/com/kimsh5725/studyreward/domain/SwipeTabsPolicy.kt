@@ -76,6 +76,55 @@ object SwipeTabsPolicy {
             (fromKey in settingsGroup && toKey in settingsGroup)
 
     /**
+     * Body-only sliding needs both sides to have split their
+     * header out: if the current screen's header extraction
+     * failed (no fixed header) or the neighbour preview could
+     * only be built as a whole page, that transition falls back
+     * to the old whole-page slide instead of sliding a
+     * header-less body under (or past) a header
+     * (2026-12-30 Gemini review).
+     */
+    fun bodyOnlyEffective(
+        requested: Boolean,
+        hasFixedHeader: Boolean,
+        previewWholePage: Boolean,
+    ): Boolean = requested && hasFixedHeader && !previewWholePage
+
+    /**
+     * Where to clip a whole-page snapshot preview so only its
+     * body shows under the fixed header, or null to not clip
+     * at all (whole-page fallback). The snapshot was captured
+     * in another window (설정-위치 in ParentLocationActivity,
+     * its neighbours in MainActivity), so its header height is
+     * recorded at capture time and scaled by the width ratio;
+     * clipping by the current header height alone would cut
+     * the body or leave a header sliver whenever the two
+     * windows' header heights differ (font scale, padding).
+     * Unknown snapshot header height (captured before it was
+     * recorded) also returns null.
+     */
+    fun snapshotClipTop(
+        snapshotHeaderPx: Int,
+        snapshotWidthPx: Int,
+        pagerWidthPx: Int,
+        currentHeaderPx: Int,
+        tolerancePx: Int,
+    ): Int? {
+        if (snapshotHeaderPx <= 0 || snapshotWidthPx <= 0 ||
+            pagerWidthPx <= 0 || currentHeaderPx <= 0
+        ) {
+            return null
+        }
+        val scaled = (snapshotHeaderPx.toLong() * pagerWidthPx /
+            snapshotWidthPx).toInt()
+        return if (abs(scaled - currentHeaderPx) <= tolerancePx) {
+            scaled
+        } else {
+            null
+        }
+    }
+
+    /**
      * Pages next to a location page across the Activity
      * boundary: 기록-위치 and 설정-시간 neighbour the map tab,
      * 설정-보상(용돈) and 설정-공통 neighbour 설정-위치. These are

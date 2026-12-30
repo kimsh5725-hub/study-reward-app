@@ -38,6 +38,7 @@ import android.widget.Toast
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.BuildConfig
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.SWIPE_HEADER_TAG
 import com.kimsh5725.studyreward.SwipePage
 import com.kimsh5725.studyreward.SwipePagerLayout
 import com.kimsh5725.studyreward.SwipeSnapshots
@@ -570,6 +571,11 @@ class ParentLocationActivity : Activity() {
             )
         val settingsTabs =
             listOf("시간", "문항", "보상", "위치", "공통")
+        // 설정-위치 header split (below) needs the title/tab
+        // rows on top of root; without them the 내부 탭
+        // neighbours preview and slide as whole pages instead
+        // of losing their header (2026-12-30 Gemini review).
+        val hasFixedHeader = settingsMode && root.childCount > 2
         val swipeSpec = if (settingsMode) {
             SwipeSpec(
                 prev = SwipePage(
@@ -578,11 +584,11 @@ class ParentLocationActivity : Activity() {
                         placeholder(
                             SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
                             "용돈 보상", "설정", settingsTabs, 2,
-                            bodyOnly = true,
+                            bodyOnly = hasFixedHeader,
                         )
                     },
                     keepPreviewOnCommit = true,
-                    bodyOnly = true,
+                    bodyOnly = hasFixedHeader,
                 ) { openMainTab("settings_reward_allowance") },
                 next = SwipePage(
                     "공통",
@@ -590,11 +596,11 @@ class ParentLocationActivity : Activity() {
                         placeholder(
                             SwipeTabsPolicy.SETTINGS_COMMON,
                             "공통", "설정", settingsTabs, 4,
-                            bodyOnly = true,
+                            bodyOnly = hasFixedHeader,
                         )
                     },
                     keepPreviewOnCommit = true,
-                    bodyOnly = true,
+                    bodyOnly = hasFixedHeader,
                 ) { openMainTab("settings_common") },
             )
         } else {
@@ -630,10 +636,11 @@ class ParentLocationActivity : Activity() {
         // like the other 설정 screens, so an 내부 탭 swipe
         // slides only the body (2026-12-30 user video). The
         // 위치 tab itself keeps the whole-page slide.
-        val fixedHeader = if (settingsMode && root.childCount > 2) {
+        val fixedHeader = if (hasFixedHeader) {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(tokens.bg)
+                tag = SWIPE_HEADER_TAG
                 setPadding(
                     root.paddingLeft, root.paddingTop,
                     root.paddingRight, 0,

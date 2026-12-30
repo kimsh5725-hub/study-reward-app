@@ -43,7 +43,12 @@ import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
  */
 internal object SwipeSnapshots {
 
-    private class Entry(val bitmap: Bitmap, val tag: String?)
+    private class Entry(
+        val bitmap: Bitmap,
+        val tag: String?,
+        /** Fixed-header height inside [bitmap], 0 if none. */
+        val headerHeightPx: Int = 0,
+    )
 
     private val entries = mutableMapOf<String, Entry>()
 
@@ -77,12 +82,19 @@ internal object SwipeSnapshots {
         key: String,
         tag: String?,
     ): View? {
-        val bitmap = bitmapFor(key, tag) ?: return null
-        return imageView(context, bitmap)
+        val entry = entries[key] ?: return null
+        if (!SwipeTabsPolicy.snapshotUsable(entry.tag, tag)) {
+            return null
+        }
+        return imageView(context, entry.bitmap, entry.headerHeightPx)
     }
 
-    fun imageView(context: Context, bitmap: Bitmap): View =
-        SnapshotView(context, bitmap).apply {
+    fun imageView(
+        context: Context,
+        bitmap: Bitmap,
+        headerHeightPx: Int = 0,
+    ): View =
+        SnapshotView(context, bitmap, headerHeightPx).apply {
             tag = SWIPE_SNAPSHOT_TAG
             // Arrival covers sit over the pager for ~1s; they
             // must never become the touch target or a swipe
@@ -108,10 +120,16 @@ internal object SwipeSnapshots {
      * background colour so the page underneath never shows
      * through a transparent or short bitmap.
      */
-    private class SnapshotView(
+    internal class SnapshotView(
         context: Context,
         private val bitmap: Bitmap,
+        /** Fixed-header height in bitmap pixels, 0 if none. */
+        val snapshotHeaderHeightPx: Int = 0,
     ) : View(context) {
+
+        val snapshotWidthPx: Int
+            get() = bitmap.width
+
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val bgPaint = Paint().apply {
             color = try {
@@ -163,7 +181,11 @@ internal object SwipeSnapshots {
                 bitmap.height.toFloat() / view.height,
             )
             view.draw(canvas)
-            entries[key] = Entry(bitmap, tag)
+            entries[key] = Entry(
+                bitmap, tag,
+                (view as? SwipePagerLayout)
+                    ?.fixedHeaderHeightPx ?: 0,
+            )
         } catch (e: Exception) {
             // A failed snapshot only loses the preview; the
             // skeleton placeholder still covers the swipe.
@@ -199,12 +221,14 @@ internal object SwipeSnapshots {
             entries.remove(key)
             return
         }
+        val headerHeightPx =
+            (anchor as? SwipePagerLayout)?.fixedHeaderHeightPx ?: 0
         try {
             PixelCopy.request(
                 activity.window, rect, full,
                 { result ->
                     if (result == PixelCopy.SUCCESS) {
-                        entries[key] = Entry(full, tag)
+                        entries[key] = Entry(full, tag, headerHeightPx)
                     } else {
                         full.recycle()
                     }
