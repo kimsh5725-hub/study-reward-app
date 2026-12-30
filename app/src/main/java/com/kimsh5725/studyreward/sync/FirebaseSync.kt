@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -59,6 +61,71 @@ object FirebaseSync {
     private const val KEY_LAST_ERROR_MS = "last_sync_error_ms"
     private const val KEY_LAST_DIAG_MS = "last_diag_upload_ms"
     private const val DIAG_THROTTLE_MS = 10 * 60_000L
+
+    // v0.10.174 (Firestore quota): autoSync runs every 30s while a
+    // home screen is open, and the ledger / usage-delta / study-
+    // history downloads used to re-read their whole collections on
+    // every round, burning the Spark daily read quota (50k) in
+    // under an hour. Downloads are now incremental on the server
+    // `uploadedAt` timestamp every upload stamps (uploadNext), so
+    // a record created offline and uploaded late still arrives.
+    // A 10-minute overlap re-reads the newest slice each round so
+    // a merge/apply skipped or interrupted after the cursor moved
+    // is retried; merges dedupe by id, so replays pay nothing
+    // twice. Once a day (and on first run) each download does a
+    // full reconciliation pass, which also covers legacy documents
+    // without uploadedAt.
+    private const val KEY_LEDGER_CURSOR_MS = "ledger_cursor_ms"
+    private const val KEY_USAGE_CURSOR_MS = "usage_cursor_ms"
+    private const val KEY_STUDY_CURSOR_MS = "study_cursor_ms"
+    private const val CURSOR_OVERLAP_MS = 10 * 60_000L
+    private const val FULL_RECONCILE_MS = 24 * 60 * 60_000L
+
+    private fun cursorMs(context: Context, key: String, fid: String): Long =
+        prefs(context).getLong("$key:$fid", 0L)
+
+    private fun saveCursorMs(
+        context: Context,
+        key: String,
+        fid: String,
+        value: Long,
+    ) {
+        if (value <= 0L) return
+        val fullKey = "$key:$fid"
+        if (value > prefs(context).getLong(fullKey, 0L)) {
+            prefs(context).edit().putLong(fullKey, value).apply()
+        }
+    }
+
+    /** True when [key]'s download may go incremental for [fid]. */
+    private fun incrementalOk(
+        context: Context,
+        key: String,
+        fid: String,
+        now: Long,
+    ): Boolean {
+        if (cursorMs(context, key, fid) <= 0L) return false
+        val lastFull = prefs(context).getLong("$key-full:$fid", 0L)
+        return now - lastFull < FULL_RECONCILE_MS
+    }
+
+    private fun markFullFetch(
+        context: Context,
+        key: String,
+        fid: String,
+        now: Long,
+    ) {
+        prefs(context).edit().putLong("$key-full:$fid", now).apply()
+    }
+
+    private fun uploadedAtMs(doc: DocumentSnapshot): Long = try {
+        doc.getTimestamp("uploadedAt")?.toDate()?.time ?: 0L
+    } catch (e: Exception) {
+        0L
+    }
+
+    private fun cursorTimestamp(cursor: Long): Timestamp =
+        Timestamp(java.util.Date(cursor - CURSOR_OVERLAP_MS))
 
     // Last listenLedger full-backfill (500-cap page-through) time.
     @Volatile
@@ -493,23 +560,55 @@ object FirebaseSync {
         }
         // v0.10.48: page past the old hard 500 cap with a cursor;
         // a long-lived family ledger silently lost its oldest
-        // entries on fresh installs.
+        // entries on fresh installs. v0.10.174: incremental on
+        // uploadedAt between daily full reconciliations (see the
+        // cursor constants above) instead of paging the whole
+        // ledger every 30s auto-sync round.
+        val startedAt = System.currentTimeMillis()
+        val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
+        val incremental =
+            incrementalOk(context, KEY_LEDGER_CURSOR_MS, fid, startedAt)
+        var maxUploadedMs = 0L
         val found = mutableListOf<RewardEntry>()
-        fun page(after: com.google.firebase.firestore.DocumentSnapshot?) {
-            var query = FirebaseFirestore.getInstance()
+        fun page(after: DocumentSnapshot?) {
+            val base = FirebaseFirestore.getInstance()
                 .collection("families").document(fid)
                 .collection("ledger")
-                .orderBy("createdAtMs", Query.Direction.DESCENDING)
-                .limit(500)
+            var query = (if (incremental) {
+                base.whereGreaterThan("uploadedAt", cursorTimestamp(cursor))
+                    .orderBy("uploadedAt", Query.Direction.DESCENDING)
+            } else {
+                base.orderBy("createdAtMs", Query.Direction.DESCENDING)
+            }).limit(500)
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
+                    for (doc in snap.documents) {
+                        val uploaded = uploadedAtMs(doc)
+                        if (uploaded > maxUploadedMs) {
+                            maxUploadedMs = uploaded
+                        }
+                    }
                     found += snap.documents.mapNotNull { doc ->
                         parseLedgerEntry(doc.id, doc.data ?: emptyMap())
                     }
                     if (snap.documents.size >= 500) {
                         page(snap.documents.last())
                     } else {
+                        saveCursorMs(
+                            context, KEY_LEDGER_CURSOR_MS, fid,
+                            when {
+                                maxUploadedMs > 0L -> maxUploadedMs
+                                incremental -> cursor
+                                else -> startedAt
+                            },
+                        )
+                        if (!incremental) {
+                            markFullFetch(
+                                context, KEY_LEDGER_CURSOR_MS, fid,
+                                startedAt,
+                            )
+                        }
                         onDone(found)
                     }
                 }
@@ -543,10 +642,23 @@ object FirebaseSync {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) return null
         val appContext = context.applicationContext
-        return FirebaseFirestore.getInstance()
+        // v0.10.174: once a cursor exists, subscribe only to the
+        // overlap window after it instead of re-reading the newest
+        // 500 entries on every cold start / reconnect. With no
+        // cursor yet (fresh install) keep the newest-500 window;
+        // the full-page backfill below then pages the rest and
+        // sets the cursor.
+        val cursor = cursorMs(appContext, KEY_LEDGER_CURSOR_MS, fid)
+        val base = FirebaseFirestore.getInstance()
             .collection("families").document(fid)
             .collection("ledger")
-            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+        val query = if (cursor > 0L) {
+            base.whereGreaterThan("uploadedAt", cursorTimestamp(cursor))
+                .orderBy("uploadedAt", Query.Direction.DESCENDING)
+        } else {
+            base.orderBy("createdAtMs", Query.Direction.DESCENDING)
+        }
+        return query
             .limit(500)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
@@ -559,6 +671,18 @@ object FirebaseSync {
                 }
                 val fresh = UsageMeter.mergeRemoteLedger(appContext, remote)
                 if (fresh.isNotEmpty()) onFresh(fresh)
+                // Advance the shared cursor when this snapshot is
+                // the whole window; a full page defers to the
+                // backfill fetch, which pages everything and moves
+                // the cursor itself.
+                if (snap.documents.size < 500) {
+                    val maxUploadedMs = snap.documents
+                        .maxOfOrNull { uploadedAtMs(it) } ?: 0L
+                    saveCursorMs(
+                        appContext, KEY_LEDGER_CURSOR_MS, fid,
+                        maxUploadedMs,
+                    )
+                }
                 // A full page means older entries exist beyond the
                 // newest 500 and this listener will never see them
                 // (fresh install / long offline). Page through the
@@ -636,10 +760,33 @@ object FirebaseSync {
             return
         }
         val db = FirebaseFirestore.getInstance()
+        // v0.10.174: incremental on uploadedAt between daily full
+        // reconciliations; re-reading two days of 1-minute deltas
+        // every 30s round was a quota burner on its own.
+        val startedAt = System.currentTimeMillis()
+        val cursor = cursorMs(context, KEY_USAGE_CURSOR_MS, fid)
+        val incremental =
+            incrementalOk(context, KEY_USAGE_CURSOR_MS, fid, startedAt)
+        var maxUploadedMs = 0L
         val found = mutableListOf<UsageDelta>()
         var failed = false
         fun next(index: Int) {
             if (index >= dayKeys.size) {
+                if (!failed) {
+                    saveCursorMs(
+                        context, KEY_USAGE_CURSOR_MS, fid,
+                        when {
+                            maxUploadedMs > 0L -> maxUploadedMs
+                            incremental -> cursor
+                            else -> startedAt
+                        },
+                    )
+                    if (!incremental) {
+                        markFullFetch(
+                            context, KEY_USAGE_CURSOR_MS, fid, startedAt,
+                        )
+                    }
+                }
                 // null = a fetch failed: skip this round instead of applying
                 // a partial set (#5 review MEDIUM).
                 onDone(if (failed) null else found)
@@ -652,15 +799,26 @@ object FirebaseSync {
             fun page(
                 after: com.google.firebase.firestore.DocumentSnapshot?,
             ) {
-                var query = db.collection("families").document(fid)
+                val base = db.collection("families").document(fid)
                     .collection("usageLedger").document(dayKey)
                     .collection("deltas")
-                    .orderBy("windowEndMs", Query.Direction.DESCENDING)
-                    .limit(500)
+                var query = (if (incremental) {
+                    base.whereGreaterThan(
+                        "uploadedAt", cursorTimestamp(cursor),
+                    ).orderBy("uploadedAt", Query.Direction.DESCENDING)
+                } else {
+                    base.orderBy(
+                        "windowEndMs", Query.Direction.DESCENDING,
+                    )
+                }).limit(500)
                 if (after != null) query = query.startAfter(after)
                 query.get()
                     .addOnSuccessListener { snap ->
                         for (doc in snap.documents) {
+                            val uploaded = uploadedAtMs(doc)
+                            if (uploaded > maxUploadedMs) {
+                                maxUploadedMs = uploaded
+                            }
                             parseUsageDelta(
                                 doc.id, dayKey, doc.data ?: emptyMap(),
                             )?.let { found += it }
@@ -730,20 +888,64 @@ object FirebaseSync {
             onDone(emptyList())
             return
         }
-        FirebaseFirestore.getInstance()
-            .collection("families").document(fid)
-            .collection("studyHistory")
-            .orderBy("createdAtMs", Query.Direction.DESCENDING)
-            .limit(500).get()
-            .addOnSuccessListener { snap ->
-                onDone(snap.documents.mapNotNull { doc ->
-                    parseStudyRecord(doc.id, doc.data ?: emptyMap())
-                })
-            }
-            .addOnFailureListener { e ->
-                recordError(context, "문항별 기록 조회", e)
-                onDone(emptyList())
-            }
+        // v0.10.174: incremental on uploadedAt between daily
+        // full reconciliations (the full pass keeps the old
+        // newest-500 cap); the incremental pass pages so a burst
+        // of new records is not truncated at 500.
+        val startedAt = System.currentTimeMillis()
+        val cursor = cursorMs(context, KEY_STUDY_CURSOR_MS, fid)
+        val incremental =
+            incrementalOk(context, KEY_STUDY_CURSOR_MS, fid, startedAt)
+        var maxUploadedMs = 0L
+        val found = mutableListOf<StudyRecord>()
+        fun page(after: DocumentSnapshot?) {
+            val base = FirebaseFirestore.getInstance()
+                .collection("families").document(fid)
+                .collection("studyHistory")
+            var query = (if (incremental) {
+                base.whereGreaterThan("uploadedAt", cursorTimestamp(cursor))
+                    .orderBy("uploadedAt", Query.Direction.DESCENDING)
+            } else {
+                base.orderBy("createdAtMs", Query.Direction.DESCENDING)
+            }).limit(500)
+            if (after != null) query = query.startAfter(after)
+            query.get()
+                .addOnSuccessListener { snap ->
+                    for (doc in snap.documents) {
+                        val uploaded = uploadedAtMs(doc)
+                        if (uploaded > maxUploadedMs) {
+                            maxUploadedMs = uploaded
+                        }
+                    }
+                    found += snap.documents.mapNotNull { doc ->
+                        parseStudyRecord(doc.id, doc.data ?: emptyMap())
+                    }
+                    if (incremental && snap.documents.size >= 500) {
+                        page(snap.documents.last())
+                    } else {
+                        saveCursorMs(
+                            context, KEY_STUDY_CURSOR_MS, fid,
+                            when {
+                                maxUploadedMs > 0L -> maxUploadedMs
+                                incremental -> cursor
+                                else -> startedAt
+                            },
+                        )
+                        if (!incremental) {
+                            markFullFetch(
+                                context, KEY_STUDY_CURSOR_MS, fid,
+                                startedAt,
+                            )
+                        }
+                        onDone(found)
+                    }
+                }
+                .addOnFailureListener { e ->
+                    recordError(context, "문항별 기록 조회", e)
+                    onDone(emptyList())
+                }
+        }
+        page(null)
     }
 
     private fun parseStudyRecord(
