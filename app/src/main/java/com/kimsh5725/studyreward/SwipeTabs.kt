@@ -391,7 +391,7 @@ internal class SwipePagerLayout(
             // known after measure, so follow layout changes
             // (font scale / rotation) instead of guessing dp.
             header.addOnLayoutChangeListener { _, _, top, _, bottom,
-                _, _, oldTop, _, oldBottom ->
+                _, oldTop, _, oldBottom ->
                 val headerHeight = bottom - top
                 if (headerHeight != oldBottom - oldTop) {
                     val params =
