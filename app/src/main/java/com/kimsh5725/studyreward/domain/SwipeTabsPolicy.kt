@@ -70,6 +70,32 @@ object SwipeTabsPolicy {
     fun hasFixedHeader(key: String): Boolean =
         key in recordGroup || key in settingsGroup
 
+    /**
+     * 보상 설정 has a second tab row (시간 보상 / 용돈 보상)
+     * under the 설정 header. Moving between those two keeps
+     * that row fixed too and slides only the reward body
+     * below it (2026-12-30 user report: 시간보상 용돈보상 탭
+     * 전체가 다시 그려져). Leaving 보상 for 문항/위치 slides
+     * the row away with the body, and entering 보상 slides it
+     * in with the preview body, so it never pops in or out
+     * on commit.
+     */
+    val rewardGroup: Set<String> = setOf(
+        SETTINGS_REWARD_TIME, SETTINGS_REWARD_ALLOWANCE,
+    )
+
+    fun isReward(key: String): Boolean = key in rewardGroup
+
+    /** True when the 시간/용돈 tab row stays fixed. */
+    fun keepSubHeader(fromKey: String, toKey: String): Boolean =
+        fromKey in rewardGroup && toKey in rewardGroup
+
+    /** True when the preview body must carry the tab row in. */
+    fun previewIncludesSubHeader(
+        fromKey: String,
+        toKey: String,
+    ): Boolean = toKey in rewardGroup && fromKey !in rewardGroup
+
     /** True when [fromKey] -> [toKey] stays inside one group. */
     fun sameInnerGroup(fromKey: String, toKey: String): Boolean =
         (fromKey in recordGroup && toKey in recordGroup) ||

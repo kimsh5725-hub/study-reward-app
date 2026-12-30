@@ -230,6 +230,74 @@ class SwipeTabsPolicyTest {
     }
 
     @Test
+    fun rewardSubTabsKeepTheirTabRowFixed() {
+        // 시간 보상 <-> 용돈 보상: the second tab row stays
+        // fixed with the 설정 header, body below slides.
+        assertTrue(
+            SwipeTabsPolicy.keepSubHeader(
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.keepSubHeader(
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.previewIncludesSubHeader(
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+            ),
+        )
+        // Entering 보상 from 문항/위치: the tab row slides in
+        // with the preview body instead of popping in.
+        assertTrue(
+            SwipeTabsPolicy.previewIncludesSubHeader(
+                SwipeTabsPolicy.SETTINGS_QUESTIONS,
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.previewIncludesSubHeader(
+                SwipeTabsPolicy.SETTINGS_LOCATION,
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.keepSubHeader(
+                SwipeTabsPolicy.SETTINGS_QUESTIONS,
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+            ),
+        )
+        // Leaving 보상: the row slides away with the body;
+        // the neighbour preview carries no row of its own.
+        assertFalse(
+            SwipeTabsPolicy.keepSubHeader(
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+                SwipeTabsPolicy.SETTINGS_QUESTIONS,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.previewIncludesSubHeader(
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+                SwipeTabsPolicy.SETTINGS_LOCATION,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isReward(
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.isReward(
+                SwipeTabsPolicy.SETTINGS_QUESTIONS,
+            ),
+        )
+    }
+
+    @Test
     fun bodyOnlyFallsBackWhenEitherHeaderSplitFailed() {
         // Both sides split: body-only slide under fixed header.
         assertTrue(
