@@ -497,7 +497,8 @@ class ParentLocationActivity : Activity() {
         // 위치 탭은 날짜 → 지도 → 위치 로그(세션)만 남긴다.
         eventsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE        }
+            visibility = View.GONE
+            }
         root.addView(eventsBox)
 
         if (!settingsMode) root.addView(
@@ -1007,7 +1008,8 @@ class ParentLocationActivity : Activity() {
                 LocationPolicy.INTERVAL_MINUTES.map { "${it}분" },
                 LocationPolicy.INTERVAL_MINUTES
                     .indexOf(settings.intervalMinutes),
-            ) { picked ->                save(
+            ) { picked ->
+            save(
                     settings.copy(
                         intervalMinutes =
                             LocationPolicy.INTERVAL_MINUTES[picked],
@@ -2033,7 +2035,8 @@ class ParentLocationActivity : Activity() {
                 color = (tokens.primary and 0x00FFFFFF) or (40 shl 24)
                 outlineWidth = dp(2)
                 outlineColor = tokens.primary
-                this.map = map            }
+                this.map = map
+                }
             markers += Marker().apply {
                 position = center
                 // 장소 핀은 없애고 장소명만 남긴다 (2026-12-28
@@ -2532,7 +2535,8 @@ class ParentLocationActivity : Activity() {
                 dialogMap?.moveCamera(
                     CameraUpdate.scrollAndZoomTo(picked!!, 16.0),
                 )
-                renderPicked()            }
+                renderPicked()
+                }
             when {
                 results.isEmpty() -> Toast.makeText(
                     this,
@@ -3031,7 +3035,8 @@ class ParentLocationActivity : Activity() {
                             }
                             LocationSync.savePlace(
                                 this, existing?.id, name,
-                                coord.latitude, coord.longitude,                                radii[radiusIndex],
+                                coord.latitude, coord.longitude,
+                                radii[radiusIndex],
                                 (enterIds + exitIds).distinct(),
                                 enterIds, exitIds,
                                 familyPlace = familyPlace,
@@ -3530,7 +3535,8 @@ class ParentLocationActivity : Activity() {
         }
     }
 
-    companion object {        const val EXTRA_CHILD_ID = "child_id"
+    companion object {
+    const val EXTRA_CHILD_ID = "child_id"
         const val EXTRA_CHILD_NAME = "child_name"
         const val EXTRA_DEVICE_IDS = "device_ids"
         const val EXTRA_DEVICE_NAMES = "device_names"

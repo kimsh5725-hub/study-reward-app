@@ -30,13 +30,18 @@ import java.util.concurrent.atomic.AtomicBoolean
  * per device).
  *
  * Storage: families/{familyId}/devices/{deviceId}
- *   installedApps          [{label, packageName}]  (child publishes)
+ *   installedApps
+ [{label, packageName}]  (child publishes)
  *   installedAppsUpdatedAtMs
- *   appUsageDayKey/appUsageSec/appUsageLabels      (child publishes)
+ *   appUsageDayKey/appUsageSec/appUsageLabels
+ (child publishes)
  *   appUsageUpdatedAtMs
  *   batteryLevel/batteryCharging/batteryUpdatedAtMs (child publishes,
- *     separate from location so a stale/indoor fix never freezes it)
- *   allowedPackages        [packageName]           (parent writes)
+ *
+ separate from location so a stale/indoor fix never freezes it)
+ *   allowedPackages
+ [packageName]
+ (parent writes)
  *   appPolicyUpdatedAtMs
  *
  * Publishing must not depend on the child opening the app home
@@ -502,7 +507,8 @@ object DeviceAppPolicySync {
         ref.set(fields, SetOptions.mergeFields(fields.keys.toList()))
             .addOnSuccessListener {
                 prefs.edit()
-                    .putString("wallet_fingerprint", fingerprint)                    .putLong("wallet_published_at_ms", System.currentTimeMillis())
+                    .putString("wallet_fingerprint", fingerprint)
+                    .putLong("wallet_published_at_ms", System.currentTimeMillis())
                     .apply()
             }
             .addOnFailureListener { e ->

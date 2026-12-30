@@ -615,7 +615,8 @@ object LocationPolicy {
             val spaced = stay.startMs - lastKeptStart >= periodMs
             if (stay.isPlace && (stayed || spaced)) {
                 keep[i] = true
-                lastKeptStart = stay.startMs            }
+                lastKeptStart = stay.startMs
+                }
         }
         return keep
     }
@@ -1242,7 +1243,8 @@ object LocationPolicy {
      * caller's convenience and deliberately unused, as in 동선.
      *
      *  - not moved past the 80m stay radius and slower than
-     *    2km/h: stop (체류 중)
+     *
+     2km/h: stop (체류 중)
      *  - moved and at least 9km/h (WALK_MAX_SPEED_KMH): car
      *  - at least 10km/h even inside the radius: car
      *  - moved at any slower speed: walk; otherwise stop

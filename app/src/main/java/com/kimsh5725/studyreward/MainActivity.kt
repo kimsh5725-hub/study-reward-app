@@ -474,7 +474,8 @@ class MainActivity : Activity() {
                     .putString(AppTheme.storageKey(parentRole), picked.name)
                     .apply()
                 applyTheme(parentRole)
-                Toast.makeText(                    this, "${picked.label} 테마로 바꿨어요.", Toast.LENGTH_SHORT,
+                Toast.makeText(
+                this, "${picked.label} 테마로 바꿨어요.", Toast.LENGTH_SHORT,
                 ).show()
                 rerender()
             }
@@ -728,7 +729,8 @@ class MainActivity : Activity() {
         if (granted && permissions.contains(
                 android.Manifest.permission.POST_NOTIFICATIONS,
             )
-        ) {            RemainingTimeNotification.refresh(this)
+        ) {
+        RemainingTimeNotification.refresh(this)
             if (screen == Screen.CHILD_HOME) showChildHome()
         }
         if (requestCode == LOCATION_PERMISSION_REQUEST) {
@@ -1012,7 +1014,8 @@ class MainActivity : Activity() {
             BackNavigation.actionFor(
                 screen, previewChildId != null, shared,
                 hasPreviousPage = backStack.isNotEmpty(),
-            )        ) {
+            )
+            ) {
             BackAction.TO_PREVIOUS_PAGE -> {
                 val previous = backStack.removeAt(backStack.lastIndex)
                 previous()
@@ -1614,7 +1617,8 @@ class MainActivity : Activity() {
                 " 자녀 기기의 부모 설정은 PIN을 눌러야 열려요.",
             )
         }
-        for (line in lines) {            guide.addView(text(line, 15f, COLOR_INK).withBottomMargin(10))
+        for (line in lines) {
+        guide.addView(text(line, 15f, COLOR_INK).withBottomMargin(10))
         }
         layout.addView(guide)
         layout.addView(sectionLabel("필요한 권한 켜기"))
@@ -2011,7 +2015,8 @@ class MainActivity : Activity() {
                 }
                 val previewId = previewChildId
                 if (previewId != null) {
-                    // Preview shows the child device's published                    // snapshot as-is; only a newer snapshot redraws.
+                    // Preview shows the child device's published
+                    // snapshot as-is; only a newer snapshot redraws.
                     // Never tick down from parent-side values.
                     val remote = remoteChildHome(previewId)
                     if ((remote?.childHomeUpdatedAtMs ?: 0L) !=
@@ -2145,7 +2150,8 @@ class MainActivity : Activity() {
         val gateCard = card()
         gateCard.addView(
             text(
-                "⚠️ 시간 차감·잠금 권한(접근성)이 꺼져 있어요",                17f, COLOR_DANGER, bold = true,
+                "⚠️ 시간 차감·잠금 권한(접근성)이 꺼져 있어요",
+                17f, COLOR_DANGER, bold = true,
             ).withBottomMargin(8),
         )
         gateCard.addView(
@@ -3106,7 +3112,8 @@ class MainActivity : Activity() {
                 QuestionKind.CHOICE -> picked
                 QuestionKind.SHORT -> input.text.toString().trim().ifEmpty { null }
                 QuestionKind.UNIT_SPLIT ->
-                    unitInputs.joinToString("|") { it.text.toString().trim() }            }
+                    unitInputs.joinToString("|") { it.text.toString().trim() }
+                    }
             if (answer == null || QuizSession.isAllBlankUnitInput(answer)) {
                 Toast.makeText(this, "답을 먼저 입력해 주세요.", Toast.LENGTH_SHORT).show()
                 return@primaryButton
@@ -3280,7 +3287,8 @@ class MainActivity : Activity() {
                                 ""
                             }) +
                             (record.durationText?.let { " · 소요 $it" }
-                                ?: ""),                        14f, COLOR_MUTED,
+                                ?: ""),
+                                14f, COLOR_MUTED,
                     ).withBottomMargin(6),
                 )
                 if (record.wrongQuestionIds.isEmpty() && !isChallenge) {
@@ -3510,7 +3518,8 @@ class MainActivity : Activity() {
         if (parentMode) {
             val actions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {                    topMargin = dp(4)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(4)
                     bottomMargin = dp(12)
                 }
             }
@@ -4009,7 +4018,8 @@ class MainActivity : Activity() {
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     if (result.ok) showParentHome()
                 }
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },        )
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+            )
         card.addView(buttonRow)
         return card
     }
@@ -4288,7 +4298,8 @@ class MainActivity : Activity() {
         val badgeLast = listOfNotNull(remoteLast, localLast).maxOrNull()
         val badgeHeartbeat = if (badgeLast != null) {
             Heartbeat.status(
-                HeartbeatConfig(GuardState.heartbeatIntervalMinutes(this)),                badgeLast,
+                HeartbeatConfig(GuardState.heartbeatIntervalMinutes(this)),
+                badgeLast,
                 System.currentTimeMillis(),
             )
         } else {
@@ -4508,7 +4519,8 @@ class MainActivity : Activity() {
         historyBox.addView(
             infoColumns(
                 listOf(
-                    "풀이" to "${stats.sessions}회",                    "문항" to "${stats.questions}문제",
+                    "풀이" to "${stats.sessions}회",
+                    "문항" to "${stats.questions}문제",
                     "정답" to "${stats.correct}개",
                     "획득" to "+${stats.creditedMinutes}분",
                 ),
@@ -5007,7 +5019,8 @@ class MainActivity : Activity() {
                 lastAutoSyncMs = 0L
                 autoSyncNow("bonus")
             } else {
-                UsageMeter.grantBonus(                    this, childId, minutes, actorName = actorName,
+                UsageMeter.grantBonus(
+                this, childId, minutes, actorName = actorName,
                     ledgerEntryId = "bonus-request-" + request.id,
                     actorUid = actorUid,
                 )
@@ -5226,7 +5239,8 @@ class MainActivity : Activity() {
                     entry.kind == RewardEntryKind.PENALTY ->
                         Triple("벌점", COLOR_PINK_BG, COLOR_DANGER)
                     entry.totalQuestions > 0 && entry.score == 0 &&
-                        entry.creditedMinutes == 0 ->                        Triple("0점 · 보상 없음", COLOR_TRACK, COLOR_MUTED)
+                        entry.creditedMinutes == 0 ->
+                        Triple("0점 · 보상 없음", COLOR_TRACK, COLOR_MUTED)
                     else -> Triple("문제풀이 보상", COLOR_MINT_BG, COLOR_MINT)
                 }
                 val amount = when {
@@ -5506,7 +5520,8 @@ class MainActivity : Activity() {
     internal fun showCommonSettings(childId: String? = null) {
         audit("공통 설정 메뉴", dedupe = true)
         navTab = "settings"
-        screen = Screen.PARENT_SUB        stopSpeaking(); onHome = false
+        screen = Screen.PARENT_SUB
+        stopSpeaking(); onHome = false
         val state = familyAdmin()
         val layout = screenLayout()
         layout.addView(subHeader("설정", showBack = false))
@@ -6005,7 +6020,8 @@ class MainActivity : Activity() {
         val diagText = DiagLog.exportText(this)
         val diagLines = diagText.lines().count { it.isNotBlank() }
         // Unified log page (2026-12-28): diagnostics + lock events
-        // in one filterable list, not copy/share only.        settingsRow(diagCard, "통합 로그") {
+        // in one filterable list, not copy/share only.
+        settingsRow(diagCard, "통합 로그") {
             goDeeper({ showDeveloperSettings() }) { showUnifiedLog() }
         }
         diagCard.addView(
@@ -6249,7 +6265,8 @@ class MainActivity : Activity() {
                             ),
                             devices = state.devices.map { device ->
                                 device.copy(
-                                    childIds = device.childIds.map {                                        if (it == local.id) profile.id else it
+                                    childIds = device.childIds.map {
+                                    if (it == local.id) profile.id else it
                                     },
                                 )
                             },
@@ -6497,14 +6514,16 @@ class MainActivity : Activity() {
 
     /**
      * Parent: enter the child device's code and approve it.
-     * Profile rule (user, 2026-12-23): if no child is registered     * yet, this popup creates the profile; if children exist, pick
+     * Profile rule (user, 2026-12-23): if no child is registered
+     * yet, this popup creates the profile; if children exist, pick
      * among them (multi-select for shared devices) or create a new
      * profile. Grade/level are button chips, never typed. Nothing
      * is saved locally until approval succeeds: on failure/cancel
      * the entered profile is discarded with the pairing.
      */
     private fun approvePairingDialog(
-        preselectChildId: String? = null,        preselectDeviceId: String? = null,
+        preselectChildId: String? = null,
+        preselectDeviceId: String? = null,
     ) {
         val state = familyAdmin()
         val form = LinearLayout(this).apply {
@@ -6747,7 +6766,8 @@ class MainActivity : Activity() {
                 val existingDevice = usableDevices.firstOrNull { it.id == selectedDeviceId }
                 val device = if (existingDevice != null) {
                     val updated = existingDevice.copy(
-                        childIds = childIds,                        pairingCode = null, pairingExpiresAtMs = 0L,
+                        childIds = childIds,
+                        pairingCode = null, pairingExpiresAtMs = 0L,
                         pairedAtMs = System.currentTimeMillis(),
                     )
                     current = current.copy(
@@ -6954,7 +6974,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Pre-quiz reward guide (v0.10.32): the parent's live reward     * numbers first, problems only after 시작하기. Every entry
+     * Pre-quiz reward guide (v0.10.32): the parent's live reward
+     * numbers first, problems only after 시작하기. Every entry
      * point (home button, study tab, widget) lands here; resuming a
      * draft skips it because that run already started.
      */
@@ -7003,7 +7024,8 @@ class MainActivity : Activity() {
             text(
                 if (maxMin > 0) {
                     if (minMin == maxMin) "+${maxMin}분" else "+${minMin}~${maxMin}분"
-                } else {                    "보상 규칙 설정 전이에요"
+                } else {
+                "보상 규칙 설정 전이에요"
                 },
                 34f, COLOR_MINT, bold = true, center = true,
             ),
@@ -7502,7 +7524,8 @@ class MainActivity : Activity() {
         }
         val prev = if (queueIndex > 0) {
             compactButton("◀ 이전", heightDp = 58) {
-                // Keep the current typed/selected answer before moving                // back, so returning forward restores it as-is.
+                // Keep the current typed/selected answer before moving
+                // back, so returning forward restores it as-is.
                 val currentAnswer = currentAnswerProvider?.invoke()?.trim().orEmpty()
                 val current = session
                 if (current != null && currentAnswer.isNotEmpty() &&
@@ -7777,7 +7800,8 @@ class MainActivity : Activity() {
         hero.addView(
             text(encouragement, 24f, COLOR_INK, bold = true, center = true),
         )
-        hero.addView(            text("${result.score}점", 64f, COLOR_PRIMARY_DARK, bold = true, center = true)
+        hero.addView(
+        text("${result.score}점", 64f, COLOR_PRIMARY_DARK, bold = true, center = true)
                 .withBottomMargin(10),
         )
         hero.addView(
@@ -7943,7 +7967,8 @@ class MainActivity : Activity() {
         setContentView(screenWithBottom(layout, bottom))
     }
 
-    /** Unit-split answers are stored joined with "|"; show them with labels. */    private fun formatAnswer(question: Question, answer: String): String {
+    /** Unit-split answers are stored joined with "|"; show them with labels. */
+    private fun formatAnswer(question: Question, answer: String): String {
         if (question.kind != QuestionKind.UNIT_SPLIT || !answer.contains('|')) {
             return answer
         }
@@ -8001,7 +8026,8 @@ class MainActivity : Activity() {
             autoSyncNow("penalty")
             Toast.makeText(
                 this,
-                if (outcome.appliedSec > 0) {                    "$label 적용 · 남은 시간 " +
+                if (outcome.appliedSec > 0) {
+                "$label 적용 · 남은 시간 " +
                         TimePools.format(outcome.remainingSec)
                 } else {
                     "차감할 남은 시간이 없어요."
@@ -8500,7 +8526,8 @@ class MainActivity : Activity() {
         val layout = screenLayout()
         layout.addView(subHeader("기기·페어링"))
         val addedChild = preselectChildId?.let { state.child(it) }
-        if (addedChild != null) {            val note = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
+        if (addedChild != null) {
+        val note = card(fill = COLOR_ACCENT_BG, stroke = COLOR_ACCENT_BORDER)
             note.addView(
                 text(
                     "${addedChild.name} 프로필을 저장했어요",
@@ -8801,7 +8828,8 @@ class MainActivity : Activity() {
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(4), dp(6), dp(4), dp(6))
                     }
-                    row.addView(                        text(app.label, 16f, COLOR_INK).apply {
+                    row.addView(
+                    text(app.label, 16f, COLOR_INK).apply {
                             maxLines = 1
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                         },
@@ -8999,7 +9027,8 @@ class MainActivity : Activity() {
         // and dropping focus/keyboard. They now refresh only the
         // usage card; the search box re-renders only when the
         // installed list, allowed set, or publish error changes.
-        // Labels are part of the apps signature so a renamed app is        // searchable by its new name without waiting for another
+        // Labels are part of the apps signature so a renamed app is
+        // searchable by its new name without waiting for another
         // field to change.
         val generation = ++deviceAppSettingsGeneration
         var lastAppsSignature: String? = null
@@ -9175,7 +9204,8 @@ class MainActivity : Activity() {
             if (draftForChild) {
                 policyDraftRatio ?: child.carryoverConfig.ratioPercent.toString()
             } else {
-                child.carryoverConfig.ratioPercent.toString()            },
+                child.carryoverConfig.ratioPercent.toString()
+                },
             presets = listOf(0, 30, 50, 100), step = 5, max = 100, suffix = "%",
         )
         val minScoreInput = presetStepperInput(
@@ -9366,7 +9396,8 @@ class MainActivity : Activity() {
             timeBox.visibility = if (showAllowance) View.GONE else View.VISIBLE
             allowanceBox.visibility = if (showAllowance) View.VISIBLE else View.GONE
             if (pillTabs) {
-                timeTab.background = ripple(                    if (showAllowance) COLOR_SELECTED_BG else COLOR_PRIMARY,
+                timeTab.background = ripple(
+                if (showAllowance) COLOR_SELECTED_BG else COLOR_PRIMARY,
                     null, 10,
                 )
                 timeTab.setTextColor(
@@ -9998,7 +10029,8 @@ class MainActivity : Activity() {
             header.addView(
                 textButton("전체 선택") {
                     bulkUpdating = true
-                    units.forEach { unit ->                        checkedUnits += unit.key
+                    units.forEach { unit ->
+                    checkedUnits += unit.key
                         unitChecks[unit.key]?.isChecked = true
                     }
                     bulkUpdating = false
@@ -10400,7 +10432,8 @@ class MainActivity : Activity() {
             )
         }
         val toggle = secondaryButton("출처 목록 펼치기") {}
-        toggle.setOnClickListener {            val show = sourceList.visibility != View.VISIBLE
+        toggle.setOnClickListener {
+        val show = sourceList.visibility != View.VISIBLE
             sourceList.visibility = if (show) View.VISIBLE else View.GONE
             toggle.text = if (show) "출처 목록 접기" else "출처 목록 펼치기"
         }
@@ -10420,7 +10453,8 @@ class MainActivity : Activity() {
         RewardLedger.deserialize(prefs().getString(KEY_REWARD_LEDGER, null))
 
     internal fun saveRewardLedger(ledger: RewardLedger) {
-        prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()    }
+        prefs().edit().putString(KEY_REWARD_LEDGER, ledger.serialize()).apply()
+        }
 
     /** All reward-setting keys, in draft/payload shape. */
     private fun savedRewardValues(childId: String): Map<String, String> =
@@ -10778,7 +10812,8 @@ class MainActivity : Activity() {
                     "서버의 가족 데이터는 지워지지 않아요. 다시 로그인할 때 " +
                     "계정을 고를 수 있어요. 이 기기가 자녀 기기로도 연결돼 " +
                     "있다면 페어링 승인을 다시 받아야 해요.",
-            )            .setPositiveButton("로그아웃") { _, _ ->
+            )
+            .setPositiveButton("로그아웃") { _, _ ->
                 FamilyAuth.signOutParent(this) { result ->
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                     onDone()
@@ -10997,7 +11032,8 @@ class MainActivity : Activity() {
                         emptyList()
                     }
                     runOnUiThread { applyResult(results) }
-                }.start()            }
+                }.start()
+                }
         } catch (e: Exception) {
             homeAddressPending -= key
         }
@@ -11496,7 +11532,8 @@ class MainActivity : Activity() {
         private const val KEY_PERFECT_MINUTES = "perfect_bonus_minutes"
         private const val KEY_PERFECT_WON = "perfect_bonus_won"
         private const val KEY_PERFECT_CAP_EXEMPT = "perfect_bonus_cap_exempt"
-        private const val KEY_ALLOWANCE_ENABLED = "allowance_enabled"        private const val KEY_ALLOWANCE_WON_PER_POINT = "allowance_won_per_point"
+        private const val KEY_ALLOWANCE_ENABLED = "allowance_enabled"
+        private const val KEY_ALLOWANCE_WON_PER_POINT = "allowance_won_per_point"
         private const val KEY_ALLOWANCE_CAP = "allowance_cap_per_attempt"
         private const val KEY_CHALLENGE_ENABLED = "challenge_enabled"
         private const val KEY_CHALLENGE_BONUS_MINUTES = "challenge_bonus_minutes"

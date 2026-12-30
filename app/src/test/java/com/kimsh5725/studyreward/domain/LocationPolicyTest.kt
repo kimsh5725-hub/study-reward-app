@@ -696,7 +696,8 @@ class LocationPolicyTest {
             start, end, 2, 37.5, 127.0,
         )
         val stays = listOf(
-            stay(0, 40 * min),          // first: never splits
+            stay(0, 40 * min),
+            // first: never splits
             stay(50 * min, 55 * min),
             stay(70 * min, 110 * min),  // 40m: splits after it
             stay(130 * min, 135 * min),
@@ -708,7 +709,8 @@ class LocationPolicyTest {
         assertEquals(1, LocationPolicy.representativeNumber(keep, 0))
     }
 
-    @Test    fun dominantModeAndSessionTextFollowRoutePath() {
+    @Test
+    fun dominantModeAndSessionTextFollowRoutePath() {
         val min = 60_000L
         val from = LocationPolicy.StaySegment(0, 0, 1, 37.5000, 127.0)
         val far = LocationPolicy.StaySegment(

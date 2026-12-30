@@ -16,13 +16,20 @@ import java.util.UUID
  *   locationConfig/{deviceId}   parent on/off per device (default off)
  *   locationRequests/{deviceId} parent realtime request / child ack
  *   locationLatest/{deviceId}   newest fix per device
- *   locationPoints/{pointId}    dated route points, one per linked child
- *   locationPlaces/{placeId}    common places (집·학교·학원), parent CRUD;
- *                               alertChildIds = children alerted per place;
- *                               familyPlace = every child together and
- *                               both parents alerted (2026-12-26)
- *   locationEvents/{eventId}    enter/exit events written by the child
- *                               device, read by parents for alerts
+ *   locationPoints/{pointId}
+ dated route points, one per linked child
+ *   locationPlaces/{placeId}
+ common places (집·학교·학원), parent CRUD;
+ *
+ alertChildIds = children alerted per place;
+ *
+ familyPlace = every child together and
+ *
+ both parents alerted (2026-12-26)
+ *   locationEvents/{eventId}
+ enter/exit events written by the child
+ *
+ device, read by parents for alerts
  *
  * Rules keep route/event reads parent-only; a bound child device may
  * write only its own latest/points/events and read its own

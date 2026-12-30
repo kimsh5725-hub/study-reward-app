@@ -518,7 +518,8 @@ class LocationCollectorService : Service(), LocationListener {
                     if (--pending <= 0 && !answered) {
                         mainHandler.removeCallbacks(timeout)
                         finish(null)
-                    }                }
+                    }
+                    }
             }
         } else if (lastKnown != null) {
             maybeUpload(lastKnown, source, force, onDone)
