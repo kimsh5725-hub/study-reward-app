@@ -1397,7 +1397,19 @@ class ParentLocationActivity : Activity() {
             )
             return
         }
-        placeEvents.take(20).forEach { event ->
+        // Already-recorded jumped-fix pairs (weak exit +
+        // weak re-enter of the same place within 20m) are
+        // hidden, not deleted: the child never left.
+        val hiddenIds = LocationPolicy.falsePlaceEventPairIds(
+            placeEvents.map {
+                LocationPolicy.PlaceEventMark(
+                    it.id, it.childId, it.placeId, it.type,
+                    it.recordedAtMs, it.accuracyM,
+                )
+            },
+        )
+        placeEvents.filter { it.id !in hiddenIds }
+            .take(20).forEach { event ->
             val verb = if (event.type == "enter") "도착" else "출발"
             eventsBox.addView(
                 cardText(
@@ -2088,11 +2100,25 @@ class ParentLocationActivity : Activity() {
         // 번호 핀이 전부 빨개서 현재 위치를 구분할 수 없었다).
         // 별도 '현재 위치' 핀이 서는 경우엔 번호 핀 중 어느 것도
         // 빨갛게 하지 않고, 서지 않으면 마지막 번호 핀만 빨갛다.
-        val lastPoint = routePoints.lastOrNull()
+        // Red pin from the same despiked list as the line: a
+        // weak newest fix far from the filtered route end
+        // does not drag the pin to the jumped spot.
+        val filteredPoints = LocationPolicy.despike(routePointList())
+        val lastPoint = filteredPoints.lastOrNull()
         val latest = latestByDevice.values.filterNotNull()
             .maxByOrNull { it.recordedAtMs }
+        val latestJumped = latest != null && lastPoint != null &&
+            LocationPolicy.weakPlaceFix(
+                latest.accuracyM, latest.provider,
+            ) &&
+            latest.recordedAtMs - lastPoint.recordedAtMs in
+            0..LocationPolicy.SCATTER_SPARSE_WINDOW_MS &&
+            LocationPolicy.distanceM(
+                latest.lat, latest.lng,
+                lastPoint.lat, lastPoint.lng,
+            ) > 200.0
         val focus = when {
-            latest != null &&
+            latest != null && !latestJumped &&
                 (lastPoint == null || latest.recordedAtMs >= lastPoint.recordedAtMs) ->
                 LatLng(latest.lat, latest.lng)
             lastPoint != null -> LatLng(lastPoint.lat, lastPoint.lng)

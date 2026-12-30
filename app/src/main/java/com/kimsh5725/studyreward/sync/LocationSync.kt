@@ -127,6 +127,9 @@ object LocationSync {
         // 알림 시간대 밖 출입 (2026-12-28): 기록은 남기되
         // 부모 알림은 보내지 않는다. 구버전 이벤트는 false.
         val alertSuppressed: Boolean = false,
+        // Fix accuracy at the crossing, for hiding recorded
+        // jumped-fix exit/enter pairs in the list.
+        val accuracyM: Double? = null,
     )
 
     data class RequestState(
@@ -772,6 +775,7 @@ object LocationSync {
             familyPlace = snap.getBoolean("familyPlace") ?: false,
             alertSuppressed =
                 snap.getBoolean("alertSuppressed") ?: false,
+            accuracyM = snap.getDouble("accuracyM"),
         )
     }
 

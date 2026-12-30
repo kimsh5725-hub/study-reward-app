@@ -250,9 +250,11 @@ class LocationPolicyTest {
             rp(37.5000, 127.0000, 120_000L, "stop"),
         )
         assertEquals(2, LocationPolicy.despike(exactReturn).size)
-        // RouteLog.totalMeters counts recorded legs under
-        // 250km/h even when the drawn line despikes them.
-        assertTrue(LocationPolicy.totalDistanceM(exactReturn) > 500.0)
+        // Distance uses the same despiked list as the line,
+        // so the jumped fix does not inflate the total.
+        assertEquals(
+            0.0, LocationPolicy.totalDistanceM(exactReturn), 0.001,
+        )
         // A >250km/h leg is a cell jump and is dropped.
         val jump = listOf(
             rp(37.5000, 127.0000, 0L, "car"),
@@ -403,6 +405,160 @@ class LocationPolicyTest {
             )
         assertEquals(
             7, LocationPolicy.despike(continued).size,
+        )
+    }
+
+    @Test
+    fun despikeRemovesSparseStayJumpAndNullAccuracyBend() {
+        val min = 60_000L
+        fun stay(ms: Long, acc: Double?) = LocationPolicy.RoutePoint(
+            37.5000, 127.0000, ms, "stop", accuracyM = acc,
+            provider = "gps",
+        )
+        // 15m cadence stay, one 82m fix ~550m away, then back:
+        // fewer than 4 neighbours inside 15m used to keep it
+        // in the line, the distance and a fake place exit
+        // (2026-12-30 16:58).
+        val sparse = listOf(
+            stay(0L, 30.0), stay(15 * min, 30.0),
+            stay(30 * min, 30.0),
+            LocationPolicy.RoutePoint(
+                37.4950, 127.0000, 44 * min, "stop",
+                accuracyM = 82.0, provider = "gps",
+            ),
+            stay(57 * min, 100.0), stay(72 * min, 30.0),
+        )
+        val kept = LocationPolicy.despike(sparse)
+        assertEquals(5, kept.size)
+        assertTrue(kept.none { it.recordedAtMs == 44 * min })
+        // Same jump as the newest point: red pin stays.
+        val jumpedEnd = listOf(
+            stay(0L, 30.0), stay(15 * min, 30.0),
+            stay(30 * min, 30.0), stay(45 * min, 30.0),
+            LocationPolicy.RoutePoint(
+                37.4950, 127.0000, 59 * min, "stop",
+                accuracyM = 82.0, provider = "gps",
+            ),
+        )
+        assertEquals(4, LocationPolicy.despike(jumpedEnd).size)
+        // An accurate sparse arrival that continues stays.
+        val accurate = listOf(
+            stay(0L, 30.0), stay(15 * min, 30.0),
+            stay(30 * min, 30.0),
+            LocationPolicy.RoutePoint(
+                37.4950, 127.0000, 44 * min, "stop",
+                accuracyM = 10.0, provider = "gps",
+            ),
+            LocationPolicy.RoutePoint(
+                37.4951, 127.0000, 57 * min, "stop",
+                accuracyM = 10.0, provider = "gps",
+            ),
+            LocationPolicy.RoutePoint(
+                37.4951, 127.0000, 72 * min, "stop",
+                accuracyM = 10.0, provider = "gps",
+            ),
+        )
+        assertEquals(6, LocationPolicy.despike(accurate).size)
+        // Null accuracy bends the line like poor accuracy.
+        val nullBend = listOf(
+            rp(37.5000, 127.0000, 0L, "car"),
+            LocationPolicy.RoutePoint(
+                37.5040, 127.0080, 1 * min, "car",
+                accuracyM = null,
+            ),
+            rp(37.5080, 127.0000, 2 * min, "car"),
+        )
+        assertEquals(2, LocationPolicy.despike(nullBend).size)
+    }
+
+    @Test
+    fun weakPlaceFixNeedsConsecutiveConfirmation() {
+        val min = 60_000L
+        val t0 = 10_000_000L
+        fun decide(
+            wasInside: Boolean,
+            distance: Double,
+            acc: Double?,
+            provider: String?,
+            at: Long,
+            pending: LocationPolicy.PlaceTransition? = null,
+            count: Int = 0,
+            since: Long = 0L,
+            lastEvent: Long = 0L,
+        ) = LocationPolicy.placeDecision(
+            wasInside, distance, 150, acc, provider,
+            lastEvent, at, pending, count, since,
+        )
+        // One 82m jumped fix outside: pending only, no exit.
+        val first = decide(true, 550.0, 82.0, "gps", t0)
+        assertNull(first.transition)
+        assertEquals(
+            LocationPolicy.PlaceTransition.EXIT, first.pending,
+        )
+        // Back inside: pending cleared, still no event.
+        val back = decide(
+            true, 20.0, 100.0, "gps", t0 + 13 * min,
+            first.pending, first.pendingCount, first.pendingSinceMs,
+        )
+        assertNull(back.transition)
+        assertNull(back.pending)
+        // A second consecutive weak fix outside confirms.
+        val second = decide(
+            true, 560.0, 82.0, "gps", t0 + 15 * min,
+            first.pending, first.pendingCount, first.pendingSinceMs,
+        )
+        assertEquals(
+            LocationPolicy.PlaceTransition.EXIT, second.transition,
+        )
+        // Strong GPS confirms at once; network never does alone.
+        assertEquals(
+            LocationPolicy.PlaceTransition.EXIT,
+            decide(true, 550.0, 15.0, "gps", t0).transition,
+        )
+        assertNull(decide(true, 550.0, 15.0, "network", t0).transition)
+        assertNull(decide(false, 10.0, null, null, t0).transition)
+        // Stale pending restarts instead of confirming.
+        val stale = decide(
+            true, 550.0, 82.0, "gps",
+            t0 + LocationPolicy.PLACE_CONFIRM_WINDOW_MS + 1,
+            first.pending, first.pendingCount, first.pendingSinceMs,
+        )
+        assertNull(stale.transition)
+        assertEquals(1, stale.pendingCount)
+    }
+
+    @Test
+    fun falsePlaceEventPairsAreHiddenOnlyWhenBothWeak() {
+        val min = 60_000L
+        fun mark(
+            id: String, type: String, at: Long, acc: Double?,
+        ) = LocationPolicy.PlaceEventMark(
+            id, "child1", "place1", type, at, acc,
+        )
+        val pair = listOf(
+            mark("in", "enter", 0L, 30.0),
+            mark("out", "exit", 44 * min, 82.0),
+            mark("back", "enter", 57 * min, 100.0),
+        )
+        assertEquals(
+            setOf("out", "back"),
+            LocationPolicy.falsePlaceEventPairIds(pair),
+        )
+        // A strong return is a real quick trip: keep both.
+        val real = listOf(
+            mark("out", "exit", 44 * min, 82.0),
+            mark("back", "enter", 57 * min, 15.0),
+        )
+        assertTrue(
+            LocationPolicy.falsePlaceEventPairIds(real).isEmpty(),
+        )
+        // Long absence is real even when both fixes are weak.
+        val long = listOf(
+            mark("out", "exit", 0L, 82.0),
+            mark("back", "enter", 60 * min, 100.0),
+        )
+        assertTrue(
+            LocationPolicy.falsePlaceEventPairIds(long).isEmpty(),
         )
     }
 

@@ -195,6 +195,24 @@ object LocationPolicy {
     const val SCATTER_CLUSTER_RATIO = 0.4
     const val SCATTER_MIN_DISTANCE_M = 100.0
     const val SCATTER_MIN_ACCURACY_M = 40.0
+    // Sparse stays sample every 15m, so a jumped fix can have
+    // fewer than SCATTER_MIN_NEIGHBORS neighbours inside the
+    // 15m window and slip through (2026-12-30 16:58, 82m: the
+    // line, the distance and a fake place exit all kept it).
+    // The sparse fallback widens the neighbour window and
+    // lowers the count, but only for a fix that is itself
+    // untrustworthy, so an accurate sparse arrival survives.
+    const val SCATTER_SPARSE_WINDOW_MS = 60 * 60 * 1000L
+    const val SCATTER_SPARSE_MIN_NEIGHBORS = 3
+    // A place enter/exit is never confirmed by one weak fix
+    // (no accuracy, >=60m, or network): it needs a second
+    // consecutive fix agreeing, within this window.
+    const val PLACE_WEAK_ACCURACY_M = 60.0
+    const val PLACE_CONFIRM_WINDOW_MS = 30 * 60 * 1000L
+    // A weak exit followed by a weak re-enter of the same
+    // place inside this window is a jumped-fix pair already
+    // recorded by an older build; the list hides the pair.
+    const val PLACE_FALSE_PAIR_WINDOW_MS = 20 * 60 * 1000L
     const val CAR_FAR_DISTANCE_M = 1500.0
     const val CAR_FAR_SPEED_KMH = 6.0
 
@@ -753,7 +771,10 @@ object LocationPolicy {
                     offLine > SPIKE_SPARSE_OFF_LINE_M &&
                     detourRatio >= SPIKE_SPARSE_DETOUR_RATIO
             val poorAccuracyDetour =
-                (b.accuracyM ?: 0.0) >= SPIKE_POOR_ACCURACY_M &&
+                // No accuracy is poor accuracy, not perfect:
+                // null used to bypass this guard entirely.
+                (b.accuracyM ?: Double.MAX_VALUE) >=
+                    SPIKE_POOR_ACCURACY_M &&
                     offLine > SPIKE_OFF_LINE_M &&
                     detourRatio >= SPIKE_POOR_ACCURACY_DETOUR_RATIO
             val teleportDetour =
@@ -803,7 +824,7 @@ object LocationPolicy {
             point: RoutePoint,
             neighbours: List<RoutePoint>,
         ): Boolean {
-            if (neighbours.size < SCATTER_MIN_NEIGHBORS) {
+            if (neighbours.size < SCATTER_SPARSE_MIN_NEIGHBORS) {
                 return false
             }
             val medianLat = neighbours.map { it.lat }.sorted()
@@ -828,9 +849,17 @@ object LocationPolicy {
         }
         var result = points
         val last = result.last()
-        val beforeLast = result.dropLast(1).filter {
+        // Sparse cadence: widen past the 15m window when it
+        // holds too few neighbours to judge the cluster.
+        var beforeLast = result.dropLast(1).filter {
             last.recordedAtMs - it.recordedAtMs in
                 0..SCATTER_WINDOW_MS
+        }
+        if (beforeLast.size < SCATTER_MIN_NEIGHBORS) {
+            beforeLast = result.dropLast(1).filter {
+                last.recordedAtMs - it.recordedAtMs in
+                    0..SCATTER_SPARSE_WINDOW_MS
+            }.takeLast(8)
         }
         // A neighbour already near the end point means the move
         // continued; keep it.
@@ -845,9 +874,15 @@ object LocationPolicy {
         }
         if (result.size < 5) return result
         val first = result.first()
-        val afterFirst = result.drop(1).filter {
+        var afterFirst = result.drop(1).filter {
             it.recordedAtMs - first.recordedAtMs in
                 0..SCATTER_WINDOW_MS
+        }
+        if (afterFirst.size < SCATTER_MIN_NEIGHBORS) {
+            afterFirst = result.drop(1).filter {
+                it.recordedAtMs - first.recordedAtMs in
+                    0..SCATTER_SPARSE_WINDOW_MS
+            }.take(8)
         }
         val continuedFirst = afterFirst.any {
             distanceM(it.lat, it.lng, first.lat, first.lng) <=
@@ -872,14 +907,35 @@ object LocationPolicy {
             // The cluster shape below is the guard instead, plus
             // the continuation check: a point with a neighbour
             // already near it is a real move, not scatter.
-            val neighbors = points.filterIndexed { otherIndex, other ->
+            var neighbors = points.filterIndexed { otherIndex, other ->
                 otherIndex != index &&
                     Math.abs(
                         other.recordedAtMs - point.recordedAtMs,
                     ) <= SCATTER_WINDOW_MS
             }
             if (neighbors.size < SCATTER_MIN_NEIGHBORS) {
-                return@filterIndexed true
+                // Sparse stay (15m cadence): too few neighbours
+                // in 15m to judge, which is exactly how the
+                // 16:58 jumped fix survived. Widen to an hour,
+                // but only drop a fix that is itself
+                // untrustworthy; an accurate sparse point (a
+                // real brief stop) always stays.
+                val accuracy = point.accuracyM
+                val untrustworthy = accuracy == null ||
+                    accuracy >= SCATTER_MIN_ACCURACY_M ||
+                    (point.provider == "network" && accuracy > 25.0)
+                if (!untrustworthy) return@filterIndexed true
+                neighbors = points.filterIndexed { otherIndex, other ->
+                    otherIndex != index &&
+                        Math.abs(
+                            other.recordedAtMs - point.recordedAtMs,
+                        ) <= SCATTER_SPARSE_WINDOW_MS
+                }.sortedBy {
+                    Math.abs(it.recordedAtMs - point.recordedAtMs)
+                }.take(8)
+                if (neighbors.size < SCATTER_SPARSE_MIN_NEIGHBORS) {
+                    return@filterIndexed true
+                }
             }
             val hasBefore = neighbors.any {
                 it.recordedAtMs < point.recordedAtMs
@@ -1143,13 +1199,15 @@ object LocationPolicy {
     }
 
     /**
-     * RouteLog.totalMeters: sum of consecutive point distances,
-     * dropping legs faster than 250km/h (cell-tower jumps).
-     * Recording gaps still count their straight-line leg, like
-     * 동선; only the drawn line refuses to bridge them.
+     * Sum of consecutive point distances over the same
+     * despiked list the line, pins and stays draw from, so a
+     * jumped fix cannot inflate 오늘 이동 약 Xkm while the
+     * line skips it (2026-12-30: 6.0km -> 7.1km from one
+     * 82m fix). Legs faster than 250km/h still drop, and
+     * recording gaps still count their straight-line leg.
      */
     fun totalDistanceM(points: List<RoutePoint>): Double {
-        val pts = points.sortedBy { it.recordedAtMs }
+        val pts = despike(points.sortedBy { it.recordedAtMs })
         var total = 0.0
         for (i in 1 until pts.size) {
             val dtMs = pts[i].recordedAtMs - pts[i - 1].recordedAtMs
@@ -1321,6 +1379,129 @@ object LocationPolicy {
             return null
         }
         return transition
+    }
+
+    /** A fix too weak to confirm a place crossing alone. */
+    fun weakPlaceFix(accuracyM: Double?, provider: String?): Boolean =
+        accuracyM == null || accuracyM >= PLACE_WEAK_ACCURACY_M ||
+            provider == "network"
+
+    /**
+     * Outcome of one place observation: [transition] is set
+     * only when confirmed; [pending] is the unconfirmed
+     * direction still waiting for a second agreeing fix
+     * (null when nothing is pending), with its count and the
+     * first pending fix time for the caller to persist.
+     */
+    data class PlaceDecision(
+        val transition: PlaceTransition?,
+        val pending: PlaceTransition?,
+        val pendingCount: Int,
+        val pendingSinceMs: Long,
+    )
+
+    /**
+     * [placeTransition] plus consecutive confirmation: one
+     * weak fix (see [weakPlaceFix]) never flips a place by
+     * itself — the 2026-12-30 16:58 82m jumped fix recorded
+     * a fake 학원 출발 and the 17:11 100m fix a fake 재도착.
+     * A weak crossing only arms [PlaceDecision.pending]; a
+     * second consecutive fix agreeing within
+     * [PLACE_CONFIRM_WINDOW_MS] confirms it (the event keeps
+     * the confirming fix's time). A strong fix confirms at
+     * once, a fix back on the old side clears the pending,
+     * and a pending older than the window restarts at one.
+     * Cooldown still gates the confirmed event, but the
+     * pending is kept so the next fix after the cooldown
+     * confirms without starting over.
+     */
+    fun placeDecision(
+        wasInside: Boolean?,
+        distanceToPlaceM: Double,
+        radiusM: Int,
+        accuracyM: Double?,
+        provider: String?,
+        lastEventAtMs: Long,
+        recordedAtMs: Long,
+        pending: PlaceTransition?,
+        pendingCount: Int,
+        pendingSinceMs: Long,
+    ): PlaceDecision {
+        val none = PlaceDecision(null, null, 0, 0L)
+        if (accuracyM != null && accuracyM > MAX_ACCURACY_M) {
+            return PlaceDecision(null, pending, pendingCount, pendingSinceMs)
+        }
+        if (wasInside == null) return none
+        val radius = radiusM.coerceIn(
+            PLACE_RADIUS_MIN_M, PLACE_RADIUS_MAX_M,
+        )
+        val candidate = when {
+            !wasInside && distanceToPlaceM <= radius ->
+                PlaceTransition.ENTER
+            wasInside && distanceToPlaceM >
+                radius + maxOf(
+                    PLACE_EXIT_MARGIN_M, accuracyM ?: 0.0,
+                ) -> PlaceTransition.EXIT
+            else -> return none
+        }
+        val weak = weakPlaceFix(accuracyM, provider)
+        val freshPending = pending == candidate &&
+            pendingSinceMs > 0L &&
+            recordedAtMs - pendingSinceMs <= PLACE_CONFIRM_WINDOW_MS
+        val count = if (freshPending) pendingCount + 1 else 1
+        val since = if (freshPending) pendingSinceMs else recordedAtMs
+        if (weak && count < 2) {
+            return PlaceDecision(null, candidate, count, since)
+        }
+        if (lastEventAtMs > 0L &&
+            recordedAtMs - lastEventAtMs < PLACE_EVENT_COOLDOWN_MS
+        ) {
+            return PlaceDecision(null, candidate, count, since)
+        }
+        return PlaceDecision(candidate, null, 0, 0L)
+    }
+
+    /** Minimal place-event shape for false-pair hiding. */
+    data class PlaceEventMark(
+        val id: String,
+        val childId: String,
+        val placeId: String,
+        val type: String,
+        val recordedAtMs: Long,
+        val accuracyM: Double?,
+    )
+
+    /**
+     * Ids of already-recorded jumped-fix pairs to hide from
+     * the 입출입 list: a weak exit followed by a weak
+     * re-enter of the same place for the same child within
+     * [PLACE_FALSE_PAIR_WINDOW_MS]. Server records are not
+     * deleted; a strong fix on either side keeps the pair
+     * (a real quick trip out and back).
+     */
+    fun falsePlaceEventPairIds(
+        events: List<PlaceEventMark>,
+    ): Set<String> {
+        val sorted = events.sortedBy { it.recordedAtMs }
+        val hidden = mutableSetOf<String>()
+        for (i in sorted.indices) {
+            val exit = sorted[i]
+            if (exit.type != "exit" || exit.id in hidden) continue
+            if (!weakPlaceFix(exit.accuracyM, null)) continue
+            val enter = sorted.drop(i + 1).firstOrNull {
+                it.childId == exit.childId &&
+                    it.placeId == exit.placeId &&
+                    it.recordedAtMs - exit.recordedAtMs in
+                    0..PLACE_FALSE_PAIR_WINDOW_MS
+            } ?: continue
+            if (enter.type == "enter" &&
+                weakPlaceFix(enter.accuracyM, null)
+            ) {
+                hidden += exit.id
+                hidden += enter.id
+            }
+        }
+        return hidden
     }
 
     /**

@@ -157,6 +157,59 @@ object LocationConsent {
         .getString(placeKey(placeId, childId), null)
         ?.substringAfter(':', "0")?.toLongOrNull() ?: 0L
 
+    // Unconfirmed weak-fix crossing per place+child, waiting
+    // for a second agreeing fix (LocationPolicy.placeDecision).
+    private fun placePendingKey(placeId: String, childId: String) =
+        "place_pending_${placeId}_$childId"
+
+    fun placePending(
+        context: Context,
+        placeId: String,
+        childId: String,
+    ): Triple<LocationPolicy.PlaceTransition?, Int, Long> {
+        val raw = prefs(context)
+            .getString(placePendingKey(placeId, childId), null)
+            ?: return Triple(null, 0, 0L)
+        val parts = raw.split(":")
+        val transition = when (parts.getOrNull(0)) {
+            "enter" -> LocationPolicy.PlaceTransition.ENTER
+            "exit" -> LocationPolicy.PlaceTransition.EXIT
+            else -> null
+        }
+        return Triple(
+            transition,
+            parts.getOrNull(1)?.toIntOrNull() ?: 0,
+            parts.getOrNull(2)?.toLongOrNull() ?: 0L,
+        )
+    }
+
+    fun rememberPlacePending(
+        context: Context,
+        placeId: String,
+        childId: String,
+        pending: LocationPolicy.PlaceTransition?,
+        count: Int,
+        sinceMs: Long,
+    ) {
+        val editor = prefs(context).edit()
+        if (pending == null) {
+            editor.remove(placePendingKey(placeId, childId))
+        } else {
+            val name = if (
+                pending == LocationPolicy.PlaceTransition.ENTER
+            ) {
+                "enter"
+            } else {
+                "exit"
+            }
+            editor.putString(
+                placePendingKey(placeId, childId),
+                "$name:$count:$sinceMs",
+            )
+        }
+        editor.apply()
+    }
+
     fun rememberPlaceState(
         context: Context,
         placeId: String,
@@ -589,7 +642,8 @@ class LocationCollectorService : Service(), LocationListener {
         if (remoteEnabled) {
             evaluatePlaces(
                 deviceId, childIds, location.latitude,
-                location.longitude, accuracyM, recordedAtMs,
+                location.longitude, accuracyM, location.provider,
+                recordedAtMs,
             )
         }
         // RouteRules: mode from average speed since the last
@@ -704,6 +758,7 @@ class LocationCollectorService : Service(), LocationListener {
         lat: Double,
         lng: Double,
         accuracyM: Double?,
+        provider: String?,
         recordedAtMs: Long,
     ) {
         if (places.isEmpty()) return
@@ -739,16 +794,34 @@ class LocationCollectorService : Service(), LocationListener {
                         )
                         return@forEach
                     }
-                    val transition = LocationPolicy.placeTransition(
+                    // One weak fix never flips a place: it
+                    // only arms a pending that a second
+                    // agreeing fix must confirm.
+                    val (pending, pendingCount, pendingSince) =
+                        LocationConsent.placePending(
+                            this, place.id, childId,
+                        )
+                    val decision = LocationPolicy.placeDecision(
                         wasInside = wasInside,
                         distanceToPlaceM = distanceM,
                         radiusM = place.radiusM,
                         accuracyM = accuracyM,
+                        provider = provider,
                         lastEventAtMs = LocationConsent.placeLastEventAt(
                             this, place.id, childId,
                         ),
                         recordedAtMs = recordedAtMs,
-                    ) ?: return@forEach
+                        pending = pending,
+                        pendingCount = pendingCount,
+                        pendingSinceMs = pendingSince,
+                    )
+                    LocationConsent.rememberPlacePending(
+                        this, place.id, childId,
+                        decision.pending, decision.pendingCount,
+                        decision.pendingSinceMs,
+                    )
+                    val transition = decision.transition
+                        ?: return@forEach
                     val nowInside =
                         transition == LocationPolicy.PlaceTransition.ENTER
                     // Flip state first so a retry of the same fix
