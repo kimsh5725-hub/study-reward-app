@@ -179,6 +179,22 @@ object LocationPolicy {
     // Faster than any leg a child actually travels: the point
     // teleported out and back.
     const val SPIKE_MAX_LEG_SPEED_KMH = 150.0
+    // Indoor scatter (2026-12-30 user report): at a stay the
+    // fix jumps a few hundred metres in a new direction every
+    // minute at ~70m accuracy, so no point returns near its
+    // predecessor and the A-B-C rules keep them all; the map
+    // drew long spokes out of the stay. A poorly-accurate point
+    // far from the median of its time neighbours, while those
+    // neighbours cluster around that median, is scatter rather
+    // than travel. Real travel spreads its neighbours along
+    // the road, so the cluster test keeps it.
+    const val SCATTER_WINDOW_MS = 15 * 60 * 1000L
+    const val SCATTER_MIN_NEIGHBORS = 4
+    const val SCATTER_CLUSTER_RADIUS_M = 120.0
+    const val SCATTER_CLUSTER_MIN = 3
+    const val SCATTER_CLUSTER_RATIO = 0.4
+    const val SCATTER_MIN_DISTANCE_M = 200.0
+    const val SCATTER_MIN_ACCURACY_M = 40.0
     const val CAR_FAR_DISTANCE_M = 1500.0
     const val CAR_FAR_SPEED_KMH = 6.0
 
@@ -702,11 +718,13 @@ object LocationPolicy {
      */
     fun despike(points: List<RoutePoint>): List<RoutePoint> {
         if (points.size < 3) return points
-        val out = mutableListOf(points.first())
-        for (i in 1 until points.size - 1) {
+        val clustered = removeScatter(points)
+        if (clustered.size < 3) return clustered
+        val out = mutableListOf(clustered.first())
+        for (i in 1 until clustered.size - 1) {
             val a = out.last()
-            val b = points[i]
-            val c = points[i + 1]
+            val b = clustered[i]
+            val c = clustered[i + 1]
             val ab = distanceM(a.lat, a.lng, b.lat, b.lng)
             val bc = distanceM(b.lat, b.lng, c.lat, c.lng)
             val ac = distanceM(a.lat, a.lng, c.lat, c.lng)
@@ -750,8 +768,54 @@ object LocationPolicy {
                     teleportDetour)
             if (!spike) out += b
         }
-        out += points.last()
+        out += clustered.last()
         return out
+    }
+
+    /**
+     * Drop indoor scatter points before the A-B-C spike pass:
+     * see the SCATTER_* constants. Display only, like [despike];
+     * stored points and stay detection keep every fix.
+     */
+    private fun removeScatter(
+        points: List<RoutePoint>,
+    ): List<RoutePoint> {
+        if (points.size <= SCATTER_MIN_NEIGHBORS) return points
+        return points.filterIndexed { index, point ->
+            if ((point.accuracyM ?: 0.0) <
+                SCATTER_MIN_ACCURACY_M
+            ) {
+                return@filterIndexed true
+            }
+            val neighbors = points.filterIndexed { otherIndex, other ->
+                otherIndex != index &&
+                    Math.abs(
+                        other.recordedAtMs - point.recordedAtMs,
+                    ) <= SCATTER_WINDOW_MS
+            }
+            if (neighbors.size < SCATTER_MIN_NEIGHBORS) {
+                return@filterIndexed true
+            }
+            val medianLat = neighbors.map { it.lat }.sorted()
+                .let { it[it.size / 2] }
+            val medianLng = neighbors.map { it.lng }.sorted()
+                .let { it[it.size / 2] }
+            if (distanceM(
+                    point.lat, point.lng, medianLat, medianLng,
+                ) < SCATTER_MIN_DISTANCE_M
+            ) {
+                return@filterIndexed true
+            }
+            val clusteredCount = neighbors.count { neighbor ->
+                distanceM(
+                    neighbor.lat, neighbor.lng,
+                    medianLat, medianLng,
+                ) <= SCATTER_CLUSTER_RADIUS_M
+            }
+            clusteredCount < SCATTER_CLUSTER_MIN ||
+                clusteredCount <
+                neighbors.size * SCATTER_CLUSTER_RATIO
+        }
     }
 
     private fun offLineM(

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.163",
+            date = "2026-12-30",
+            items = listOf(
+                "[위치] 머무는 곳에서 실내 GPS가 몇백 미터씩 튀어 지도에 긴 선이 뻗던 것을 고쳤어요. 주변 좌표들이 한곳에 모여 있는데 혼자 멀리 튄 좌표는 동선에서 빼고 그려요. 실제 이동 경로는 그대로예요.",
+            ),
+        ),
+        Entry(
             version = "0.10.162",
             date = "2026-12-30",
             items = listOf(

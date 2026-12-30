@@ -303,6 +303,56 @@ class LocationPolicyTest {
     }
 
     @Test
+    fun despikeRemovesIndoorScatterButKeepsTravel() {
+        val min = 60_000L
+        fun scatter(lat: Double, lng: Double, ms: Long) =
+            LocationPolicy.RoutePoint(
+                lat, lng, ms, "car", accuracyM = 72.0,
+            )
+        // Staying at one place while the fix jumps ~300-400m in
+        // a new direction every minute (2026-12-30 user report:
+        // long spokes drawn out of the stay, mode reading car).
+        // No point returns near its predecessor, so the A-B-C
+        // rules alone kept every spoke.
+        val staying = listOf(
+            scatter(37.5000, 127.0000, 0L),
+            scatter(37.5002, 127.0001, 1 * min),
+            scatter(37.5030, 127.0030, 2 * min),
+            scatter(37.4998, 126.9999, 3 * min),
+            scatter(37.4970, 126.9970, 4 * min),
+            scatter(37.5001, 127.0000, 5 * min),
+            scatter(37.5000, 127.0040, 6 * min),
+            scatter(37.4999, 127.0001, 7 * min),
+            scatter(37.5000, 127.0000, 8 * min),
+        )
+        val kept = LocationPolicy.despike(staying)
+        assertTrue(kept.all {
+            LocationPolicy.distanceM(
+                it.lat, it.lng, 37.5000, 127.0000,
+            ) < 100.0
+        })
+        // Real car travel at the same poor accuracy: neighbours
+        // spread along the road instead of clustering, so the
+        // points stay.
+        val driving = (0..8).map { i ->
+            scatter(37.5000 + i * 0.0040, 127.0000, i * min)
+        }
+        assertEquals(
+            driving.size,
+            LocationPolicy.despike(driving).size,
+        )
+        // A walk away from a stay at poor accuracy also stays:
+        // each point is near the median of its neighbours.
+        val walking = (0..8).map { i ->
+            scatter(37.5000 + i * 0.0007, 127.0000, i * min)
+        }
+        assertEquals(
+            walking.size,
+            LocationPolicy.despike(walking).size,
+        )
+    }
+
+    @Test
     fun representativeStaysSkipSingleSampleMiddleStay() {
         val min = 60_000L
         fun stay(start: Long, end: Long, count: Int) =
