@@ -1807,15 +1807,38 @@ object FamilyAuth {
      * reads with its anonymous identity. onDone(-1) on failure —
      * the cache is left untouched so offline unlock keeps working.
      */
-    fun fetchParentPins(context: Context, onDone: (Int) -> Unit = {}) {
+    fun fetchParentPins(context: Context, onDone: (Int) -> Unit = {}) =
+        fetchParentPins(context, attempt = 0, onDone)
+
+    private fun fetchParentPins(
+        context: Context,
+        attempt: Int,
+        onDone: (Int) -> Unit,
+    ) {
+        // A fresh paired device has no cached record, so a failed
+        // first fetch (e.g. Firestore quota 429) leaves every real
+        // parent PIN unverifiable. Retry once shortly after, and
+        // record the failure so the UI can say why (2026-12-30).
+        fun failed() {
+            ParentPinGate.noteFetchResult(context, ok = false)
+            if (attempt == 0 && !ParentPinGate.isPinSet(context)) {
+                android.os.Handler(android.os.Looper.getMainLooper())
+                    .postDelayed(
+                        { fetchParentPins(context, attempt = 1, onDone) },
+                        4_000L,
+                    )
+            } else {
+                onDone(-1)
+            }
+        }
         val fid = FirebaseSync.familyId(context)
         if (!FirebaseSync.isConfigured(context) || fid == null) {
-            onDone(-1)
+            failed()
             return
         }
         FirebaseSync.ensureAnonymousAuth(context) { uid ->
             if (uid == null) {
-                onDone(-1)
+                failed()
                 return@ensureAnonymousAuth
             }
             FirebaseFirestore.getInstance()
@@ -1846,9 +1869,10 @@ object FamilyAuth {
                     ParentPinGate.applyServerRecords(
                         context, records, parentUid(context) ?: "",
                     )
+                    ParentPinGate.noteFetchResult(context, ok = true)
                     onDone(records.size)
                 }
-                .addOnFailureListener { onDone(-1) }
+                .addOnFailureListener { failed() }
         }
     }
 

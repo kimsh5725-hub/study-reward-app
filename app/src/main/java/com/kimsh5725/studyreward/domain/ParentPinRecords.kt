@@ -184,6 +184,37 @@ object ParentPinCrypto {
  * enforce yet), and the gate screen itself always offers the
  * PIN-gated parent path so a parent can fix the permission.
  */
+/**
+ * New-device PIN gate (2026-12-30): a paired child device starts
+ * with an empty PIN cache and must download the parents' records
+ * before any PIN can verify. It must never invent a local-only PIN
+ * in that state — the first server sync would retire it and every
+ * real parent PIN would look "wrong" until then. Unpaired/test
+ * devices and parent devices keep the set-my-PIN flow.
+ */
+object ParentPinSetupPolicy {
+    enum class GateAction { VERIFY, SET_OWN_PIN, WAIT_FOR_SYNC }
+
+    fun gateAction(pinSet: Boolean, pairedChildDevice: Boolean): GateAction =
+        when {
+            pinSet -> GateAction.VERIFY
+            pairedChildDevice -> GateAction.WAIT_FOR_SYNC
+            else -> GateAction.SET_OWN_PIN
+        }
+
+    /** Why no PIN can verify yet; never phrased as a wrong PIN. */
+    fun missingRecordsMessage(fetchFailed: Boolean): String =
+        if (fetchFailed) {
+            "부모 PIN 기록을 서버에서 아직 못 받아왔어요. " +
+                "PIN이 틀린 게 아니에요. 인터넷 연결을 확인하고 " +
+                "잠시 뒤 다시 시도해 주세요."
+        } else {
+            "부모 PIN 기록이 아직 이 기기에 없어요. " +
+                "PIN이 틀린 게 아니에요. 부모 기기에서 내 PIN을 " +
+                "설정한 뒤 이 기기에서 동기화가 끝나면 열려요."
+        }
+}
+
 object ChildPermissionGate {
     enum class Decision { ALLOW, BLOCK_ACCESSIBILITY_OFF }
 

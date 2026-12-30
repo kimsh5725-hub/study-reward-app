@@ -245,4 +245,38 @@ class ParentPinActorTest {
         )
         assertEquals(ledger, ledger.withoutChild("nobody"))
     }
+
+    @Test
+    fun pairedChildDeviceWaitsForSyncInsteadOfInventingPin() {
+        // New paired tablet, empty PIN cache: wait for the parents'
+        // records, never set a local-only PIN (2026-12-30).
+        assertEquals(
+            ParentPinSetupPolicy.GateAction.WAIT_FOR_SYNC,
+            ParentPinSetupPolicy.gateAction(
+                pinSet = false, pairedChildDevice = true,
+            ),
+        )
+        assertEquals(
+            ParentPinSetupPolicy.GateAction.VERIFY,
+            ParentPinSetupPolicy.gateAction(
+                pinSet = true, pairedChildDevice = true,
+            ),
+        )
+        // Parent device / unpaired test device still sets its PIN.
+        assertEquals(
+            ParentPinSetupPolicy.GateAction.SET_OWN_PIN,
+            ParentPinSetupPolicy.gateAction(
+                pinSet = false, pairedChildDevice = false,
+            ),
+        )
+        // Missing records are explained as sync, not a wrong PIN.
+        assertTrue(
+            ParentPinSetupPolicy.missingRecordsMessage(true)
+                .contains("틀린 게 아니에요"),
+        )
+        assertTrue(
+            ParentPinSetupPolicy.missingRecordsMessage(false)
+                .contains("틀린 게 아니에요"),
+        )
+    }
 }

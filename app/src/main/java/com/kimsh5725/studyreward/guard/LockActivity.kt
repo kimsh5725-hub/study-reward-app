@@ -578,7 +578,19 @@ class LockActivity : Activity() {
             }
         })
         if (saved == null) {
-            root.addView(text("먼저 부모 모드에서 PIN을 설정해 주세요.", 14f, muted = true))
+            // No record cached yet (new paired device): try to fetch
+            // it now and explain, instead of implying a PIN exists
+            // here to set or that the entered PIN was wrong.
+            FamilyAuth.fetchParentPins(this)
+            root.addView(
+                text(
+                    com.kimsh5725.studyreward.domain.ParentPinSetupPolicy
+                        .missingRecordsMessage(
+                            ParentPinGate.lastFetchFailed(this),
+                        ),
+                    14f, muted = true,
+                ),
+            )
         } else {
             root.addView(text("엄마·아빠 중 한 분이 본인 PIN 6자리를 눌러 주세요", 13f, muted = true))
             // Offline emergency release (2026-12-30 safety patch):

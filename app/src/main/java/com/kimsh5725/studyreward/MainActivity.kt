@@ -1826,6 +1826,36 @@ class MainActivity : Activity() {
             Toast.makeText(this, "잠시 뒤 다시 시도해 주세요.", Toast.LENGTH_LONG).show(); return
         }
         val pinSet = ParentPinGate.isPinSet(this)
+        val pairedChild = isChildDevice() &&
+            FamilyAuth.pairedChildIds(this).isNotEmpty()
+        if (ParentPinSetupPolicy
+                .gateAction(pinSet, pairedChild) ==
+            ParentPinSetupPolicy
+                .GateAction.WAIT_FOR_SYNC
+        ) {
+            // Paired child device with no PIN record yet: never
+            // invent a local PIN here (the first sync retires it
+            // and real parent PINs look wrong). Fetch the parents'
+            // records, then reopen the gate or explain the failure.
+            Toast.makeText(
+                this, "부모 PIN 기록을 불러오는 중이에요…",
+                Toast.LENGTH_SHORT,
+            ).show()
+            FamilyAuth.fetchParentPins(this) {
+                if (ParentPinGate.isPinSet(this)) {
+                    parentGate(onSuccess)
+                } else {
+                    Toast.makeText(
+                        this,
+                        ParentPinSetupPolicy.missingRecordsMessage(
+                                ParentPinGate.lastFetchFailed(this),
+                            ),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            return
+        }
         showPinPad(if (!pinSet) "내 PIN 설정" else "부모님 확인이 필요해요") { pin ->
             if (!pinSet) {
                 setOwnPin(pin)
@@ -6164,6 +6194,23 @@ class MainActivity : Activity() {
      */
     private fun changePinDialog() {
         val uid = FamilyAuth.parentUid(this)
+        if (uid == null && isChildDevice() &&
+            FamilyAuth.pairedChildIds(this).isNotEmpty() &&
+            !ParentPinGate.hasSyncedRecords(this)
+        ) {
+            // Same new-device trap as parentGate: setting a local
+            // PIN here would be retired by the first sync.
+            FamilyAuth.fetchParentPins(this)
+            Toast.makeText(
+                this,
+                ParentPinSetupPolicy
+                    .missingRecordsMessage(
+                        ParentPinGate.lastFetchFailed(this),
+                    ),
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
         if (uid == null && isChildDevice()) {
             val (lastUid, lastName) = ParentPinGate.lastActor(this)
             if (lastUid.isNotBlank()) {
@@ -6343,19 +6390,7 @@ class MainActivity : Activity() {
         pairingWatchCode = null
     }
 
-    /**
-     * Child waiting screen: listen to the pending pairingRequests
-     * document so the parent's approval finishes pairing by itself
-     * (v0.10.36). The listener is kept only while the waiting screen is
-     * visible: setContentView (any screen change), onPause and onDestroy
-     * all call [stopPairingWatch], and onResume re-arms it when the same
-     * pending screen is still showing.
-     *
-     * v0.10.37 (MEDIUM 3): an answer other than PENDING/APPROVED — a
-     * listener error or EXPIRED/MISSING/INCOMPLETE — is no longer
-     * dropped silently; [recoverPairingWatch] reports it on screen.
-     * Returns true when the listener was attached.
-     */
+    /** Child waiting screen: listen to the pending pairingRequests (trimmed for push size) */
     private fun startPairingWatch(code: String): Boolean {
         if (pairingWatchListener != null && pairingWatchCode == code) return true
         stopPairingWatch()
@@ -8544,24 +8579,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /**
-     * 기기·페어링 (P03), reworked for #190 (2026-12-25): one entry,
-     * one flow. "자녀 기기 연결하기" opens [approvePairingDialog],
-     * which picks child + device (new or existing) + the 6-digit
-     * code the child device minted, and only a successful approval
-     * saves anything. The old screen had three competing paths
-     * (top approval button, yellow banner button, device-only
-     * registration form ending in "등록했어요" before any real
-     * connection) plus local pairing-code rows ("코드 없음" /
-     * "코드 다시 발급") that meant nothing to the real flow.
-     *
-     * Existing devices show 연결됨 / 연결 대기 plainly; a waiting
-     * device's "이어서 연결" reopens the same dialog with that
-     * device and its children pre-selected. Card actions are
-     * compact chips in one row (#190 user note), with the danger
-     * action kept visually separate. Paired devices get
-     * "벨소리 울리기" (#191).
-     */
+    /** 기기·페어링 (P03), reworked for #190 (2026-12-25): one entry, (trimmed for push size) */
     private fun showDeviceAdmin(preselectChildId: String? = null) {
         navTab = "settings"
         screen = Screen.PARENT_SUB

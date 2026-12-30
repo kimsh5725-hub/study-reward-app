@@ -4,6 +4,7 @@ import android.content.Context
 import com.kimsh5725.studyreward.domain.ParentPin
 import com.kimsh5725.studyreward.domain.ParentPinCrypto
 import com.kimsh5725.studyreward.domain.ParentPinRecord
+import com.kimsh5725.studyreward.domain.ParentPinSetupPolicy
 import com.kimsh5725.studyreward.domain.ParentUnlockPolicy
 
 /**
@@ -32,6 +33,7 @@ object ParentPinGate {
     private const val KEY_LAST_FAIL_MS = "parent_pin_last_fail_ms"
     private const val KEY_LAST_ACTOR_UID = "parent_pin_last_actor_uid"
     private const val KEY_LAST_ACTOR_NAME = "parent_pin_last_actor_name"
+    private const val KEY_FETCH_FAILED = "parent_pin_fetch_failed"
 
     data class Outcome(
         val result: ParentUnlockPolicy.Result,
@@ -40,9 +42,16 @@ object ParentPinGate {
         /** Which parent unlocked; blank uid = legacy/local PIN. */
         val actorUid: String = "",
         val actorName: String = "",
+        /** No PIN record on this device yet (new paired device
+         *  before its first sync) — not a wrong PIN. */
+        val noRecords: Boolean = false,
+        val fetchFailed: Boolean = false,
     ) {
         val message: String
-            get() = when (result) {
+            get() = when {
+                noRecords ->
+                    ParentPinSetupPolicy.missingRecordsMessage(fetchFailed)
+                else -> when (result) {
                 ParentUnlockPolicy.Result.UNLOCKED -> ""
                 ParentUnlockPolicy.Result.DELAYED -> {
                     val sec = ((delayRemainingMs + 999) / 1000).coerceAtLeast(1)
@@ -50,6 +59,7 @@ object ParentPinGate {
                 }
                 ParentUnlockPolicy.Result.REJECTED ->
                     "PIN이 맞지 않아요 ($failures/${ParentUnlockPolicy.MAX_CONSECUTIVE_FAILURES})"
+                }
             }
     }
 
@@ -64,6 +74,20 @@ object ParentPinGate {
 
     fun isPinSet(context: Context): Boolean =
         records(context).isNotEmpty() || hasLegacyPin(context)
+
+    /** True once a parent's synced record (not a local-only one)
+     *  has landed on this device. */
+    fun hasSyncedRecords(context: Context): Boolean =
+        records(context).any { !it.isLocalOnly }
+
+    /** Remember the last parentPins fetch outcome so a missing
+     *  record can be explained as a sync failure, not a bad PIN. */
+    fun noteFetchResult(context: Context, ok: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FETCH_FAILED, !ok).apply()
+    }
+
+    fun lastFetchFailed(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FETCH_FAILED, false)
 
     /** This parent's own record, when [actorUid] has set one here. */
     fun ownRecord(context: Context, actorUid: String): ParentPinRecord? =
@@ -168,7 +192,12 @@ object ParentPinGate {
         val records = records(context)
         val legacyHash = prefs.getString(KEY_HASH, null)
         if (records.isEmpty() && legacyHash == null) {
-            return Outcome(ParentUnlockPolicy.Result.REJECTED, 0, 0L)
+            // Not a failed attempt: no record to check against yet.
+            return Outcome(
+                ParentUnlockPolicy.Result.REJECTED, 0, 0L,
+                noRecords = true,
+                fetchFailed = lastFetchFailed(context),
+            )
         }
         // Any parent's PIN unlocks; the match names the actor.
         val matched = ParentPinCrypto.matchAny(pin, records)

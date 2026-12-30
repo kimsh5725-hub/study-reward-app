@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.173",
+            date = "2026-12-30",
+            items = listOf(
+                "[PIN] 새로 연동한 자녀 기기에서 부모 PIN이 다 틀리다고 나오던 문제를 고쳤어요. PIN 기록을 아직 못 받아온 기기에서는 임의로 새 PIN을 만들지 않고 부모 기록을 다시 받아오며, 동기화가 실패하면 PIN 불일치가 아니라 그 이유를 보여줘요.",
+                "[PIN] 잠금 화면도 PIN 기록이 아직 없는 상태와 PIN을 틀린 상태를 구분해서 안내해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.172",
             date = "2026-12-30",
             items = listOf(
