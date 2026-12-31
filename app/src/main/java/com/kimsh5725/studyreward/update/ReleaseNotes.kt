@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.194",
+            date = "2026-12-31",
+            items = listOf(
+                "[수학] 답이 두 개 모두 맞는 문제가 있던 것을 고쳤어요. 자리 조건 문제 5건의 숫자를 바꿔 정답이 하나만 되게 했고, 비슷한 문제 전체를 검사해 같은 일이 다시 생기지 않게 했어요. 어림 문제 문구와 보기 순서도 함께 정리했어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.193",
             date = "2026-12-31",
             items = listOf(
