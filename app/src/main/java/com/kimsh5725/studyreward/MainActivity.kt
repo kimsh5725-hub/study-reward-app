@@ -8835,7 +8835,6 @@ class MainActivity : Activity() {
         val canWriteRemote =
             FamilyAuth.isParentSignedIn(this) && FirebaseSync.familyId(this) != null
         var liveSearchInput: EditText? = null
-        var defaultSeedAttempted = false // seed save: once per entry
         fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
             // 검색해서 추가. Re-render keeps search focus/keyboard.
             val searchHadFocus = liveSearchInput?.hasFocus() == true
@@ -8926,12 +8925,11 @@ class MainActivity : Activity() {
                     allowedBox.addView(row)
                 }
             }
-            // 기본 허용(전화·메시지·삼성페이) 미리 등록.
-            if (!defaultSeedAttempted) {
-                defaultSeedAttempted = true
-                if (DeviceAppPolicy.seedDefaultAllowed(apps, allowed)) {
-                    save()
-                }
+            // Seed 기본 허용 every render (idempotent, saves
+            // only on change): a partial first app list must
+            // not leave stored allowed behind the display rows.
+            if (DeviceAppPolicy.seedDefaultAllowed(apps, allowed)) {
+                save()
             }
             renderAllowed()
             box.addView(allowedBox)

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.190",
+            date = "2026-12-31",
+            items = listOf(
+                "[허용 앱] 기기별 설정 화면을 열 때 앱 목록이 늦게 도착해도 전화·메시지·삼성페이 기본 허용 등록이 빠지지 않게 고쳤어요. 화면에 보이는 기본 허용과 실제 저장된 허용 목록이 어긋나지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.189",
             date = "2026-12-31",
             items = listOf(

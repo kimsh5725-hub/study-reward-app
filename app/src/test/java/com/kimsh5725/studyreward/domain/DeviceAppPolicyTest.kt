@@ -137,6 +137,53 @@ class DeviceAppPolicyTest {
     }
 
     @Test
+    fun `default seed re-evaluates when app list arrives late`() {
+        // 2026-12-31 Gemini review: seeding once on a partial
+        // first list would leave allowed missing entries that
+        // the display rows already show. Seeding is idempotent,
+        // so every render re-evaluates it.
+        val allowed = mutableSetOf<String>()
+        assertTrue(
+            !DeviceAppPolicy.seedDefaultAllowed(emptyList(), allowed),
+        )
+        val partial = listOf(
+            InstalledApp("전화", "com.samsung.android.dialer"),
+        )
+        assertTrue(DeviceAppPolicy.seedDefaultAllowed(partial, allowed))
+        val full = partial + listOf(
+            InstalledApp("메시지", "com.samsung.android.messaging"),
+            InstalledApp("월렛", "com.samsung.android.spay"),
+        )
+        assertTrue(DeviceAppPolicy.seedDefaultAllowed(full, allowed))
+        assertEquals(
+            setOf(
+                "com.samsung.android.dialer",
+                "com.samsung.android.messaging",
+                "com.samsung.android.spay",
+            ),
+            allowed,
+        )
+        assertTrue(!DeviceAppPolicy.seedDefaultAllowed(full, allowed))
+    }
+
+    @Test
+    fun `secondary default candidates pass lock via safety set`() {
+        // 대표 패키지만 시드·표시되고 보조 후보(구글 전화·
+        // 메시지)는 검색 후보에서 숨지만, GuardPolicy SAFETY에
+        // 후보 전체가 들어 있어 잠금에서는 항상 통과한다.
+        for (pkg in listOf(
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.google.android.apps.messaging",
+            "com.android.mms",
+            "com.samsung.android.spayfw",
+        )) {
+            assertTrue(DeviceAppPolicy.isDefaultAllowedPackage(pkg))
+            assertTrue(GuardPolicy.isSafetyPackage(pkg))
+        }
+    }
+
+    @Test
     fun `search finds samsung pay by korean alias`() {
         // 2026-12-31: an English "Samsung Wallet" label did not
         // match a 삼성페이 search. Since the 기본 허용 correction
