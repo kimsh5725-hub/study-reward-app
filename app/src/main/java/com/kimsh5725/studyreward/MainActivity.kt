@@ -8925,6 +8925,11 @@ class MainActivity : Activity() {
             }
             renderAllowed()
             box.addView(allowedBox)
+            // 기본앱 upfront (2026-12-31, MainActivityViews).
+            DeviceAppPolicy.defaultAppsIn(apps).takeIf { it.isNotEmpty() }
+                ?.let { box.addView(defaultAppsSection(it, allowed) {
+                    save(); renderAllowed()
+                }) }
             val searchInput = EditText(this).apply {
                 hint = "앱 검색해서 추가 (초성도 돼요)"
                 textSize = 16f
@@ -9093,15 +9098,8 @@ class MainActivity : Activity() {
             }
         }
 
-        // 실시간 리스너: 자녀 게시가 이 화면에 바로 반영된다.
-        // (every ~5 min from the child) used to rebuild the whole
-        // allowed-app box, recreating the search EditText mid-typing
-        // and dropping focus/keyboard. They now refresh only the
-        // usage card; the search box re-renders only when the
-        // installed list, allowed set, or publish error changes.
-        // Labels are part of the apps signature so a renamed app is
-        // searchable by its new name without waiting for another
-        // field to change.
+        // 실시간 리스너: usage-only refreshes must not rebuild the
+        // search box mid-typing; labels are in the apps signature.
         val generation = ++deviceAppSettingsGeneration
         var lastAppsSignature: String? = null
         var lastUsageSignature: String? = null

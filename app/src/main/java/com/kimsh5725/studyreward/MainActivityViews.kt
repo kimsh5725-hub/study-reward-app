@@ -19,6 +19,7 @@ import android.widget.Toast
 import com.kimsh5725.studyreward.domain.BonusSources
 import com.kimsh5725.studyreward.domain.ChildWallet
 import com.kimsh5725.studyreward.domain.FamilyAdminConfig
+import com.kimsh5725.studyreward.domain.InstalledApp
 import com.kimsh5725.studyreward.domain.ParentHomeModel
 import com.kimsh5725.studyreward.domain.PromptTable
 import com.kimsh5725.studyreward.domain.RewardLedger
@@ -873,4 +874,61 @@ internal fun MainActivity.bonusSourceMinutes(
         fifo[0], fifo[1], fifo[2],
         fifo[3] + (otherSec + 59) / 60,
     )
+}
+
+/**
+ * 기본앱 section for device allowed-app settings (2026-12-31
+ * user: 기기 허용 앱에 기본앱은 표시도 안 됨). Installed
+ * default apps (전화·메시지·삼성페이 등) are shown upfront with
+ * the same 추가/빼기 toggle instead of hiding behind search.
+ * Lives here because MainActivity.kt is at the push size limit.
+ */
+internal fun MainActivity.defaultAppsSection(
+    defaultApps: List<InstalledApp>,
+    allowed: MutableSet<String>,
+    onChanged: () -> Unit,
+): LinearLayout {
+    val section = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    section.addView(
+        text("기본앱", 15f, MainActivity.COLOR_INK).withBottomMargin(4),
+    )
+    val rows = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    fun renderRows() {
+        rows.removeAllViews()
+        for (app in defaultApps) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+            }
+            row.addView(
+                text(app.label, 16f, MainActivity.COLOR_INK).apply {
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
+            )
+            val isAllowed = app.packageName in allowed
+            row.addView(
+                compactButton(if (isAllowed) "빼기" else "추가") {
+                    if (isAllowed) {
+                        allowed.remove(app.packageName)
+                    } else {
+                        allowed.add(app.packageName)
+                    }
+                    onChanged()
+                    renderRows()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(64), dp(34))
+                },
+            )
+            rows.addView(row)
+        }
+    }
+    renderRows()
+    section.addView(rows)
+    return section
 }

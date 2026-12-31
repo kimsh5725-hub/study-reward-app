@@ -126,20 +126,38 @@ object DeviceAppPolicySync {
                 )
             }
         }
-        // Known default packages (삼성페이 등): included only when
-        // actually installed and enabled on this device.
+        // Known default packages (삼성페이 등): included when
+        // installed on this device, even if currently disabled —
+        // dropping disabled ones made 기본앱 vanish from the
+        // parent list entirely (2026-12-31). MATCH_DISABLED_*
+        // also sees packages whose components are all disabled.
         DeviceAppPolicy.DEFAULT_APP_PACKAGES.forEach { pkg ->
             val info = try {
                 @Suppress("DEPRECATION")
-                pm.getApplicationInfo(pkg, 0)
+                pm.getApplicationInfo(
+                    pkg,
+                    PackageManager.MATCH_DISABLED_COMPONENTS or
+                        PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS,
+                )
             } catch (e: Exception) {
                 null
             }
-            if (info != null && info.enabled) {
-                found += InstalledApp(
-                    label = pm.getApplicationLabel(info).toString(),
-                    packageName = pkg,
-                )
+            if (info != null) {
+                val systemLabel =
+                    pm.getApplicationLabel(info).toString()
+                // Append the Korean alias when the system label
+                // does not already contain it ("Samsung Wallet"
+                // -> "Samsung Wallet (삼성페이)"), so the parent
+                // recognises and can search it in Korean.
+                val alias = DeviceAppPolicy.defaultAlias(pkg)
+                val label = if (alias != null &&
+                    !systemLabel.contains(alias)
+                ) {
+                    "$systemLabel ($alias)"
+                } else {
+                    systemLabel
+                }
+                found += InstalledApp(label = label, packageName = pkg)
             }
         }
         return DeviceAppPolicy.normalizeInstalled(

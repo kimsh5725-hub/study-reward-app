@@ -70,6 +70,47 @@ class DeviceAppPolicyTest {
     )
 
     @Test
+    fun `default apps in list keep default order and skip missing`() {
+        val apps = listOf(
+            InstalledApp("Samsung Wallet", "com.samsung.android.spay"),
+            InstalledApp("카카오톡", "com.kakao.talk"),
+            InstalledApp("전화", "com.samsung.android.dialer"),
+        )
+        assertEquals(
+            listOf(
+                "com.samsung.android.dialer",
+                "com.samsung.android.spay",
+            ),
+            DeviceAppPolicy.defaultAppsIn(apps).map { it.packageName },
+        )
+    }
+
+    @Test
+    fun `search finds samsung pay by korean alias`() {
+        // 2026-12-31: an English "Samsung Wallet" label did not
+        // match a 삼성페이 search, so the parent could not allow it.
+        val apps = listOf(
+            InstalledApp("Samsung Wallet", "com.samsung.android.spay"),
+            InstalledApp("Phone", "com.samsung.android.dialer"),
+        )
+        assertEquals(
+            listOf("com.samsung.android.spay"),
+            DeviceAppPolicy.searchInstalled(apps, emptySet(), "삼성페이")
+                .matches.map { it.packageName },
+        )
+        assertEquals(
+            listOf("com.samsung.android.spay"),
+            DeviceAppPolicy.searchInstalled(apps, emptySet(), "삼성월렛")
+                .matches.map { it.packageName },
+        )
+        assertEquals(
+            listOf("com.samsung.android.dialer"),
+            DeviceAppPolicy.searchInstalled(apps, emptySet(), "전화")
+                .matches.map { it.packageName },
+        )
+    }
+
+    @Test
     fun `search ignores spaces and case in label and package`() {
         val spaced = DeviceAppPolicy.searchInstalled(
             searchApps, emptySet(), "카카오 톡",

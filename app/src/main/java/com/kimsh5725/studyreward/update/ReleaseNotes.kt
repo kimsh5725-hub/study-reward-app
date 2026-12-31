@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.178",
+            date = "2026-12-31",
+            items = listOf(
+                "[허용 앱] 기기별 설정에 전화·메시지·삼성페이 같은 기본앱을 검색 없이 바로 보여줘요. 설치된 기본앱이 목록에 떠서 바로 추가할 수 있어요.",
+                "[허용 앱] 삼성페이/삼성월렛, 전화, 메시지 같은 이름으로 검색해도 기본앱이 찾아져요. 기기에서 비활성 상태인 기본앱도 목록에서 빠지지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.177",
             date = "2026-12-31",
             items = listOf(

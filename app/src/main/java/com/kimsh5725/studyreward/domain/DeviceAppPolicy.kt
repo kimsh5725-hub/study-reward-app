@@ -165,6 +165,57 @@ data class DeviceAppPolicy(
             "com.google.android.gm",
         )
 
+        /**
+         * Korean search aliases for default packages whose system
+         * label may be English ("Samsung Wallet") or a variant
+         * name, so searching 삼성페이/전화/메시지 finds them even
+         * on a stale published list (2026-12-31 user: 기기 허용
+         * 앱에 기본앱이 표시도 안 됨, 삼성페이 못 씀).
+         */
+        val DEFAULT_APP_ALIASES: Map<String, List<String>> = mapOf(
+            "com.samsung.android.dialer" to listOf("전화", "통화"),
+            "com.google.android.dialer" to listOf("전화", "통화"),
+            "com.android.dialer" to listOf("전화", "통화"),
+            "com.samsung.android.messaging" to listOf("메시지", "문자"),
+            "com.google.android.apps.messaging" to listOf("메시지", "문자"),
+            "com.android.mms" to listOf("메시지", "문자"),
+            "com.samsung.android.spay" to
+                listOf("삼성페이", "삼성월렛", "Samsung Pay", "Samsung Wallet"),
+            "com.samsung.android.spayfw" to
+                listOf("삼성페이", "삼성월렛", "Samsung Pay", "Samsung Wallet"),
+            "com.samsung.android.samsungpass" to
+                listOf("삼성패스", "삼성페이", "삼성월렛"),
+            "com.samsung.android.contacts" to listOf("연락처"),
+            "com.google.android.contacts" to listOf("연락처"),
+            "com.android.contacts" to listOf("연락처"),
+            "com.sec.android.app.camera" to listOf("카메라"),
+            "com.sec.android.gallery3d" to listOf("갤러리"),
+            "com.google.android.apps.photos" to listOf("갤러리", "사진"),
+            "com.sec.android.app.clockpackage" to listOf("시계"),
+            "com.samsung.android.calendar" to listOf("캘린더", "일정"),
+            "com.google.android.calendar" to listOf("캘린더", "일정"),
+            "com.samsung.android.myfiles" to listOf("내 파일", "파일"),
+            "com.sec.android.app.myfiles" to listOf("내 파일", "파일"),
+            "com.sec.android.app.sbrowser" to listOf("인터넷", "브라우저"),
+            "com.android.chrome" to listOf("크롬", "브라우저"),
+            "com.google.android.gm" to listOf("메일", "Gmail"),
+        )
+
+        /** First Korean alias for [packageName], or null. */
+        fun defaultAlias(packageName: String): String? =
+            DEFAULT_APP_ALIASES[packageName]?.firstOrNull()
+
+        /**
+         * Default apps actually present in [apps], in
+         * [DEFAULT_APP_PACKAGES] order. The device-settings screen
+         * shows these upfront without a search: search-only
+         * display read as "기본앱은 표시도 안 됨" (2026-12-31).
+         */
+        fun defaultAppsIn(apps: List<InstalledApp>): List<InstalledApp> {
+            val byPackage = apps.associateBy { it.packageName }
+            return DEFAULT_APP_PACKAGES.mapNotNull { byPackage[it] }
+        }
+
         /** One allowed-app search pass over a device's installed list. */
         data class AppSearchResult(
             /** Not-yet-allowed matches, best first, capped at the limit. */
@@ -232,11 +283,21 @@ data class DeviceAppPolicy(
             }
             fun rank(app: InstalledApp): Int? {
                 val label = searchKey(app.label)
+                // Korean aliases (삼성페이 for a "Samsung Wallet"
+                // label etc.) rank like a label match.
+                val aliases = DEFAULT_APP_ALIASES[app.packageName]
+                    .orEmpty().map { searchKey(it) }
                 return when {
-                    label.startsWith(q) -> 0
-                    label.contains(q) -> 1
+                    label.startsWith(q) ||
+                        aliases.any { it.startsWith(q) } -> 0
+                    label.contains(q) ||
+                        aliases.any { it.contains(q) } -> 1
                     choseongQuery != null &&
-                        choseongKey(app.label).contains(choseongQuery) -> 2
+                        (choseongKey(app.label).contains(choseongQuery) ||
+                            DEFAULT_APP_ALIASES[app.packageName]
+                                .orEmpty().any {
+                                    choseongKey(it).contains(choseongQuery)
+                                }) -> 2
                     searchKey(app.packageName).contains(q) -> 3
                     else -> null
                 }
