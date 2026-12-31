@@ -78,7 +78,6 @@ class QuizSession(val questions: List<Question>) {
         firstAnswers[questionId] = answer
         // 구버전 draft의 문항별 submitted는 이동 잠금이라 무시한다.
         // 채점 후 복원은 호출자가 retryPhase로 lockFirstPass() 한다.
-        @Suppress("UNUSED_EXPRESSION") submitted
     }
 
     fun restoreRetry(questionId: String, answer: String, submitted: Boolean) {
