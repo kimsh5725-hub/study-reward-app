@@ -189,6 +189,10 @@ object AppUpdater {
         downloadingVersionCode == info.version.versionCode
 
     private const val KEY_ANNOUNCED_VERSION_CODE = "announced_version_code"
+    private const val KEY_INSTALLING_VERSION_CODE = "installing_version_code"
+    private const val KEY_INSTALLER_OPENED_AT_MS = "installer_opened_at_ms"
+    private const val KEY_DOWNLOAD_STARTED_AT_MS = "download_started_at_ms"
+    private const val INSTALL_COOLDOWN_MS = 30 * 60 * 1000L
 
     /**
      * True when this version needs no new popup: it is downloading
@@ -201,9 +205,18 @@ object AppUpdater {
     fun isUpdateHandled(context: Context, info: UpdateInfo): Boolean {
         if (isDownloadInProgress(context, info)) return true
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // An install is in flight (installer opened recently for a
+        // newer build): do not re-announce even a still-newer
+        // version until it settles (2026-12-31 Gemini point).
+        val installing = prefs.getInt(KEY_INSTALLING_VERSION_CODE, -1)
+        val openedAt = prefs.getLong(KEY_INSTALLER_OPENED_AT_MS, 0L)
+        if (installing > currentVersionCode(context) &&
+            System.currentTimeMillis() - openedAt in 0 until INSTALL_COOLDOWN_MS
+        ) return true
         return prefs.getInt(KEY_VERSION_CODE, -1) == info.version.versionCode &&
             apkFile(context, info).isFile
     }
+
 
     /** Auto-check popup already shown for this version. */
     fun wasAnnounced(context: Context, info: UpdateInfo): Boolean =
@@ -225,7 +238,7 @@ object AppUpdater {
     fun ensureWatching(activity: Activity, info: UpdateInfo, onError: (String) -> Unit): Boolean =
         isDownloadInProgress(activity, info)
 
-    private fun openInstaller(context: Context, file: File, onError: (String) -> Unit) {
+    private fun openInstaller(context: Context, file: File, versionCode: Int, onError: (String) -> Unit) {
         val uri: Uri = try {
             FileProvider.getUriForFile(
                 context,
@@ -241,6 +254,10 @@ object AppUpdater {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_INSTALLING_VERSION_CODE, versionCode)
+            .putLong(KEY_INSTALLER_OPENED_AT_MS, System.currentTimeMillis())
+            .apply()
         try {
             context.startActivity(install)
         } catch (e: Exception) {
@@ -270,7 +287,7 @@ object AppUpdater {
                 val problem = verifyApk(activity, file, info)
                 activity.runOnUiThread {
                     if (problem == null) {
-                        openInstaller(activity, file, onError)
+                        openInstaller(activity, file, info.version.versionCode, onError)
                     } else {
                         file.delete()
                         prefs.edit().remove(KEY_VERSION_CODE).apply()
@@ -283,6 +300,9 @@ object AppUpdater {
 
         downloadingVersionCode = info.version.versionCode
         markAnnounced(activity, info)
+        prefs.edit()
+            .putLong(KEY_DOWNLOAD_STARTED_AT_MS, System.currentTimeMillis())
+            .apply()
         showProgress(activity, info)
         val appContext = activity.applicationContext
         Thread {
@@ -307,7 +327,7 @@ object AppUpdater {
                     prefs.edit()
                         .putInt(KEY_VERSION_CODE, info.version.versionCode)
                         .apply()
-                    openInstaller(appContext, file, onError)
+                    openInstaller(appContext, file, info.version.versionCode, onError)
                 } else {
                     part.delete()
                     file.delete()

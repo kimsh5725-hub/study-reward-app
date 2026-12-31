@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.183",
+            date = "2026-12-31",
+            items = listOf(
+                "[업데이트] 설치 화면이 열려 있는 동안에는 더 새 버전이 나와도 팝업을 다시 띄우지 않아요. 설치가 끝난 뒤에 알려요.",
+            ),
+        ),
+        Entry(
             version = "0.10.182",
             date = "2026-12-31",
             items = listOf(
