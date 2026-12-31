@@ -781,15 +781,26 @@ class ParentLocationActivity : Activity() {
         ) {
             return
         }
+        val pageKey = if (settingsMode) {
+            SwipeTabsPolicy.SETTINGS_LOCATION
+        } else {
+            SwipeTabsPolicy.PARENT_LOCATION
+        }
         SwipeSnapshots.captureWindow(
-            this, pager,
-            if (settingsMode) {
-                SwipeTabsPolicy.SETTINGS_LOCATION
-            } else {
-                SwipeTabsPolicy.PARENT_LOCATION
-            },
-            childId,
+            this, pager, pageKey, childId,
         )
+        // Map-only snapshot: the next entry covers the fresh
+        // MapView with the last-seen map image instead of a
+        // solid colour while tiles load (2026-12-31 user:
+        // 여전히 지도 늦게떠).
+        mapFrame?.let { frame ->
+            if (frame.width > 0 && frame.height > 0) {
+                SwipeSnapshots.captureWindow(
+                    this, frame,
+                    SwipeSnapshots.mapKey(pageKey), childId,
+                )
+            }
+        }
     }
 
     override fun onStop() {
@@ -2451,16 +2462,37 @@ class ParentLocationActivity : Activity() {
             FrameLayout.LayoutParams(-1, -1),
         )
         // Tile-loading cover: a fresh MapView paints a white
-        // grid until its tiles arrive, which reads as a white
-        // background flashing on every entry to this tab
-        // (2026-12-29 user report). Cover the frame with the
-        // page bg colour and fade it out once the map is ready
-        // and tiles have had a moment to land; the safety
-        // timeout removes it even if getMapAsync never fires.
-        val mapCover = View(this).apply {
-            setBackgroundColor(tokens.bg)
-            isClickable = false
-            isFocusable = false
+        // grid until its tiles arrive, which reads as the map
+        // appearing late on every entry (2026-12-29, again
+        // 2026-12-31 user report). Cover the frame with the
+        // last-seen map image when we have one (solid page bg
+        // only on the first visit), and cut it away the moment
+        // the map is ready — no fade, which read as extra
+        // delay. The safety timeout removes it even if
+        // getMapAsync never fires.
+        val mapBitmap = SwipeSnapshots.bitmapFor(
+            SwipeSnapshots.mapKey(
+                if (settingsMode) {
+                    SwipeTabsPolicy.SETTINGS_LOCATION
+                } else {
+                    SwipeTabsPolicy.PARENT_LOCATION
+                },
+            ),
+            childId,
+        )
+        val mapCover: View = if (mapBitmap != null) {
+            ImageView(this).apply {
+                setImageBitmap(mapBitmap)
+                scaleType = ImageView.ScaleType.FIT_XY
+                isClickable = false
+                isFocusable = false
+            }
+        } else {
+            View(this).apply {
+                setBackgroundColor(tokens.bg)
+                isClickable = false
+                isFocusable = false
+            }
         }
         frame.addView(
             mapCover,
@@ -2512,12 +2544,7 @@ class ParentLocationActivity : Activity() {
             // for the seeded camera are usually cached, so
             // reveal as soon as the map is ready.
             if (mapCover.parent === frame) {
-                mapCover.animate().alpha(0f).setDuration(150)
-                    .withEndAction {
-                        if (mapCover.parent === frame) {
-                            frame.removeView(mapCover)
-                        }
-                    }
+                frame.removeView(mapCover)
             }
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false

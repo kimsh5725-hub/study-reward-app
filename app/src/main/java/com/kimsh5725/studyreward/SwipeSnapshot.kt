@@ -194,6 +194,9 @@ internal object SwipeSnapshots {
         }
     }
 
+    /** Map-only snapshot key for [key]'s page. */
+    fun mapKey(key: String): String = key + "#map"
+
     /**
      * Capture [anchor]'s window area, including surface
      * content (the Naver map), at full size.

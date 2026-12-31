@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.185",
+            date = "2026-12-31",
+            items = listOf(
+                "[위치] 위치 탭에 들어갈 때 빈 지도가 늦게 뜨던 것을 고쳤어요. 마지막으로 본 지도 화면이 먼저 보이고, 실제 지도가 준비되는 즉시 바뀌어요.",
+                "[용돈] '용돈 주세요' 버튼이 카드 너비를 꽉 채워 컸던 것을 글자 너비만큼만 차지하게 줄였어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.184",
             date = "2026-12-31",
             items = listOf(

@@ -86,16 +86,21 @@ private fun MainActivity.allowanceCardView(
 
 /**
  * 용돈 주세요 버튼. 공용 primaryButton(58dp·17sp·꽉 찬 너비)은
- * 카드 안에서 지나치게 커서(2026-12-31 사용자) 다른 보조
- * 버튼과 같은 48dp·15sp로 줄인다. 자녀 화면과 미리보기가
- * 같은 버튼을 쓴다.
+ * 카드 안에서 지나치게 커서(2026-12-31 사용자 "버튼이 너무
+ * 커") 내용 너비만 차지하게 줄인다: 가로 WRAP_CONTENT,
+ * 높이 40dp, 좌우 패딩 20dp, 카드 오른쪽 정렬. 자녀 화면과
+ * 미리보기가 같은 버튼을 쓴다.
  */
 private fun MainActivity.allowanceRequestButton(
     onClick: () -> Unit,
 ): Button = primaryButton("용돈 주세요", onClick).apply {
     textSize = 15f
-    minHeight = dp(48)
-    layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+    minHeight = dp(40)
+    minimumHeight = dp(40)
+    setPadding(dp(20), 0, dp(20), 0)
+    layoutParams = LinearLayout.LayoutParams(-2, dp(40)).apply {
+        gravity = android.view.Gravity.END
+    }
 }
 
 /** 자녀 홈 현재 용돈 카드 + 용돈 주세요(5천원 이상, pending 없을 때). */
