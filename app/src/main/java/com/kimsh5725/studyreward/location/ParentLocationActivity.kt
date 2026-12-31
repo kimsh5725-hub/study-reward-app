@@ -100,6 +100,13 @@ class ParentLocationActivity : Activity() {
     // Pager area (above the bottom tab bar): the region the
     // swipe snapshot captures and the arrival cover fills.
     private var swipePager: View? = null
+    // Covers over the fresh page/map while tiles load. Kept
+    // until the map reports idle (tiles for the seeded camera
+    // have had a chance to paint), not just getMapAsync:
+    // revealing on ready showed a white, tile-less map for a
+    // beat on every entry (2026-12-31 user video).
+    private var arrivalCoverView: View? = null
+    private var mapCoverView: View? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var realtimeRequestedAtMs: Long = 0L
     private var realtimeTimeout: Runnable? = null
@@ -693,14 +700,22 @@ class ParentLocationActivity : Activity() {
             childId,
         )?.let { bitmap ->
             val cover = SwipeSnapshots.imageView(this, bitmap)
+            arrivalCoverView = cover
             pagerFrame.addView(
                 cover, FrameLayout.LayoutParams(-1, -1),
             )
             // No fade-out (see SwipeTabs arrival cover):
             // fading showed snapshot and real page doubled.
+            // Removed early by removeMapCovers() once the map
+            // is idle; this is only the safety timeout. The
+            // old fixed 300ms cut revealed the still-blank
+            // map underneath (2026-12-31 user video).
             cover.postDelayed({
                 (cover.parent as? ViewGroup)?.removeView(cover)
-            }, 300L)
+                if (arrivalCoverView === cover) {
+                    arrivalCoverView = null
+                }
+            }, if (settingsMode) 700L else 2500L)
         }
         column.addView(
             pagerFrame,
@@ -755,8 +770,16 @@ class ParentLocationActivity : Activity() {
         // route have landed, and again after slower async
         // lists, so the next entry slides in current content
         // (SwipeSnapshots). Captures are skipped once this
-        // window is leaving.
-        listOf(2000L, 5000L).forEach { delay ->
+        // window is leaving. The first capture must be early:
+        // a quick in-and-out swipe visit (<2s) used to leave
+        // no snapshot at all -- onPause capture is skipped
+        // while a swipe commit is in flight, and PixelCopy
+        // after finish() often never lands -- so the next
+        // entry slid the grey skeleton in again (2026-12-31
+        // user video). captureSwipeSnapshot itself skips
+        // while the tile cover is still up, so an early
+        // attempt cannot store a blank map.
+        listOf(900L, 1600L, 3000L, 5000L).forEach { delay ->
             window.decorView.postDelayed({
                 if (!isFinishing && !isDestroyed) {
                     captureSwipeSnapshot()
@@ -776,6 +799,10 @@ class ParentLocationActivity : Activity() {
     private fun captureSwipeSnapshot() {
         val pager = swipePager ?: return
         if (childId.isBlank() || mapFullscreen) return
+        // Never store the tile-loading cover (solid colour on
+        // the first visit) as the page snapshot.
+        if (mapCoverView?.parent != null) return
+        if (!settingsMode && naverMap == null) return
         if ((pager as? SwipePagerLayout)?.isSwipeInFlight ==
             true
         ) {
@@ -2494,13 +2521,19 @@ class ParentLocationActivity : Activity() {
                 isFocusable = false
             }
         }
+        mapCoverView = mapCover
         frame.addView(
             mapCover,
             FrameLayout.LayoutParams(-1, -1),
         )
         mapCover.postDelayed({
             if (mapCover.parent === frame) frame.removeView(mapCover)
-        }, 1500)
+            if (mapCoverView === mapCover) mapCoverView = null
+            arrivalCoverView?.let { cover ->
+                (cover.parent as? ViewGroup)?.removeView(cover)
+                arrivalCoverView = null
+            }
+        }, 2500)
         // 지도 위 버튼은 글자 없이 아이콘만, 둘 다 우측 상단에
         // 나란히 둔다 (2026-12-26 v0.10.74 리포트: 텍스트 버튼이
         // 길고, 실시간 버튼만 왼쪽에 있어 시선이 갈렸다).
@@ -2536,15 +2569,55 @@ class ParentLocationActivity : Activity() {
         }
         map.getMapAsync { ready ->
             naverMap = ready
-            // No extra wait after ready: the cover used to sit
-            // for another 800ms (+250ms fade) on top of the
-            // SDK startup, which is most of the ~2s blank map
-            // the user kept seeing even with the camera already
-            // seeded on the neighbourhood (2026-12-31). Tiles
-            // for the seeded camera are usually cached, so
-            // reveal as soon as the map is ready.
-            if (mapCover.parent === frame) {
-                frame.removeView(mapCover)
+            // Reveal on camera idle, not on ready: getMapAsync
+            // fires before the seeded camera's tiles paint, so
+            // cutting the cover here showed a white tile-less
+            // map (with only the route overlays) for a beat on
+            // every entry (2026-12-31 user video). Idle plus a
+            // short beat lets the cached tiles land under the
+            // last-seen map image; the safety timeout above
+            // still bounds the wait if idle never fires.
+            var coversRemoved = false
+            fun removeCovers() {
+                if (coversRemoved) return
+                coversRemoved = true
+                if (mapCover.parent === frame) {
+                    frame.removeView(mapCover)
+                }
+                if (mapCoverView === mapCover) {
+                    mapCoverView = null
+                }
+                arrivalCoverView?.let { cover ->
+                    (cover.parent as? ViewGroup)
+                        ?.removeView(cover)
+                    arrivalCoverView = null
+                }
+                // Snapshot soon after the real tiles show, so
+                // even a quick swipe visit leaves a current
+                // snapshot for the next entry's preview.
+                listOf(400L, 1100L).forEach { delay ->
+                    window.decorView.postDelayed({
+                        if (!isFinishing && !isDestroyed) {
+                            captureSwipeSnapshot()
+                        }
+                    }, delay)
+                }
+            }
+            if (mapBitmap == null) {
+                // First visit: the cover is a solid colour, so
+                // holding it only delays the real tiles.
+                removeCovers()
+            } else {
+                ready.addOnCameraIdleListener {
+                    window.decorView.postDelayed(
+                        { removeCovers() }, 350L,
+                    )
+                }
+                // If the camera never moves, idle may not fire
+                // promptly; do not hold the cover hostage.
+                window.decorView.postDelayed(
+                    { removeCovers() }, 1400L,
+                )
             }
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false
