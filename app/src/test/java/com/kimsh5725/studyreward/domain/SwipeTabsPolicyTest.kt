@@ -176,6 +176,33 @@ class SwipeTabsPolicyTest {
         // Untagged = child-independent page (설정-공통).
         assertTrue(SwipeTabsPolicy.snapshotUsable(null, "child-a"))
         assertTrue(SwipeTabsPolicy.snapshotUsable(null, null))
+        // Only the location page and its map-only snapshot
+        // are persisted per child for the cold-start cover.
+        assertTrue(
+            SwipeTabsPolicy.isPersistedSnapshotKey(
+                SwipeTabsPolicy.PARENT_LOCATION,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isPersistedSnapshotKey(
+                SwipeTabsPolicy.PARENT_LOCATION + "#map",
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isPersistedSnapshotKey(
+                SwipeTabsPolicy.SETTINGS_LOCATION + "#map",
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.isPersistedSnapshotKey(
+                SwipeTabsPolicy.RECORD_LOCATION,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.isPersistedSnapshotKey(
+                SwipeTabsPolicy.RECORD_LOCATION + "#map",
+            ),
+        )
     }
 
     @Test

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.188",
+            date = "2026-12-31",
+            items = listOf(
+                "[위치] 아이를 바꾼 뒤 처음 위치로 넘길 때 저장해 둔 지도 화면이 안 뜨던 것을 고쳤어요. 앱을 다시 켠 뒤 처음 넘길 때도 지도만 맨 위에 붙지 않고 위치 페이지 전체가 그대로 밀려 들어와요.",
+            ),
+        ),
+        Entry(
             version = "0.10.187",
             date = "2026-12-31",
             items = listOf(

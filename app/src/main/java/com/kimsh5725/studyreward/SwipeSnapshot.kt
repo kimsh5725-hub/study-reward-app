@@ -16,6 +16,7 @@ import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 /**
  * Last-seen page snapshots for the location tab crossings
@@ -33,11 +34,12 @@ import java.security.MessageDigest
  * content visible throughout.
  *
  * Instead, each side keeps a snapshot of the page as it was
- * last seen (in memory; the map-only snapshot is also kept
- * as one small JPEG per child in the app-private cacheDir so
- * the first entry after an update or process restart does
- * not fall back to the grey skeleton and white tiles,
- * 2026-12-31 Gemini review): the location Activity captures
+ * last seen (in memory; the location page and its map-only
+ * snapshot are also kept as one small JPEG each per child
+ * in the app-private cacheDir so the first entry after an
+ * update or process restart does not fall back to the grey
+ * skeleton and white tiles, 2026-12-31 Gemini review): the
+ * location Activity captures
  * its pager area with
  * PixelCopy (the map is a surface, so View.draw would miss
  * it), and MainActivity captures the four pages that neighbour
@@ -80,24 +82,32 @@ internal object SwipeSnapshots {
         tag: String?,
         context: Context? = null,
     ): Bitmap? {
+        // A memory entry for another child must not block the
+        // disk restore for this child (2026-12-31 Gemini
+        // review: switching children returned null even when
+        // the new child's cached map was on disk).
         val entry = entries[key]
-            ?: restoreMapSnapshot(context, key, tag)
+            ?.takeIf { SwipeTabsPolicy.snapshotUsable(it.tag, tag) }
+            ?: restoreSnapshot(context, key, tag)
             ?: return null
-        return if (SwipeTabsPolicy.snapshotUsable(entry.tag, tag)) {
-            entry.bitmap
-        } else {
-            null
-        }
+        return entry.bitmap
     }
 
-    // --- Map snapshot on disk (one JPEG per child) ---
-    // Only the map-only snapshot is persisted: it is what
-    // covers the fresh MapView while tiles load, and without
-    // it a cold start (update, process death) showed the grey
+    // --- Location snapshots on disk (one JPEG per child) ---
+    // The location page and its map-only snapshot are
+    // persisted: the page is what the swipe preview and the
+    // arrival cover show, the map-only image covers the
+    // fresh MapView while tiles load, and without them a
+    // cold start (update, process death) showed the grey
     // skeleton in the swipe preview and then a white,
-    // tile-less map. The file name hashes key+child tag, so
-    // one child's map can never be restored for another.
-    private fun mapSnapshotFile(
+    // tile-less map. The map alone also sat at the top of
+    // the preview instead of where the map box sits on the
+    // page (2026-12-31 Gemini review), which the page
+    // snapshot fixes. The file name hashes key+child tag,
+    // so one child's snapshot can never be restored for
+    // another; the "map-snapshot-" prefix is kept from the
+    // map-only cache so an update does not orphan it.
+    private fun snapshotFile(
         context: Context,
         key: String,
         tag: String?,
@@ -109,14 +119,18 @@ internal object SwipeSnapshots {
         return File(context.cacheDir, "map-snapshot-$digest.jpg")
     }
 
-    private fun restoreMapSnapshot(
+    private fun restoreSnapshot(
         context: Context?,
         key: String,
         tag: String?,
     ): Entry? {
-        if (context == null || !key.endsWith("#map")) return null
+        if (context == null ||
+            !SwipeTabsPolicy.isPersistedSnapshotKey(key)
+        ) {
+            return null
+        }
         return try {
-            val file = mapSnapshotFile(context, key, tag)
+            val file = snapshotFile(context, key, tag)
             if (!file.isFile || file.length() == 0L) return null
             val bitmap = BitmapFactory.decodeFile(file.path)
                 ?: return null
@@ -128,15 +142,26 @@ internal object SwipeSnapshots {
         }
     }
 
-    private fun persistMapSnapshot(
+    // Captures at 400ms and 1100ms can overlap; a single
+    // executor serialises the writes in capture order so
+    // two threads never write the same ".tmp" file at once
+    // (2026-12-31 Gemini review).
+    private val persistExecutor =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "snapshot-persist").apply {
+                isDaemon = true
+            }
+        }
+
+    private fun persistSnapshot(
         context: Context,
         key: String,
         tag: String?,
         bitmap: Bitmap,
     ) {
-        if (!key.endsWith("#map")) return
+        if (!SwipeTabsPolicy.isPersistedSnapshotKey(key)) return
         val appContext = context.applicationContext
-        Thread {
+        persistExecutor.execute {
             try {
                 // Downscale: the cover only has to read as the
                 // last-seen map for a beat, not stay crisp.
@@ -153,7 +178,7 @@ internal object SwipeSnapshots {
                 } else {
                     bitmap
                 }
-                val file = mapSnapshotFile(appContext, key, tag)
+                val file = snapshotFile(appContext, key, tag)
                 val tmp = File(file.path + ".tmp")
                 FileOutputStream(tmp).use { out ->
                     scaled.compress(
@@ -170,7 +195,7 @@ internal object SwipeSnapshots {
                 // cover; the in-memory snapshot still works.
             } catch (e: OutOfMemoryError) {
             }
-        }.start()
+        }
     }
 
     /** Snapshot as a full-bleed preview page, or null. */
@@ -179,12 +204,21 @@ internal object SwipeSnapshots {
         key: String,
         tag: String?,
     ): View? {
+        // Same child-switch guard as bitmapFor: an unusable
+        // memory entry falls through to the disk copies.
+        // The full page wins over the map-only image, whose
+        // box would sit at the top of the preview; the map
+        // is only the fallback for a cache written before
+        // page snapshots were persisted.
         val entry = entries[key]
-            ?: restoreMapSnapshot(context, mapKey(key), tag)
+            ?.takeIf { SwipeTabsPolicy.snapshotUsable(it.tag, tag) }
+            ?: restoreSnapshot(context, key, tag)
+            ?: entries[mapKey(key)]
+                ?.takeIf {
+                    SwipeTabsPolicy.snapshotUsable(it.tag, tag)
+                }
+            ?: restoreSnapshot(context, mapKey(key), tag)
             ?: return null
-        if (!SwipeTabsPolicy.snapshotUsable(entry.tag, tag)) {
-            return null
-        }
         return imageView(context, entry.bitmap, entry.headerHeightPx)
     }
 
@@ -331,7 +365,7 @@ internal object SwipeSnapshots {
                 { result ->
                     if (result == PixelCopy.SUCCESS) {
                         entries[key] = Entry(full, tag, headerHeightPx)
-                        persistMapSnapshot(activity, key, tag, full)
+                        persistSnapshot(activity, key, tag, full)
                     } else {
                         full.recycle()
                     }

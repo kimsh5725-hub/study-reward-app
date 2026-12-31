@@ -196,6 +196,16 @@ object SwipeTabsPolicy {
     ): Boolean = storedTag == null ||
         (requestedTag != null && storedTag == requestedTag)
 
+    /**
+     * Only the location page and its map-only snapshot
+     * ("<page>#map") are persisted to disk, one JPEG per
+     * child, so a cold start still has a cover. Every other
+     * page's snapshot stays in memory only.
+     */
+    fun isPersistedSnapshotKey(key: String): Boolean =
+        key.removeSuffix("#map") in
+            setOf(PARENT_LOCATION, SETTINGS_LOCATION)
+
     /** (previous, next) keys in the chain [key] belongs to. */
     fun neighbors(key: String): Pair<String?, String?> {
         val chain = when {
