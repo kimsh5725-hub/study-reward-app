@@ -121,12 +121,12 @@ class QuizSessionTest {
         session.submitFirst("a", "8")
         assertEquals("8", session.firstAnswer("a"))
         assertFalse(session.isFirstSubmitted("a"))
+        session.submitFirst("b", "12")
         // After grading starts the first pass locks as a whole.
         session.lockFirstPass()
         session.answerFirst("a", "7")
         assertEquals("8", session.firstAnswer("a"))
         assertTrue(session.isFirstSubmitted("a"))
-        session.submitFirst("b", "12")
         assertEquals(50, session.result().score)
         // Retry answers lock the same way.
         session.submitRetry("a", "9")

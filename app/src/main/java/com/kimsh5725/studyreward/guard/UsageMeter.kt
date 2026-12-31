@@ -432,12 +432,14 @@ object UsageMeter {
         val pendingKey = "pending_penalty_$childId"
         val pendingSnapKey = "pending_penalty_snap_$childId"
         val pendingBaseKey = "pending_penalty_base_$childId"
+        val pendingDayKey = "pending_penalty_day_$childId"
         val storedPending = prefs(context).getInt(pendingKey, 0)
         val pendingBase = prefs(context).getInt(pendingBaseKey, 0)
         // A newer snapshot alone does not prove the child applied
         // the penalty (it may be a 60s usage publish); only the
         // snapshot penalty total reaching base+pending does.
         val pendingSec = if (storedPending > 0 &&
+            prefs(context).getString(pendingDayKey, null) == snap.dayKey &&
             remotePenaltySec < pendingBase + storedPending
         ) {
             storedPending
@@ -483,6 +485,7 @@ object UsageMeter {
                     pendingBaseKey,
                     if (pendingSec > 0) pendingBase else remotePenaltySec,
                 )
+                .putString(pendingDayKey, snap.dayKey)
                 .putLong(pendingSnapKey, remoteSnapshotUpdatedAtMs)
                 .apply()
         }
