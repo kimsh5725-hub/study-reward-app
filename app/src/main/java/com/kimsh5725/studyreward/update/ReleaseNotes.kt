@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.191",
+            date = "2026-12-31",
+            items = listOf(
+                "[시간] 부모 홈 남은 시간이 자녀 화면과 어긋나던 것을 고쳤어요. 부모 기기에서 따로 계산하던 값 대신 자녀 기기가 확정한 값을 그대로 보여주고, 기준 시각도 함께 표시해요. 아이 화면 미리보기의 기본·보너스·이월 타일도 자녀 화면과 같아져요.",
+            ),
+        ),
+        Entry(
             version = "0.10.190",
             date = "2026-12-31",
             items = listOf(

@@ -144,4 +144,44 @@ object ParentHomeModel {
     /** 이상 의심 count since [sinceMs]; ordinary lock on/off excluded. */
     fun anomalyCount(events: List<LockEvent>, sinceMs: Long): Int =
         events.count { it.type in ANOMALY_TYPES && it.atMs >= sinceMs }
+
+    /** Parent-home time figures taken from the child snapshot. */
+    data class RemoteTimeDisplay(
+        val breakdown: TimeWalletState.ChildTimeBreakdown,
+        val usedTodaySec: Int,
+        val penaltySec: Int,
+        val todayBonusMin: List<Int>,
+        val updatedAtMs: Long,
+    )
+
+    /**
+     * 2026-12-31: the parent local wallet drifted from the child
+     * device (parent home 0분 남음 vs child screen 1시간 12분 남음,
+     * same 사용 3시간 17분). The child device owns the real draw,
+     * so when today's published snapshot exists the parent home
+     * renders it verbatim, like the 아이 화면 preview; the caller
+     * falls back to its local wallet only without a snapshot.
+     * [baseGrantedSec] is config-driven and identical on the
+     * parent, and todayTiles needs it to reconstruct the child's
+     * gross tiles (기본/보너스/이월) from the remaining pools.
+     */
+    fun remoteTimeDisplay(
+        remote: DeviceAppPolicy?,
+        dayKey: String,
+        baseGrantedSec: Int,
+    ): RemoteTimeDisplay? =
+        remote?.takeIf { it.walletDayKey == dayKey }?.let {
+            RemoteTimeDisplay(
+                breakdown = TimeWalletState.ChildTimeBreakdown(
+                    baseSec = it.childHomeBaseSec,
+                    bonusSec = it.childHomeBonusSec,
+                    carriedSec = it.walletCarriedSec,
+                    baseGrantedSec = baseGrantedSec,
+                ),
+                usedTodaySec = it.childHomeUsedTodaySec,
+                penaltySec = it.childHomePenaltySec,
+                todayBonusMin = it.childHomeTodayBonusMin,
+                updatedAtMs = it.childHomeUpdatedAtMs,
+            )
+        }
 }

@@ -2379,17 +2379,15 @@ class MainActivity : Activity() {
         greeting.addView(greetingRow)
         layout.addView(greeting)
 
-        // 오늘 남은 시간 카드 (2026-12-28 사용자: 부모 홈과 같이
-        // 분리). 남은 시간은 1초씩 차감되는 값이라 초까지 보여주고,
-        // 오늘 받은 보너스 누적은 아래 별도 카드로 뺀다. 예전 칩
-        // (기본 +14분 · 풀이 +5분)은 남은 구성과 받은 보너스가
-        // 섞여 읽혀서 부모 홈과 같은 4열로 바꾼다.
+        // 오늘 남은 시간 카드: 초까지 표시, 받은 보너스는 아래
+        // 별도 카드로 분리 (2026-12-28).
         val gauge = homeCard()
         val breakdown = when {
             remoteHome != null -> TimeWalletState.ChildTimeBreakdown(
                 baseSec = remoteHome.childHomeBaseSec,
                 bonusSec = remoteHome.childHomeBonusSec,
                 carriedSec = remoteHome.walletCarriedSec,
+                baseGrantedSec = walletChild?.baseGrantedSec ?: 0,
             )
             previewChildId != null ->
                 TimeWalletState.ChildTimeBreakdown(0, 0, 0)
@@ -4340,8 +4338,15 @@ class MainActivity : Activity() {
         // Box 1: 슬림 헤더 카드 + 오늘 남은 시간 카드 (확정 시안).
         val device = family.deviceProfileFor(managed.id)
         val balanceMin = ledger.balanceMinutes(managed.id)
-        val breakdown = snap.wallet.childTimeBreakdown(managed.id, balanceMin)
         val walletChild = snap.wallet.child(managed.id)
+        // 자녀 확정 스냅샷이 있으면 부모 홈도 그 값을 쓴다
+        // (ParentHomeModel.remoteTimeDisplay 주석 참조).
+        val remoteTime = ParentHomeModel.remoteTimeDisplay(
+            remoteChildHome(managed.id), todayKey(),
+            walletChild?.baseGrantedSec ?: 0,
+        )
+        val breakdown = remoteTime?.breakdown
+            ?: snap.wallet.childTimeBreakdown(managed.id, balanceMin)
         val linked = family.devices.filter { !it.revoked && managed.id in it.childIds }
         val pairedLinked = ChildPairingFlow.pairedDevices(
             family.devices, managed.id, remoteHeartbeats.keys,
@@ -4441,15 +4446,18 @@ class MainActivity : Activity() {
                 maxLines = 1
             },
         )
-        val usedTodaySec = walletChild?.usedTodaySec ?: 0
-        val todayPenaltySec = ledger.penaltySecOn(managed.id, todayKey())
+        val usedTodaySec = remoteTime?.usedTodaySec
+            ?: walletChild?.usedTodaySec ?: 0
+        val todayPenaltySec = remoteTime?.penaltySec
+            ?: ledger.penaltySecOn(managed.id, todayKey())
         // 반올림 통일 (2026-12-29): 사용은 floor 분, 남은 분은
         // 오늘 받은 전체 분-표시 사용 분으로 역산해
         // 남은+사용 = 기본+보너스+이월-벌점이 화면에서 맞는다.
         val parentDisplay = breakdown.todayDisplayMinutes(
-            todayBonusMinutes = BonusSources.creditedOnBySource(
-                ledger.entries, managed.id, todayKey(),
-            ).sum(),
+            todayBonusMinutes = remoteTime?.todayBonusMin?.sum()
+                ?: BonusSources.creditedOnBySource(
+                    ledger.entries, managed.id, todayKey(),
+                ).sum(),
             usedTodaySec = usedTodaySec,
             penaltySec = todayPenaltySec,
         )
@@ -4478,12 +4486,8 @@ class MainActivity : Activity() {
                 ).withBottomMargin(12),
             )
         }
-        // its four deducting parts; today's received bonus is a
-        // separate cumulative card below, so "남은 보너스" and
-        // "오늘 받은 보너스" never get read as the same number.
-        // 타일은 오늘 받은 전체(고정), 주황 숫자만 남은 시간으로
-        // 차감된다 (2026-12-29 사용자). 위 parentDisplay와 같은
-        // 분 값을 써서 기본+보너스+이월-벌점 = 남은+사용이 맞는다.
+        // 타일은 오늘 받은 전체(고정), 주황 숫자만 차감된다.
+        // 기본+보너스+이월-벌점 = 남은+사용 (2026-12-29).
         info.addView(
             infoColumns(
                 listOf(
@@ -4498,6 +4502,12 @@ class MainActivity : Activity() {
                 ),
             ),
         )
+        remoteTime?.let {
+            val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREAN)
+                .format(java.util.Date(it.updatedAtMs))
+            info.addView(text("아이 기기 $at 기준 값이에요", 13f, COLOR_MUTED)
+                .apply { maxLines = 1 }.withBottomMargin(8))
+        }
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
             info.addView(
@@ -4538,9 +4548,10 @@ class MainActivity : Activity() {
 
         // 오늘 받은 보너스 카드 (#244): cumulative credits today by
         // source (spending does not lower it), buttons live here.
-        val todayBonus = BonusSources.creditedOnBySource(
-            ledger.entries, managed.id, todayKey(),
-        )
+        val todayBonus = remoteTime?.todayBonusMin?.takeIf { it.size >= 4 }
+            ?: BonusSources.creditedOnBySource(
+                ledger.entries, managed.id, todayKey(),
+            )
         val bonusCard = homeCard()
         val bonusHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -8297,12 +8308,8 @@ class MainActivity : Activity() {
                     this, updated.familyName, updated.children,
                 ) { }
             }
-            // straight to the pairing-code approval dialog with
-            // the child pre-selected. The old route (register a
-            // device name/type, then home) ended unpaired while
-            // looking connected. Cancelling lands on the parent
-            // home, which now shows 아직 연결 안 됨 + the code
-            // button. Editing an existing profile stays in settings.
+            // Straight to the pairing-code approval dialog with
+            // the child pre-selected (old route ended unpaired).
             when (ChildPairingFlow.nextAfterSave(isNewChild = newChildId != null)) {
                 ChildSaveNext.PAIRING_CODE_DIALOG -> {
                     showParentHome()

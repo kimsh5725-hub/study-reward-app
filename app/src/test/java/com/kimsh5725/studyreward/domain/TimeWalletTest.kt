@@ -497,7 +497,6 @@ class TimeWalletTest {
         assertEquals(27 * 60, fallback.baseSec)
         assertEquals(58 * 60, fallback.carriedSec)
     }
-
     @Test
     fun todayDisplayMinutesUnifyRounding() {
         // 2026-12-29 실측: 기본 60분 지급, 남은 기본 27분 34초,
@@ -560,5 +559,26 @@ class TimeWalletTest {
             penaltySec = 0,
         )
         assertEquals(90, preview.remainingMin)
+    }
+
+    @Test
+    fun remoteChildSnapshotReconstructsChildTiles() {
+        // 2026-12-31 실측: 자녀 기기 남은 시간은 보너스 풀 73분,
+        // 사용 197분, 기본 지급 50분, 오늘 보너스 100분이었다.
+        // 부모가 자녀 확정 스냅샷으로 다시 계산하면 자녀 화면
+        // 타일(기본 50·보너스 100·이월 120)과 남은 73분이 그대로
+        // 나와야 한다. 부모 로컬 지갑으로 계산하면 0분으로 갈렸다.
+        val display = TimeWalletState.ChildTimeBreakdown(
+            baseSec = 0, bonusSec = 73 * 60, carriedSec = 0,
+            baseGrantedSec = 50 * 60,
+        ).todayDisplayMinutes(
+            todayBonusMinutes = 100, usedTodaySec = 197 * 60,
+            penaltySec = 0,
+        )
+        assertEquals(50, display.baseMin)
+        assertEquals(100, display.bonusMin)
+        assertEquals(120, display.carriedMin)
+        assertEquals(197, display.usedMin)
+        assertEquals(73, display.remainingMin)
     }
 }
