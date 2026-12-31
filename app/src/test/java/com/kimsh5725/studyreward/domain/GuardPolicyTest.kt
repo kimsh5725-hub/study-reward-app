@@ -130,6 +130,42 @@ class GuardPolicyTest {
     }
 
     @Test
+    fun lockedPictureInPictureFromDisallowedAppMustPause() {
+        // 2026-12-31: lock screen up, PiP video kept playing over it.
+        val pause = GuardPolicy.pictureInPicturePackagesToPause(
+            locked = true,
+            pipPackages = listOf("com.google.android.youtube"),
+            ownPkg = own,
+            allowedPackages = setOf("com.android.dialer"),
+        )
+        assertEquals(setOf("com.google.android.youtube"), pause)
+    }
+
+    @Test
+    fun pictureInPictureLeftAloneWhileUnlockedOrAllowed() {
+        assertTrue(
+            GuardPolicy.pictureInPicturePackagesToPause(
+                locked = false,
+                pipPackages = listOf("com.google.android.youtube"),
+                ownPkg = own,
+                allowedPackages = emptySet(),
+            ).isEmpty(),
+        )
+        assertTrue(
+            GuardPolicy.pictureInPicturePackagesToPause(
+                locked = true,
+                pipPackages = listOf(
+                    own,
+                    "com.android.dialer",
+                    "com.samsung.android.spay",
+                ),
+                ownPkg = own,
+                allowedPackages = setOf("com.android.dialer"),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
     fun ownAppAlwaysAllowed() {
         val d = GuardPolicy.onForeground(
             pkg = own, ownPkg = own, locked = true,

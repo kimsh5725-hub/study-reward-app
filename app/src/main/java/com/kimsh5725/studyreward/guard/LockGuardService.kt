@@ -1,13 +1,18 @@
 package com.kimsh5725.studyreward.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import com.kimsh5725.studyreward.domain.GuardPolicy as Policy
@@ -61,6 +66,9 @@ class LockGuardService : AccessibilityService() {
     private var lastRemoteHeartbeatFailureMs = 0L
     private var remoteHeartbeatInFlight = false
     private var lastLockShownAtMs = 0L
+    private var lastPipPauseAtMs = 0L
+    private var pipPausedPackages: Set<String> = emptySet()
+    private var pipAudioFocus: AudioFocusRequest? = null
     private val lockOverlay by lazy { LockOverlay(this) }
     /** Device-finder ring commands (#191); app-closed delivery path. */
     private var ringListener: ListenerRegistration? = null
@@ -147,6 +155,7 @@ class LockGuardService : AccessibilityService() {
         // the remaining time before judging the foreground window.
         LockReconciler.reconcile(this, now)
         if (GuardState.emergencyDisabled(this)) {
+            abandonPipAudioFocus()
             lockOverlay.hide()
             lastMeterElapsedMs = 0L
             lastMeterPkg = null
@@ -161,6 +170,9 @@ class LockGuardService : AccessibilityService() {
         // front (#2 P0-2): every tick re-shows the overlay and retries
         // the lock screen, no matter whether the package changed.
         if (GuardState.isLocked(this)) enforceLock(pkg, now) else lockOverlay.hide()
+        // PiP floats above the lock screen and never becomes the
+        // active window, so it needs its own check every tick.
+        pausePictureInPictureIfLocked(now)
     }
 
     /**
@@ -230,6 +242,16 @@ class LockGuardService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         DiagLog.init(this)
+        // Needed to enumerate all windows (incl. PiP) instead of
+        // only the active one. Set programmatically as well as in
+        // accessibility_service_config.xml so an already-enabled
+        // service picks it up without being toggled off/on.
+        runCatching {
+            val info = serviceInfo ?: return@runCatching
+            info.flags = info.flags or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            serviceInfo = info
+        }
         try {
             registerReceiver(
                 screenReceiver,
@@ -327,6 +349,7 @@ class LockGuardService : AccessibilityService() {
             onForeground(pkg)
         }
         if (GuardState.isLocked(this)) enforceLock(pkg, now) else lockOverlay.hide()
+        pausePictureInPictureIfLocked(now)
     }
 
     override fun onInterrupt() = Unit
@@ -338,6 +361,7 @@ class LockGuardService : AccessibilityService() {
         ledgerListener = null
         handler.removeCallbacks(poll)
         handler.removeCallbacks(heartbeatPoll)
+        abandonPipAudioFocus()
         lockOverlay.hide()
         try {
             unregisterReceiver(screenReceiver)
@@ -670,11 +694,94 @@ class LockGuardService : AccessibilityService() {
         }
     }
 
+    /**
+     * Pause playback in picture-in-picture windows while locked
+     * (2026-12-31 report). A PiP window is drawn by the system
+     * above the lock screen and the overlay, and it never becomes
+     * [rootInActiveWindow], so enforceLock alone cannot cover it:
+     * the video kept playing over "시간을 다 썼어요". The window
+     * itself cannot be closed from another app, so playback is
+     * paused instead -- a media-pause key for the active session
+     * plus a transient audio-focus request, which together pause
+     * the common video players. Re-sent on every tick while the
+     * PiP window stays up, so tapping play in the PiP controls
+     * only buys a second; expanding it to full screen hands it
+     * back to enforceLock. Focus is abandoned as soon as the PiP
+     * window is gone or the lock lifts.
+     */
+    private fun pausePictureInPictureIfLocked(now: Long) {
+        if (!GuardState.isLocked(this) || GuardState.emergencyDisabled(this)) {
+            abandonPipAudioFocus()
+            pipPausedPackages = emptySet()
+            return
+        }
+        val pipPackages = runCatching {
+            windows.orEmpty()
+                .filter { it.isInPictureInPictureMode }
+                .mapNotNull { it.root?.packageName?.toString() }
+        }.getOrDefault(emptyList())
+        val toPause = GuardPolicy.pictureInPicturePackagesToPause(
+            locked = true,
+            pipPackages = pipPackages,
+            ownPkg = packageName,
+            allowedPackages = GuardState.effectiveAllowedPackages(this),
+        )
+        if (toPause.isEmpty()) {
+            abandonPipAudioFocus()
+            pipPausedPackages = emptySet()
+            return
+        }
+        if (now - lastPipPauseAtMs < PIP_PAUSE_RETRY_MS) return
+        lastPipPauseAtMs = now
+        if (toPause != pipPausedPackages) {
+            pipPausedPackages = toPause
+            DiagLog.log("pip_paused_while_locked", role = "child")
+        }
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return
+        runCatching {
+            audio.dispatchMediaKeyEvent(
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE),
+            )
+            audio.dispatchMediaKeyEvent(
+                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE),
+            )
+        }
+        if (pipAudioFocus == null) {
+            val request = AudioFocusRequest.Builder(
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            )
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener { }
+                .build()
+            if (runCatching { audio.requestAudioFocus(request) }
+                    .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED) ==
+                AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            ) {
+                pipAudioFocus = request
+            }
+        }
+    }
+
+    private fun abandonPipAudioFocus() {
+        val request = pipAudioFocus ?: return
+        pipAudioFocus = null
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return
+        runCatching { audio.abandonAudioFocusRequest(request) }
+    }
+
     companion object {
         private const val GRACE_TOKEN = "guard_grace"
         private const val SCREEN_OFF_RECHECK_MS = 30_000L
         private const val HEARTBEAT_WRITE_MS = 60_000L
         private const val REMOTE_HEARTBEAT_MS = 15 * 60_000L
         private const val LOCK_RETRY_MS = 500L
+        private const val PIP_PAUSE_RETRY_MS = 1_500L
     }
 }

@@ -152,6 +152,27 @@ object GuardPolicy {
         return GuardDecision(GuardAction.ALLOW, trigger = trigger)
     }
 
+    /**
+     * Picture-in-picture windows float above every other window,
+     * including the lock screen, so the foreground-package checks
+     * above never see them (2026-12-31 report: time ran out, the
+     * lock screen came up, and the PiP video kept playing on top
+     * of it). While locked, a PiP window from any package that is
+     * not allowed while locked must have its playback paused.
+     * Returns the offending packages; empty means leave PiP alone.
+     */
+    fun pictureInPicturePackagesToPause(
+        locked: Boolean,
+        pipPackages: Collection<String>,
+        ownPkg: String,
+        allowedPackages: Set<String>,
+    ): Set<String> {
+        if (!locked) return emptySet()
+        return pipPackages.filterTo(mutableSetOf()) { pkg ->
+            pkg != ownPkg && pkg !in allowedPackages && !isSafetyPackage(pkg)
+        }
+    }
+
     /** Grace countdown finished: recover + log only if still in that app. */
     fun onGraceExpired(stillForeground: Boolean, trigger: GuardTrigger): GuardDecision =
         if (stillForeground) {

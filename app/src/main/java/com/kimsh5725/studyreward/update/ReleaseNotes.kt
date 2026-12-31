@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.196",
+            date = "2026-12-31",
+            items = listOf(
+                "[잠금] 시간이 다 돼서 잠금 화면이 떴는데도 작은 창(PiP) 영상이 그 위에서 계속 재생되던 것을 고쳤어요. 잠금 중에는 허용되지 않은 앱의 작은 창 재생을 멈춰요. 작은 창에서 재생을 다시 눌러도 곧 다시 멈추고, 전체 화면으로 키우면 잠금 화면이 덮어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.195",
             date = "2026-12-31",
             items = listOf(
