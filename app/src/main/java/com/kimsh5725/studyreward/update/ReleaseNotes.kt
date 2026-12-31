@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.187",
+            date = "2026-12-31",
+            items = listOf(
+                "[위치] 앱을 업데이트한 직후나 다시 켠 뒤 처음 위치로 넘길 때도 회색 자리표시 화면과 하얀 지도가 보이지 않아요. 마지막으로 본 지도 화면을 아이별로 하나씩 저장해 두고, 처음 열 때부터 그 화면으로 덮어 줘요.",
+            ),
+        ),
+        Entry(
             version = "0.10.186",
             date = "2026-12-31",
             items = listOf(

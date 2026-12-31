@@ -698,6 +698,7 @@ class ParentLocationActivity : Activity() {
                 SwipeTabsPolicy.PARENT_LOCATION
             },
             childId,
+            this,
         )?.let { bitmap ->
             val cover = SwipeSnapshots.imageView(this, bitmap)
             arrivalCoverView = cover
@@ -2506,6 +2507,7 @@ class ParentLocationActivity : Activity() {
                 },
             ),
             childId,
+            this,
         )
         val mapCover: View = if (mapBitmap != null) {
             ImageView(this).apply {
@@ -2609,6 +2611,11 @@ class ParentLocationActivity : Activity() {
                 removeCovers()
             } else {
                 ready.addOnCameraIdleListener {
+                    // Once revealed, later camera idles must
+                    // not keep posting cover-removal work.
+                    if (coversRemoved) {
+                        return@addOnCameraIdleListener
+                    }
                     window.decorView.postDelayed(
                         { removeCovers() }, 350L,
                     )

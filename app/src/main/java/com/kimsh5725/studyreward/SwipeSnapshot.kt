@@ -3,6 +3,7 @@ package com.kimsh5725.studyreward
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -12,6 +13,9 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /**
  * Last-seen page snapshots for the location tab crossings
@@ -28,9 +32,13 @@ import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
  * redrew from blank on commit, while every other tab kept its
  * content visible throughout.
  *
- * Instead, each side keeps a half-resolution snapshot of the
- * page as it was last seen (in memory only, never written to
- * disk): the location Activity captures its pager area with
+ * Instead, each side keeps a snapshot of the page as it was
+ * last seen (in memory; the map-only snapshot is also kept
+ * as one small JPEG per child in the app-private cacheDir so
+ * the first entry after an update or process restart does
+ * not fall back to the grey skeleton and white tiles,
+ * 2026-12-31 Gemini review): the location Activity captures
+ * its pager area with
  * PixelCopy (the map is a surface, so View.draw would miss
  * it), and MainActivity captures the four pages that neighbour
  * the location page with View.draw. A swipe preview then shows
@@ -67,13 +75,102 @@ internal object SwipeSnapshots {
         return true
     }
 
-    fun bitmapFor(key: String, tag: String?): Bitmap? {
-        val entry = entries[key] ?: return null
+    fun bitmapFor(
+        key: String,
+        tag: String?,
+        context: Context? = null,
+    ): Bitmap? {
+        val entry = entries[key]
+            ?: restoreMapSnapshot(context, key, tag)
+            ?: return null
         return if (SwipeTabsPolicy.snapshotUsable(entry.tag, tag)) {
             entry.bitmap
         } else {
             null
         }
+    }
+
+    // --- Map snapshot on disk (one JPEG per child) ---
+    // Only the map-only snapshot is persisted: it is what
+    // covers the fresh MapView while tiles load, and without
+    // it a cold start (update, process death) showed the grey
+    // skeleton in the swipe preview and then a white,
+    // tile-less map. The file name hashes key+child tag, so
+    // one child's map can never be restored for another.
+    private fun mapSnapshotFile(
+        context: Context,
+        key: String,
+        tag: String?,
+    ): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest((key + "|" + (tag ?: "")).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+        return File(context.cacheDir, "map-snapshot-$digest.jpg")
+    }
+
+    private fun restoreMapSnapshot(
+        context: Context?,
+        key: String,
+        tag: String?,
+    ): Entry? {
+        if (context == null || !key.endsWith("#map")) return null
+        return try {
+            val file = mapSnapshotFile(context, key, tag)
+            if (!file.isFile || file.length() == 0L) return null
+            val bitmap = BitmapFactory.decodeFile(file.path)
+                ?: return null
+            Entry(bitmap, tag).also { entries[key] = it }
+        } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
+    private fun persistMapSnapshot(
+        context: Context,
+        key: String,
+        tag: String?,
+        bitmap: Bitmap,
+    ) {
+        if (!key.endsWith("#map")) return
+        val appContext = context.applicationContext
+        Thread {
+            try {
+                // Downscale: the cover only has to read as the
+                // last-seen map for a beat, not stay crisp.
+                val maxWidth = 720
+                val scaled = if (bitmap.width > maxWidth) {
+                    Bitmap.createScaledBitmap(
+                        bitmap, maxWidth,
+                        maxOf(
+                            1,
+                            bitmap.height * maxWidth / bitmap.width,
+                        ),
+                        true,
+                    )
+                } else {
+                    bitmap
+                }
+                val file = mapSnapshotFile(appContext, key, tag)
+                val tmp = File(file.path + ".tmp")
+                FileOutputStream(tmp).use { out ->
+                    scaled.compress(
+                        Bitmap.CompressFormat.JPEG, 75, out,
+                    )
+                }
+                if (scaled !== bitmap) scaled.recycle()
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+            } catch (e: Exception) {
+                // Losing the disk copy only loses the cold
+                // cover; the in-memory snapshot still works.
+            } catch (e: OutOfMemoryError) {
+            }
+        }.start()
     }
 
     /** Snapshot as a full-bleed preview page, or null. */
@@ -82,7 +179,9 @@ internal object SwipeSnapshots {
         key: String,
         tag: String?,
     ): View? {
-        val entry = entries[key] ?: return null
+        val entry = entries[key]
+            ?: restoreMapSnapshot(context, mapKey(key), tag)
+            ?: return null
         if (!SwipeTabsPolicy.snapshotUsable(entry.tag, tag)) {
             return null
         }
@@ -232,6 +331,7 @@ internal object SwipeSnapshots {
                 { result ->
                     if (result == PixelCopy.SUCCESS) {
                         entries[key] = Entry(full, tag, headerHeightPx)
+                        persistMapSnapshot(activity, key, tag, full)
                     } else {
                         full.recycle()
                     }
