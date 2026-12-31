@@ -23,6 +23,7 @@ object AppLog {
         "quiz_finish", "lock_on", "lock_off",
         "screen_off_pause", "screen_on_resume",
         "lesson_voice_fail", "swipe_fail",
+        "ssot_shadow",
     )
 
     private val ROLES = setOf("parent", "child", "unknown")
@@ -44,6 +45,11 @@ object AppLog {
         count: Int? = null,
         minutes: Int? = null,
         score: Int? = null,
+        // SSOT shadow (#15 stage 1): derived vs legacy seconds.
+        // Numbers only, like every other field here.
+        derivedSec: Int? = null,
+        legacySec: Int? = null,
+        diffSec: Int? = null,
     ): String? {
         if (event !in EVENTS) return null
         val safeRole = if (role in ROLES) role else "unknown"
@@ -56,6 +62,15 @@ object AppLog {
             count?.let { append(",\"count\":").append(it.coerceIn(0, 100_000)) }
             minutes?.let { append(",\"minutes\":").append(it.coerceIn(0, 100_000)) }
             score?.let { append(",\"score\":").append(it.coerceIn(0, 100)) }
+            derivedSec?.let {
+                append(",\"derived\":").append(it.coerceIn(0, 100_000))
+            }
+            legacySec?.let {
+                append(",\"legacy\":").append(it.coerceIn(0, 100_000))
+            }
+            diffSec?.let {
+                append(",\"diff\":").append(it.coerceIn(-100_000, 100_000))
+            }
             append('}')
         }
     }

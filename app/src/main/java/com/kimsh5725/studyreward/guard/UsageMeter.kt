@@ -6,6 +6,7 @@ import com.kimsh5725.studyreward.domain.FamilyAdminState
 import com.kimsh5725.studyreward.domain.RewardDayKey
 import com.kimsh5725.studyreward.domain.RewardEntry
 import com.kimsh5725.studyreward.domain.RewardLedger
+import com.kimsh5725.studyreward.domain.SsotShadow
 import com.kimsh5725.studyreward.domain.TimeWalletState
 import com.kimsh5725.studyreward.domain.UsageConfig
 import com.kimsh5725.studyreward.domain.UsageDelta
@@ -45,6 +46,13 @@ object UsageMeter {
     private var cachedRaw: Triple<String?, String?, String?>? = null
     private var cachedDayKey: String? = null
     private var cachedSnapshot: Snapshot? = null
+
+    // SSOT stage 1 shadow (#15): last logged signature + time, so
+    // the diagnostic line is written on change (or every 5 minutes
+    // as a heartbeat), never on every snapshot tick. In-memory
+    // only; a process restart logs once more, which is harmless.
+    private var lastShadowSignature: String? = null
+    private var lastShadowLogMs: Long = 0L
 
     /**
      * Load + run the 06:00 settlement/refill if the reward day moved
@@ -117,7 +125,47 @@ object UsageMeter {
         )
         cachedDayKey = requestedDay
         cachedSnapshot = result
+        logSsotShadow(context, result, nowMs)
         return result
+    }
+
+    /**
+     * SSOT stage 1 shadow (#15): compare delta-derived used time
+     * with the wallet counter and log the numbers. Display, lock
+     * and settlement keep using the legacy values; this must never
+     * throw into a snapshot caller.
+     */
+    private fun logSsotShadow(
+        context: Context,
+        snap: Snapshot,
+        nowMs: Long,
+    ) {
+        try {
+            val checks = SsotShadow.check(snap.wallet, snap.ledger)
+            if (checks.isEmpty()) return
+            val signature = SsotShadow.signature(checks)
+            if (signature == lastShadowSignature &&
+                nowMs - lastShadowLogMs < 5 * 60_000L
+            ) {
+                return
+            }
+            lastShadowSignature = signature
+            lastShadowLogMs = nowMs
+            com.kimsh5725.studyreward.diag.DiagLog.init(context)
+            for (check in checks) {
+                com.kimsh5725.studyreward.diag.DiagLog.log(
+                    "ssot_shadow",
+                    code = if (check.matches) "MATCH" else "USED_DIFF",
+                    count = check.deltaCount,
+                    minutes = check.ledgerBalanceMin,
+                    derivedSec = check.derivedUsedSec,
+                    legacySec = check.legacyUsedSec,
+                    diffSec = check.usedDiffSec,
+                )
+            }
+        } catch (ignored: Exception) {
+            // Diagnostics only: a shadow failure changes nothing.
+        }
     }
 
     /**

@@ -70,6 +70,24 @@ class AppLogTest {
     }
 
     @Test
+    fun ssotShadowNumbersAreWhitelistedAndClamped() {
+        val line = AppLog.encode(
+            7L, "ssot_shadow", code = "USED_DIFF", count = 12,
+            minutes = 30, derivedSec = 600, legacySec = 840,
+            diffSec = -240,
+        )!!
+        assertTrue(line.contains("\"derived\":600"))
+        assertTrue(line.contains("\"legacy\":840"))
+        assertTrue(line.contains("\"diff\":-240"))
+        val clamped = AppLog.encode(
+            8L, "ssot_shadow", derivedSec = -5, diffSec = -999_999,
+        )!!
+        assertTrue(clamped.contains("\"derived\":0"))
+        assertTrue(clamped.contains("\"diff\":-100000"))
+        assertFalse(AppLog.isError("ssot_shadow"))
+    }
+
+    @Test
     fun errorEventsFlushImmediately() {
         assertTrue(AppLog.isError("sync_fail"))
         assertTrue(AppLog.isError("crash"))

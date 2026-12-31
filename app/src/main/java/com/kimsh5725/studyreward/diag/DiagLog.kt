@@ -55,11 +55,18 @@ object DiagLog {
         count: Int? = null,
         minutes: Int? = null,
         score: Int? = null,
+        derivedSec: Int? = null,
+        legacySec: Int? = null,
+        diffSec: Int? = null,
     ) {
         // v0.10.40: file I/O off the caller (usually main) thread.
         // v0.10.41: bufferLock is held only for the list add, so a
         // flush doing disk I/O on the io thread cannot stall here.
-        if (append(event, role, code, count, minutes, score)) flushAsync()
+        if (append(
+                event, role, code, count, minutes, score,
+                derivedSec, legacySec, diffSec,
+            )
+        ) flushAsync()
     }
 
     /** Append one line; returns true when a flush is due. */
@@ -70,9 +77,13 @@ object DiagLog {
         count: Int? = null,
         minutes: Int? = null,
         score: Int? = null,
+        derivedSec: Int? = null,
+        legacySec: Int? = null,
+        diffSec: Int? = null,
     ): Boolean {
         val line = AppLog.encode(
-            System.currentTimeMillis(), event, role, code, count, minutes, score,
+            System.currentTimeMillis(), event, role, code, count,
+            minutes, score, derivedSec, legacySec, diffSec,
         ) ?: return false
         Log.i(TAG, line)
         return synchronized(bufferLock) {

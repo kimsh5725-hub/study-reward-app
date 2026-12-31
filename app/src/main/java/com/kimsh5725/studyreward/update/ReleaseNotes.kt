@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.199",
+            date = "2027-01-01",
+            items = listOf(
+                "[시간] 동기화 구조를 원본 하나로 바꾸는 작업의 1단계예요. 화면과 잠금 동작은 그대로이고, 사용 기록 합산값과 지금 표시값이 어긋나는지 진단 기록으로만 확인해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.198",
             date = "2026-12-31",
             items = listOf(
