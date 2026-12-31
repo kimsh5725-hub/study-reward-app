@@ -228,7 +228,13 @@ object ParentHomeModel {
                 staticSec = bonusSec
             }
         }
-        var excess = deviceSec + staticSec + ledgerSec - bonusSec
+        val lumpInBase = remote.childHomeSplitVersion == 0 &&
+            deviceSec + staticSec + ledgerSec == 0
+        var excess = if (lumpInBase) {
+            0
+        } else {
+            deviceSec + staticSec + ledgerSec - bonusSec
+        }
         if (excess > 0) {
             val ledgerCut = minOf(excess, ledgerSec)
             ledgerSec -= ledgerCut; excess -= ledgerCut
@@ -240,7 +246,11 @@ object ParentHomeModel {
         }
         return TimeWalletState.PenaltyBreakdown(
             baseSec = remote.childHomeBaseSec.coerceAtLeast(0) +
-                if (remote.childHomeSplitVersion > 0) 0 else bonusSec,
+                if (lumpInBase) {
+                    bonusSec
+                } else {
+                    0
+                },
             deviceBonusSec = deviceSec,
             staticBonusSec = staticSec,
             ledgerSec = ledgerSec,

@@ -145,9 +145,10 @@ class ParentHomeModelTest {
             ParentHomeModel.remoteTimeDisplay(published, "2027-01-01", 3_600),
         )
         // Old child build published no bonus split: the lump bonus
-        // becomes static penalty seconds so a parent penalty still
-        // lands, and pools total what the home displays.
-        assertEquals(600, display.penaltyPools.staticBonusSec)
+        // is planned from the first waterfall pool (not invented
+        // static seconds), and pools total what the home displays.
+        assertEquals(0, display.penaltyPools.staticBonusSec)
+        assertEquals(2_400, display.penaltyPools.baseSec)
         assertEquals(0, display.penaltyPools.ledgerSec)
         assertEquals(
             display.breakdown.totalSec, display.penaltyPools.totalSec,
