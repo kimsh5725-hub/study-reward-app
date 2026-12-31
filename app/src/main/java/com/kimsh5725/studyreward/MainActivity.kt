@@ -4249,7 +4249,7 @@ class MainActivity : Activity() {
             showParentHome()
         }
 
-        // Pager dots under the child header card (2026-12-31).
+        // Pager dots inside the child header card (2026-12-31).
         var pagerRow: LinearLayout? = null
         if (family.children.size > 1) {
             pagerRow = LinearLayout(this).apply {
@@ -4265,7 +4265,7 @@ class MainActivity : Activity() {
                     )
                         .apply {
                             contentDescription = "${child.name} 카드로 이동"
-                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                            setPadding(dp(10), dp(6), dp(10), dp(2))
                             isClickable = true
                             setOnClickListener {
                                 prefs().edit()
@@ -4426,9 +4426,9 @@ class MainActivity : Activity() {
                 },
             )
         }
+        pagerRow?.let { headerCard.addView(it) }
         cardBox.addView(headerCard)
         layout.addView(cardBox)
-        pagerRow?.let { layout.addView(it.withBottomMargin(10)) }
 
         val info = homeCard()
         val remainingHead = LinearLayout(this).apply {

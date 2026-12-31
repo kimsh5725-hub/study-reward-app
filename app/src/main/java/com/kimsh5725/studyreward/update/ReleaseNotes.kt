@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.184",
+            date = "2026-12-31",
+            items = listOf(
+                "[부모 홈] 아이 카드 아래에 떠 있던 점 표시를 카드 박스 안쪽 아래로 넣었어요. 카드와 한 덩어리로 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.183",
             date = "2026-12-31",
             items = listOf(
