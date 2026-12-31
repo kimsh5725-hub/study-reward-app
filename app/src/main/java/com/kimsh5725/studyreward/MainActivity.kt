@@ -7310,6 +7310,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (draft.retryPhase) session?.lockFirstPass()
         queue = resumedQueue
         queueIndex = draft.queueIndex.coerceIn(resumedQueue.indices)
         retryPhase = draft.retryPhase
@@ -7335,7 +7336,7 @@ class MainActivity : Activity() {
             null
         }
         currentAnswerProvider = null
-        // Submitted questions are view-only (첫 제출 답 고정).
+        // Locked after grading (18).
         val answerLocked = if (retryPhase) {
             session?.isRetrySubmitted(question.id) == true
         } else {
@@ -7723,6 +7724,7 @@ class MainActivity : Activity() {
         stopSpeaking()
         val current = session ?: return
         if (!retryPhase) {
+            current.lockFirstPass()
             val wrong = current.wrongQuestions()
             if (wrong.isNotEmpty()) {
                 // Score stays hidden until after the retry decision (DESIGN 9.4).
@@ -8138,6 +8140,7 @@ class MainActivity : Activity() {
                 remotePools = remoteTime?.penaltyPools,
                 remoteSnapshotUpdatedAtMs =
                     remoteTime?.updatedAtMs ?: 0L,
+                remotePenaltySec = remoteTime?.penaltySec ?: 0,
             )
             WidgetUpdater.refreshAll(this)
             // Push the PENALTY entry now so the child device deducts

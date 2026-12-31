@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.198",
+            date = "2026-12-31",
+            items = listOf(
+                "[문제] 제출하기 전에 이전 문제로 돌아가 답을 고치면 고친 답으로 채점돼요. 채점이 끝난 뒤에는 원래 답이 잠겨서 다시 풀기 중에 돌아와도 바뀌지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.197",
             date = "2026-12-31",
             items = listOf(

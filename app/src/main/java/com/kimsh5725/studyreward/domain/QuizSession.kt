@@ -23,16 +23,18 @@ class QuizSession(val questions: List<Question>) {
     private val firstAnswers = mutableMapOf<String, String>()
     private val retryAnswers = mutableMapOf<String, String>()
 
-    // 제출(다음 문제/제출하기)된 문항은 잠근다 (2026-12-30 제보:
-    // 이전 문제로 돌아가 답을 고쳐 100점이 됐는데 보상 시간은
-    // 첫 제출 기준으로 안 나감). 점수·보상은 첫 제출 답으로 고정.
+    // 18 (2026-12-31 정정): 이동(다음 문제)만으로는 잠그지 않는다.
+    // 최종 제출 전에는 이전 문제로 돌아가 고칠 수 있고, 1회차
+    // 채점이 시작될 때 세션 단위로 한 번에 잠근다. 채점 후
+    // 재도전 중 돌아와도 1회차 답·점수·보상은 바뀌지 않는다.
+    private var firstPassLocked = false
     private val submittedFirst = mutableSetOf<String>()
     private val submittedRetry = mutableSetOf<String>()
 
     /** Half-typed/draft answer; ignored once submitted. */
     fun answerFirst(questionId: String, answer: String) {
         require(questions.any { it.id == questionId }) { "unknown question: $questionId" }
-        if (questionId in submittedFirst) return
+        if (firstPassLocked) return
         firstAnswers[questionId] = answer
     }
 
@@ -42,11 +44,18 @@ class QuizSession(val questions: List<Question>) {
         retryAnswers[questionId] = answer
     }
 
-    /** Record + lock: the first submitted answer is final. */
+    /** Record only; moving on does not lock (18). */
     fun submitFirst(questionId: String, answer: String) {
         answerFirst(questionId, answer)
-        submittedFirst.add(questionId)
     }
+
+    /** Lock the whole first pass at grading time (18). */
+    fun lockFirstPass() {
+        firstPassLocked = true
+        submittedFirst.addAll(questions.map { it.id })
+    }
+
+    fun isFirstPassLocked(): Boolean = firstPassLocked
 
     fun submitRetry(questionId: String, answer: String) {
         answerRetry(questionId, answer)
@@ -54,7 +63,7 @@ class QuizSession(val questions: List<Question>) {
     }
 
     fun isFirstSubmitted(questionId: String): Boolean =
-        questionId in submittedFirst
+        firstPassLocked
 
     fun isRetrySubmitted(questionId: String): Boolean =
         questionId in submittedRetry
@@ -67,7 +76,9 @@ class QuizSession(val questions: List<Question>) {
     fun restoreFirst(questionId: String, answer: String, submitted: Boolean) {
         require(questions.any { it.id == questionId }) { "unknown question: $questionId" }
         firstAnswers[questionId] = answer
-        if (submitted) submittedFirst.add(questionId)
+        // 구버전 draft의 문항별 submitted는 이동 잠금이라 무시한다.
+        // 채점 후 복원은 호출자가 retryPhase로 lockFirstPass() 한다.
+        @Suppress("UNUSED_EXPRESSION") submitted
     }
 
     fun restoreRetry(questionId: String, answer: String, submitted: Boolean) {

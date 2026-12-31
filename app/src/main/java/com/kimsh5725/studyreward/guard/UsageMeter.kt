@@ -409,6 +409,7 @@ object UsageMeter {
         actorName: String = "",
         remotePools: TimeWalletState.PenaltyBreakdown? = null,
         remoteSnapshotUpdatedAtMs: Long = 0L,
+        remotePenaltySec: Int = 0,
     ): PenaltyOutcome {
         val snap = snapshot(context, nowMs)
         if (snap.family.child(childId) == null ||
@@ -430,11 +431,16 @@ object UsageMeter {
         // already took before the child re-published.
         val pendingKey = "pending_penalty_$childId"
         val pendingSnapKey = "pending_penalty_snap_$childId"
-        val pendingSec = if (remoteSnapshotUpdatedAtMs > 0L &&
-            prefs(context).getLong(pendingSnapKey, 0L) >=
-            remoteSnapshotUpdatedAtMs
+        val pendingBaseKey = "pending_penalty_base_$childId"
+        val storedPending = prefs(context).getInt(pendingKey, 0)
+        val pendingBase = prefs(context).getInt(pendingBaseKey, 0)
+        // A newer snapshot alone does not prove the child applied
+        // the penalty (it may be a 60s usage publish); only the
+        // snapshot penalty total reaching base+pending does.
+        val pendingSec = if (storedPending > 0 &&
+            remotePenaltySec < pendingBase + storedPending
         ) {
-            prefs(context).getInt(pendingKey, 0)
+            storedPending
         } else {
             0
         }
@@ -473,6 +479,10 @@ object UsageMeter {
         if (remoteSnapshotUpdatedAtMs > 0L) {
             prefs(context).edit()
                 .putInt(pendingKey, pendingSec + b.totalSec)
+                .putInt(
+                    pendingBaseKey,
+                    if (pendingSec > 0) pendingBase else remotePenaltySec,
+                )
                 .putLong(pendingSnapKey, remoteSnapshotUpdatedAtMs)
                 .apply()
         }
