@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.180",
+            date = "2026-12-31",
+            items = listOf(
+                "[아이 화면] 부모님이 보는 아이 화면에도 자녀 화면과 똑같이 용돈 카드와 '용돈 주세요' 버튼이 보여요. 미리보기에서 버튼을 눌러도 요청은 나가지 않아요.",
+                "[용돈] 자녀 홈의 '용돈 주세요' 버튼이 지나치게 컸던 것을 다른 버튼과 같은 크기로 줄였어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.179",
             date = "2026-12-31",
             items = listOf(

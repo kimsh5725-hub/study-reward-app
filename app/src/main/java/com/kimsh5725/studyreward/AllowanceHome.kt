@@ -43,6 +43,61 @@ internal fun MainActivity.ensureAllowanceListener(childId: String) {
     }
 }
 
+/**
+ * 자녀 홈 용돈 카드 본체. 실제 자녀 화면과 부모의 아이 화면
+ * 미리보기가 이 한 벌을 공유한다(2026-12-31 사용자: 부모가
+ * 보는 아이 화면은 완전 똑같이 구성할 것 — 용돈주세요 버튼이
+ * 미리보기에만 빠져 있었다). 미리보기는 버튼을 눌러도 요청이
+ * 나가지 않고 안내만 띄운다.
+ */
+private fun MainActivity.allowanceCardView(
+    balanceText: String,
+    pending: TimeRequests.TimeRequest?,
+    canRequest: Boolean,
+    onRequest: () -> Unit,
+): LinearLayout {
+    val card = homeCard()
+    card.addView(
+        text("현재 용돈", 14f, MainActivity.COLOR_MUTED, bold = true).withBottomMargin(2),
+    )
+    card.addView(
+        text(
+            balanceText, 24f, MainActivity.COLOR_INK, bold = true,
+        ).withBottomMargin(8),
+    )
+    when {
+        pending != null -> card.addView(
+            text(
+                "용돈 ${"%,d".format(pending.requestedAmount)}원 요청 중 · " +
+                    "${com.kimsh5725.studyreward.domain.MessageRecipient.label(pending.recipient)}께 보냈어요",
+                14f, MainActivity.COLOR_MUTED,
+            ),
+        )
+        canRequest -> card.addView(allowanceRequestButton(onRequest))
+        else -> card.addView(
+            text(
+                "5,000원 이상 모이면 용돈을 요청할 수 있어요.",
+                14f, MainActivity.COLOR_MUTED,
+            ),
+        )
+    }
+    return card
+}
+
+/**
+ * 용돈 주세요 버튼. 공용 primaryButton(58dp·17sp·꽉 찬 너비)은
+ * 카드 안에서 지나치게 커서(2026-12-31 사용자) 다른 보조
+ * 버튼과 같은 48dp·15sp로 줄인다. 자녀 화면과 미리보기가
+ * 같은 버튼을 쓴다.
+ */
+private fun MainActivity.allowanceRequestButton(
+    onClick: () -> Unit,
+): Button = primaryButton("용돈 주세요", onClick).apply {
+    textSize = 15f
+    minHeight = dp(48)
+    layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+}
+
 /** 자녀 홈 현재 용돈 카드 + 용돈 주세요(5천원 이상, pending 없을 때). */
 internal fun MainActivity.allowanceHomeCard(child: ChildProfile): LinearLayout {
     val settled = AllowancePayout.settledWon(
@@ -54,37 +109,11 @@ internal fun MainActivity.allowanceHomeCard(child: ChildProfile): LinearLayout {
         loadStudyHistory().allowanceBalanceWon(child.id), settled,
     )
     val pending = allowanceRequests.firstOrNull { it.isPending }
-    val card = homeCard()
-    card.addView(
-        text("현재 용돈", 14f, MainActivity.COLOR_MUTED, bold = true).withBottomMargin(2),
-    )
-    card.addView(
-        text(
-            "${"%,d".format(balance)}원", 24f, MainActivity.COLOR_INK, bold = true,
-        ).withBottomMargin(8),
-    )
-    when {
-        pending != null -> card.addView(
-            text(
-                "용돈 ${"%,d".format(pending.requestedAmount)}원 요청 중 · " +
-                    "${com.kimsh5725.studyreward.domain.MessageRecipient.label(pending.recipient)}께 보냈어요",
-                14f, MainActivity.COLOR_MUTED,
-            ),
-        )
-        AllowancePayout.canRequest(balance, hasPending = false) ->
-            card.addView(
-                primaryButton("용돈 주세요") {
-                    allowanceRequestDialog(child, balance)
-                },
-            )
-        else -> card.addView(
-            text(
-                "5,000원 이상 모이면 용돈을 요청할 수 있어요.",
-                14f, MainActivity.COLOR_MUTED,
-            ),
-        )
-    }
-    return card
+    return allowanceCardView(
+        balanceText = "${"%,d".format(balance)}원",
+        pending = pending,
+        canRequest = AllowancePayout.canRequest(balance, hasPending = false),
+    ) { allowanceRequestDialog(child, balance) }
 }
 
 /** 용돈 주세요: 엄마/아빠/둘 다 선택 후 요청 스냅샷 전송. */
@@ -171,12 +200,16 @@ internal fun MainActivity.allowanceRequestDialog(child: ChildProfile, balanceWon
  * 부모 홈·아이 화면 미리보기용 읽기 전용 용돈 카드
  * (2026-12-30 사용자: 부모 홈에서 자녀 용돈이 안 보임).
  * 자녀 홈 카드와 같은 계산(동기화된 적립 합계 − 정산 완료액)을
- * 쓰고, 요청 버튼은 자녀 기기 카드에만 둔다. 정산 합산은
+ * 쓰고, 아이 화면 미리보기에서는 자녀 카드와 같은 버튼까지
+ * 보여주되 눌러도 요청은 나가지 않는다. 정산 합산은
  * 수신자(엄마/아빠) 필터가 없는 listenAllowance 기준이라
  * 다른 부모에게 보낸 요청의 정산도 빠지지 않는다.
  */
 internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout {
     if (!swipePreviewRendering) ensureAllowanceListener(child.id)
+    // 아이 화면 미리보기(previewChildId != null)는 자녀 홈 카드와
+    // 완전히 같은 구성으로 그린다. 부모 홈 요약 카드와 섞지 않는다.
+    val isChildPreview = previewChildId != null
     // Gemini edge 2: before this child's first snapshot, settled is
     // unknown — show loading instead of the pre-settlement total.
     val loaded = child.id in allowanceLoadedChildIds ||
@@ -196,6 +229,24 @@ internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout
     )
     val todayWon = history.allowanceAccruedOn(child.id, todayKey())
     val pending = requests.firstOrNull { it.isPending }
+    if (isChildPreview) {
+        return allowanceCardView(
+            balanceText = if (loaded) {
+                "${"%,d".format(balance)}원"
+            } else {
+                "불러오는 중…"
+            },
+            pending = pending,
+            canRequest = loaded &&
+                AllowancePayout.canRequest(balance, hasPending = false),
+        ) {
+            Toast.makeText(
+                this,
+                "아이 화면 미리보기예요. 용돈 요청은 자녀 기기에서만 보낼 수 있어요.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
     val card = homeCard()
     val head = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
