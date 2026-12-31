@@ -1065,10 +1065,8 @@ class MainActivity : Activity() {
             when (result) {
                 is AppUpdater.CheckResult.Available -> {
                     val info = result.info
-                    // Same version already downloading: do not pop the
-                    // duplicate-download report). Manual check only
-                    // tells the user it is already on its way.
-                    if (AppUpdater.isDownloadInProgress(this, info)) {
+                    // Same version handled: no popup (manual: toast).
+                    if (AppUpdater.isUpdateHandled(this, info)) {
                         if (manual) {
                             Toast.makeText(
                                 this,
@@ -1078,6 +1076,11 @@ class MainActivity : Activity() {
                         }
                         return@check
                     }
+                    // Auto check: announce once per version.
+                    if (!manual && AppUpdater.wasAnnounced(this, info)) {
+                        return@check
+                    }
+                    if (!manual) AppUpdater.markAnnounced(this, info)
                     AlertDialog.Builder(this, R.style.DapulgoDialog)
                         .setTitle("새 버전이 있어요")
                         .setMessage(
@@ -4246,9 +4249,10 @@ class MainActivity : Activity() {
             showParentHome()
         }
 
-        // Pager chrome: arrows + dots (swipe alone is never required).
+        // Pager dots under the child header card (2026-12-31).
+        var pagerRow: LinearLayout? = null
         if (family.children.size > 1) {
-            val pagerRow = LinearLayout(this).apply {
+            pagerRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
@@ -4271,7 +4275,6 @@ class MainActivity : Activity() {
                         },
                 )
             }
-            layout.addView(pagerRow.withBottomMargin(10))
         }
 
         // Swipe container for the child-name header card only
@@ -4425,6 +4428,7 @@ class MainActivity : Activity() {
         }
         cardBox.addView(headerCard)
         layout.addView(cardBox)
+        pagerRow?.let { layout.addView(it.withBottomMargin(10)) }
 
         val info = homeCard()
         val remainingHead = LinearLayout(this).apply {

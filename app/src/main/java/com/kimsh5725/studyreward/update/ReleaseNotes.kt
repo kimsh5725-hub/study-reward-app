@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.182",
+            date = "2026-12-31",
+            items = listOf(
+                "[부모 홈] 아이 카드 아래에 점 표시를 붙였어요. 아이 변경은 최상단 카드에서만 되니까, 점이 카드와 한 묶음으로 보여요.",
+                "[업데이트] 업데이트를 다운로드·설치하는 동안 '새 버전이 있어요' 팝업이 반복해서 뜨지 않아요. 같은 버전은 자동으로 한 번만 알려요.",
+            ),
+        ),
+        Entry(
             version = "0.10.181",
             date = "2026-12-31",
             items = listOf(

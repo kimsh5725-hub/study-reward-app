@@ -188,6 +188,34 @@ object AppUpdater {
     fun isDownloadInProgress(context: Context, info: UpdateInfo): Boolean =
         downloadingVersionCode == info.version.versionCode
 
+    private const val KEY_ANNOUNCED_VERSION_CODE = "announced_version_code"
+
+    /**
+     * True when this version needs no new popup: it is downloading
+     * now, or its APK already finished downloading and the
+     * installer is (or was just) open. The downloaded check reads
+     * prefs + file, so it survives process recreation during
+     * install, unlike the in-memory downloading flag which is
+     * cleared before the installer opens (2026-12-31 report).
+     */
+    fun isUpdateHandled(context: Context, info: UpdateInfo): Boolean {
+        if (isDownloadInProgress(context, info)) return true
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_VERSION_CODE, -1) == info.version.versionCode &&
+            apkFile(context, info).isFile
+    }
+
+    /** Auto-check popup already shown for this version. */
+    fun wasAnnounced(context: Context, info: UpdateInfo): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_ANNOUNCED_VERSION_CODE, -1) == info.version.versionCode
+
+    fun markAnnounced(context: Context, info: UpdateInfo) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_ANNOUNCED_VERSION_CODE, info.version.versionCode)
+            .apply()
+    }
+
     /**
      * Kept for the launch-time check: an in-app download thread
      * opens the installer itself when it finishes, so there is no
@@ -254,6 +282,7 @@ object AppUpdater {
         }
 
         downloadingVersionCode = info.version.versionCode
+        markAnnounced(activity, info)
         showProgress(activity, info)
         val appContext = activity.applicationContext
         Thread {
