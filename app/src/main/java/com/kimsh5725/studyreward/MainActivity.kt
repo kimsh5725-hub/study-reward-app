@@ -2481,14 +2481,16 @@ class MainActivity : Activity() {
             ),
         )
         if (plannedCarryMin > 0) {
-            // plannedCarryMin is only the amount added at reset; the
-            // existing 이월 balance above is preserved, so show the
-            // Existing uses the tile's carried minutes so the numbers
-            // on screen add up.
+            // Existing = actual carried pool surviving
+            // settlement, not the tile's gross carried minutes:
+            // the tile folds pre-existing bonus balance in, and
+            // that balance is already in today's pool, so adding
+            // both double-counted (120+58=178분 shown,
+            // carried pool 0, settlement adds 58분).
             gauge.addView(
                 text(
                     Carryover.plannedCarryLabel(
-                        existingCarriedMinutes = childDisplay.carriedMin,
+                        existingCarriedMinutes = breakdown.carriedSec / 60,
                         plannedMinutes = plannedCarryMin,
                         forChild = previewChildId == null,
                     ),

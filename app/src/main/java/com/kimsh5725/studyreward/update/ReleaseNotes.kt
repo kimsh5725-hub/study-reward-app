@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.192",
+            date = "2026-12-31",
+            items = listOf(
+                "[시간] 자녀 홈의 '내일 아껴둘 시간 총'이 실제보다 크게 보이던 것을 고쳤어요. 이미 오늘 시간에 들어 있는 잔액을 내일 몫에 또 더하지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.191",
             date = "2026-12-31",
             items = listOf(
