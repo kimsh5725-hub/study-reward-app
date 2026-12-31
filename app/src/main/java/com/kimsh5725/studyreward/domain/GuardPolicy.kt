@@ -44,9 +44,12 @@ object GuardPolicy {
     /**
      * Safety packages that must stay reachable while locked
      * (2026-12-30 safety patch): phone/in-call, SMS, emergency,
-     * and the update/install path so a fixed build can always be
-     * installed over a locked device. GuardState adds the actual
-     * default dialer/SMS/IME and resolved installer on top.
+     * Samsung Pay/Wallet (user choice 2026-12-31: always allowed
+     * while locked, like phone/messages, so a locked child phone
+     * can still pay), and the update/install path so a fixed
+     * build can always be installed over a locked device.
+     * GuardState adds the actual default dialer/SMS/IME and
+     * resolved installer on top.
      */
     val SAFETY_PACKAGES: Set<String> = setOf(
         // 전화·통화 중 화면·긴급전화
@@ -62,6 +65,12 @@ object GuardPolicy {
         "com.samsung.android.messaging",
         "com.google.android.apps.messaging",
         "com.android.mms",
+        // 삼성페이/삼성월렛 본체 + 결제 프레임워크·인증(패스).
+        // 본체만 열면 결제 화면에서 보조 패키지로 넘어갈 때
+        // 잠금이 다시 덮으므로 셋을 함께 항상 허용한다.
+        "com.samsung.android.spay",
+        "com.samsung.android.spayfw",
+        "com.samsung.android.samsungpass",
         // 업데이트·설치기
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",

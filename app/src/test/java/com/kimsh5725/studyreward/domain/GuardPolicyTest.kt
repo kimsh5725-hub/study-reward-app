@@ -109,6 +109,27 @@ class GuardPolicyTest {
     }
 
     @Test
+    fun samsungPayAlwaysAllowedWhileLocked() {
+        // 2026-12-31 user choice: 삼성페이는 잠금 중에도 항상
+        // 허용 (전화·메시지처럼). 부모가 허용 앱에 추가하지
+        // 않았고 만료 목록에 있어도 잠금이 덮으면 안 된다.
+        for (pkg in listOf(
+            "com.samsung.android.spay",
+            "com.samsung.android.spayfw",
+            "com.samsung.android.samsungpass",
+        )) {
+            val d = GuardPolicy.onForeground(
+                pkg = pkg, ownPkg = own, locked = true,
+                allowedPackages = emptySet(),
+                expiredPackages = setOf(pkg),
+                recentEscapeAtMs = emptyList(), nowMs = 1_000,
+            )
+            assertEquals(pkg, GuardAction.ALLOW, d.action)
+            assertFalse(pkg, d.logEscaped)
+        }
+    }
+
+    @Test
     fun ownAppAlwaysAllowed() {
         val d = GuardPolicy.onForeground(
             pkg = own, ownPkg = own, locked = true,

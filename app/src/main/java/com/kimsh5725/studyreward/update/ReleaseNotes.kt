@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.179",
+            date = "2026-12-31",
+            items = listOf(
+                "[허용 앱] 삼성페이(삼성월렛)는 전화·메시지처럼 잠금 중에도 항상 쓸 수 있어요. 허용 앱에 따로 추가하지 않아도 결제 화면이 잠금에 덮이지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.178",
             date = "2026-12-31",
             items = listOf(
