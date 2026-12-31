@@ -209,6 +209,35 @@ class TimeWalletTest {
     }
 
     @Test
+    fun penaltyPlansAgainstRemotePoolsWhenLocalWalletDrifted() {
+        // 2026-12-31: parent home showed the child's 1시간 5분 but
+        // the local parent wallet was empty, so the penalty dialog
+        // refused. Planning against the published pools must work
+        // even with no local child entry at all.
+        val remote = TimeWalletState.PenaltyBreakdown(
+            baseSec = 600, deviceBonusSec = 0, staticBonusSec = 600,
+            ledgerSec = 1_800, carriedSec = 900,
+        )
+        val empty = TimeWalletState()
+        val penalty = empty.applyPenalty(
+            "child-1", seconds = 45 * 60, ledgerBalanceMinutes = 0,
+            availableOverride = remote,
+        )
+        assertEquals(600, penalty.breakdown.baseSec)
+        assertEquals(600, penalty.breakdown.staticBonusSec)
+        assertEquals(1_500, penalty.breakdown.ledgerSec)
+        assertEquals(0, penalty.breakdown.carriedSec)
+        assertEquals(20 * 60, penalty.remainingTotalSec)
+        // 전부 차감 against the remote pools reaches exactly zero.
+        val all = empty.applyPenalty(
+            "child-1", seconds = Int.MAX_VALUE, ledgerBalanceMinutes = 0,
+            availableOverride = remote,
+        )
+        assertEquals(remote.totalSec, all.breakdown.totalSec)
+        assertEquals(0, all.remainingTotalSec)
+    }
+
+    @Test
     fun remotePenaltyBreakdownAppliesExactPoolsOnce() {
         // Parent: base 10 + static 10 + ledger 10, penalty 25분
         // (base 10, static 10, ledger 5). Child wallet mirrors it;

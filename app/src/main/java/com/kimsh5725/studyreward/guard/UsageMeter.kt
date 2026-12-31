@@ -407,19 +407,33 @@ object UsageMeter {
         nowMs: Long = System.currentTimeMillis(),
         actorUid: String = "",
         actorName: String = "",
+        remotePools: TimeWalletState.PenaltyBreakdown? = null,
     ): PenaltyOutcome {
         val snap = snapshot(context, nowMs)
         if (snap.family.child(childId) == null ||
-            snap.wallet.child(childId) == null
+            (snap.wallet.child(childId) == null && remotePools == null)
         ) {
             return PenaltyOutcome(0, 0)
         }
         val balanceMin = snap.ledger.balanceMinutes(childId)
-        val totalSec = snap.wallet.personalRemainingSec(childId, balanceMin)
+        val localTotalSec =
+            snap.wallet.personalRemainingSec(childId, balanceMin)
+        // 2026-12-31: the parent home renders the child device's
+        // published pools; when they hold more than this device's
+        // drifted local wallet, plan the penalty against them so
+        // "시간이 있는데 벌점이 안 돼" cannot recur. A just-granted
+        // bonus the snapshot has not caught up with keeps the
+        // larger local total authoritative instead.
+        val useRemote = remotePools != null &&
+            remotePools.totalSec > localTotalSec
+        val totalSec = if (useRemote) remotePools.totalSec else localTotalSec
         val appliedSec = minOf(requestedSec.coerceAtLeast(0), totalSec)
         if (appliedSec <= 0) return PenaltyOutcome(0, totalSec)
         val penaltyId = "penalty-$childId-$nowMs"
-        val penalty = snap.wallet.applyPenalty(childId, appliedSec, balanceMin)
+        val penalty = snap.wallet.applyPenalty(
+            childId, appliedSec, balanceMin,
+            availableOverride = if (useRemote) remotePools else null,
+        )
         val b = penalty.breakdown
         val ledger = snap.ledger.penaltyBreakdown(
             penaltyId = penaltyId,

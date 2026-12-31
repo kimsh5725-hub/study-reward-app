@@ -661,40 +661,49 @@ data class TimeWalletState(
         childId: String,
         seconds: Int,
         ledgerBalanceMinutes: Int,
+        availableOverride: PenaltyBreakdown? = null,
     ): PenaltyResult {
         require(seconds >= 0) { "seconds must be >= 0" }
-        val child = child(childId) ?: error("unknown child $childId")
+        // 2026-12-31: on a parent whose local wallet drifted below
+        // the child device, the caller passes the child's published
+        // pools as [availableOverride] and the penalty is planned
+        // against those; the local pools only clamp in
+        // withPenaltyBreakdown, and a parent wallet that has no
+        // entry for the child yet must not block the penalty.
+        val available = availableOverride ?: child(childId)?.let {
+            PenaltyBreakdown(
+                baseSec = it.baseRemainingSec.coerceAtLeast(0),
+                deviceBonusSec = it.childDeviceBonusSec.coerceAtLeast(0),
+                staticBonusSec = it.childWideBonusSec.coerceAtLeast(0),
+                ledgerSec = ledgerBalanceMinutes.coerceAtLeast(0) * 60,
+                carriedSec = it.carriedRemainingSec.coerceAtLeast(0),
+            )
+        } ?: error("unknown child $childId")
         var remaining = seconds
-        val baseSec = minOf(remaining, child.baseRemainingSec.coerceAtLeast(0))
-        remaining -= baseSec
-        val deviceBonusSec =
-            minOf(remaining, child.childDeviceBonusSec.coerceAtLeast(0))
-        remaining -= deviceBonusSec
-        val staticBonusSec =
-            minOf(remaining, child.childWideBonusSec.coerceAtLeast(0))
-        remaining -= staticBonusSec
-        val ledgerSec = minOf(
-            remaining,
-            ledgerBalanceMinutes.coerceAtLeast(0) * 60,
-        )
-        remaining -= ledgerSec
-        val carriedSec =
-            minOf(remaining, child.carriedRemainingSec.coerceAtLeast(0))
+        fun take(poolSec: Int): Int {
+            val used = minOf(remaining, poolSec.coerceAtLeast(0))
+            remaining -= used
+            return used
+        }
         val breakdown = PenaltyBreakdown(
-            baseSec = baseSec,
-            deviceBonusSec = deviceBonusSec,
-            staticBonusSec = staticBonusSec,
-            ledgerSec = ledgerSec,
-            carriedSec = carriedSec,
+            baseSec = take(available.baseSec),
+            deviceBonusSec = take(available.deviceBonusSec),
+            staticBonusSec = take(available.staticBonusSec),
+            ledgerSec = take(available.ledgerSec),
+            carriedSec = take(available.carriedSec),
         )
         val wallet = withPenaltyBreakdown(childId, breakdown)
         return PenaltyResult(
             wallet = wallet,
             breakdown = breakdown,
-            remainingTotalSec = wallet.personalRemainingSec(
-                childId,
-                ledgerBalanceMinutes - breakdown.ledgerMinutes,
-            ),
+            remainingTotalSec = if (availableOverride != null) {
+                (available.totalSec - breakdown.totalSec).coerceAtLeast(0)
+            } else {
+                wallet.personalRemainingSec(
+                    childId,
+                    ledgerBalanceMinutes - breakdown.ledgerMinutes,
+                )
+            },
         )
     }
 

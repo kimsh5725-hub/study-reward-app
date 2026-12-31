@@ -144,6 +144,45 @@ class ParentHomeModelTest {
         assertNull(
             ParentHomeModel.remoteTimeDisplay(published, "2027-01-01", 3_600),
         )
+        // Old child build published no bonus split: the lump bonus
+        // becomes static penalty seconds so a parent penalty still
+        // lands, and pools total what the home displays.
+        assertEquals(600, display.penaltyPools.staticBonusSec)
+        assertEquals(0, display.penaltyPools.ledgerSec)
+        assertEquals(
+            display.breakdown.totalSec, display.penaltyPools.totalSec,
+        )
+    }
+
+    @Test
+    fun remotePenaltyPoolsUsePublishedBonusSplit() {
+        val published = DeviceAppPolicy(
+            walletDayKey = "2026-12-31",
+            walletCarriedSec = 7_200,
+            childHomeBaseSec = 3_000,
+            childHomeBonusSec = 9_300,
+            childHomeDeviceBonusSec = 300,
+            childHomeStaticBonusSec = 3_000,
+            childHomeLedgerSec = 6_000,
+            childHomeUpdatedAtMs = 1_798_700_000_000L,
+        )
+        val pools = ParentHomeModel.remoteTimeDisplay(
+            published, "2026-12-31", 3_000,
+        )!!.penaltyPools
+        assertEquals(3_000, pools.baseSec)
+        assertEquals(300, pools.deviceBonusSec)
+        assertEquals(3_000, pools.staticBonusSec)
+        assertEquals(6_000, pools.ledgerSec)
+        assertEquals(7_200, pools.carriedSec)
+        // A split drifting past the published bonus total is
+        // trimmed ledger-first so pools match the displayed total.
+        val drifted = ParentHomeModel.remoteTimeDisplay(
+            published.copy(childHomeLedgerSec = 9_000),
+            "2026-12-31", 3_000,
+        )!!.penaltyPools
+        assertEquals(9_300, drifted.deviceBonusSec +
+            drifted.staticBonusSec + drifted.ledgerSec)
+        assertEquals(6_000, drifted.ledgerSec)
     }
 
     @Test

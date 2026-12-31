@@ -8101,8 +8101,19 @@ class MainActivity : Activity() {
      */
     private fun penaltyDialog(childId: String, childName: String) {
         val snap = UsageMeter.snapshot(this)
-        val totalSec = snap.wallet.personalRemainingSec(
-            childId, snap.ledger.balanceMinutes(childId),
+        // Same source as the parent home hero (2026-12-31): the
+        // child device's published pools. Reading only the local
+        // wallet here said "남은 시간이 없어요" under a home that
+        // showed 1시간 5분 남음 when the parent wallet had drifted.
+        val remoteTime = ParentHomeModel.remoteTimeDisplay(
+            remoteChildHome(childId), todayKey(),
+            snap.wallet.child(childId)?.baseGrantedSec ?: 0,
+        )
+        val totalSec = maxOf(
+            snap.wallet.personalRemainingSec(
+                childId, snap.ledger.balanceMinutes(childId),
+            ),
+            remoteTime?.penaltyPools?.totalSec ?: 0,
         )
         // Custom view: AlertDialog setMessage + setItems together
         // hides the item list, so the options never appeared
@@ -8130,6 +8141,7 @@ class MainActivity : Activity() {
             val outcome = UsageMeter.applyPenalty(
                 this, childId, requestedSec,
                 actorUid = actorUid, actorName = actorName,
+                remotePools = remoteTime?.penaltyPools,
             )
             WidgetUpdater.refreshAll(this)
             // Push the PENALTY entry now so the child device deducts
@@ -11545,27 +11557,6 @@ class MainActivity : Activity() {
                 bottomMargin = dp(14)
             }
         }
-    /**
-     * 홈 보너스 타일 아래 작은 내역 (2026-12-24): 남은 보너스를
-     * 문제풀이 / 도전문제 / 랜덤·부모 지급으로 나눠 보여준다.
-     * 원장 잔액(문제풀이+도전문제 적립-사용)에서 도전문제 적립을
-     * 먼저 떼고, 정적 풀(부모 지급·랜덤 등)은 마지막 칸이다.
-     * 세 칸 합은 보너스 타일 값과 같다.
-     */
-    private fun bonusBreakdownText(
-        childId: String,
-        ledger: RewardLedger,
-        walletChild: ChildWallet?,
-    ): String {
-        val parts = bonusSourceMinutes(childId, ledger, walletChild)
-        val labels = listOf("문제풀이", "부모 지급", "도전문제", "기타")
-        val shown = labels.zip(parts)
-            .filter { it.second > 0 }
-            .map { "${it.first} ${it.second}분" }
-        return if (shown.isEmpty()) "아직 없어요"
-        else shown.joinToString(" · ")
-    }
-
     companion object {
         /** True only while MainActivity is actually resumed (lock flicker fix). */
         @Volatile var isResumed: Boolean = false

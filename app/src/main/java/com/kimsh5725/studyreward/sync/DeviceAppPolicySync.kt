@@ -498,9 +498,14 @@ object DeviceAppPolicySync {
         val todayBonusMin = BonusSources.creditedOnBySource(
             snap.ledger.entries, profile.childId, dayKey,
         )
+        // Bonus split for parent penalty planning (2026-12-31).
+        val deviceBonusSec = child.childDeviceBonusSec.coerceAtLeast(0)
+        val staticBonusSec = child.childWideBonusSec.coerceAtLeast(0)
+        val ledgerSec = balanceMin.coerceAtLeast(0) * 60
         val fingerprint = listOf(
             profile.childId, dayKey, carriedSec, remainingSec,
             usedTodaySec, breakdown.baseSec, breakdown.bonusSec,
+            deviceBonusSec, staticBonusSec, ledgerSec,
             penaltySec, plannedCarryMin, todayBonusMin.joinToString(","),
         ).joinToString("|")
         val due = prefs.getString("wallet_fingerprint", null) != fingerprint ||
@@ -516,6 +521,9 @@ object DeviceAppPolicySync {
             "childHomeUsedTodaySec" to usedTodaySec,
             "childHomeBaseSec" to breakdown.baseSec,
             "childHomeBonusSec" to breakdown.bonusSec,
+            "childHomeDeviceBonusSec" to deviceBonusSec,
+            "childHomeStaticBonusSec" to staticBonusSec,
+            "childHomeLedgerSec" to ledgerSec,
             "childHomePenaltySec" to penaltySec,
             "childHomePlannedCarryMin" to plannedCarryMin,
             "childHomeTodayBonusMin" to todayBonusMin,
@@ -748,6 +756,11 @@ object DeviceAppPolicySync {
             childHomeUsedTodaySec = childHomeSec(data, "childHomeUsedTodaySec"),
             childHomeBaseSec = childHomeSec(data, "childHomeBaseSec"),
             childHomeBonusSec = childHomeSec(data, "childHomeBonusSec"),
+            childHomeDeviceBonusSec =
+                childHomeSec(data, "childHomeDeviceBonusSec"),
+            childHomeStaticBonusSec =
+                childHomeSec(data, "childHomeStaticBonusSec"),
+            childHomeLedgerSec = childHomeSec(data, "childHomeLedgerSec"),
             childHomePenaltySec = childHomeSec(data, "childHomePenaltySec"),
             childHomePlannedCarryMin =
                 childHomeSec(data, "childHomePlannedCarryMin").coerceAtMost(1440),

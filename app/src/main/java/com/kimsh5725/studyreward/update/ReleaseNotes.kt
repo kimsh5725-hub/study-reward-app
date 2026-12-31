@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.195",
+            date = "2026-12-31",
+            items = listOf(
+                "[시간] 부모 홈에 남은 시간이 보이는데 벌점 주기를 누르면 남은 시간이 없다고 하던 것을 고쳤어요. 벌점도 부모 홈과 같은 자녀 기기 확정값을 기준으로 차감해요. 자녀 기기도 함께 업데이트하면 보너스 중 원장 잔액 몫까지 정확히 나눠 차감해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.194",
             date = "2026-12-31",
             items = listOf(

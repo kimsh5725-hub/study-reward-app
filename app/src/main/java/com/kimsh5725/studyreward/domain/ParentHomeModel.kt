@@ -152,6 +152,14 @@ object ParentHomeModel {
         val penaltySec: Int,
         val todayBonusMin: List<Int>,
         val updatedAtMs: Long,
+        /**
+         * Per-pool seconds a parent penalty may deduct, from the
+         * same snapshot the home renders (2026-12-31: the home
+         * showed the child's 1시간 5분 while the penalty dialog
+         * still read the drifted parent wallet and said nothing
+         * was left to deduct).
+         */
+        val penaltyPools: TimeWalletState.PenaltyBreakdown,
     )
 
     /**
@@ -189,6 +197,44 @@ object ParentHomeModel {
                 penaltySec = it.childHomePenaltySec,
                 todayBonusMin = it.childHomeTodayBonusMin,
                 updatedAtMs = it.childHomeUpdatedAtMs,
+                penaltyPools = penaltyPools(it),
             )
         }
+
+    /**
+     * Penalty pools from a child snapshot. The bonus split sums to
+     * [DeviceAppPolicy.childHomeBonusSec] on current child builds;
+     * an older build never published the split, so its lump bonus
+     * is recorded as static seconds (the child clamps pools when
+     * applying, so the penalty still lands). A split that drifts
+     * from the published bonus total is trimmed in reverse
+     * waterfall order / padded into static so the pools always
+     * total exactly what the parent home displays.
+     */
+    private fun penaltyPools(
+        remote: DeviceAppPolicy,
+    ): TimeWalletState.PenaltyBreakdown {
+        val bonusSec = remote.childHomeBonusSec.coerceAtLeast(0)
+        var deviceSec = remote.childHomeDeviceBonusSec.coerceAtLeast(0)
+        var staticSec = remote.childHomeStaticBonusSec.coerceAtLeast(0)
+        var ledgerSec = remote.childHomeLedgerSec.coerceAtLeast(0)
+        if (deviceSec + staticSec + ledgerSec == 0) staticSec = bonusSec
+        var excess = deviceSec + staticSec + ledgerSec - bonusSec
+        if (excess > 0) {
+            val ledgerCut = minOf(excess, ledgerSec)
+            ledgerSec -= ledgerCut; excess -= ledgerCut
+            val staticCut = minOf(excess, staticSec)
+            staticSec -= staticCut; excess -= staticCut
+            deviceSec -= minOf(excess, deviceSec)
+        } else if (excess < 0) {
+            staticSec += -excess
+        }
+        return TimeWalletState.PenaltyBreakdown(
+            baseSec = remote.childHomeBaseSec.coerceAtLeast(0),
+            deviceBonusSec = deviceSec,
+            staticBonusSec = staticSec,
+            ledgerSec = ledgerSec,
+            carriedSec = remote.walletCarriedSec.coerceAtLeast(0),
+        )
+    }
 }

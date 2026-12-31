@@ -79,6 +79,15 @@ data class DeviceAppPolicy(
     val childHomeUsedTodaySec: Int = 0,
     val childHomeBaseSec: Int = 0,
     val childHomeBonusSec: Int = 0,
+    /**
+     * Bonus split behind [childHomeBonusSec] (2026-12-31): a parent
+     * penalty planned from this snapshot must name the ledger part
+     * separately, or the child device deducts that part twice or
+     * not at all. All zero on child builds that predate the split.
+     */
+    val childHomeDeviceBonusSec: Int = 0,
+    val childHomeStaticBonusSec: Int = 0,
+    val childHomeLedgerSec: Int = 0,
     val childHomePenaltySec: Int = 0,
     val childHomePlannedCarryMin: Int = 0,
     /** Today bonus minutes by source [공부·문제, 부모, 도전, 기타]. */
