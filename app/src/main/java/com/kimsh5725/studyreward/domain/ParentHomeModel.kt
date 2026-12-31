@@ -164,13 +164,20 @@ object ParentHomeModel {
      * [baseGrantedSec] is config-driven and identical on the
      * parent, and todayTiles needs it to reconstruct the child's
      * gross tiles (기본/보너스/이월) from the remaining pools.
+     * childHomeUpdatedAtMs == 0 means an old child build published
+     * only walletDayKey/walletCarriedSec and never a child-home
+     * snapshot; treating that as a snapshot would render 0분 남음
+     * with an epoch "09:00 기준" label, so fall back instead
+     * (2026-12-31 Gemini review).
      */
     fun remoteTimeDisplay(
         remote: DeviceAppPolicy?,
         dayKey: String,
         baseGrantedSec: Int,
     ): RemoteTimeDisplay? =
-        remote?.takeIf { it.walletDayKey == dayKey }?.let {
+        remote?.takeIf {
+            it.walletDayKey == dayKey && it.childHomeUpdatedAtMs > 0L
+        }?.let {
             RemoteTimeDisplay(
                 breakdown = TimeWalletState.ChildTimeBreakdown(
                     baseSec = it.childHomeBaseSec,

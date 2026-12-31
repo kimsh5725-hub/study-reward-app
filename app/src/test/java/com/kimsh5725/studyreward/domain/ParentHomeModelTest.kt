@@ -118,6 +118,35 @@ class ParentHomeModelTest {
     }
 
     @Test
+    fun remoteTimeDisplayRequiresPublishedChildSnapshot() {
+        // Old child build: wallet fields published, childHome* never
+        // written (updatedAt 0). Must fall back, not render 0분/09:00.
+        val legacy = DeviceAppPolicy(
+            walletDayKey = "2026-12-31",
+            walletCarriedSec = 600,
+        )
+        assertNull(
+            ParentHomeModel.remoteTimeDisplay(legacy, "2026-12-31", 3_600),
+        )
+        val published = legacy.copy(
+            childHomeBaseSec = 1_800,
+            childHomeBonusSec = 600,
+            childHomeUsedTodaySec = 1_200,
+            childHomeUpdatedAtMs = 1_798_700_000_000L,
+        )
+        val display = ParentHomeModel.remoteTimeDisplay(
+            published, "2026-12-31", 3_600,
+        )!!
+        assertEquals(1_800, display.breakdown.baseSec)
+        assertEquals(600, display.breakdown.carriedSec)
+        assertEquals(1_200, display.usedTodaySec)
+        assertEquals(1_798_700_000_000L, display.updatedAtMs)
+        assertNull(
+            ParentHomeModel.remoteTimeDisplay(published, "2027-01-01", 3_600),
+        )
+    }
+
+    @Test
     fun anomalyCountOnlySuspiciousRecentEvents() {
         val now = 100_000_000L
         fun event(seq: Long, type: LockEventType, atMs: Long) =
