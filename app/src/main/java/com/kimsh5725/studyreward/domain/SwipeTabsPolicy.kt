@@ -167,6 +167,22 @@ object SwipeTabsPolicy {
         key in locationNeighborKeys
 
     /**
+     * Pages whose last-seen snapshot is captured for swipe
+     * previews: the location neighbours above, plus 시간 보상.
+     * Entering 보상 from 문항 cannot preview-render the real
+     * 보상 tree (it crashed on device, v0.10.176~177), so it
+     * slid in a skeleton and then redrew from blank for ~1s
+     * every time (2026-12-31 user report); its snapshot slides
+     * in instead, like the location crossings. 용돈 보상 is
+     * already a location neighbour.
+     */
+    val snapshotPageKeys: Set<String> =
+        locationNeighborKeys + SETTINGS_REWARD_TIME
+
+    fun isSnapshotPage(key: String): Boolean =
+        key in snapshotPageKeys
+
+    /**
      * A stored snapshot may stand in for the page only when it
      * was taken for the same child: showing another child's
      * location or records, even for the length of a swipe,

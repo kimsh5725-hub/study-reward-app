@@ -651,6 +651,11 @@ internal class SwipePagerLayout(
                 }
                 }
             } catch (e: Throwable) {
+                // OOM is not a preview failure to rubber-band
+                // through: swallowing it leaves a half-built
+                // tree limping on (same rule as
+                // renderSwipePreview, Gemini review 2026-12-31).
+                if (e is OutOfMemoryError) throw e
                 // Throwable, not just Exception: a preview that
                 // dies with an Error (stack/memory) on attach
                 // must drop to rubber-band, not kill the app
@@ -1117,11 +1122,12 @@ internal fun MainActivity.screenWithBottom(
         column
     }
     if (key != null && spec != null &&
-        SwipeTabsPolicy.isLocationNeighbor(key)
+        SwipeTabsPolicy.isSnapshotPage(key)
     ) {
         // Keep this page's last-seen snapshot for the location
-        // Activity to slide in when swiping out of 위치
-        // (SwipeSnapshots). Two captures: one once the page
+        // Activity to slide in when swiping out of 위치, and
+        // for entering 보상 from 문항 (SwipeSnapshots). Two
+        // captures: one once the page
         // settles, one after async lists have had time to
         // land. 설정-공통 is child-independent (untagged);
         // the rest are tagged with the selected child so a
@@ -1198,7 +1204,13 @@ internal fun MainActivity.screenWithBottom(
         // to the real page lines up.
         cover.postDelayed({
             (cover.parent as? ViewGroup)?.removeView(cover)
-        }, 700L)
+        }, if (key != null &&
+            SwipeTabsPolicy.isReward(key)
+        ) {
+            1200L
+        } else {
+            700L
+        })
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
     } else {
         root.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1512,14 +1524,21 @@ private fun MainActivity.swipePageFor(
                 // after the preview/commit guards in v0.10.176:
                 // the failure sits outside those try/catches
                 // (preview measure/layout/draw, or an Error).
-                // Slide a body-only skeleton like the location
-                // crossings do and render 보상 once, for real,
-                // on commit -- no second 보상 tree is ever
-                // built or attached mid-drag.
+                // Slide the last-seen 보상 snapshot in like the
+                // location crossings do (skeleton only before
+                // the first visit) and render 보상 once, for
+                // real, on commit -- no second 보상 tree is
+                // ever built or attached mid-drag. The snapshot
+                // also covers the arriving page until the real
+                // content settles, instead of the blank ~1s
+                // redraw after the skeleton (2026-12-31 user
+                // report: 보상 탭만 항상 새로 리프래시).
                 SwipePage(
                     label = label,
                     preview = {
-                        swipePlaceholder(
+                        SwipeSnapshots.previewView(
+                            this, key, selectedChildId,
+                        ) ?: swipePlaceholder(
                             label, "놓으면 열려요",
                             skeleton = "list",
                             headerLabel = "",
@@ -1529,6 +1548,12 @@ private fun MainActivity.swipePageFor(
                     commit = {
                         captureRewardDraft()
                         policyDraftCapture?.invoke()
+                        if (SwipeSnapshots.bitmapFor(
+                                key, selectedChildId,
+                            ) != null
+                        ) {
+                            SwipeSnapshots.arrivalKey = key
+                        }
                         show()
                     },
                 )

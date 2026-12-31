@@ -2282,15 +2282,16 @@ class ParentLocationActivity : Activity() {
         // and its tiles are cached; fitBounds to a slightly
         // different zoom would reload tiles and read as the
         // map taking ~2s to appear (2026-12-31). Keep the
-        // seeded camera when the child is still near it; a
-        // far-away focus still gets the fitBounds below.
+        // seeded camera only while the focus pin is actually
+        // inside the visible bounds: a 3km radius kept a
+        // zoomed-in camera whose pin sat off-screen when the
+        // child was across the neighbourhood (Gemini review
+        // 2026-12-31). Unknown bounds fall through to the
+        // fitBounds below so the pin always lands on screen.
         val seeded = seededCameraTarget
         if (seeded != null && selectedStayStartMs < 0L &&
             focus != null &&
-            LocationPolicy.distanceM(
-                seeded.latitude, seeded.longitude,
-                focus.latitude, focus.longitude,
-            ) <= 3000.0
+            map.contentBounds?.contains(focus) == true
         ) {
             cameraMoveRequested = false
             return

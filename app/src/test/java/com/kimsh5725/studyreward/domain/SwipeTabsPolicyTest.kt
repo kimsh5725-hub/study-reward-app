@@ -134,6 +134,30 @@ class SwipeTabsPolicyTest {
                 SwipeTabsPolicy.SETTINGS_COMMON,
             ),
         )
+        // 시간 보상 is not a location neighbour, but its
+        // snapshot is captured so entering 보상 from 문항
+        // slides content in instead of a skeleton + blank
+        // redraw (2026-12-31).
+        assertFalse(
+            SwipeTabsPolicy.isLocationNeighbor(
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isSnapshotPage(
+                SwipeTabsPolicy.SETTINGS_REWARD_TIME,
+            ),
+        )
+        assertTrue(
+            SwipeTabsPolicy.isSnapshotPage(
+                SwipeTabsPolicy.SETTINGS_REWARD_ALLOWANCE,
+            ),
+        )
+        assertFalse(
+            SwipeTabsPolicy.isSnapshotPage(
+                SwipeTabsPolicy.SETTINGS_QUESTIONS,
+            ),
+        )
         assertFalse(
             SwipeTabsPolicy.isLocationNeighbor(
                 SwipeTabsPolicy.PARENT_LOCATION,
