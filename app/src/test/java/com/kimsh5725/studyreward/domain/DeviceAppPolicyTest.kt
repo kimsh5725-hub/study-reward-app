@@ -70,19 +70,70 @@ class DeviceAppPolicyTest {
     )
 
     @Test
-    fun `default apps in list keep default order and skip missing`() {
+    fun `default allowed is only phone messages samsung pay`() {
+        // 2026-12-31 user correction: 기본 허용은 전화·메시지·
+        // 삼성페이만 미리 등록, 나머지 기본앱 목록은 안 보여준다.
         val apps = listOf(
-            InstalledApp("Samsung Wallet", "com.samsung.android.spay"),
-            InstalledApp("카카오톡", "com.kakao.talk"),
+            InstalledApp("월렛", "com.samsung.android.spay"),
+            InstalledApp("삼성 패스", "com.samsung.android.samsungpass"),
+            InstalledApp("카메라", "com.sec.android.app.camera"),
+            InstalledApp("갤러리", "com.sec.android.gallery3d"),
+            InstalledApp("메시지", "com.samsung.android.messaging"),
             InstalledApp("전화", "com.samsung.android.dialer"),
+            InstalledApp("Class5", "com.example.class5"),
+        )
+        val defaults = DeviceAppPolicy.defaultAllowedAppsIn(apps)
+        assertEquals(
+            listOf("전화", "메시지", "삼성페이"),
+            defaults.map { it.label },
         )
         assertEquals(
             listOf(
                 "com.samsung.android.dialer",
+                "com.samsung.android.messaging",
                 "com.samsung.android.spay",
             ),
-            DeviceAppPolicy.defaultAppsIn(apps).map { it.packageName },
+            defaults.map { it.packageName },
         )
+        // 미리 등록: 허용 집합에 셋이 들어가고, 다시 불러도 그대로다.
+        val allowed = mutableSetOf("com.example.class5")
+        assertTrue(DeviceAppPolicy.seedDefaultAllowed(apps, allowed))
+        assertEquals(
+            setOf(
+                "com.example.class5",
+                "com.samsung.android.dialer",
+                "com.samsung.android.messaging",
+                "com.samsung.android.spay",
+            ),
+            allowed,
+        )
+        assertTrue(!DeviceAppPolicy.seedDefaultAllowed(apps, allowed))
+        // 표시 행: 기본 허용 먼저, 직접 고른 앱 다음. 카메라·
+        // 삼성패스는 허용에 없으면 안 뜨고, 있어도 기본 행과
+        // 겹치지 않는다.
+        assertEquals(
+            listOf("전화", "메시지", "삼성페이", "Class5"),
+            DeviceAppPolicy.allowedDisplayApps(apps, allowed)
+                .map { it.label },
+        )
+        assertTrue(
+            DeviceAppPolicy.isDefaultAllowedPackage(
+                "com.samsung.android.spayfw",
+            ),
+        )
+        assertTrue(
+            !DeviceAppPolicy.isDefaultAllowedPackage(
+                "com.sec.android.app.camera",
+            ),
+        )
+        // 검색해도 기본 허용은 추가 후보가 아니다 (이미 등록됨).
+        val result = DeviceAppPolicy.searchInstalled(
+            apps, allowed, "전화",
+        )
+        assertEquals(emptyList<String>(), result.matches.map {
+            it.packageName
+        })
+        assertTrue(result.alreadyAllowedMatches > 0)
     }
 
     @Test

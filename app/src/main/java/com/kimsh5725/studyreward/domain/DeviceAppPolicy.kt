@@ -206,14 +206,74 @@ data class DeviceAppPolicy(
             DEFAULT_APP_ALIASES[packageName]?.firstOrNull()
 
         /**
-         * Default apps actually present in [apps], in
-         * [DEFAULT_APP_PACKAGES] order. The device-settings screen
-         * shows these upfront without a search: search-only
-         * display read as "기본앱은 표시도 안 됨" (2026-12-31).
+         * 기본 허용 앱 (2026-12-31 user correction): 전화·메시지·
+         * 삼성페이 딱 셋만 허용 목록에 미리 등록돼 있고 빼기가
+         * 비활성화된다. 카메라·갤러리 등 나머지 기본앱을 목록으로
+         * 보여주는 게 아니다 — 그건 검색해서 추가할 때만 나온다.
+         * Each group lists candidate packages in preference order;
+         * the first one installed on the device represents the
+         * group (e.g. 삼성페이 본체 spay, 없으면 spayfw). 보조
+         * 패키지(spayfw·삼성패스 인증)는 잠금에서만 통과하고
+         * 목록에는 따로 뜨지 않는다 (GuardPolicy SAFETY).
          */
-        fun defaultAppsIn(apps: List<InstalledApp>): List<InstalledApp> {
+        val DEFAULT_ALLOWED_GROUPS: List<Pair<String, List<String>>> =
+            listOf(
+                "전화" to listOf(
+                    "com.samsung.android.dialer",
+                    "com.google.android.dialer",
+                    "com.android.dialer",
+                ),
+                "메시지" to listOf(
+                    "com.samsung.android.messaging",
+                    "com.google.android.apps.messaging",
+                    "com.android.mms",
+                ),
+                "삼성페이" to listOf(
+                    "com.samsung.android.spay",
+                    "com.samsung.android.spayfw",
+                ),
+            )
+
+        /** True for any 전화·메시지·삼성페이 candidate package. */
+        fun isDefaultAllowedPackage(packageName: String): Boolean =
+            DEFAULT_ALLOWED_GROUPS.any { packageName in it.second }
+
+        /**
+         * The 기본 허용 entries present in [apps]: at most one per
+         * group, labelled 전화/메시지/삼성페이 whatever the system
+         * label is ("월렛" reads as 삼성페이 here).
+         */
+        fun defaultAllowedAppsIn(apps: List<InstalledApp>): List<InstalledApp> {
             val byPackage = apps.associateBy { it.packageName }
-            return DEFAULT_APP_PACKAGES.mapNotNull { byPackage[it] }
+            return DEFAULT_ALLOWED_GROUPS.mapNotNull { (label, pkgs) ->
+                pkgs.firstNotNullOfOrNull { byPackage[it] }
+                    ?.copy(label = label)
+            }
+        }
+
+        /**
+         * Pre-register the 기본 허용 apps into [allowed]; returns
+         * true when the set changed and the caller should save.
+         */
+        fun seedDefaultAllowed(
+            apps: List<InstalledApp>,
+            allowed: MutableSet<String>,
+        ): Boolean = allowed.addAll(
+            defaultAllowedAppsIn(apps).map { it.packageName },
+        )
+
+        /**
+         * Allowed-list display rows: 기본 허용 (전화·메시지·
+         * 삼성페이) first, then the parent's own picks. Other
+         * candidate packages of a default group (second dialer,
+         * spayfw) never show as separate rows.
+         */
+        fun allowedDisplayApps(
+            apps: List<InstalledApp>,
+            allowed: Set<String>,
+        ): List<InstalledApp> = defaultAllowedAppsIn(apps) + apps.filter {
+            it.packageName in allowed &&
+                !isDefaultAllowedPackage(it.packageName)
         }
 
         /** One allowed-app search pass over a device's installed list. */
@@ -307,7 +367,12 @@ data class DeviceAppPolicy(
             }.sortedWith(
                 compareBy({ it.second }, { it.first.label.lowercase() }),
             )
-            val fresh = ranked.filter { it.first.packageName !in allowedPackages }
+            // 기본 허용(전화·메시지·삼성페이)은 미리 등록돼 있어
+            // 검색 추가 후보가 아니다 (중복 전화 행 방지).
+            val fresh = ranked.filter {
+                it.first.packageName !in allowedPackages &&
+                    !isDefaultAllowedPackage(it.first.packageName)
+            }
             return AppSearchResult(
                 matches = fresh.take(limit.coerceAtLeast(0)).map { it.first },
                 totalMatches = fresh.size,

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.189",
+            date = "2026-12-31",
+            items = listOf(
+                "[허용 앱] 기본 허용 앱을 전화·메시지·삼성페이 셋만으로 고쳤어요. 셋은 허용 목록에 미리 등록돼 있고 빼기 버튼이 비활성화돼요. 카메라·갤러리 같은 나머지 기본앱 목록은 더 이상 보여주지 않고, 필요하면 검색해서 추가해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.188",
             date = "2026-12-31",
             items = listOf(

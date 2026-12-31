@@ -8835,10 +8835,9 @@ class MainActivity : Activity() {
         val canWriteRemote =
             FamilyAuth.isParentSignedIn(this) && FirebaseSync.familyId(this) != null
         var liveSearchInput: EditText? = null
+        var defaultSeedAttempted = false // seed save: once per entry
         fun render(apps: List<InstalledApp>, allowed: MutableSet<String>, localOnly: Boolean, note: String?) {
-            // 검색해서 추가: 전체 목록을 쏟지 않고 허용 앱+검색 결과만.
-            // A listener re-render rebuilds this box; remember whether
-            // the parent was mid-search so focus/keyboard survive it
+            // 검색해서 추가. Re-render keeps search focus/keyboard.
             val searchHadFocus = liveSearchInput?.hasFocus() == true
             liveSearchInput = null
             box.removeAllViews()
@@ -8892,7 +8891,8 @@ class MainActivity : Activity() {
             }
             fun renderAllowed() {
                 allowedBox.removeAllViews()
-                val allowedApps = apps.filter { it.packageName in allowed }
+                val allowedApps =
+                    DeviceAppPolicy.allowedDisplayApps(apps, allowed)
                 if (allowedApps.isEmpty()) {
                     allowedBox.addView(
                         text(
@@ -8913,27 +8913,28 @@ class MainActivity : Activity() {
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                         },
                     )
-                    // compactButton defaults to MATCH_PARENT width;
-                    // in this horizontal row that squeezed the app
-                    // search results showed only full-width 추가
-                    // buttons, no app names). Pin a fixed width.
                     row.addView(compactButton("빼기") {
                         allowed.remove(app.packageName)
                         save()
                         renderAllowed()
                     }.apply {
                         layoutParams = LinearLayout.LayoutParams(dp(64), dp(34))
+                        isEnabled = !DeviceAppPolicy
+                            .isDefaultAllowedPackage(app.packageName)
+                        alpha = if (isEnabled) 1f else 0.4f
                     })
                     allowedBox.addView(row)
                 }
             }
+            // 기본 허용(전화·메시지·삼성페이) 미리 등록.
+            if (!defaultSeedAttempted) {
+                defaultSeedAttempted = true
+                if (DeviceAppPolicy.seedDefaultAllowed(apps, allowed)) {
+                    save()
+                }
+            }
             renderAllowed()
             box.addView(allowedBox)
-            // 기본앱 upfront (2026-12-31, MainActivityViews).
-            DeviceAppPolicy.defaultAppsIn(apps).takeIf { it.isNotEmpty() }
-                ?.let { box.addView(defaultAppsSection(it, allowed) {
-                    save(); renderAllowed()
-                }) }
             val searchInput = EditText(this).apply {
                 hint = "앱 검색해서 추가 (초성도 돼요)"
                 textSize = 16f
