@@ -139,24 +139,26 @@ class DeviceAppPolicyTest {
     @Test
     fun `search finds samsung pay by korean alias`() {
         // 2026-12-31: an English "Samsung Wallet" label did not
-        // match a 삼성페이 search, so the parent could not allow it.
+        // match a 삼성페이 search. Since the 기본 허용 correction
+        // the same day, 전화·삼성페이 are pre-registered, so an
+        // alias search reports them as already allowed instead of
+        // offering them as add candidates. Non-default default
+        // apps (카메라) are still found by alias and addable.
         val apps = listOf(
             InstalledApp("Samsung Wallet", "com.samsung.android.spay"),
             InstalledApp("Phone", "com.samsung.android.dialer"),
+            InstalledApp("Camera", "com.sec.android.app.camera"),
         )
+        for (query in listOf("삼성페이", "삼성월렛", "전화")) {
+            val result = DeviceAppPolicy.searchInstalled(
+                apps, emptySet(), query,
+            )
+            assertTrue(result.matches.isEmpty())
+            assertEquals(1, result.alreadyAllowedMatches)
+        }
         assertEquals(
-            listOf("com.samsung.android.spay"),
-            DeviceAppPolicy.searchInstalled(apps, emptySet(), "삼성페이")
-                .matches.map { it.packageName },
-        )
-        assertEquals(
-            listOf("com.samsung.android.spay"),
-            DeviceAppPolicy.searchInstalled(apps, emptySet(), "삼성월렛")
-                .matches.map { it.packageName },
-        )
-        assertEquals(
-            listOf("com.samsung.android.dialer"),
-            DeviceAppPolicy.searchInstalled(apps, emptySet(), "전화")
+            listOf("com.sec.android.app.camera"),
+            DeviceAppPolicy.searchInstalled(apps, emptySet(), "카메라")
                 .matches.map { it.packageName },
         )
     }
