@@ -4224,10 +4224,10 @@
         "보통"
       ],
       "kind": "choice",
-      "prompt": "하은은 가위의 길이의 길이를 어림해 보았습니다. 가장 알맞은 것은 어느 것일까요?",
+      "prompt": "하은은 가위의 길이를 어림해 보았습니다. 가장 알맞은 것은 어느 것일까요?",
       "answer": "약 15cm",
       "solutionSteps": [
-        "가위의 길이의 길이로 알맞은 것은 약 15cm입니다 → 답: 약 15cm"
+        "가위의 길이로 알맞은 것은 약 15cm입니다 → 답: 약 15cm"
       ],
       "independentlyVerified": true,
       "lifecycle": "active",
@@ -9046,10 +9046,10 @@
         "보통"
       ],
       "kind": "choice",
-      "prompt": "유진은 가위의 길이의 길이를 어림했습니다. 가장 알맞은 것은 어느 것일까요?",
+      "prompt": "유진은 가위의 길이를 어림했습니다. 가장 알맞은 것은 어느 것일까요?",
       "answer": "약 15cm",
       "solutionSteps": [
-        "가위의 길이의 길이로 알맞은 것은 약 15cm입니다 → 답: 약 15cm"
+        "가위의 길이로 알맞은 것은 약 15cm입니다 → 답: 약 15cm"
       ],
       "independentlyVerified": true,
       "lifecycle": "active",
