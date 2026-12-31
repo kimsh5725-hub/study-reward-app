@@ -81,8 +81,44 @@ object FirebaseSync {
     private const val CURSOR_OVERLAP_MS = 10 * 60_000L
     private const val FULL_RECONCILE_MS = 24 * 60 * 60_000L
 
-    private fun cursorMs(context: Context, key: String, fid: String): Long =
-        prefs(context).getLong("$key:$fid", 0L)
+    private fun cursorMs(context: Context, key: String, fid: String): Long {
+        val value = prefs(context).getLong("$key:$fid", 0L)
+        // 17: a cursor poisoned ahead of server time (device clock
+        // skew / reconnect) would hide new entries until the daily
+        // full pass. Drop it and re-read the window; merges dedupe.
+        if (value > System.currentTimeMillis() + CURSOR_OVERLAP_MS) {
+            prefs(context).edit().remove("$key:$fid").apply()
+            return 0L
+        }
+        return value
+    }
+
+    // 12: download failure backoff (30s doubling to 10m), shared by
+    // the ledger / usage / study fetchers so a dead channel is not
+    // hammered every 30s auto-sync round.
+    private fun downloadBackedOff(context: Context, op: String): Boolean =
+        System.currentTimeMillis() <
+            prefs(context).getLong("dl_backoff_until:$op", 0L)
+
+    private fun noteDownloadFailure(context: Context, op: String) {
+        val p = prefs(context)
+        val fails = p.getInt("dl_backoff_fails:$op", 0) + 1
+        val delayMs = minOf(30_000L shl minOf(fails - 1, 4), 600_000L)
+        p.edit()
+            .putInt("dl_backoff_fails:$op", fails)
+            .putLong(
+                "dl_backoff_until:$op",
+                System.currentTimeMillis() + delayMs,
+            )
+            .apply()
+    }
+
+    private fun noteDownloadSuccess(context: Context, op: String) {
+        prefs(context).edit()
+            .remove("dl_backoff_fails:$op")
+            .remove("dl_backoff_until:$op")
+            .apply()
+    }
 
     private fun saveCursorMs(
         context: Context,
@@ -564,6 +600,10 @@ object FirebaseSync {
         // uploadedAt between daily full reconciliations (see the
         // cursor constants above) instead of paging the whole
         // ledger every 30s auto-sync round.
+        if (downloadBackedOff(context, "ledger")) {
+            onDone(null)
+            return
+        }
         val startedAt = System.currentTimeMillis()
         val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
         val incremental =
@@ -603,7 +643,7 @@ object FirebaseSync {
                                 // No uploadedAt yet: device clock may
                                 // run ahead of the server, so keep the
                                 // cursor a day back (Gemini edge case).
-                                else -> startedAt - FULL_RECONCILE_MS
+                                else -> 0L
                             },
                         )
                         if (!incremental) {
@@ -612,10 +652,12 @@ object FirebaseSync {
                                 startedAt,
                             )
                         }
+                        noteDownloadSuccess(context, "ledger")
                         onDone(found)
                     }
                 }
                 .addOnFailureListener { e ->
+                    noteDownloadFailure(context, "ledger")
                     recordError(context, "원장 조회", e)
                     // null = fetch FAILED (distinct from an empty
                     // ledger): the caller must not apply usage
@@ -767,6 +809,10 @@ object FirebaseSync {
         // reconciliations; re-reading two days of 1-minute deltas
         // every 30s round was a quota burner on its own.
         val startedAt = System.currentTimeMillis()
+        if (downloadBackedOff(context, "usage")) {
+            onDone(null)
+            return
+        }
         val cursor = cursorMs(context, KEY_USAGE_CURSOR_MS, fid)
         val incremental =
             incrementalOk(context, KEY_USAGE_CURSOR_MS, fid, startedAt)
@@ -781,7 +827,7 @@ object FirebaseSync {
                         when {
                             maxUploadedMs > 0L -> maxUploadedMs
                             incremental -> cursor
-                            else -> startedAt - FULL_RECONCILE_MS
+                            else -> 0L
                         },
                     )
                     if (!incremental) {
@@ -792,6 +838,7 @@ object FirebaseSync {
                 }
                 // null = a fetch failed: skip this round instead of applying
                 // a partial set (#5 review MEDIUM).
+                if (!failed) noteDownloadSuccess(context, "usage")
                 onDone(if (failed) null else found)
                 return
             }
@@ -833,6 +880,7 @@ object FirebaseSync {
                         }
                     }
                     .addOnFailureListener { e ->
+                        noteDownloadFailure(context, "usage")
                         recordError(context, "사용량 조회", e)
                         failed = true
                         next(index + 1)
@@ -896,6 +944,10 @@ object FirebaseSync {
         // newest-500 cap); the incremental pass pages so a burst
         // of new records is not truncated at 500.
         val startedAt = System.currentTimeMillis()
+        if (downloadBackedOff(context, "study")) {
+            onDone(emptyList())
+            return
+        }
         val cursor = cursorMs(context, KEY_STUDY_CURSOR_MS, fid)
         val incremental =
             incrementalOk(context, KEY_STUDY_CURSOR_MS, fid, startedAt)
@@ -934,7 +986,7 @@ object FirebaseSync {
                                 // No uploadedAt yet: device clock may
                                 // run ahead of the server, so keep the
                                 // cursor a day back (Gemini edge case).
-                                else -> startedAt - FULL_RECONCILE_MS
+                                else -> 0L
                             },
                         )
                         if (!incremental) {
@@ -947,6 +999,7 @@ object FirebaseSync {
                     }
                 }
                 .addOnFailureListener { e ->
+                    noteDownloadFailure(context, "study")
                     recordError(context, "문항별 기록 조회", e)
                     onDone(emptyList())
                 }

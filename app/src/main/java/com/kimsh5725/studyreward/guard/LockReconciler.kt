@@ -30,10 +30,11 @@ object LockReconciler {
 
     @Synchronized
     fun reconcile(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
-        if (GuardState.emergencyDisabled(context)) {
-            // Offline parent-PIN emergency release: lock stays off
-            // (even fail-closed paths) until a parent re-enables it
-            // in 잠금·권한 설정.
+        if (GuardState.lockDisabled(context)) {
+            // Lock switched off (offline parent-PIN emergency
+            // release, or the parent's per-device toggle in
+            // 기기관리): lock stays off, even on fail-closed paths,
+            // until a parent turns it back on.
             applyDecision(
                 context,
                 LockRule.Decision(

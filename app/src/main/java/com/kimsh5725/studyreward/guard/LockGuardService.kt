@@ -28,6 +28,7 @@ import com.kimsh5725.studyreward.sync.DeviceAppPolicySync
 import com.kimsh5725.studyreward.sync.DeviceCommands
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
+import com.kimsh5725.studyreward.sync.TimeRequests
 import com.google.firebase.firestore.ListenerRegistration
 
 /**
@@ -74,6 +75,18 @@ class LockGuardService : AccessibilityService() {
     private var ringListener: ListenerRegistration? = null
     /** v0.10.48 realtime parent bonus/penalty ledger listener. */
     private var ledgerListener: ListenerRegistration? = null
+    /** Per-device lock switch listener (2026-12-31 기기관리 토글). */
+    private var devicePolicyListener: ListenerRegistration? = null
+    private var requestListener: ListenerRegistration? = null
+    /** Launcher package, resolved once for PiP metering. */
+    private val homePackages: Set<String> by lazy {
+        runCatching {
+            val intent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+            packageManager.resolveActivity(intent, 0)
+                ?.activityInfo?.packageName
+        }.getOrNull()?.let { setOf(it) } ?: emptySet()
+    }
 
     /** Lock released while an overlay is up (bonus/reward): drop it now, not next tick. */
     private val lockStateReceiver = object : BroadcastReceiver() {
@@ -84,6 +97,10 @@ class LockGuardService : AccessibilityService() {
                     tick()
                 } else {
                     lockOverlay.hide()
+                    // Release PiP audio focus the moment the lock
+                    // lifts, not on the next tick (2026-12-31 review).
+                    abandonPipAudioFocus()
+                    pipPausedPackages = emptySet()
                 }
             }
         }
@@ -154,26 +171,48 @@ class LockGuardService : AccessibilityService() {
         // Single lock source of truth (#1 P0-1): derive the flag from
         // the remaining time before judging the foreground window.
         LockReconciler.reconcile(this, now)
-        if (GuardState.emergencyDisabled(this)) {
+        val pkg = rootInActiveWindow?.packageName?.toString()
+        val pipPkgs = pictureInPicturePackages()
+        // A PiP video over this app / the launcher / an allowed
+        // app still drains time (2026-12-31 review): charge the
+        // PiP package when the foreground itself would not drain.
+        val meterPkg = GuardPolicy.pictureInPictureMeterPackage(
+            foregroundPkg = pkg,
+            pipPackages = pipPkgs,
+            ownPkg = packageName,
+            allowedPackages = GuardState.effectiveAllowedPackages(this),
+            launcherPackages = homePackages,
+        )
+        if (GuardState.lockDisabled(this)) {
+            // Lock off (emergency PIN or parent's per-device
+            // toggle): no lock and no time deduction, but usage
+            // records keep accumulating (2026-12-31 user choice).
             abandonPipAudioFocus()
             lockOverlay.hide()
-            lastMeterElapsedMs = 0L
-            lastMeterPkg = null
+            meterUsage(meterPkg, now, charge = false, pipPackages = pipPkgs)
             return
         }
-        val pkg = rootInActiveWindow?.packageName?.toString()
         if (pkg != null && pkg != lastForegroundPkg) {
             onForeground(pkg)
         }
-        meterUsage(pkg, now)
+        meterUsage(meterPkg, now, pipPackages = pipPkgs)
         // Enforcement keeps running while a restricted app stays in
         // front (#2 P0-2): every tick re-shows the overlay and retries
         // the lock screen, no matter whether the package changed.
         if (GuardState.isLocked(this)) enforceLock(pkg, now) else lockOverlay.hide()
         // PiP floats above the lock screen and never becomes the
         // active window, so it needs its own check every tick.
-        pausePictureInPictureIfLocked(now)
+        pausePictureInPictureIfLocked(now, pipPkgs)
     }
+
+    /** Packages currently showing a PiP window (root may be null
+     *  transiently for some players; those ticks just skip). */
+    private fun pictureInPicturePackages(): List<String> =
+        runCatching {
+            windows.orEmpty()
+                .filter { it.isInPictureInPictureMode }
+                .mapNotNull { it.root?.packageName?.toString() }
+        }.getOrDefault(emptyList())
 
     /**
      * Remote heartbeat from the guard service (#207). Before this,
@@ -292,6 +331,12 @@ class LockGuardService : AccessibilityService() {
             ledgerListener = FirebaseSync.listenLedger(this) { fresh ->
                 handler.post {
                     LockReconciler.reconcile(this)
+                    // 17: parent home follows at once, not in 15m.
+                    FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                        DeviceAppPolicySync.publishWalletNow(
+                            this, pairedId, force = true,
+                        )
+                    }
                     RemainingTimeNotification.refresh(this)
                     WidgetUpdater.refreshAll(this)
                     val profile = ActiveProfileResolver.resolve(this)
@@ -324,6 +369,57 @@ class LockGuardService : AccessibilityService() {
                         }
                     }
                 }
+            }
+        }
+        // Per-device lock switch (2026-12-31): a parent flip in
+        // 기기관리 must land at once, not on the 15-minute sync.
+        // Same pairing caveat as the ring listener above; the
+        // publishAndApply sync path covers a late pairing.
+        if (devicePolicyListener == null) {
+            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                devicePolicyListener =
+                    DeviceAppPolicySync.listen(this, pairedId) { policy ->
+                        handler.post {
+                            if (DeviceAppPolicySync.applyLockPolicy(
+                                    this, policy,
+                                )
+                            ) {
+                                LockReconciler.reconcile(this)
+                                if (!GuardState.isLocked(this)) {
+                                    lockOverlay.hide()
+                                    abandonPipAudioFocus()
+                                    pipPausedPackages = emptySet()
+                                }
+                                // Publish the applied state back so
+                                // the parent toggle shows 반영 완료.
+                                DeviceAppPolicySync.publishAndApply(
+                                    this, pairedId,
+                                )
+                            }
+                        }
+                    }
+            }
+        }
+        // 16: request-granted bonus must land while another app
+        // is foreground, not only in MainActivity/LockActivity.
+        if (requestListener == null) {
+            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                requestListener =
+                    TimeRequests.listenForChild(this, pairedId) {
+                        handler.post {
+                            LockReconciler.reconcile(this)
+                            if (!GuardState.isLocked(this)) {
+                                lockOverlay.hide()
+                                abandonPipAudioFocus()
+                                pipPausedPackages = emptySet()
+                            }
+                            DeviceAppPolicySync.publishWalletNow(
+                                this, pairedId, force = true,
+                            )
+                            RemainingTimeNotification.refresh(this)
+                            WidgetUpdater.refreshAll(this)
+                        }
+                    }
             }
         }
         handler.removeCallbacks(poll)
@@ -359,6 +455,10 @@ class LockGuardService : AccessibilityService() {
         ringListener = null
         ledgerListener?.remove()
         ledgerListener = null
+        devicePolicyListener?.remove()
+        devicePolicyListener = null
+        requestListener?.remove()
+        requestListener = null
         handler.removeCallbacks(poll)
         handler.removeCallbacks(heartbeatPoll)
         abandonPipAudioFocus()
@@ -378,7 +478,7 @@ class LockGuardService : AccessibilityService() {
     }
 
     private fun onForeground(pkg: String) {
-        if (GuardState.emergencyDisabled(this)) return
+        if (GuardState.lockDisabled(this)) return
         val now = System.currentTimeMillis()
         val previous = lastForegroundPkg
         lastForegroundPkg = pkg
@@ -472,7 +572,12 @@ class LockGuardService : AccessibilityService() {
      * allowance is for); this app never consumes time. Hitting
      * exactly zero flushes the remainder and engages the lock.
      */
-    private fun meterUsage(pkg: String?, nowMs: Long) {
+    private fun meterUsage(
+        pkg: String?,
+        nowMs: Long,
+        charge: Boolean = true,
+        pipPackages: List<String> = emptyList(),
+    ) {
         // Monotonic clock: wall-clock jumps must not over/under-charge.
         val elapsedNowMs = android.os.SystemClock.elapsedRealtime()
         val previousElapsed = lastMeterElapsedMs
@@ -495,7 +600,10 @@ class LockGuardService : AccessibilityService() {
             if (meterDayKey != null && todayKey < meterDayKey) meterDayKey else todayKey
         if (meterDayKey != null && todayKey > meterDayKey) {
             val pending = GuardState.meterRemainderSec(this)
-            if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
+            if (!charge) {
+                // Lock off across the 06:00 boundary: the pending
+                // sub-minute remainder is dropped, never charged.
+            } else if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
                 UsageMeter.drawDelta(
                     context = this,
                     pkg = lastMeterPkg ?: pkg ?: "",
@@ -522,10 +630,14 @@ class LockGuardService : AccessibilityService() {
             meterCarryMs = 0L
             return
         }
-        if (com.kimsh5725.studyreward.MainActivity.isResumed) {
+        if (com.kimsh5725.studyreward.MainActivity.isResumed &&
+            chargePkg !in pipPackages
+        ) {
             // Transient window (keyboard/system UI) over our resumed
             // screen: never meter it. Charging it while locked built
             // up a remainder that ate the minutes the quiz then earned.
+            // A PiP package is a real video over our screen, not a
+            // transient window, so it still meters.
             meterCarryMs = 0L
             return
         }
@@ -546,6 +658,16 @@ class LockGuardService : AccessibilityService() {
         // (free of charge, but still used). Own package returned
         // above; charging below is unchanged.
         AppUsageStore.record(this, chargePkg, elapsedSec.toLong())
+        if (!charge) {
+            // Lock off: usage record only, no time deduction.
+            // Drop any sub-minute remainder so re-enabling the
+            // lock never charges the free interval retroactively.
+            meterCarryMs = 0L
+            if (GuardState.meterRemainderSec(this) != 0) {
+                GuardState.setMeterRemainderSec(this, 0, effectiveDayKey)
+            }
+            return
+        }
         // #3 P0-3: metering continues while locked for restricted
         // apps (clamped at 0). Lock-allowed apps are free only
         // while locked; while time remains they consume it like
@@ -604,10 +726,22 @@ class LockGuardService : AccessibilityService() {
             FirebaseSync.uploadPendingNow(this)
             remainder -= chargeSec
             GuardState.setMeterRemainderSec(this, remainder, effectiveDayKey)
+            // Parent screen moves with this charge (2026-12-31),
+            // not on the 15-minute heartbeat publish.
+            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                DeviceAppPolicySync.publishWalletNow(this, pairedId)
+            }
             // Charged change: keep home widgets honest (#16 P2-16).
             WidgetUpdater.refreshAll(this)
             val wasLocked = GuardState.isLocked(this)
             val lockedNow = LockReconciler.reconcile(this, nowMs)
+            if (lockedNow && !wasLocked) {
+                FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                    DeviceAppPolicySync.publishWalletNow(
+                        this, pairedId, force = true,
+                    )
+                }
+            }
             if (lockedNow) {
                 GuardState.setMeterRemainderSec(this, 0, effectiveDayKey)
                 RemainingTimeNotification.refresh(this)
@@ -709,17 +843,15 @@ class LockGuardService : AccessibilityService() {
      * back to enforceLock. Focus is abandoned as soon as the PiP
      * window is gone or the lock lifts.
      */
-    private fun pausePictureInPictureIfLocked(now: Long) {
-        if (!GuardState.isLocked(this) || GuardState.emergencyDisabled(this)) {
+    private fun pausePictureInPictureIfLocked(
+        now: Long,
+        pipPackages: List<String> = pictureInPicturePackages(),
+    ) {
+        if (!GuardState.isLocked(this) || GuardState.lockDisabled(this)) {
             abandonPipAudioFocus()
             pipPausedPackages = emptySet()
             return
         }
-        val pipPackages = runCatching {
-            windows.orEmpty()
-                .filter { it.isInPictureInPictureMode }
-                .mapNotNull { it.root?.packageName?.toString() }
-        }.getOrDefault(emptyList())
         val toPause = GuardPolicy.pictureInPicturePackagesToPause(
             locked = true,
             pipPackages = pipPackages,
@@ -748,8 +880,11 @@ class LockGuardService : AccessibilityService() {
             )
         }
         if (pipAudioFocus == null) {
+            // GAIN, not GAIN_TRANSIENT: a transient loss lets some
+            // players auto-resume the moment focus is abandoned
+            // (2026-12-31 review). We abandon explicitly on unlock.
             val request = AudioFocusRequest.Builder(
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                AudioManager.AUDIOFOCUS_GAIN,
             )
                 .setAudioAttributes(
                     AudioAttributes.Builder()

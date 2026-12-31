@@ -78,6 +78,9 @@ data class DeviceAppPolicy(
     val childHomeRemainingSec: Int = 0,
     val childHomeUsedTodaySec: Int = 0,
     val childHomeBaseSec: Int = 0,
+    val childHomeBaseGrantedSec: Int = 0,
+    val childHomeSplitVersion: Int = 0,
+    val childHomeSeq: Long = 0L,
     val childHomeBonusSec: Int = 0,
     /**
      * Bonus split behind [childHomeBonusSec] (2026-12-31): a parent
@@ -93,6 +96,27 @@ data class DeviceAppPolicy(
     /** Today bonus minutes by source [공부·문제, 부모, 도전, 기타]. */
     val childHomeTodayBonusMin: List<Int> = emptyList(),
     val childHomeUpdatedAtMs: Long = 0L,
+    /**
+     * Per-device lock switch (2026-12-31 user: 공통옵션 > 기기관리
+     * 에서 기기별로 잠금 활성화/비활성화). Parent writes the desired
+     * state; default true so a device doc that predates the field
+     * stays locked as before. Off means lock AND time metering
+     * stop on that device, usage records still accumulate. Kept
+     * separate from the offline PIN emergency release: either one
+     * being off keeps the lock off, and the parent toggle never
+     * silently clears an emergency release (or vice versa).
+     */
+    val lockEnabled: Boolean = true,
+    /** When a parent last flipped [lockEnabled] (0 = never). */
+    val lockEnabledUpdatedAtMs: Long = 0L,
+    /**
+     * What the child device itself last published as its actual
+     * lock state (emergency release included). Null until a child
+     * build that publishes it has run, so the parent screen can
+     * tell "반영 대기" from "반영 확인 전" instead of guessing.
+     */
+    val lockAppliedEnabled: Boolean? = null,
+    val lockAppliedUpdatedAtMs: Long = 0L,
 ) {
     /** Labels for usage display: installed list first, then published. */
     fun usageLabels(): Map<String, String> =
@@ -110,6 +134,16 @@ data class DeviceAppPolicy(
         return copy(allowedPackages = allowedPackages intersect installed)
     }
 
+    /**
+     * The lock switch value a child device should apply, or null
+     * when this policy is not newer than what it already applied.
+     * Timestamp-gated so a stale snapshot (or the field's absence
+     * on an old doc) can never override a newer parent flip or a
+     * local emergency release.
+     */
+    fun lockEnabledToApply(appliedAtMs: Long): Boolean? =
+        if (lockEnabledUpdatedAtMs > appliedAtMs) lockEnabled else null
+
     fun withAllowed(packageName: String, allowed: Boolean, nowMs: Long): DeviceAppPolicy =
         copy(
             allowedPackages = if (allowed) {
@@ -121,6 +155,74 @@ data class DeviceAppPolicy(
         )
 
     companion object {
+        /**
+         * Pick the child-home snapshot the parent renders when a
+         * child has several devices (2026-12-31): the device that
+         * actually accumulated today's usage wins, so an idle
+         * tablet publishing a fresher but emptier snapshot cannot
+         * rewind the parent numbers (372 -> 332분). Same-day only;
+         * ties go to the newest publish.
+         */
+        fun selectRemoteChildHome(
+            candidates: List<DeviceAppPolicy>,
+            childId: String,
+            dayKey: String,
+        ): DeviceAppPolicy? = candidates
+            .filter {
+                it.walletChildId == childId &&
+                    it.childHomeUpdatedAtMs > 0L &&
+                    it.walletDayKey == dayKey
+            }
+            .maxWithOrNull(
+                compareBy<DeviceAppPolicy> { it.childHomeUsedTodaySec }
+                    .thenBy { it.childHomeUpdatedAtMs },
+            )
+
+        /**
+         * A cached/older device snapshot must never rewind the
+         * child-home numbers the parent already saw (372 -> 332분,
+         * 2026-12-31): keep the newer snapshot fields, take
+         * everything else from the incoming doc.
+         */
+        fun mergeRemoteSnapshot(
+            prev: DeviceAppPolicy?,
+            incoming: DeviceAppPolicy,
+        ): DeviceAppPolicy =
+            if (prev != null &&
+                prev.walletChildId == incoming.walletChildId &&
+                ((prev.childHomeSeq > 0L &&
+                    incoming.childHomeSeq > 0L &&
+                    prev.childHomeSeq > incoming.childHomeSeq) ||
+                    prev.childHomeUpdatedAtMs >
+                    incoming.childHomeUpdatedAtMs)
+            ) {
+                incoming.copy(
+                    walletDayKey = prev.walletDayKey,
+                    walletCarriedSec = prev.walletCarriedSec,
+                    walletUpdatedAtMs = prev.walletUpdatedAtMs,
+                    childHomeRemainingSec = prev.childHomeRemainingSec,
+                    childHomeUsedTodaySec = prev.childHomeUsedTodaySec,
+                    childHomeBaseSec = prev.childHomeBaseSec,
+                    childHomeBaseGrantedSec = prev.childHomeBaseGrantedSec,
+                    childHomeSplitVersion = prev.childHomeSplitVersion,
+                    childHomeSeq = prev.childHomeSeq,
+                    childHomeBonusSec = prev.childHomeBonusSec,
+                    childHomeDeviceBonusSec =
+                        prev.childHomeDeviceBonusSec,
+                    childHomeStaticBonusSec =
+                        prev.childHomeStaticBonusSec,
+                    childHomeLedgerSec = prev.childHomeLedgerSec,
+                    childHomePenaltySec = prev.childHomePenaltySec,
+                    childHomePlannedCarryMin =
+                        prev.childHomePlannedCarryMin,
+                    childHomeTodayBonusMin =
+                        prev.childHomeTodayBonusMin,
+                    childHomeUpdatedAtMs = prev.childHomeUpdatedAtMs,
+                )
+            } else {
+                incoming
+            }
+
         /** Cap the published list so a device doc stays small. */
         const val MAX_INSTALLED_APPS = 300
 

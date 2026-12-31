@@ -44,6 +44,8 @@ object GuardState {
     private const val KEY_HEARTBEAT_APPLIED_AT = "heartbeat_applied_at"
     private const val KEY_APP_POLICY_APPLIED_AT = "app_policy_applied_at_ms"
     private const val KEY_EMERGENCY_DISABLED = "emergency_lock_disabled"
+    private const val KEY_REMOTE_LOCK_DISABLED = "remote_lock_disabled"
+    private const val KEY_LOCK_ENABLED_APPLIED_AT = "lock_enabled_applied_at_ms"
     private const val MAX_QUEUED_EVENTS = 500
 
     private fun prefs(context: Context) =
@@ -102,6 +104,36 @@ object GuardState {
     fun setEmergencyDisabled(context: Context, disabled: Boolean) {
         prefs(context).edit()
             .putBoolean(KEY_EMERGENCY_DISABLED, disabled)
+            .apply()
+    }
+
+    /**
+     * Remote per-device lock switch (2026-12-31): the parent flips
+     * it in 공통옵션 > 기기관리 and the child applies it here.
+     * Separate from [emergencyDisabled] so the two off-switches
+     * never clear each other; either one off stops lock + metering
+     * while usage records keep accumulating.
+     */
+    fun remoteLockDisabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_REMOTE_LOCK_DISABLED, false)
+
+    fun setRemoteLockDisabled(context: Context, disabled: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_REMOTE_LOCK_DISABLED, disabled)
+            .apply()
+    }
+
+    /** Lock is off by either switch (emergency PIN or parent toggle). */
+    fun lockDisabled(context: Context): Boolean =
+        emergencyDisabled(context) || remoteLockDisabled(context)
+
+    /** Parent lock-switch timestamp last applied on this device. */
+    fun lockEnabledAppliedAtMs(context: Context): Long =
+        prefs(context).getLong(KEY_LOCK_ENABLED_APPLIED_AT, 0L)
+
+    fun setLockEnabledAppliedAtMs(context: Context, atMs: Long) {
+        prefs(context).edit()
+            .putLong(KEY_LOCK_ENABLED_APPLIED_AT, atMs)
             .apply()
     }
 

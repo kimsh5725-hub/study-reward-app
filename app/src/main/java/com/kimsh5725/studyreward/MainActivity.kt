@@ -703,10 +703,13 @@ class MainActivity : Activity() {
                 else -> Unit
             }
         }
-        // v0.10.40: onPause stopped the 1s child-home tick; re-render
-        // on resume so the countdown/watchdog card restart instead of
-        // freezing at the pre-pause value (P1).
-        if (screen == Screen.CHILD_HOME && deletionWasOn == null) {
+        // onPause stops the 1s tick and always fills
+        // deletionProtectionAtPause; gating rerender on it being
+        // null froze the home ~40min (2026-12-31). Rerender unless
+        // the deletion branch above already did.
+        val deletionChanged = deletionWasOn != null &&
+            deletionWasOn != deletionProtectionOn()
+        if (screen == Screen.CHILD_HOME && !deletionChanged) {
             showChildHome()
         }
         if (PairingWatchPolicy.shouldRearmOnResume(
@@ -1195,11 +1198,10 @@ class MainActivity : Activity() {
         val linkedIds = familyAdmin().devices
             .filter { childId in it.childIds && !it.revoked }
             .map { it.id }
-        return linkedIds.mapNotNull { parentDevicePolicies[it] }
-            .filter {
-                it.walletChildId == childId && it.childHomeUpdatedAtMs > 0L
-            }
-            .maxByOrNull { it.childHomeUpdatedAtMs }
+        return DeviceAppPolicy.selectRemoteChildHome(
+            linkedIds.mapNotNull { parentDevicePolicies[it] },
+            childId, todayKey(),
+        )
     }
 
     private fun previewBanner(layout: LinearLayout) {
@@ -2053,7 +2055,7 @@ class MainActivity : Activity() {
                 if (elapsedSec > 0 && previewChildId == null &&
                     FamilyAuth.pairedDeviceId(this@MainActivity) != null &&
                     !GuardState.isLocked(this@MainActivity) &&
-                    !GuardState.emergencyDisabled(this@MainActivity)
+                    !GuardState.lockDisabled(this@MainActivity)
                 ) {
                     chargeChildHomeSeconds(elapsedSec)
                 }
@@ -2139,7 +2141,16 @@ class MainActivity : Activity() {
             remainder -= chargeSec
             GuardState.setMeterRemainderSec(this, remainder, today)
             WidgetUpdater.refreshAll(this)
+            // Parent screen moves with this charge (2026-12-31).
+            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                DeviceAppPolicySync.publishWalletNow(this, pairedId)
+            }
             if (LockReconciler.reconcile(this)) {
+                FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                    DeviceAppPolicySync.publishWalletNow(
+                        this, pairedId, force = true,
+                    )
+                }
                 GuardState.setMeterRemainderSec(this, 0, today)
                 remainder = 0
                 break
@@ -2150,28 +2161,11 @@ class MainActivity : Activity() {
         RemainingTimeNotification.refresh(this)
     }
 
-    private fun childHomeSignatureOf(
-        snap: UsageMeter.Snapshot,
-        childId: String,
-    ): String {
-        val breakdown = snap.wallet.childTimeBreakdown(
-            childId, snap.ledger.balanceMinutes(childId),
-        )
-        val todayBonus = BonusSources.creditedOnBySource(
-            snap.ledger.entries, childId, todayKey(),
-        )
-        return listOf(
-            breakdown.baseSec, breakdown.bonusSec, breakdown.carriedSec,
-            snap.ledger.penaltySecOn(childId, todayKey()),
-            todayBonus.joinToString(","),
-        ).joinToString("|")
-    }
-
     /** #196: paired child device without the accessibility watchdog. */
     private fun childPermissionBlocked(): Boolean =
         // Emergency release (offline parent PIN) lifts the gate too:
         // accessibility may stay off until the lock is re-enabled.
-        !GuardState.emergencyDisabled(this) && ChildPermissionGate.decide(
+        !GuardState.lockDisabled(this) && ChildPermissionGate.decide(
             isChildDevice = isChildDevice(),
             paired = FamilyAuth.pairedDeviceId(this) != null,
             accessibilityOn = guardAccessibilityOn(),
@@ -8142,6 +8136,8 @@ class MainActivity : Activity() {
                 this, childId, requestedSec,
                 actorUid = actorUid, actorName = actorName,
                 remotePools = remoteTime?.penaltyPools,
+                remoteSnapshotUpdatedAtMs =
+                    remoteTime?.updatedAtMs ?: 0L,
             )
             WidgetUpdater.refreshAll(this)
             // Push the PENALTY entry now so the child device deducts
@@ -8558,7 +8554,6 @@ class MainActivity : Activity() {
     }
 
 
-
     /**
      * #197: permanently delete an archived child with all records.
      * Two gates before anything is touched: the parent PIN (any
@@ -8699,6 +8694,7 @@ class MainActivity : Activity() {
                     },
                 ),
             )
+            if (device.isPaired) c.addView(deviceLockSwitchView(device))
             // Compact chip row (#190): main actions side by side,
             // danger action separate below.
             val chipRow = LinearLayout(this).apply {
@@ -11189,8 +11185,10 @@ class MainActivity : Activity() {
             // Null 등록 저장 금지: 배터리·탑3·허용앱이 빈다(#252~255).
             if (parentDevicePolicyListeners[id] != null) continue
             val registration =
-                DeviceAppPolicySync.listen(this, id) { policy ->
+                DeviceAppPolicySync.listen(this, id) { incoming ->
                     val prev = parentDevicePolicies[id]
+                    val policy = DeviceAppPolicy
+                        .mergeRemoteSnapshot(prev, incoming)
                     parentDevicePolicies = parentDevicePolicies + (id to policy)
                     // #256: the child device's carried balance is
                     // authoritative; adopt it so parent and child

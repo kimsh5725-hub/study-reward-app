@@ -408,6 +408,7 @@ object UsageMeter {
         actorUid: String = "",
         actorName: String = "",
         remotePools: TimeWalletState.PenaltyBreakdown? = null,
+        remoteSnapshotUpdatedAtMs: Long = 0L,
     ): PenaltyOutcome {
         val snap = snapshot(context, nowMs)
         if (snap.family.child(childId) == null ||
@@ -424,15 +425,33 @@ object UsageMeter {
         // "시간이 있는데 벌점이 안 돼" cannot recur. A just-granted
         // bonus the snapshot has not caught up with keeps the
         // larger local total authoritative instead.
-        val useRemote = remotePools != null &&
-            remotePools.totalSec > localTotalSec
-        val totalSec = if (useRemote) remotePools.totalSec else localTotalSec
+        // 9: consecutive penalties planned against the same child
+        // snapshot must not re-spend pools the previous penalty
+        // already took before the child re-published.
+        val pendingKey = "pending_penalty_$childId"
+        val pendingSnapKey = "pending_penalty_snap_$childId"
+        val pendingSec = if (remoteSnapshotUpdatedAtMs > 0L &&
+            prefs(context).getLong(pendingSnapKey, 0L) >=
+            remoteSnapshotUpdatedAtMs
+        ) {
+            prefs(context).getInt(pendingKey, 0)
+        } else {
+            0
+        }
+        val effectiveRemote = remotePools?.minusWaterfall(pendingSec)
+        val useRemote = effectiveRemote != null &&
+            effectiveRemote.totalSec > localTotalSec
+        val totalSec = if (useRemote) {
+            effectiveRemote!!.totalSec
+        } else {
+            localTotalSec
+        }
         val appliedSec = minOf(requestedSec.coerceAtLeast(0), totalSec)
         if (appliedSec <= 0) return PenaltyOutcome(0, totalSec)
         val penaltyId = "penalty-$childId-$nowMs"
         val penalty = snap.wallet.applyPenalty(
             childId, appliedSec, balanceMin,
-            availableOverride = if (useRemote) remotePools else null,
+            availableOverride = if (useRemote) effectiveRemote else null,
         )
         val b = penalty.breakdown
         val ledger = snap.ledger.penaltyBreakdown(
@@ -451,6 +470,12 @@ object UsageMeter {
         // Mark locally so the synced-back entry never deducts twice
         // here; other devices apply it once via withRemotePenalties.
         save(context, penalty.wallet.markPenaltyApplied(penaltyId), ledger)
+        if (remoteSnapshotUpdatedAtMs > 0L) {
+            prefs(context).edit()
+                .putInt(pendingKey, pendingSec + b.totalSec)
+                .putLong(pendingSnapKey, remoteSnapshotUpdatedAtMs)
+                .apply()
+        }
         // A penalty can take the child to 0: re-derive the lock now.
         LockReconciler.reconcile(context, nowMs)
         return PenaltyOutcome(b.totalSec, penalty.remainingTotalSec)

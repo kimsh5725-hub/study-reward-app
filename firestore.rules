@@ -248,9 +248,15 @@ service cloud.firestore {
                          'walletUpdatedAt',
                          'childHomeRemainingSec', 'childHomeUsedTodaySec',
                          'childHomeBaseSec', 'childHomeBonusSec',
+                         'childHomeBaseGrantedSec',
+                         'childHomeSplitVersion', 'childHomeSeq',
+                         'childHomeDeviceBonusSec',
+                         'childHomeStaticBonusSec', 'childHomeLedgerSec',
                          'childHomePenaltySec', 'childHomePlannedCarryMin',
                          'childHomeTodayBonusMin', 'childHomeUpdatedAtMs',
-                         'childHomeUpdatedAt'])
+                         'childHomeUpdatedAt',
+                         'lockAppliedEnabled', 'lockAppliedUpdatedAtMs',
+                         'lockAppliedUpdatedAt'])
           && (!('installedApps' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.installedApps is list
               && request.resource.data.installedApps.size() <= 300))
@@ -369,8 +375,41 @@ service cloud.firestore {
           && (!('childHomeUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.childHomeUpdatedAtMs is int
               && request.resource.data.childHomeUpdatedAtMs > 0))
+          && (!('childHomeDeviceBonusSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeDeviceBonusSec is int
+              && request.resource.data.childHomeDeviceBonusSec >= 0
+              && request.resource.data.childHomeDeviceBonusSec <= 604800))
+          && (!('childHomeStaticBonusSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeStaticBonusSec is int
+              && request.resource.data.childHomeStaticBonusSec >= 0
+              && request.resource.data.childHomeStaticBonusSec <= 604800))
+          && (!('childHomeLedgerSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeLedgerSec is int
+              && request.resource.data.childHomeLedgerSec >= 0
+              && request.resource.data.childHomeLedgerSec <= 604800))
+          && (!('childHomeBaseGrantedSec' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeBaseGrantedSec is int
+              && request.resource.data.childHomeBaseGrantedSec >= 0
+              && request.resource.data.childHomeBaseGrantedSec <= 604800))
+          && (!('childHomeSplitVersion' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeSplitVersion is int
+              && request.resource.data.childHomeSplitVersion >= 0
+              && request.resource.data.childHomeSplitVersion <= 100))
+          && (!('childHomeSeq' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.childHomeSeq is int
+              && request.resource.data.childHomeSeq > 0))
           && (!('childHomeUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
-            || request.resource.data.childHomeUpdatedAt == request.time);
+            || request.resource.data.childHomeUpdatedAt == request.time)
+          // Per-device lock switch applied state (2026-12-31):
+          // the child publishes whether the parent toggle landed.
+          // lockEnabled itself stays parent-only (parent rule above).
+          && (!('lockAppliedEnabled' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.lockAppliedEnabled is bool)
+          && (!('lockAppliedUpdatedAtMs' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.lockAppliedUpdatedAtMs is int
+              && request.resource.data.lockAppliedUpdatedAtMs > 0))
+          && (!('lockAppliedUpdatedAt' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.lockAppliedUpdatedAt == request.time);
         // #197: archived devices (left childless by archiving) may
         // be hard-deleted with their archived child.
         allow delete: if isParent(familyId)

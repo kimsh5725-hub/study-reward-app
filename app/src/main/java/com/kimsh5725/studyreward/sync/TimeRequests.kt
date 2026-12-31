@@ -473,6 +473,9 @@ object TimeRequests {
                             }.getOrDefault(false)
                             if (granted) {
                                 claimOnce(appContext, KEY_APPLIED_BONUS_IDS, request.id)
+                                DeviceAppPolicySync.publishWalletNow(
+                                    appContext, deviceId, force = true,
+                                )
                             }
                         }
                     }

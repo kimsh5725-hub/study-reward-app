@@ -173,6 +173,36 @@ object GuardPolicy {
         }
     }
 
+    /**
+     * Which package metering should charge this tick. A PiP video
+     * keeps playing while the foreground is this app, the launcher
+     * or a lock-allowed app, so charging only the foreground
+     * package let PiP viewing drain nothing (2026-12-31 review).
+     * When the foreground is a real restricted app it already
+     * drains the pool, so it keeps the charge. Safety packages
+     * (phone/pay) in PiP never become the charge target.
+     */
+    fun pictureInPictureMeterPackage(
+        foregroundPkg: String?,
+        pipPackages: Collection<String>,
+        ownPkg: String,
+        allowedPackages: Set<String>,
+        launcherPackages: Set<String> = emptySet(),
+    ): String? {
+        val pip = pipPackages.firstOrNull { pkg ->
+            pkg != ownPkg && !isSafetyPackage(pkg)
+        } ?: return foregroundPkg
+        return if (foregroundPkg == null || foregroundPkg == ownPkg ||
+            foregroundPkg in allowedPackages ||
+            foregroundPkg in launcherPackages ||
+            foregroundPkg == "com.android.systemui"
+        ) {
+            pip
+        } else {
+            foregroundPkg
+        }
+    }
+
     /** Grace countdown finished: recover + log only if still in that app. */
     fun onGraceExpired(stillForeground: Boolean, trigger: GuardTrigger): GuardDecision =
         if (stillForeground) {

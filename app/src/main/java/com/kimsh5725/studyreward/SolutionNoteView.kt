@@ -46,6 +46,8 @@ internal class SolutionNoteView(
     // used to drawLine every segment and allocate a Pair per point
     // on every ACTION_MOVE frame, so cost grew with every stroke.
     private var cachedPaths: List<Path> = emptyList()
+    private var cachedStrokeCount = 0
+    private var drawingStroke = false
     private var cachedWidth = -1
     private var cachedRefHeightPx = -1f
     private var pathsDirty = true
@@ -72,12 +74,14 @@ internal class SolutionNoteView(
         strokes = SolutionNote.decode(encoded)
             .map { it.toMutableList() }
             .toMutableList()
+        drawingStroke = false
         pathsDirty = true
         invalidate()
     }
 
     fun clear() {
         strokes.clear()
+        drawingStroke = false
         pathsDirty = true
         invalidate()
         onChange("")
@@ -109,16 +113,38 @@ internal class SolutionNoteView(
         if (pathsDirty || cachedWidth != width ||
             cachedRefHeightPx != refHeightPx
         ) {
-            // All but the in-progress last stroke are cached; the
-            // last stroke is rebuilt per frame (one path, no allocs
-            // per point beyond the Path itself).
-            cachedPaths = strokes.dropLast(1).map { strokePath(it) }
+            // Completed strokes are cached; the in-progress stroke
+            // is rebuilt per frame (one path, no allocs per point
+            // beyond the Path itself).
+            val completed =
+                if (drawingStroke) strokes.dropLast(1) else strokes
+            cachedPaths = completed.map { strokePath(it) }
+            cachedStrokeCount = cachedPaths.size
             cachedWidth = width
             cachedRefHeightPx = refHeightPx
             pathsDirty = false
+        } else {
+            // Incremental O(1) append: fold newly completed
+            // strokes into the cache instead of rebuilding every
+            // path (2026-12-31). Starting a new stroke used to
+            // drop the previous one from the cache (dropLast(1)
+            // with pathsDirty still false), so it blinked out
+            // until ACTION_UP.
+            val completedCount =
+                if (drawingStroke) strokes.size - 1 else strokes.size
+            if (cachedStrokeCount < completedCount) {
+                cachedPaths = cachedPaths + strokes
+                    .subList(cachedStrokeCount, completedCount)
+                    .map { strokePath(it) }
+                cachedStrokeCount = completedCount
+            }
         }
         for (path in cachedPaths) canvas.drawPath(path, paint)
-        strokes.lastOrNull()?.let { canvas.drawPath(strokePath(it), paint) }
+        if (drawingStroke) {
+            strokes.lastOrNull()?.let {
+                canvas.drawPath(strokePath(it), paint)
+            }
+        }
         eraserPoint?.let { (x, y) ->
             canvas.drawCircle(x, y, eraserRadiusPx, eraserPaint)
         }
@@ -155,13 +181,17 @@ internal class SolutionNoteView(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 multiTouchY = null
                 if (eraserMode) eraseAt(event.x, event.y, point)
-                else strokes.add(mutableListOf(point))
+                else {
+                    strokes.add(mutableListOf(point))
+                    drawingStroke = true
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // Second finger: this is a scroll, not a stroke.
                 // Drop the partial stroke the first finger started.
                 if (!eraserMode && strokes.isNotEmpty()) {
                     strokes.removeAt(strokes.lastIndex)
+                    drawingStroke = false
                     pathsDirty = true
                 }
                 eraserPoint = null
@@ -206,8 +236,9 @@ internal class SolutionNoteView(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                // Stroke finished: fold it into the cache next draw.
-                pathsDirty = true
+                // Stroke finished: the incremental append in
+                // onDraw folds it into the cache (no full rebuild).
+                drawingStroke = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 eraserPoint = null
                 multiTouchY = null

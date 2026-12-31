@@ -348,7 +348,13 @@ internal fun MainActivity.infoColumns(
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             addView(
                 text(value, 17f, MainActivity.COLOR_INK, bold = true, center = true)
-                    .apply { maxLines = 1 },
+                    .apply {
+                        // "3시간 25분" was ellipsized to "3시간" in a
+                        // narrow column (2026-12-31): wrap to a
+                        // second line instead of truncating.
+                        maxLines = 2
+                        ellipsize = null
+                    },
             )
             addView(
                 text(label, 12f, MainActivity.COLOR_MUTED, bold = true, center = true)
@@ -873,4 +879,88 @@ internal fun MainActivity.bonusSourceMinutes(
         fifo[0], fifo[1], fifo[2],
         fifo[3] + (otherSec + 59) / 60,
     )
+}
+
+/** Child-home rerender signature; usedTodaySec included so a
+ * charge that only moves today's usage still redraws tiles. */
+internal fun MainActivity.childHomeSignatureOf(
+    snap: com.kimsh5725.studyreward.guard.UsageMeter.Snapshot,
+    childId: String,
+): String {
+    val breakdown = snap.wallet.childTimeBreakdown(
+        childId, snap.ledger.balanceMinutes(childId),
+    )
+    val todayBonus = BonusSources.creditedOnBySource(
+        snap.ledger.entries, childId, todayKey(),
+    )
+    val usedTodaySec = snap.wallet.child(childId)?.usedTodaySec ?: 0
+    return listOf(
+        breakdown.baseSec, breakdown.bonusSec, breakdown.carriedSec,
+        usedTodaySec,
+        snap.ledger.penaltySecOn(childId, todayKey()),
+        todayBonus.joinToString(","),
+    ).joinToString("|")
+}
+
+/**
+ * Per-device lock switch (2026-12-31 user, 기기관리): off stops
+ * lock + time metering on this device only; usage records keep
+ * accumulating. Desired state comes from the device doc; the
+ * applied line is what the child last published back.
+ */
+internal fun MainActivity.deviceLockSwitchView(
+    device: com.kimsh5725.studyreward.domain.ManagedDevice,
+): LinearLayout {
+    ensureParentDevicePolicyListeners(
+        familyAdmin().devices.filter { !it.revoked }.map { it.id },
+    )
+    val policy = parentDevicePolicies[device.id]
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    val lockSwitch = android.widget.Switch(this).apply {
+        text = "이 기기 잠금 사용"
+        textSize = 16f
+        isChecked = policy?.lockEnabled ?: true
+        contentDescription = "${device.name} 잠금 사용"
+        layoutParams = LinearLayout.LayoutParams(-1, -2)
+            .apply { topMargin = dp(6) }
+    }
+    lockSwitch.setOnCheckedChangeListener { _, checked ->
+        com.kimsh5725.studyreward.sync.DeviceAppPolicySync
+            .saveLockEnabled(this, device.id, checked) { ok, message ->
+                Toast.makeText(
+                    this,
+                    if (ok) {
+                        if (checked) {
+                            "${device.name} 잠금을 켰어요. " +
+                                "자녀 기기에 반영되면 표시돼요."
+                        } else {
+                            "${device.name} 잠금과 시간 차감을 " +
+                                "껐어요. 사용 기록은 계속 남아요."
+                        }
+                    } else {
+                        message
+                    },
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+    }
+    box.addView(lockSwitch)
+    val applied = policy?.lockAppliedEnabled
+    val desired = policy?.lockEnabled ?: true
+    box.addView(
+        text(
+            when {
+                applied == null ->
+                    "반영 상태 확인 전 (자녀 기기 업데이트 후 표시)"
+                applied == desired ->
+                    if (desired) "반영 완료 · 잠금 켜짐"
+                    else "반영 완료 · 잠금 꺼짐"
+                else -> "반영 대기 중…"
+            },
+            13f, MainActivity.COLOR_MUTED,
+        ),
+    )
+    return box
 }

@@ -191,7 +191,9 @@ object ParentHomeModel {
                     baseSec = it.childHomeBaseSec,
                     bonusSec = it.childHomeBonusSec,
                     carriedSec = it.walletCarriedSec,
-                    baseGrantedSec = baseGrantedSec,
+                    baseGrantedSec = it.childHomeBaseGrantedSec
+                        .takeIf { granted -> granted > 0 }
+                        ?: baseGrantedSec,
                 ),
                 usedTodaySec = it.childHomeUsedTodaySec,
                 penaltySec = it.childHomePenaltySec,
@@ -218,7 +220,14 @@ object ParentHomeModel {
         var deviceSec = remote.childHomeDeviceBonusSec.coerceAtLeast(0)
         var staticSec = remote.childHomeStaticBonusSec.coerceAtLeast(0)
         var ledgerSec = remote.childHomeLedgerSec.coerceAtLeast(0)
-        if (deviceSec + staticSec + ledgerSec == 0) staticSec = bonusSec
+        if (deviceSec + staticSec + ledgerSec == 0) {
+            // Pre-split build (splitVersion 0): do not invent a
+            // static pool; plan the lump from the first waterfall
+            // pool so the recorded breakdown stays honest.
+            if (remote.childHomeSplitVersion > 0) {
+                staticSec = bonusSec
+            }
+        }
         var excess = deviceSec + staticSec + ledgerSec - bonusSec
         if (excess > 0) {
             val ledgerCut = minOf(excess, ledgerSec)
@@ -230,7 +239,8 @@ object ParentHomeModel {
             staticSec += -excess
         }
         return TimeWalletState.PenaltyBreakdown(
-            baseSec = remote.childHomeBaseSec.coerceAtLeast(0),
+            baseSec = remote.childHomeBaseSec.coerceAtLeast(0) +
+                if (remote.childHomeSplitVersion > 0) 0 else bonusSec,
             deviceBonusSec = deviceSec,
             staticBonusSec = staticSec,
             ledgerSec = ledgerSec,

@@ -43,6 +43,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  [packageName]
  (parent writes)
  *   appPolicyUpdatedAtMs
+ *   lockEnabled / lockEnabledUpdatedAtMs (parent writes, 기기별
+ *     잠금 활성화/비활성화 2026-12-31)
+ *   lockAppliedEnabled / lockAppliedUpdatedAtMs (child publishes
+ *     its actual lock state so the parent sees 반영 여부)
  *
  * Publishing must not depend on the child opening the app home
  * (2026-12-27: parent saw "아직 이 기기의 앱 목록이 올라오지
@@ -372,10 +376,20 @@ object DeviceAppPolicySync {
             }
             publishBattery(context, ref, prefs, now)
             publishWallet(context, ref, prefs, now)
+            publishLockApplied(context, ref, prefs, now)
             ref.get()
                 .addOnSuccessListener { doc ->
                     if (!doc.exists()) return@addOnSuccessListener
                     val policy = parse(doc.data)
+                    // Per-device lock switch: apply a newer parent
+                    // flip, then publish the resulting actual state
+                    // so the parent toggle shows 반영 완료.
+                    if (applyLockPolicy(context, policy)) {
+                        publishLockApplied(
+                            context, ref, prefs,
+                            System.currentTimeMillis(),
+                        )
+                    }
                     val appliedAt = GuardState.appPolicyAppliedAtMs(context)
                     if (policy.policyUpdatedAtMs > appliedAt) {
                         GuardState.setAllowedPackages(
@@ -452,6 +466,40 @@ object DeviceAppPolicySync {
      * Snapshot first so a just-crossed 06:00 settlement is already
      * reflected. Throttled like battery: on change, or 5 minutes.
      */
+    /**
+     * Child device: publish the child-home snapshot right now
+     * after a 60s charge / lock transition (2026-12-31), instead
+     * of waiting for the 15-minute heartbeat publishAndApply --
+     * the parent screen lagged the child's real remaining time
+     * by up to that interval. Coalesced to one attempt per 50s
+     * unless [force] (lock just engaged). The fingerprint inside
+     * publishWallet still skips an unchanged snapshot.
+     */
+    fun publishWalletNow(
+        context: Context,
+        deviceId: String,
+        force: Boolean = false,
+    ) {
+        if (!FirebaseSync.isConfigured(context)) return
+        val ref = deviceRef(context, deviceId) ?: return
+        val prefs = context.getSharedPreferences(
+            "device_app_policy", Context.MODE_PRIVATE,
+        )
+        val now = System.currentTimeMillis()
+        if (!force &&
+            now - prefs.getLong("wallet_now_attempt_at_ms", 0L) < 50_000L
+        ) {
+            return
+        }
+        prefs.edit().putLong("wallet_now_attempt_at_ms", now).apply()
+        FirebaseSync.ensureAnonymousAuth(context) { uid ->
+            if (uid == null) return@ensureAnonymousAuth
+            publishWallet(
+                context, ref, prefs, System.currentTimeMillis(),
+            )
+        }
+    }
+
     private fun publishWallet(
         context: Context,
         ref: com.google.firebase.firestore.DocumentReference,
@@ -506,11 +554,16 @@ object DeviceAppPolicySync {
             profile.childId, dayKey, carriedSec, remainingSec,
             usedTodaySec, breakdown.baseSec, breakdown.bonusSec,
             deviceBonusSec, staticBonusSec, ledgerSec,
+            child.baseGrantedSec,
             penaltySec, plannedCarryMin, todayBonusMin.joinToString(","),
         ).joinToString("|")
         val due = prefs.getString("wallet_fingerprint", null) != fingerprint ||
             now - prefs.getLong("wallet_published_at_ms", 0L) > 5 * 60_000L
         if (!due) return
+        // 11: monotonic publish sequence; a late older write can
+        // be recognised and dropped by the parent merge.
+        val seq = prefs.getLong("wallet_publish_seq", 0L) + 1L
+        prefs.edit().putLong("wallet_publish_seq", seq).apply()
         val fields = mapOf<String, Any>(
             "walletChildId" to profile.childId,
             "walletDayKey" to dayKey,
@@ -520,6 +573,9 @@ object DeviceAppPolicySync {
             "childHomeRemainingSec" to remainingSec,
             "childHomeUsedTodaySec" to usedTodaySec,
             "childHomeBaseSec" to breakdown.baseSec,
+            "childHomeBaseGrantedSec" to child.baseGrantedSec,
+            "childHomeSplitVersion" to 1,
+            "childHomeSeq" to seq,
             "childHomeBonusSec" to breakdown.bonusSec,
             "childHomeDeviceBonusSec" to deviceBonusSec,
             "childHomeStaticBonusSec" to staticBonusSec,
@@ -695,6 +751,106 @@ object DeviceAppPolicySync {
             .addOnFailureListener { e -> onDone(false, "저장하지 못했어요: ${e.message}") }
     }
 
+    /**
+     * Parent: flip one device's lock switch (공통옵션 > 기기관리).
+     * Off stops lock + time metering on that device; usage
+     * records keep accumulating. The child applies it from its
+     * device-doc listener (guard service) or its next sync.
+     */
+    fun saveLockEnabled(
+        context: Context,
+        deviceId: String,
+        enabled: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val ref = deviceRef(context, deviceId)
+        if (ref == null || !FirebaseSync.isConfigured(context)) {
+            onDone(false, "가족 연결이 아직 없어요.")
+            return
+        }
+        ref.set(
+            mapOf(
+                "lockEnabled" to enabled,
+                "lockEnabledUpdatedAtMs" to System.currentTimeMillis(),
+                "lockEnabledUpdatedAt" to FieldValue.serverTimestamp(),
+            ),
+            SetOptions.merge(),
+        )
+            .addOnSuccessListener { onDone(true, "") }
+            .addOnFailureListener { e ->
+                onDone(false, "저장하지 못했어요: ${e.message}")
+            }
+    }
+
+    /**
+     * Child device: apply the parent's lock switch when it is
+     * newer than the last one applied here. Returns true when the
+     * local state changed. Separate from the emergency release:
+     * this never touches that flag.
+     */
+    fun applyLockPolicy(context: Context, policy: DeviceAppPolicy): Boolean {
+        val enabled = policy.lockEnabledToApply(
+            GuardState.lockEnabledAppliedAtMs(context),
+        ) ?: return false
+        GuardState.setRemoteLockDisabled(context, !enabled)
+        GuardState.setLockEnabledAppliedAtMs(
+            context, policy.lockEnabledUpdatedAtMs,
+        )
+        DiagLog.log(
+            if (enabled) "remote_lock_on" else "remote_lock_off",
+            role = "child",
+        )
+        return true
+    }
+
+    /**
+     * Child device: publish the actual lock state (both switches)
+     * so the parent toggle can show whether the flip landed.
+     * Separate throttled write like battery: a rules deploy that
+     * has not landed yet can only reject this write.
+     */
+    private fun publishLockApplied(
+        context: Context,
+        ref: com.google.firebase.firestore.DocumentReference,
+        prefs: android.content.SharedPreferences,
+        now: Long,
+    ) {
+        val appliedEnabled = !GuardState.lockDisabled(context)
+        val due = !prefs.contains("lock_applied_enabled") ||
+            prefs.getBoolean("lock_applied_enabled", true) != appliedEnabled ||
+            now - prefs.getLong("lock_applied_published_at_ms", 0L) >
+                5 * 60_000L
+        if (!due) return
+        ref.set(
+            mapOf(
+                "lockAppliedEnabled" to appliedEnabled,
+                "lockAppliedUpdatedAtMs" to now,
+                "lockAppliedUpdatedAt" to FieldValue.serverTimestamp(),
+            ),
+            SetOptions.mergeFields(
+                listOf(
+                    "lockAppliedEnabled", "lockAppliedUpdatedAtMs",
+                    "lockAppliedUpdatedAt",
+                ),
+            ),
+        )
+            .addOnSuccessListener {
+                prefs.edit()
+                    .putBoolean("lock_applied_enabled", appliedEnabled)
+                    .putLong(
+                        "lock_applied_published_at_ms",
+                        System.currentTimeMillis(),
+                    )
+                    .apply()
+            }
+            .addOnFailureListener { e ->
+                DiagLog.log(
+                    "device_lock_applied_publish_fail", role = "child",
+                    code = e.javaClass.simpleName,
+                )
+            }
+    }
+
     private fun childHomeSec(data: Map<String, Any?>, key: String): Int =
         ((data[key] as? Number)?.toInt() ?: 0).coerceIn(0, 604_800)
 
@@ -755,6 +911,12 @@ object DeviceAppPolicySync {
             childHomeRemainingSec = childHomeSec(data, "childHomeRemainingSec"),
             childHomeUsedTodaySec = childHomeSec(data, "childHomeUsedTodaySec"),
             childHomeBaseSec = childHomeSec(data, "childHomeBaseSec"),
+            childHomeBaseGrantedSec =
+                childHomeSec(data, "childHomeBaseGrantedSec"),
+            childHomeSplitVersion =
+                childHomeSec(data, "childHomeSplitVersion"),
+            childHomeSeq =
+                (data["childHomeSeq"] as? Number)?.toLong() ?: 0L,
             childHomeBonusSec = childHomeSec(data, "childHomeBonusSec"),
             childHomeDeviceBonusSec =
                 childHomeSec(data, "childHomeDeviceBonusSec"),
@@ -770,6 +932,13 @@ object DeviceAppPolicySync {
                     ?.take(4) ?: emptyList(),
             childHomeUpdatedAtMs =
                 (data["childHomeUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
+            // Absent on docs that predate the toggle: lock stays on.
+            lockEnabled = data["lockEnabled"] as? Boolean ?: true,
+            lockEnabledUpdatedAtMs =
+                (data["lockEnabledUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
+            lockAppliedEnabled = data["lockAppliedEnabled"] as? Boolean,
+            lockAppliedUpdatedAtMs =
+                (data["lockAppliedUpdatedAtMs"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

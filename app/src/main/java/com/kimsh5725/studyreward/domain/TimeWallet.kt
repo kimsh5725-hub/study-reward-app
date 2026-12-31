@@ -636,6 +636,23 @@ data class TimeWalletState(
         val ledgerMinutes: Int
             get() = if (ledgerSec > 0) (ledgerSec + 59) / 60 else 0
         val changeSec: Int get() = ledgerMinutes * 60 - ledgerSec
+
+        /** This breakdown with [seconds] already spent, waterfall order. */
+        fun minusWaterfall(seconds: Int): PenaltyBreakdown {
+            var left = seconds.coerceAtLeast(0)
+            fun take(pool: Int): Int {
+                val used = minOf(left, pool.coerceAtLeast(0))
+                left -= used
+                return pool.coerceAtLeast(0) - used
+            }
+            return PenaltyBreakdown(
+                baseSec = take(baseSec),
+                deviceBonusSec = take(deviceBonusSec),
+                staticBonusSec = take(staticBonusSec),
+                ledgerSec = take(ledgerSec),
+                carriedSec = take(carriedSec),
+            )
+        }
     }
 
     data class PenaltyResult(

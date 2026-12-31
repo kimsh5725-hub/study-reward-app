@@ -174,4 +174,48 @@ class GuardPolicyTest {
         )
         assertEquals(GuardAction.ALLOW, d.action)
     }
+
+    @Test
+    fun pipMeterPackageChargesVideoOverAllowedForeground() {
+        val pip = listOf("com.google.android.youtube")
+        assertEquals(
+            "com.google.android.youtube",
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = own, pipPackages = pip, ownPkg = own,
+                allowedPackages = emptySet(),
+            ),
+        )
+        assertEquals(
+            "com.google.android.youtube",
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = "com.android.dialer", pipPackages = pip,
+                ownPkg = own,
+                allowedPackages = setOf("com.android.dialer"),
+            ),
+        )
+        // A real restricted foreground already drains: keep it.
+        assertEquals(
+            "com.example.game",
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = "com.example.game", pipPackages = pip,
+                ownPkg = own, allowedPackages = emptySet(),
+            ),
+        )
+        // No PiP: foreground unchanged. Safety PiP never charged.
+        assertEquals(
+            own,
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = own, pipPackages = emptyList(),
+                ownPkg = own, allowedPackages = emptySet(),
+            ),
+        )
+        assertEquals(
+            own,
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = own,
+                pipPackages = listOf("com.samsung.android.spay"),
+                ownPkg = own, allowedPackages = emptySet(),
+            ),
+        )
+    }
 }

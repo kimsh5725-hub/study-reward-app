@@ -43,7 +43,7 @@ data class RewardLedgerConfig(
 
 /** Day key honouring [RewardLedgerConfig.resetHour] instead of midnight. */
 object RewardDayKey {
-    fun of(nowMs: Long, config: RewardLedgerConfig = RewardLedgerConfig(), timeZone: TimeZone = TimeZone.getDefault()): String {
+    fun of(nowMs: Long, config: RewardLedgerConfig = RewardLedgerConfig(), timeZone: TimeZone = TimeZone.getTimeZone("Asia/Seoul")): String {
         val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
         if (cal.get(Calendar.HOUR_OF_DAY) < config.resetHour) {
             cal.add(Calendar.DAY_OF_YEAR, -1)
@@ -53,7 +53,7 @@ object RewardDayKey {
     }
 
     /** 0=Monday .. 6=Sunday for the reset-adjusted day (P04 weekday policy). */
-    fun weekdayIndex(nowMs: Long, config: RewardLedgerConfig = RewardLedgerConfig(), timeZone: TimeZone = TimeZone.getDefault()): Int {
+    fun weekdayIndex(nowMs: Long, config: RewardLedgerConfig = RewardLedgerConfig(), timeZone: TimeZone = TimeZone.getTimeZone("Asia/Seoul")): Int {
         val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
         if (cal.get(Calendar.HOUR_OF_DAY) < config.resetHour) {
             cal.add(Calendar.DAY_OF_YEAR, -1)

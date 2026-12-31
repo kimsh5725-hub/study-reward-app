@@ -269,4 +269,41 @@ class DeviceAppPolicyTest {
         assertTrue(blank.matches.isEmpty())
         assertEquals(0, blank.totalMatches)
     }
+
+    @Test
+    fun `remote child home picks device with most usage today`() {
+        val phone = DeviceAppPolicy(
+            walletChildId = "child-1", walletDayKey = "2026-12-31",
+            childHomeUsedTodaySec = 372 * 60,
+            childHomeUpdatedAtMs = 1_000L,
+        )
+        val tablet = DeviceAppPolicy(
+            walletChildId = "child-1", walletDayKey = "2026-12-31",
+            childHomeUsedTodaySec = 332 * 60,
+            childHomeUpdatedAtMs = 2_000L,
+        )
+        val staleDay = phone.copy(
+            walletDayKey = "2026-12-30",
+            childHomeUsedTodaySec = 999 * 60,
+            childHomeUpdatedAtMs = 3_000L,
+        )
+        assertEquals(
+            phone,
+            DeviceAppPolicy.selectRemoteChildHome(
+                listOf(tablet, staleDay, phone), "child-1", "2026-12-31",
+            ),
+        )
+    }
+
+    @Test
+    fun `lock switch applies only when newer than applied`() {
+        val policy = DeviceAppPolicy(
+            lockEnabled = false, lockEnabledUpdatedAtMs = 5_000L,
+        )
+        assertEquals(false, policy.lockEnabledToApply(4_000L))
+        assertEquals(null, policy.lockEnabledToApply(5_000L))
+        assertEquals(null, policy.lockEnabledToApply(6_000L))
+        // Absent field (old doc) never flips the lock.
+        assertEquals(null, DeviceAppPolicy().lockEnabledToApply(0L))
+    }
 }
