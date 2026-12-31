@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.177",
+            date = "2026-12-31",
+            items = listOf(
+                "[설정] 문항에서 보상으로 스와이프하면 앱이 내려가던 문제를 다시 고쳤어요. 보상 화면을 미리 그려 붙이는 대신 윤곽만 밀어 보여주고, 놓으면 실제 화면을 한 번만 열어요.",
+                "[위치] 지도 위에 덮어 두던 가림막을 지도가 준비되는 즉시 걷어요. 동네로 잡혀 있는데도 2초씩 비어 보이던 구간이 줄어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.176",
             date = "2026-12-31",
             items = listOf(

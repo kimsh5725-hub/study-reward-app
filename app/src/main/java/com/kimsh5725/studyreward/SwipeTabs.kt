@@ -27,6 +27,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.ParentHomeModel
 import com.kimsh5725.studyreward.domain.RecordFilter
 import com.kimsh5725.studyreward.domain.SwipeTabsPolicy
@@ -649,7 +650,15 @@ internal class SwipePagerLayout(
                     addView(preview, params)
                 }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable, not just Exception: a preview that
+                // dies with an Error (stack/memory) on attach
+                // must drop to rubber-band, not kill the app
+                // (문항->보상 still crashed on device in
+                // v0.10.176 with Exception-only guards).
+                DiagLog.log(
+                    "swipe_fail", code = e.javaClass.simpleName,
+                )
                 previewBodyOnly = false
                 previewKeepSubHeader = false
                 null
@@ -701,9 +710,13 @@ internal class SwipePagerLayout(
             if (commit) {
                 try {
                     page?.commit()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     // Stay on the current page rather than crash;
                     // the tab tap still reaches the neighbour.
+                    DiagLog.log(
+                        "swipe_fail",
+                        code = e.javaClass.simpleName,
+                    )
                 }
             }
             return
@@ -749,7 +762,11 @@ internal class SwipePagerLayout(
                     postDelayed(resetAfterCommit, 1500L)
                     try {
                         page.commit()
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
+                        DiagLog.log(
+                            "swipe_fail",
+                            code = e.javaClass.simpleName,
+                        )
                         resetCommittedAway()
                     }
                 } else {
@@ -760,11 +777,15 @@ internal class SwipePagerLayout(
                     if (commit) {
                         try {
                             page?.commit()
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             // Draft-capture/commit failure must not
                             // crash the swipe (2026-12-31 문항->보상);
                             // the current page stays usable and the
                             // underline tab tap still works.
+                            DiagLog.log(
+                                "swipe_fail",
+                                code = e.javaClass.simpleName,
+                            )
                         }
                     }
                 }
@@ -1483,19 +1504,50 @@ private fun MainActivity.swipePageFor(
                     ({ showParent(selectedChildId!!, true) })
                 else -> ({ showCommonSettings(selectedChildId) })
             }
-            realSwipePage(
-                label = label,
-                build = show,
-                commit = {
-                    // Same draft capture as the 설정 underline tabs.
-                    captureRewardDraft()
-                    policyDraftCapture?.invoke()
-                    show()
-                },
-                bodyOnly = bodyOnly,
-                keepSubHeader = bodyOnly && keepSubHeader,
-                includeSubHeader = includeSubHeader,
-            )
+            if (includeSubHeader) {
+                // Entering 보상 from 문항 is the one transition
+                // whose preview carried the 시간/용돈 row in on
+                // top of a real-rendered 보상 body, and it
+                // crashed 100% on device (2026-12-31) even
+                // after the preview/commit guards in v0.10.176:
+                // the failure sits outside those try/catches
+                // (preview measure/layout/draw, or an Error).
+                // Slide a body-only skeleton like the location
+                // crossings do and render 보상 once, for real,
+                // on commit -- no second 보상 tree is ever
+                // built or attached mid-drag.
+                SwipePage(
+                    label = label,
+                    preview = {
+                        swipePlaceholder(
+                            label, "놓으면 열려요",
+                            skeleton = "list",
+                            headerLabel = "",
+                        )
+                    },
+                    bodyOnly = bodyOnly,
+                    commit = {
+                        captureRewardDraft()
+                        policyDraftCapture?.invoke()
+                        show()
+                    },
+                )
+            } else {
+                realSwipePage(
+                    label = label,
+                    build = show,
+                    commit = {
+                        // Same draft capture as the 설정
+                        // underline tabs.
+                        captureRewardDraft()
+                        policyDraftCapture?.invoke()
+                        show()
+                    },
+                    bodyOnly = bodyOnly,
+                    keepSubHeader = bodyOnly && keepSubHeader,
+                    includeSubHeader = includeSubHeader,
+                )
+            }
         }
         SwipeTabsPolicy.SETTINGS_LOCATION -> SwipePage(
             label = "위치",

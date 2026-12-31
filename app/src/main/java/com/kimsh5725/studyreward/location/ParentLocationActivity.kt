@@ -700,7 +700,7 @@ class ParentLocationActivity : Activity() {
             // fading showed snapshot and real page doubled.
             cover.postDelayed({
                 (cover.parent as? ViewGroup)?.removeView(cover)
-            }, 600L)
+            }, 300L)
         }
         column.addView(
             pagerFrame,
@@ -2278,6 +2278,23 @@ class ParentLocationActivity : Activity() {
         }
         // RouteCamera: periodic redraws keep the user's camera.
         if (!cameraMoveRequested || !routeLoaded) return
+        // Seeded entry camera already frames the neighbourhood
+        // and its tiles are cached; fitBounds to a slightly
+        // different zoom would reload tiles and read as the
+        // map taking ~2s to appear (2026-12-31). Keep the
+        // seeded camera when the child is still near it; a
+        // far-away focus still gets the fitBounds below.
+        val seeded = seededCameraTarget
+        if (seeded != null && selectedStayStartMs < 0L &&
+            focus != null &&
+            LocationPolicy.distanceM(
+                seeded.latitude, seeded.longitude,
+                focus.latitude, focus.longitude,
+            ) <= 3000.0
+        ) {
+            cameraMoveRequested = false
+            return
+        }
         val selectedStay = stays.firstOrNull {
             it.startMs == selectedStayStartMs
         }
@@ -2310,6 +2327,9 @@ class ParentLocationActivity : Activity() {
 
     private var lastCameraSaveMs: Long = 0L
 
+    /** Camera the map was seeded with on entry, if any. */
+    private var seededCameraTarget: LatLng? = null
+
     /** Last camera shown for this child, or null on first visit. */
     private fun lastMapCamera(): CameraPosition? {
         if (childId.isBlank()) return null
@@ -2336,10 +2356,13 @@ class ParentLocationActivity : Activity() {
     }
 
     /** Remember the camera (throttled) for the next entry. */
-    private fun saveMapCamera(position: CameraPosition) {
+    private fun saveMapCamera(
+        position: CameraPosition,
+        force: Boolean = false,
+    ) {
         if (childId.isBlank()) return
         val now = System.currentTimeMillis()
-        if (now - lastCameraSaveMs < 1000L) return
+        if (!force && now - lastCameraSaveMs < 1000L) return
         lastCameraSaveMs = now
         val prefix = "map_last_camera_$childId"
         getSharedPreferences("parent_settings", Context.MODE_PRIVATE)
@@ -2387,6 +2410,7 @@ class ParentLocationActivity : Activity() {
         // only the area that will actually be shown, usually
         // straight from the tile cache.
         val initialCamera = lastMapCamera()
+        seededCameraTarget = initialCamera?.target
         val map = if (initialCamera != null) {
             MapView(
                 this,
@@ -2443,7 +2467,7 @@ class ParentLocationActivity : Activity() {
         )
         mapCover.postDelayed({
             if (mapCover.parent === frame) frame.removeView(mapCover)
-        }, 3000)
+        }, 1500)
         // 지도 위 버튼은 글자 없이 아이콘만, 둘 다 우측 상단에
         // 나란히 둔다 (2026-12-26 v0.10.74 리포트: 텍스트 버튼이
         // 길고, 실시간 버튼만 왼쪽에 있어 시선이 갈렸다).
@@ -2479,21 +2503,32 @@ class ParentLocationActivity : Activity() {
         }
         map.getMapAsync { ready ->
             naverMap = ready
-            mapCover.postDelayed({
-                if (mapCover.parent === frame) {
-                    mapCover.animate().alpha(0f).setDuration(250)
-                        .withEndAction {
-                            if (mapCover.parent === frame) {
-                                frame.removeView(mapCover)
-                            }
+            // No extra wait after ready: the cover used to sit
+            // for another 800ms (+250ms fade) on top of the
+            // SDK startup, which is most of the ~2s blank map
+            // the user kept seeing even with the camera already
+            // seeded on the neighbourhood (2026-12-31). Tiles
+            // for the seeded camera are usually cached, so
+            // reveal as soon as the map is ready.
+            if (mapCover.parent === frame) {
+                mapCover.animate().alpha(0f).setDuration(150)
+                    .withEndAction {
+                        if (mapCover.parent === frame) {
+                            frame.removeView(mapCover)
                         }
-                }
-            }, 800)
+                    }
+            }
             // L13: 확대·축소 버튼 제거 (핀치 줌으로 충분).
             ready.uiSettings.isZoomControlEnabled = false
             ready.addOnCameraChangeListener { _, _ ->
                 applyPinZoomScale()
                 saveMapCamera(ready.cameraPosition)
+            }
+            // The throttled change listener can leave the
+            // camera a step behind where the user stopped;
+            // save the settled position on idle as well.
+            ready.addOnCameraIdleListener {
+                saveMapCamera(ready.cameraPosition, force = true)
             }
             ready.setOnMapClickListener { _, coord ->
                 if (!settingsMode) return@setOnMapClickListener
