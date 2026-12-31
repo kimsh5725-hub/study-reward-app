@@ -69,16 +69,19 @@ object FirebaseSync {
     // under an hour. Downloads are now incremental on the server
     // `uploadedAt` timestamp every upload stamps (uploadNext), so
     // a record created offline and uploaded late still arrives.
-    // A 10-minute overlap re-reads the newest slice each round so
+    // A 2-minute overlap re-reads the newest slice each round so
     // a merge/apply skipped or interrupted after the cursor moved
     // is retried; merges dedupe by id, so replays pay nothing
-    // twice. Once a day (and on first run) each download does a
+    // twice. (Was 10 minutes until v0.10.200: at a 30s auto-sync
+    // round the overlap window alone re-read ~10 usage deltas per
+    // device per round and helped burn the daily read quota.)
+    // Once a day (and on first run) each download does a
     // full reconciliation pass, which also covers legacy documents
     // without uploadedAt.
     private const val KEY_LEDGER_CURSOR_MS = "ledger_cursor_ms"
     private const val KEY_USAGE_CURSOR_MS = "usage_cursor_ms"
     private const val KEY_STUDY_CURSOR_MS = "study_cursor_ms"
-    private const val CURSOR_OVERLAP_MS = 10 * 60_000L
+    private const val CURSOR_OVERLAP_MS = 2 * 60_000L
     private const val FULL_RECONCILE_MS = 24 * 60 * 60_000L
 
     private fun cursorMs(context: Context, key: String, fid: String): Long {
@@ -118,6 +121,36 @@ object FirebaseSync {
             .remove("dl_backoff_fails:$op")
             .remove("dl_backoff_until:$op")
             .apply()
+    }
+
+    // v0.10.200: global quota backoff. When any download hits
+    // RESOURCE_EXHAUSTED the Spark daily read quota is gone until
+    // the Pacific-midnight reset (17:00 KST); retrying every 30s
+    // auto-sync round only keeps every screen silently stale and
+    // re-hammers the moment the quota returns. Downloads pause
+    // until just after the reset; uploads are NOT gated (a parent
+    // bonus must still be recorded). The sync-delay badge
+    // (backlog #301) reads [quotaBackoffUntilMs].
+    private const val KEY_QUOTA_UNTIL_MS = "quota_backoff_until_ms"
+
+    fun quotaBackoffUntilMs(context: Context): Long =
+        prefs(context).getLong(KEY_QUOTA_UNTIL_MS, 0L)
+
+    fun quotaBackedOff(context: Context): Boolean =
+        System.currentTimeMillis() < quotaBackoffUntilMs(context)
+
+    /** Record a quota failure; true when [e] was RESOURCE_EXHAUSTED. */
+    internal fun noteQuotaFailure(context: Context, e: Exception): Boolean {
+        val code = (e as? FirebaseFirestoreException)?.code
+        if (code != FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
+            return false
+        }
+        val until = com.kimsh5725.studyreward.domain.QuotaBackoff
+            .untilMs(System.currentTimeMillis())
+        if (until > quotaBackoffUntilMs(context)) {
+            prefs(context).edit().putLong(KEY_QUOTA_UNTIL_MS, until).apply()
+        }
+        return true
     }
 
     private fun saveCursorMs(
@@ -248,6 +281,7 @@ object FirebaseSync {
         prefs(context).getLong(KEY_LAST_ERROR_MS, 0L)
 
     internal fun recordError(context: Context, op: String, e: Exception) {
+        noteQuotaFailure(context, e)
         val code = (e as? FirebaseFirestoreException)?.code?.name
             ?: e.javaClass.simpleName
         prefs(context).edit()
@@ -445,32 +479,88 @@ object FirebaseSync {
         }
     }
 
-    /** Parent side: last heartbeat per device id (empty on failure). */
-    fun fetchDeviceHeartbeats(
+    // v0.10.200: heartbeats and device app info used to each run
+    // their own full `devices` collection get() on every 30s
+    // auto-sync round (2 x N reads/round/device). One shared
+    // 2-minute cache serves both; heartbeat writes land at most
+    // every 15 minutes, so 2 minutes of staleness is invisible.
+    private const val DEVICES_CACHE_MS = 120_000L
+
+    @Volatile
+    private var devicesCacheAtMs: Long = 0L
+
+    @Volatile
+    private var devicesCache: List<Pair<String, Map<String, Any?>>>? = null
+
+    private val devicesWaiters =
+        mutableListOf<(List<Pair<String, Map<String, Any?>>>) -> Unit>()
+
+    private fun fetchDevices(
         context: Context,
-        onDone: (Map<String, Long>) -> Unit,
+        onDone: (List<Pair<String, Map<String, Any?>>>) -> Unit,
     ) {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) {
-            onDone(emptyMap())
+            onDone(emptyList())
             return
+        }
+        val now = System.currentTimeMillis()
+        val cached = devicesCache
+        if (cached != null && now - devicesCacheAtMs < DEVICES_CACHE_MS) {
+            onDone(cached)
+            return
+        }
+        if (quotaBackedOff(context)) {
+            onDone(cached ?: emptyList())
+            return
+        }
+        val appContext = context.applicationContext
+        synchronized(devicesWaiters) {
+            val joinExisting = devicesWaiters.isNotEmpty()
+            devicesWaiters += onDone
+            if (joinExisting) return
         }
         FirebaseFirestore.getInstance()
             .collection("families").document(fid)
             .collection("devices").get()
             .addOnSuccessListener { snap ->
-                onDone(
-                    snap.documents.mapNotNull { doc ->
-                        val at = (doc.data?.get("lastHeartbeatAtMs")
-                            as? Number)?.toLong() ?: return@mapNotNull null
-                        if (at > 0) doc.id to at else null
-                    }.toMap(),
-                )
+                val docs = snap.documents.map { doc ->
+                    doc.id to (doc.data ?: emptyMap<String, Any?>())
+                }
+                devicesCache = docs
+                devicesCacheAtMs = System.currentTimeMillis()
+                val waiters = synchronized(devicesWaiters) {
+                    val copy = devicesWaiters.toList()
+                    devicesWaiters.clear()
+                    copy
+                }
+                waiters.forEach { it(docs) }
             }
             .addOnFailureListener { e ->
-                recordError(context, "하트비트 조회", e)
-                onDone(emptyMap())
+                recordError(appContext, "기기 목록 조회", e)
+                val waiters = synchronized(devicesWaiters) {
+                    val copy = devicesWaiters.toList()
+                    devicesWaiters.clear()
+                    copy
+                }
+                waiters.forEach { it(devicesCache ?: emptyList()) }
             }
+    }
+
+    /** Parent side: last heartbeat per device id (empty on failure). */
+    fun fetchDeviceHeartbeats(
+        context: Context,
+        onDone: (Map<String, Long>) -> Unit,
+    ) {
+        fetchDevices(context) { docs ->
+            onDone(
+                docs.mapNotNull { (id, data) ->
+                    val at = (data["lastHeartbeatAtMs"] as? Number)
+                        ?.toLong() ?: return@mapNotNull null
+                    if (at > 0) id to at else null
+                }.toMap(),
+            )
+        }
     }
 
     /** Parent side: installed version + location state per device. */
@@ -478,46 +568,33 @@ object FirebaseSync {
         context: Context,
         onDone: (Map<String, String>) -> Unit,
     ) {
-        val fid = familyId(context)
-        if (!isConfigured(context) || fid == null) {
-            onDone(emptyMap())
-            return
+        fetchDevices(context) { docs ->
+            onDone(
+                docs.mapNotNull { (id, data) ->
+                    val version = data["appVersion"] as? String
+                        ?: return@mapNotNull null
+                    val code = (data["versionCode"] as? Number)?.toLong()
+                    val permission = when (data["locationPermission"]) {
+                        "always" -> "위치 항상 허용"
+                        "foreground" -> "위치 사용 중만 허용"
+                        "none" -> "위치 권한 없음"
+                        else -> null
+                    }
+                    val consent = when (data["locationConsent"]) {
+                        true -> "공유 허용 켜짐"
+                        false -> "공유 허용 꺼짐"
+                        else -> null
+                    }
+                    val label = listOfNotNull(
+                        "설치 v$version" +
+                            (code?.let { " ($it)" } ?: ""),
+                        permission,
+                        consent,
+                    ).joinToString(" · ")
+                    id to label
+                }.toMap(),
+            )
         }
-        FirebaseFirestore.getInstance()
-            .collection("families").document(fid)
-            .collection("devices").get()
-            .addOnSuccessListener { snap ->
-                onDone(
-                    snap.documents.mapNotNull { doc ->
-                        val version = doc.getString("appVersion")
-                            ?: return@mapNotNull null
-                        val code = doc.getLong("versionCode")
-                        val permission = when (
-                            doc.getString("locationPermission")
-                        ) {
-                            "always" -> "위치 항상 허용"
-                            "foreground" -> "위치 사용 중만 허용"
-                            "none" -> "위치 권한 없음"
-                            else -> null
-                        }
-                        val consent = when (
-                            doc.getBoolean("locationConsent")
-                        ) {
-                            true -> "공유 허용 켜짐"
-                            false -> "공유 허용 꺼짐"
-                            null -> null
-                        }
-                        val label = listOfNotNull(
-                            "설치 v$version" +
-                                (code?.let { " ($it)" } ?: ""),
-                            permission,
-                            consent,
-                        ).joinToString(" · ")
-                        doc.id to label
-                    }.toMap(),
-                )
-            }
-            .addOnFailureListener { onDone(emptyMap()) }
     }
 
     /**
@@ -600,7 +677,9 @@ object FirebaseSync {
         // uploadedAt between daily full reconciliations (see the
         // cursor constants above) instead of paging the whole
         // ledger every 30s auto-sync round.
-        if (downloadBackedOff(context, "ledger")) {
+        if (quotaBackedOff(context) ||
+            downloadBackedOff(context, "ledger")
+        ) {
             onDone(null)
             return
         }
@@ -809,7 +888,9 @@ object FirebaseSync {
         // reconciliations; re-reading two days of 1-minute deltas
         // every 30s round was a quota burner on its own.
         val startedAt = System.currentTimeMillis()
-        if (downloadBackedOff(context, "usage")) {
+        if (quotaBackedOff(context) ||
+            downloadBackedOff(context, "usage")
+        ) {
             onDone(null)
             return
         }
@@ -944,7 +1025,9 @@ object FirebaseSync {
         // newest-500 cap); the incremental pass pages so a burst
         // of new records is not truncated at 500.
         val startedAt = System.currentTimeMillis()
-        if (downloadBackedOff(context, "study")) {
+        if (quotaBackedOff(context) ||
+            downloadBackedOff(context, "study")
+        ) {
             onDone(emptyList())
             return
         }

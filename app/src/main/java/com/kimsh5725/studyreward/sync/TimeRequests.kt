@@ -398,7 +398,19 @@ object TimeRequests {
         if (!FirebaseSync.isConfigured(context)) return null
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
-        return col.addSnapshotListener { snapshot, _ ->
+        // v0.10.200 (Firestore quota): the unbounded listener
+        // re-read the whole timeRequests history on every
+        // registration. 30 days / newest 100 covers every request
+        // a parent still acts on; single-field range+order needs
+        // no composite index.
+        val sinceMs = System.currentTimeMillis() - 30L * 24 * 60 * 60_000L
+        return col.whereGreaterThanOrEqualTo("createdAtMs", sinceMs)
+            .orderBy(
+                "createdAtMs",
+                com.google.firebase.firestore.Query.Direction.DESCENDING,
+            )
+            .limit(100)
+            .addSnapshotListener { snapshot, _ ->
             if (snapshot == null) return@addSnapshotListener
             val kind = parentKind()
             val requests = snapshot.documents.mapNotNull { parse(it.id, it.data) }

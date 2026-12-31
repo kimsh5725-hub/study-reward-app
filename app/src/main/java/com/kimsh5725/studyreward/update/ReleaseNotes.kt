@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.200",
+            date = "2027-01-01",
+            items = listOf(
+                "[동기화] 서버 무료 사용량(하루 읽기 한도)을 아끼도록 고쳤어요. 같은 기기 목록을 두 번 읽던 것을 합치고, 자주 안 바뀌는 설정·PIN·적용 기록은 몇 분에 한 번만 확인해요. 사용량이 다 찼을 때는 초기화 시각까지 헛되이 재시도하지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.199",
             date = "2027-01-01",
             items = listOf(

@@ -437,6 +437,28 @@ object FamilyAuth {
             .addOnFailureListener { onDone(false) }
     }
 
+    // v0.10.200 (Firestore quota): slow-changing collections were
+    // re-read in full on every 30s auto-sync round. Throttle each
+    // fetcher to its own TTL (stamped on success, so a failure
+    // still retries next round) and pause all of them while the
+    // global quota backoff runs.
+    private fun fetchThrottled(
+        context: Context,
+        key: String,
+        ttlMs: Long,
+    ): Boolean {
+        if (FirebaseSync.quotaBackedOff(context)) return true
+        val last = context.getSharedPreferences(
+            "quota_throttle", Context.MODE_PRIVATE,
+        ).getLong(key, 0L)
+        return System.currentTimeMillis() - last < ttlMs
+    }
+
+    private fun stampFetch(context: Context, key: String) {
+        context.getSharedPreferences("quota_throttle", Context.MODE_PRIVATE)
+            .edit().putLong(key, System.currentTimeMillis()).apply()
+    }
+
     /**
      * Child device: download children policy documents changed since the
      * last applied timestamp and apply them to the local family state
@@ -452,10 +474,15 @@ object FamilyAuth {
             onDone(0)
             return
         }
+        if (fetchThrottled(context, "children_policy", 180_000L)) {
+            onDone(0)
+            return
+        }
         FirebaseFirestore.getInstance()
             .collection("families").document(fid)
             .collection("children").get()
             .addOnSuccessListener { snap ->
+                stampFetch(context, "children_policy")
                 var applied = 0
                 val syncPrefs = context.getSharedPreferences(
                     "policy_sync", Context.MODE_PRIVATE,
@@ -499,7 +526,10 @@ object FamilyAuth {
                 }
                 onDone(applied)
             }
-            .addOnFailureListener { onDone(0) }
+            .addOnFailureListener { e ->
+                FirebaseSync.noteQuotaFailure(context, e)
+                onDone(0)
+            }
     }
 
     /** Sorted, timestamp-free rendering of a policy doc for change detection. */
@@ -697,12 +727,19 @@ object FamilyAuth {
             onDone(0)
             return
         }
+        // Markers only accumulate; re-reading all of them every
+        // 30s round was a pure quota leak. 10-minute TTL.
+        if (fetchThrottled(context, "question_applied", 600_000L)) {
+            onDone(0)
+            return
+        }
         FirebaseFirestore.getInstance()
             .collection("families").document(fid)
             .collection("attempts")
             .whereEqualTo("kind", KIND_QUESTION_SETTINGS_APPLIED)
             .get()
             .addOnSuccessListener { snap ->
+                stampFetch(context, "question_applied")
                 val markersByChild = mutableMapOf<String, MutableList<QuestionAppliedMarker>>()
                 for (doc in snap.documents) {
                     val data = doc.data ?: continue
@@ -741,7 +778,10 @@ object FamilyAuth {
                 editor.apply()
                 onDone(changed)
             }
-            .addOnFailureListener { onDone(0) }
+            .addOnFailureListener { e ->
+                FirebaseSync.noteQuotaFailure(context, e)
+                onDone(0)
+            }
     }
 
     /** 마지막으로 확인한 자녀 기기의 적용 마커(로컬 캐시). 없으면 null. */
@@ -1836,6 +1876,15 @@ object FamilyAuth {
             failed()
             return
         }
+        // A device with a cached PIN record does not need the
+        // full parentPins re-read every 30s round; 5-minute TTL.
+        // No cache yet (fresh pairing) always fetches.
+        if (attempt == 0 && ParentPinGate.isPinSet(context) &&
+            fetchThrottled(context, "parent_pins", 300_000L)
+        ) {
+            onDone(0)
+            return
+        }
         FirebaseSync.ensureAnonymousAuth(context) { uid ->
             if (uid == null) {
                 failed()
@@ -1870,9 +1919,13 @@ object FamilyAuth {
                         context, records, parentUid(context) ?: "",
                     )
                     ParentPinGate.noteFetchResult(context, ok = true)
+                    stampFetch(context, "parent_pins")
                     onDone(records.size)
                 }
-                .addOnFailureListener { failed() }
+                .addOnFailureListener { e ->
+                    FirebaseSync.noteQuotaFailure(context, e)
+                    failed()
+                }
         }
     }
 
