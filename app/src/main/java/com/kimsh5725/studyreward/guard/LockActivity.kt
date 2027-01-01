@@ -315,16 +315,25 @@ class LockActivity : Activity() {
             "com.samsung.android.spayfw",
             "com.samsung.android.samsungpass",
         )
-        val payPkg = payCandidates.firstOrNull { pkg ->
+        // A stub/disabled spay package can exist without a
+        // launchable activity; picking it by existence alone
+        // showed an icon that did nothing when tapped and hid a
+        // working later candidate (2027-01-02 review). Prefer a
+        // candidate with a real launch intent, then one whose
+        // MAIN intent resolves; show nothing if neither exists.
+        val payIntent = payCandidates.firstNotNullOfOrNull { pkg ->
             runCatching {
-                packageManager.getApplicationInfo(pkg, 0)
-            }.isSuccess
+                packageManager.getLaunchIntentForPackage(pkg)
+            }.getOrNull()
+        } ?: payCandidates.firstNotNullOfOrNull { pkg ->
+            val intent = Intent(Intent.ACTION_MAIN).setPackage(pkg)
+            intent.takeIf {
+                runCatching {
+                    packageManager.resolveActivity(it, 0)
+                }.getOrNull() != null
+            }
         }
-        if (payPkg != null) {
-            val payIntent = runCatching {
-                packageManager.getLaunchIntentForPackage(payPkg)
-            }.getOrNull() ?: Intent(Intent.ACTION_MAIN)
-                .setPackage(payPkg)
+        if (payIntent != null) {
             payIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             apps += AllowedApp("삼성페이", "", payIntent)
             shownPackages += payCandidates

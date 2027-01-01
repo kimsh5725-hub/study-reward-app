@@ -58,6 +58,16 @@ class LockGuardService : AccessibilityService() {
     private var lastWallMs = 0L
     /** Package that was foreground during the elapsed interval. */
     private var lastMeterPkg: String? = null
+    /**
+     * Last non-exempt package that actually accumulated seconds
+     * into the sub-minute remainder. [lastMeterPkg] is overwritten
+     * by every foreground package (allowed/safety/launcher too),
+     * so the 06:00 settlement must attribute the pending
+     * remainder to this package instead -- otherwise a restricted
+     * app's remainder is dropped as "exempt" or misattributed to
+     * whatever was foreground at the boundary (2027-01-02 review).
+     */
+    private var lastChargedMeterPkg: String? = null
     /** Sub-second metering carry so 1s polls do not lose fractions. */
     private var meterCarryMs = 0L
     private var screenOff = false
@@ -726,7 +736,7 @@ class LockGuardService : AccessibilityService() {
             if (meterDayKey != null && todayKey < meterDayKey) meterDayKey else todayKey
         if (meterDayKey != null && todayKey > meterDayKey) {
             val pending = GuardState.meterRemainderSec(this)
-            val pendingPkg = lastMeterPkg ?: pkg ?: ""
+            val pendingPkg = lastChargedMeterPkg ?: lastMeterPkg ?: pkg ?: ""
             if (!charge || GuardPolicy.isChargeExempt(
                     pendingPkg, GuardState.effectiveAllowedPackages(this),
                 )
@@ -737,7 +747,7 @@ class LockGuardService : AccessibilityService() {
             } else if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
                 UsageMeter.drawDelta(
                     context = this,
-                    pkg = lastMeterPkg ?: pkg ?: "",
+                    pkg = pendingPkg,
                     windowStartMs = nowMs - pending * 1000L,
                     windowEndMs = nowMs,
                     seconds = pending,
@@ -747,6 +757,7 @@ class LockGuardService : AccessibilityService() {
                 FirebaseSync.uploadPendingNow(this)
             }
             GuardState.setMeterRemainderSec(this, 0, todayKey)
+            lastChargedMeterPkg = null
             // 06:00 settlement/refill may have created time while the
             // lock was up: reconcile derives the lock from the new
             // remaining time (#1 P0-1).
@@ -794,6 +805,7 @@ class LockGuardService : AccessibilityService() {
             // Drop any sub-minute remainder so re-enabling the
             // lock never charges the free interval retroactively.
             meterCarryMs = 0L
+            lastChargedMeterPkg = null
             if (GuardState.meterRemainderSec(this) != 0) {
                 GuardState.setMeterRemainderSec(this, 0, effectiveDayKey)
             }
@@ -815,6 +827,9 @@ class LockGuardService : AccessibilityService() {
         val gatedSec = com.kimsh5725.studyreward.domain.ChargeGate
             .chargeableSeconds(elapsedNowMs, elapsedSec)
         if (gatedSec <= 0) return
+        // This interval's seconds join the remainder, so this
+        // package owns it for the 06:00 settlement.
+        lastChargedMeterPkg = chargePkg
         var remainder = GuardState.meterRemainderSec(this) + gatedSec
         while (remainder > 0) {
             // Flush a full 60s delta, or the exact remainder when it
@@ -877,6 +892,7 @@ class LockGuardService : AccessibilityService() {
             }
             if (lockedNow) {
                 GuardState.setMeterRemainderSec(this, 0, effectiveDayKey)
+                lastChargedMeterPkg = null
                 RemainingTimeNotification.refresh(this)
                 if (!wasLocked) {
                     Toast.makeText(
@@ -888,6 +904,7 @@ class LockGuardService : AccessibilityService() {
             }
         }
         GuardState.setMeterRemainderSec(this, remainder, effectiveDayKey)
+        if (remainder == 0) lastChargedMeterPkg = null
         // Per-second visible deduction in the shade (v0.10.39).
         RemainingTimeNotification.refresh(this)
     }

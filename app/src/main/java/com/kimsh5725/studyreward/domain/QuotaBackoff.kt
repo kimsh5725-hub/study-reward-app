@@ -23,8 +23,9 @@ object QuotaBackoff {
      * or a write-quota 429 -- silently stalled 문항 기록/보너스
      * 동기화 all day. The first failures only pause briefly; if
      * the daily quota is really gone the retries 429 again and
-     * the streak reaches the full freeze. A successful download
-     * clears the streak (FirebaseSync.noteDownloadSuccess).
+     * the streak reaches the full freeze. Read and write streaks
+     * are separate: a successful download clears only the read
+     * streak, a successful write only the write streak.
      */
     fun untilMs(nowMs: Long, consecutiveFailures: Int): Long =
         when {

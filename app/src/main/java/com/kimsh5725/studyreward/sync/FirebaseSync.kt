@@ -117,12 +117,17 @@ object FirebaseSync {
     }
 
     private fun noteDownloadSuccess(context: Context, op: String) {
-        // A download that reached the server proves quota is
-        // back: clear the 429 streak so the next failure starts
-        // at the short pause again (2027-01-02 전수점검).
+        // A download that reached the server proves the READ
+        // quota is back: clear only the read 429 streak so the
+        // next read failure starts at the short pause again
+        // (2027-01-02 전수점검). The write streak is separate --
+        // a successful read must not reset a write-quota backoff
+        // that is still escalating (2027-01-02 review); a
+        // successful write clears it in [clearError].
         prefs(context).edit()
             .remove("dl_backoff_fails:$op")
             .remove("dl_backoff_until:$op")
+            .remove("quota_429_streak:read")
             .remove("quota_429_streak")
             .apply()
     }
@@ -283,11 +288,19 @@ object FirebaseSync {
             .take(400)
     }
 
-    /** Record a quota failure; true when [e] was RESOURCE_EXHAUSTED. */
+    /**
+     * Record a quota failure; true when [e] was
+     * RESOURCE_EXHAUSTED. [kind] is "read" or "write": the
+     * consecutive-failure streaks are kept apart so a success
+     * on one side never resets the other side's staged backoff
+     * (2027-01-02 review). Callers that only listen/download
+     * keep the "read" default.
+     */
     internal fun noteQuotaFailure(
         context: Context,
         e: Exception,
         path: String = "other",
+        kind: String = "read",
     ): Boolean {
         val code = (e as? FirebaseFirestoreException)?.code
         if (code != FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
@@ -295,9 +308,17 @@ object FirebaseSync {
         }
         countMeter(context, "quota429", 1, path)
         // Consecutive-failure streak drives the staged backoff;
-        // cleared by the next successful download.
-        val streak = prefs(context).getInt("quota_429_streak", 0) + 1
-        prefs(context).edit().putInt("quota_429_streak", streak).apply()
+        // cleared by the next success of the same kind. The
+        // legacy single key migrates into the read streak.
+        val p = prefs(context)
+        val streak = p.getInt(
+            "quota_429_streak:$kind",
+            if (kind == "read") p.getInt("quota_429_streak", 0) else 0,
+        ) + 1
+        p.edit()
+            .putInt("quota_429_streak:$kind", streak)
+            .remove("quota_429_streak")
+            .apply()
         val until = com.kimsh5725.studyreward.domain.QuotaBackoff
             .untilMs(System.currentTimeMillis(), streak)
         if (until > quotaBackoffUntilMs(context)) {
@@ -433,8 +454,22 @@ object FirebaseSync {
     fun lastErrorMs(context: Context): Long =
         prefs(context).getLong(KEY_LAST_ERROR_MS, 0L)
 
-    internal fun recordError(context: Context, op: String, e: Exception) {
-        noteQuotaFailure(context, e)
+    internal fun recordError(
+        context: Context,
+        op: String,
+        e: Exception,
+        alreadyCountedQuota: Boolean = false,
+    ) {
+        if (!alreadyCountedQuota) {
+            // Heartbeat/upload are writes; every other op here
+            // is a download/listen read.
+            val kind = if (op.contains("하트비트") || op.contains("업로드")) {
+                "write"
+            } else {
+                "read"
+            }
+            noteQuotaFailure(context, e, kind = kind)
+        }
         val code = (e as? FirebaseFirestoreException)?.code?.name
             ?: e.javaClass.simpleName
         prefs(context).edit()
@@ -456,8 +491,13 @@ object FirebaseSync {
 
     private fun clearError(context: Context) {
         val hadError = lastError(context) != null
+        // Only write successes (heartbeat/upload) call this, so
+        // it also clears the write 429 streak -- never the read
+        // one (2027-01-02 review).
         prefs(context).edit().remove(KEY_LAST_ERROR)
-            .remove(KEY_LAST_ERROR_MS).apply()
+            .remove(KEY_LAST_ERROR_MS)
+            .remove("quota_429_streak:write")
+            .apply()
         if (hadError) {
             DiagLog.init(context)
             DiagLog.log(
@@ -964,7 +1004,6 @@ object FirebaseSync {
             .limit(500)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
-                    noteQuotaFailure(appContext, error)
                     recordError(appContext, "원장 실시간 수신", error)
                     // Firestore terminates a listener on error; tell
                     // the owner so it can drop the dead registration
@@ -1038,7 +1077,6 @@ object FirebaseSync {
             .limit(100)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
-                    noteQuotaFailure(appContext, error)
                     recordError(appContext, "퀴즈 알림 수신", error)
                     return@addSnapshotListener
                 }
@@ -1735,8 +1773,14 @@ object FirebaseSync {
                 failed, onDone,
             )
         }.addOnFailureListener { e ->
-            recordError(context, "기록 업로드(${doc.id.substringBefore(':')})", e)
-            if (noteQuotaFailure(context, e)) {
+            val quotaFailed = noteQuotaFailure(context, e, kind = "write")
+            recordError(
+                context,
+                "기록 업로드(${doc.id.substringBefore(':')})",
+                e,
+                alreadyCountedQuota = true,
+            )
+            if (quotaFailed) {
                 // v0.10.201: RESOURCE_EXHAUSTED — every remaining
                 // tx.get would fail the same way until the Pacific
                 // reset, so stop here instead of walking the whole
