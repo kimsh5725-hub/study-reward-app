@@ -187,6 +187,87 @@ class ParentHomeModelTest {
     }
 
     @Test
+    fun remoteTimeDisplayFoldsPendingBonusAndPenalty() {
+        // Child snapshot: base 30m, bonus 10m (quiz), carried 10m.
+        // Parent then grants +5m bonus and a 10m penalty (5m base +
+        // 5m ledger); neither has reached the child snapshot yet,
+        // so the parent home must move immediately (2027-01-01).
+        val published = DeviceAppPolicy(
+            walletDayKey = "2027-01-01",
+            walletCarriedSec = 600,
+            childHomeBaseSec = 1_800,
+            childHomeBaseGrantedSec = 3_600,
+            childHomeBonusSec = 600,
+            childHomeLedgerSec = 600,
+            childHomeSplitVersion = 1,
+            childHomeTodayBonusMin = listOf(10, 0, 0, 0),
+            childHomeUpdatedAtMs = 1_798_700_000_000L,
+        )
+        var ledger = RewardLedger()
+        // Parent ledger is behind on quiz credits (5 of the 10):
+        // per-source max must keep the remote 10, not re-add.
+        ledger = ledger.credit(
+            "quiz-1", "child-1", 5, 100, 10, 10, 0, false,
+            1_000L, "2027-01-01",
+        ).ledger
+        ledger = ledger.credit(
+            "bonus-1", "child-1", 5, 0, 0, 0, 0, false,
+            2_000L, "2027-01-01",
+        ).ledger
+        val withBonus = ParentHomeModel.remoteTimeDisplay(
+            published, "2027-01-01", 3_600, ledger, "child-1",
+        )!!
+        assertEquals(listOf(0, 5, 0, 0), withBonus.pendingBonusMin)
+        assertEquals(listOf(10, 5, 0, 0), withBonus.todayBonusMin)
+        assertEquals(900, withBonus.breakdown.bonusSec)
+        assertEquals(900, withBonus.penaltyPools.ledgerSec)
+        assertEquals(0, withBonus.pendingPenaltySec)
+
+        ledger = ledger.penaltyBreakdown(
+            penaltyId = "penalty-1", childId = "child-1",
+            baseSec = 300, deviceBonusSec = 0, staticBonusSec = 0,
+            ledgerSec = 300, carriedSec = 0,
+            createdAtMs = 3_000L, dayKey = "2027-01-01",
+        ).ledger
+        val withBoth = ParentHomeModel.remoteTimeDisplay(
+            published, "2027-01-01", 3_600, ledger, "child-1",
+        )!!
+        assertEquals(600, withBoth.pendingPenaltySec)
+        assertEquals(600, withBoth.penaltySec)
+        assertEquals(1_500, withBoth.breakdown.baseSec)
+        assertEquals(600, withBoth.breakdown.bonusSec)
+        assertEquals(600, withBoth.breakdown.carriedSec)
+        assertEquals(
+            withBoth.breakdown.totalSec, withBoth.penaltyPools.totalSec,
+        )
+        // Once the child snapshot catches up, nothing is pending
+        // and the same figures come from the snapshot alone.
+        val caughtUp = ParentHomeModel.remoteTimeDisplay(
+            published.copy(
+                childHomeBaseSec = 1_500,
+                childHomeBonusSec = 600,
+                childHomeLedgerSec = 600,
+                childHomePenaltySec = 600,
+                childHomeTodayBonusMin = listOf(10, 5, 0, 0),
+            ),
+            "2027-01-01", 3_600, ledger, "child-1",
+        )!!
+        assertEquals(listOf(0, 0, 0, 0), caughtUp.pendingBonusMin)
+        assertEquals(0, caughtUp.pendingPenaltySec)
+        assertEquals(withBoth.breakdown, caughtUp.breakdown)
+        // Old child build (no split published): never guess a diff.
+        val legacy = ParentHomeModel.remoteTimeDisplay(
+            published.copy(
+                childHomeSplitVersion = 0,
+                childHomeTodayBonusMin = emptyList(),
+            ),
+            "2027-01-01", 3_600, ledger, "child-1",
+        )!!
+        assertEquals(listOf(0, 0, 0, 0), legacy.pendingBonusMin)
+        assertEquals(0, legacy.pendingPenaltySec)
+    }
+
+    @Test
     fun anomalyCountOnlySuspiciousRecentEvents() {
         val now = 100_000_000L
         fun event(seq: Long, type: LockEventType, atMs: Long) =

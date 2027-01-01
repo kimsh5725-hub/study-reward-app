@@ -968,35 +968,84 @@ internal fun MainActivity.deviceLockSwitchView(
     ensureParentDevicePolicyListeners(
         familyAdmin().devices.filter { !it.revoked }.map { it.id },
     )
-    val policy = parentDevicePolicies[device.id]
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
     }
-    // policy==null means the device doc has not loaded yet:
-    // show a loading line and keep the switch disabled so an
-    // unknown state is never toggled blind (v0.10.205, 1-c).
-    var confirmedChecked = policy?.lockEnabled ?: true
+    // policy==null means the device doc has not loaded yet. The
+    // old view defaulted the switch to checked=true while loading,
+    // so a device whose lock was off showed a grey ON switch
+    // (2027-01-01 user report) -- and the policy listener never
+    // redrew this settings screen, so "불러오는 중" stuck. Now the
+    // switch stays invisible until the real state arrives, and
+    // the listener refreshes this view in place (see
+    // deviceLockSwitchRefreshers in MainActivity).
+    var confirmedChecked = false
     var reverting = false
-    val statusView = text(
-        when {
-            policy == null -> "잠금 상태 불러오는 중…"
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2)
+            .apply { topMargin = dp(6) }
+    }
+    val labelView = text(
+        "이 기기 잠금 사용", 16f, MainActivity.COLOR_MUTED,
+    ).apply {
+        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+    }
+    val statusView = text("잠금 상태 불러오는 중…", 13f, MainActivity.COLOR_MUTED)
+    val lockSwitch = android.widget.Switch(this).apply {
+        isChecked = false
+        isEnabled = false
+        visibility = View.INVISIBLE
+        contentDescription = "${device.name} 잠금 사용"
+        // Explicit tints: the platform default made ON/OFF/disabled
+        // hard to tell apart on this theme (2027-01-01).
+        thumbTintList = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf(),
+            ),
+            intArrayOf(
+                MainActivity.COLOR_PRIMARY,
+                MainActivity.COLOR_BORDER,
+                Color.WHITE,
+            ),
+        )
+        trackTintList = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(),
+            ),
+            intArrayOf(
+                MainActivity.COLOR_SELECTED_BG,
+                MainActivity.COLOR_TRACK,
+            ),
+        )
+    }
+    fun render(policy: com.kimsh5725.studyreward.domain.DeviceAppPolicy?) {
+        if (policy == null) {
+            labelView.setTextColor(MainActivity.COLOR_MUTED)
+            lockSwitch.visibility = View.INVISIBLE
+            lockSwitch.isEnabled = false
+            statusView.text = "잠금 상태 불러오는 중…"
+            return
+        }
+        confirmedChecked = policy.lockEnabled
+        reverting = true
+        lockSwitch.isChecked = confirmedChecked
+        reverting = false
+        lockSwitch.visibility = View.VISIBLE
+        lockSwitch.isEnabled = true
+        labelView.setTextColor(MainActivity.COLOR_INK)
+        statusView.text = when {
             policy.lockAppliedEnabled == null ->
                 "반영 상태 확인 전 (자녀 기기 업데이트 후 표시)"
             policy.lockAppliedEnabled == confirmedChecked ->
                 if (confirmedChecked) "반영 완료 · 잠금 켜짐"
                 else "반영 완료 · 잠금 꺼짐"
             else -> "반영 대기 중…"
-        },
-        13f, MainActivity.COLOR_MUTED,
-    )
-    val lockSwitch = android.widget.Switch(this).apply {
-        text = "이 기기 잠금 사용"
-        textSize = 16f
-        isChecked = confirmedChecked
-        isEnabled = policy != null
-        contentDescription = "${device.name} 잠금 사용"
-        layoutParams = LinearLayout.LayoutParams(-1, -2)
-            .apply { topMargin = dp(6) }
+        }
     }
     lockSwitch.setOnCheckedChangeListener { _, checked ->
         if (reverting) return@setOnCheckedChangeListener
@@ -1038,7 +1087,24 @@ internal fun MainActivity.deviceLockSwitchView(
                 }
             }
     }
-    box.addView(lockSwitch)
+    // In-place refresh when the device doc arrives/changes while
+    // this card is on screen; detached views unregister.
+    deviceLockSwitchRefreshers[device.id] = {
+        if (!box.isAttachedToWindow) {
+            deviceLockSwitchRefreshers.remove(device.id)
+        } else if (lockSwitch.isEnabled ||
+            lockSwitch.visibility != View.VISIBLE
+        ) {
+            // Skip while a save is in flight (switch disabled by
+            // the toggle handler): the save callback owns the
+            // status line until it settles.
+            render(parentDevicePolicies[device.id])
+        }
+    }
+    render(parentDevicePolicies[device.id])
+    row.addView(labelView)
+    row.addView(lockSwitch)
+    box.addView(row)
     box.addView(statusView)
     return box
 }

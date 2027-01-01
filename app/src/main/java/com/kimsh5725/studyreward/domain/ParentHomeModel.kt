@@ -160,6 +160,15 @@ object ParentHomeModel {
          * was left to deduct).
          */
         val penaltyPools: TimeWalletState.PenaltyBreakdown,
+        /** Credits in the parent ledger the child snapshot has not
+         * caught up with yet, by source (2027-01-01 user report:
+         * a just-granted 5-minute bonus did not show on the parent
+         * home until the child re-published). Already folded into
+         * [breakdown]/[todayBonusMin]; kept for the 반영 대기 label. */
+        val pendingBonusMin: List<Int> = listOf(0, 0, 0, 0),
+        /** Same for a just-applied penalty, seconds actually taken
+         * off the snapshot pools. Folded into [penaltySec]. */
+        val pendingPenaltySec: Int = 0,
     )
 
     /**
@@ -182,11 +191,13 @@ object ParentHomeModel {
         remote: DeviceAppPolicy?,
         dayKey: String,
         baseGrantedSec: Int,
+        ledger: RewardLedger? = null,
+        childId: String? = null,
     ): RemoteTimeDisplay? =
         remote?.takeIf {
             it.walletDayKey == dayKey && it.childHomeUpdatedAtMs > 0L
         }?.let {
-            RemoteTimeDisplay(
+            val base = RemoteTimeDisplay(
                 breakdown = TimeWalletState.ChildTimeBreakdown(
                     baseSec = it.childHomeBaseSec,
                     bonusSec = it.childHomeBonusSec,
@@ -201,7 +212,111 @@ object ParentHomeModel {
                 updatedAtMs = it.childHomeUpdatedAtMs,
                 penaltyPools = penaltyPools(it),
             )
+            withPendingLedger(base, it, dayKey, ledger, childId)
         }
+
+    /**
+     * Fold parent-ledger credits/penalties the child snapshot has
+     * not caught up with into the display, so granting a bonus (or
+     * a penalty) moves the parent home immediately instead of
+     * waiting for the child device to merge and re-publish
+     * (2027-01-01). Per-source max, not timestamps: the snapshot
+     * todayBonus/penalty totals and the parent ledger use the same
+     * sums (BonusSources.creditedOnBySource / penaltySecOn), so
+     * local-minus-remote per source is exactly the not-yet-synced
+     * part, and a source the parent ledger is behind on (child
+     * quiz credits not downloaded yet) keeps the remote figure.
+     * Only on split-version snapshots: an old child build never
+     * published todayBonus/penalty, so a diff there would count
+     * already-applied minutes twice.
+     */
+    private fun withPendingLedger(
+        base: RemoteTimeDisplay,
+        remote: DeviceAppPolicy,
+        dayKey: String,
+        ledger: RewardLedger?,
+        childId: String?,
+    ): RemoteTimeDisplay {
+        if (ledger == null || childId == null ||
+            remote.childHomeSplitVersion <= 0
+        ) {
+            return base
+        }
+        val remoteBonus = List(4) { base.todayBonusMin.getOrElse(it) { 0 } }
+        val pendingBonus = if (base.todayBonusMin.size >= 4) {
+            val localBonus = BonusSources.creditedOnBySource(
+                ledger.entries, childId, dayKey,
+            )
+            List(4) { (localBonus[it] - remoteBonus[it]).coerceAtLeast(0) }
+        } else {
+            listOf(0, 0, 0, 0)
+        }
+        val pendingBonusSec = pendingBonus.sum() * 60
+        var pools = base.penaltyPools.copy(
+            ledgerSec = base.penaltyPools.ledgerSec + pendingBonusSec,
+        )
+        val poolsBeforePenalty = pools.totalSec
+        var toDeduct = (ledger.penaltySecOn(childId, dayKey) -
+            remote.childHomePenaltySec).coerceAtLeast(0)
+        if (toDeduct > 0) {
+            // Newest penalties first: the excess over the snapshot
+            // total is the tail the child has not applied yet.
+            val penalties = ledger.entries.filter {
+                it.childId == childId && it.dayKey == dayKey &&
+                    it.kind == RewardEntryKind.PENALTY
+            }.sortedByDescending { it.createdAtMs }
+            for (entry in penalties) {
+                if (toDeduct <= 0) break
+                val entrySec = if (entry.hasPenaltyBreakdown) {
+                    entry.penaltyTotalSec
+                } else {
+                    entry.creditedMinutes * 60
+                }
+                var take = minOf(toDeduct, entrySec)
+                toDeduct -= take
+                // Deduct this entry's recorded pools in waterfall
+                // order; a partial tail entry trims from the front.
+                // Legacy entries recorded no split: base only.
+                val cuts = intArrayOf(
+                    entry.penaltyBaseSec, entry.penaltyDeviceBonusSec,
+                    entry.penaltyStaticBonusSec, entry.penaltyLedgerSec,
+                    entry.penaltyCarriedSec,
+                )
+                if (!entry.hasPenaltyBreakdown) cuts[0] = entrySec
+                for (i in cuts.indices) {
+                    val cut = minOf(cuts[i], take)
+                    cuts[i] = cut
+                    take -= cut
+                }
+                pools = pools.copy(
+                    baseSec = (pools.baseSec - cuts[0]).coerceAtLeast(0),
+                    deviceBonusSec = (pools.deviceBonusSec - cuts[1])
+                        .coerceAtLeast(0),
+                    staticBonusSec = (pools.staticBonusSec - cuts[2])
+                        .coerceAtLeast(0),
+                    ledgerSec = (pools.ledgerSec - cuts[3])
+                        .coerceAtLeast(0),
+                    carriedSec = (pools.carriedSec - cuts[4])
+                        .coerceAtLeast(0),
+                )
+            }
+        }
+        val pendingPenaltySec = poolsBeforePenalty - pools.totalSec
+        if (pendingBonusSec == 0 && pendingPenaltySec == 0) return base
+        return base.copy(
+            breakdown = base.breakdown.copy(
+                baseSec = pools.baseSec,
+                bonusSec = pools.deviceBonusSec + pools.staticBonusSec +
+                    pools.ledgerSec,
+                carriedSec = pools.carriedSec,
+            ),
+            penaltySec = base.penaltySec + pendingPenaltySec,
+            todayBonusMin = List(4) { remoteBonus[it] + pendingBonus[it] },
+            penaltyPools = pools,
+            pendingBonusMin = pendingBonus,
+            pendingPenaltySec = pendingPenaltySec,
+        )
+    }
 
     /**
      * Penalty pools from a child snapshot. The bonus split sums to

@@ -208,8 +208,9 @@ class MainActivity : Activity() {
         emptyMap()
     private val parentLocationListeners =
         mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration?>()
-    /** Parent-home 기기 정보 card: installed list + 앱별 사용시간 per device. */
     internal var parentDevicePolicies: Map<String, DeviceAppPolicy> = emptyMap()
+    /** 기기관리 잠금 스위치 제자리 갱신 (정책 도착 시, 2027-01-01). */
+    internal val deviceLockSwitchRefreshers = mutableMapOf<String, () -> Unit>()
     private var deviceAppSettingsGeneration = 0
     private var deviceAppSearchQuery = ""
     /** Device the retained search query belongs to (no cross-device leak). */
@@ -4272,10 +4273,9 @@ class MainActivity : Activity() {
         }
 
         // Swipe container for the child-name header card only
-        // (2026-12-31 user request): swiping the header changes
-        // the child, swiping anywhere else on home pages to the
-        // next menu tab. Children consume touches, so intercept
-        // a clear horizontal drag before they see it (v0.10.6).
+        // (2026-12-31): header swipe changes child, elsewhere on
+        // home pages to the next tab. Intercept a clear horizontal
+        // drag before children consume it (v0.10.6).
         val cardBox = object : LinearLayout(this) {
             private var downX = 0f
             private var downY = 0f
@@ -4335,11 +4335,11 @@ class MainActivity : Activity() {
         val device = family.deviceProfileFor(managed.id)
         val balanceMin = ledger.balanceMinutes(managed.id)
         val walletChild = snap.wallet.child(managed.id)
-        // 자녀 확정 스냅샷이 있으면 부모 홈도 그 값을 쓴다
-        // (ParentHomeModel.remoteTimeDisplay 주석 참조).
+        // 자녀 확정 스냅샷 기준 + 아직 자녀에 닿지 않은 부모
+        // 보너스·벌점 낙관 반영 (remoteTimeDisplay 주석 참조).
         val remoteTime = ParentHomeModel.remoteTimeDisplay(
             remoteChildHome(managed.id), todayKey(),
-            walletChild?.baseGrantedSec ?: 0,
+            walletChild?.baseGrantedSec ?: 0, ledger, managed.id,
         )
         val breakdown = remoteTime?.breakdown
             ?: snap.wallet.childTimeBreakdown(managed.id, balanceMin)
@@ -4483,7 +4483,6 @@ class MainActivity : Activity() {
             )
         }
         // 타일은 오늘 받은 전체(고정), 주황 숫자만 차감된다.
-        // 기본+보너스+이월-벌점 = 남은+사용 (2026-12-29).
         info.addView(
             infoColumns(
                 listOf(
@@ -4501,7 +4500,15 @@ class MainActivity : Activity() {
         remoteTime?.let {
             val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREAN)
                 .format(java.util.Date(it.updatedAtMs))
-            info.addView(text("아이 기기 $at 기준 값이에요", 13f, COLOR_MUTED)
+            val pendingBonus = it.pendingBonusMin.sum()
+            val pendingNote = when {
+                pendingBonus > 0 && it.pendingPenaltySec > 0 ->
+                    "보너스 +${pendingBonus}분·벌점 반영 대기 중 · "
+                pendingBonus > 0 -> "보너스 +${pendingBonus}분 반영 대기 중 · "
+                it.pendingPenaltySec > 0 -> "벌점 반영 대기 중 · "
+                else -> ""
+            }
+            info.addView(text("${pendingNote}아이 기기 $at 기준 값이에요", 13f, COLOR_MUTED)
                 .apply { maxLines = 1 }.withBottomMargin(8))
         }
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
@@ -4542,8 +4549,7 @@ class MainActivity : Activity() {
         )
         layout.addView(info)
 
-        // 오늘 받은 보너스 카드 (#244): cumulative credits today by
-        // source (spending does not lower it), buttons live here.
+        // 오늘 받은 보너스 카드 (#244): cumulative by source.
         val todayBonus = remoteTime?.todayBonusMin?.takeIf { it.size >= 4 }
             ?: BonusSources.creditedOnBySource(
                 ledger.entries, managed.id, todayKey(),
@@ -4988,9 +4994,7 @@ class MainActivity : Activity() {
 
     /**
      * P07: grant bonus minutes to exactly this child (v0.10.7).
-     * Amount chips + -5/+5 stepper + grant button in one custom view;
-     * the old setMessage+setItems combo hid the amount list on Android,
-     * so the parent could not see how much they were granting.
+     * Amount chips + -5/+5 stepper + grant button in one custom view.
      * Time only — no allowance in the bonus grant.
      */
     private fun bonusDialog(
@@ -8097,13 +8101,11 @@ class MainActivity : Activity() {
      */
     private fun penaltyDialog(childId: String, childName: String) {
         val snap = UsageMeter.snapshot(this)
-        // Same source as the parent home hero (2026-12-31): the
-        // child device's published pools. Reading only the local
-        // wallet here said "남은 시간이 없어요" under a home that
-        // showed 1시간 5분 남음 when the parent wallet had drifted.
+        // Same pending-aware pools as the parent home hero.
         val remoteTime = ParentHomeModel.remoteTimeDisplay(
             remoteChildHome(childId), todayKey(),
             snap.wallet.child(childId)?.baseGrantedSec ?: 0,
+            snap.ledger, childId,
         )
         val totalSec = maxOf(
             snap.wallet.personalRemainingSec(
@@ -11193,6 +11195,7 @@ class MainActivity : Activity() {
                     val policy = DeviceAppPolicy
                         .mergeRemoteSnapshot(prev, incoming)
                     parentDevicePolicies = parentDevicePolicies + (id to policy)
+                    deviceLockSwitchRefreshers[id]?.invoke()
                     // #256: the child device's carried balance is
                     // authoritative; adopt it so parent and child
                     // remaining time cannot drift apart at the
