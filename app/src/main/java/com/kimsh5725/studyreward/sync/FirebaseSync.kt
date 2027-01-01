@@ -922,14 +922,19 @@ object FirebaseSync {
     fun listenLedger(
         context: Context,
         onFresh: (List<RewardEntry>) -> Unit,
+        onError: (() -> Unit)? = null,
     ): ListenerRegistration? {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) return null
-        // v0.10.201: do not even register while quota-backed-off;
-        // the initial snapshot would only fail until the reset.
-        // Callers re-register on screen entry / service start.
-        // v0.10.204: the local hard cap gates registration too.
-        if (nonEssentialQuotaBlocked(context)) return null
+        // v0.10.211: this listener is the essential lock-release
+        // path (parent bonus must unlock a child device that never
+        // opens the app), so the local hard-cap estimate must not
+        // gate it -- same rule fetchLedgerEntries already follows.
+        // Only a real 429 backoff defers registration, and callers
+        // retry registration periodically (LockGuardService), so a
+        // deferred/failed registration no longer stays dead until
+        // the service reconnects or the app is opened.
+        if (quotaBackedOff(context)) return null
         val appContext = context.applicationContext
         // v0.10.174: once a cursor exists, subscribe only to the
         // overlap window after it instead of re-reading the newest
@@ -953,6 +958,10 @@ object FirebaseSync {
                 if (error != null) {
                     noteQuotaFailure(appContext, error)
                     recordError(appContext, "원장 실시간 수신", error)
+                    // Firestore terminates a listener on error; tell
+                    // the owner so it can drop the dead registration
+                    // and re-register instead of waiting forever.
+                    onError?.invoke()
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener

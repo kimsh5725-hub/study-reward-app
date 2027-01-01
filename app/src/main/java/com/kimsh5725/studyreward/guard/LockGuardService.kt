@@ -78,6 +78,10 @@ class LockGuardService : AccessibilityService() {
     /** Per-device lock switch listener (2026-12-31 기기관리 토글). */
     private var devicePolicyListener: ListenerRegistration? = null
     private var requestListener: ListenerRegistration? = null
+    /** Last ledger-listener (re)registration attempt (v0.10.211). */
+    private var lastLedgerEnsureMs = 0L
+    /** Last locked-state ledger fallback fetch (v0.10.211). */
+    private var lastLockedLedgerFetchMs = 0L
     /** Launcher package, resolved once for PiP metering. */
     private val homePackages: Set<String> by lazy {
         runCatching {
@@ -168,6 +172,13 @@ class LockGuardService : AccessibilityService() {
             )
             maybeSendRemoteHeartbeat(now, force = forceHeartbeat)
         }
+        // v0.10.211: a parent bonus must land even if the ledger
+        // listener never registered (quota gate at service start)
+        // or died on error. Retry registration throttled, and while
+        // locked also pull the ledger periodically as a fallback,
+        // so unlocking never depends on opening the app.
+        ensureLedgerListener(now)
+        if (GuardState.isLocked(this)) maybeFetchLedgerWhileLocked(now)
         // Single lock source of truth (#1 P0-1): derive the flag from
         // the remaining time before judging the foreground window.
         LockReconciler.reconcile(this, now)
@@ -278,6 +289,91 @@ class LockGuardService : AccessibilityService() {
         handler.postDelayed(poll, Policy.DEFAULT_CONFIG.pollMs)
     }
 
+    /**
+     * v0.10.48/v0.10.211: parent bonus/penalty must land in real
+     * time even with the app closed. Registration is retried
+     * (throttled) from tick()/screen-on instead of only once in
+     * onServiceConnected: a quota-gated or error-killed listener
+     * used to stay dead until the child opened the app, so a bonus
+     * given after time expired never unlocked the device.
+     */
+    private fun ensureLedgerListener(now: Long = System.currentTimeMillis()) {
+        if (ledgerListener != null) return
+        if (now - lastLedgerEnsureMs < LEDGER_ENSURE_RETRY_MS) return
+        lastLedgerEnsureMs = now
+        ledgerListener = FirebaseSync.listenLedger(
+            this,
+            onFresh = { fresh -> onFreshLedgerEntries(fresh) },
+            onError = {
+                handler.post {
+                    ledgerListener?.remove()
+                    ledgerListener = null
+                    // Retry soon, not after the full throttle.
+                    lastLedgerEnsureMs = 0L
+                }
+            },
+        )
+    }
+
+    /** Fresh ledger entries already merged: re-derive lock + notify. */
+    private fun onFreshLedgerEntries(
+        fresh: List<com.kimsh5725.studyreward.domain.RewardEntry>,
+    ) {
+        handler.post {
+            LockReconciler.reconcile(this)
+            if (!GuardState.isLocked(this)) lockOverlay.hide()
+            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
+                DeviceAppPolicySync.publishWalletNow(
+                    this, pairedId, force = true,
+                )
+            }
+            RemainingTimeNotification.refresh(this)
+            WidgetUpdater.refreshAll(this)
+            val profile = ActiveProfileResolver.resolve(this)
+            val today = RewardDayKey.of(System.currentTimeMillis())
+            for (entry in fresh) {
+                if (profile != null && entry.childId != profile.childId) {
+                    continue
+                }
+                if (entry.dayKey != today) continue
+                when {
+                    entry.kind == RewardEntryKind.PENALTY ->
+                        RemainingTimeNotification.notifyBonusPenalty(
+                            this, entry.sessionId, isBonus = false,
+                            minutes = if (entry.hasPenaltyBreakdown) {
+                                (entry.penaltyTotalSec + 59) / 60
+                            } else {
+                                entry.creditedMinutes
+                            },
+                        )
+                    entry.kind == RewardEntryKind.CREDIT &&
+                        entry.sessionId.startsWith("bonus-") ->
+                        RemainingTimeNotification.notifyBonusPenalty(
+                            this, entry.sessionId, isBonus = true,
+                            minutes = entry.creditedMinutes,
+                        )
+                }
+            }
+        }
+    }
+
+    /**
+     * v0.10.211 fallback while locked: even if the realtime
+     * listener is dead (Doze/OEM kill, quota), pull the ledger
+     * incrementally so a parent bonus unlocks within a minute
+     * without opening the app. Incremental cursor keeps this to
+     * the new entries only; merge dedupes by sessionId.
+     */
+    private fun maybeFetchLedgerWhileLocked(now: Long) {
+        if (now - lastLockedLedgerFetchMs < LOCKED_LEDGER_FETCH_MS) return
+        lastLockedLedgerFetchMs = now
+        FirebaseSync.fetchLedgerEntries(this) { entries ->
+            if (entries.isNullOrEmpty()) return@fetchLedgerEntries
+            val fresh = UsageMeter.mergeRemoteLedger(this, entries)
+            if (fresh.isNotEmpty()) onFreshLedgerEntries(fresh)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         DiagLog.init(this)
@@ -323,54 +419,7 @@ class LockGuardService : AccessibilityService() {
         if (ringListener == null) {
             ringListener = DeviceCommands.listenForRing(this)
         }
-        // v0.10.48: parent bonus/penalty must land in real time
-        // even with the app closed (user 2026-12-25). Fresh entries
-        // are already merged by the listener; here we re-derive the
-        // lock, refresh the shade, and notify the amount once.
-        if (ledgerListener == null) {
-            ledgerListener = FirebaseSync.listenLedger(this) { fresh ->
-                handler.post {
-                    LockReconciler.reconcile(this)
-                    // 17: parent home follows at once, not in 15m.
-                    FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
-                        DeviceAppPolicySync.publishWalletNow(
-                            this, pairedId, force = true,
-                        )
-                    }
-                    RemainingTimeNotification.refresh(this)
-                    WidgetUpdater.refreshAll(this)
-                    val profile = ActiveProfileResolver.resolve(this)
-                    val today = RewardDayKey.of(System.currentTimeMillis())
-                    for (entry in fresh) {
-                        if (profile != null &&
-                            entry.childId != profile.childId
-                        ) {
-                            continue
-                        }
-                        // Only today's parent bonus/penalty alerts;
-                        // older backlog converges silently.
-                        if (entry.dayKey != today) continue
-                        when {
-                            entry.kind == RewardEntryKind.PENALTY ->
-                                RemainingTimeNotification.notifyBonusPenalty(
-                                    this, entry.sessionId, isBonus = false,
-                                    minutes = if (entry.hasPenaltyBreakdown) {
-                                        (entry.penaltyTotalSec + 59) / 60
-                                    } else {
-                                        entry.creditedMinutes
-                                    },
-                                )
-                            entry.kind == RewardEntryKind.CREDIT &&
-                                entry.sessionId.startsWith("bonus-") ->
-                                RemainingTimeNotification.notifyBonusPenalty(
-                                    this, entry.sessionId, isBonus = true,
-                                    minutes = entry.creditedMinutes,
-                                )
-                        }
-                    }
-                }
-            }
-        }
+        ensureLedgerListener()
         // Per-device lock switch (2026-12-31): a parent flip in
         // 기기관리 must land at once, not on the 15-minute sync.
         // Same pairing caveat as the ring listener above; the
@@ -918,5 +967,7 @@ class LockGuardService : AccessibilityService() {
         private const val REMOTE_HEARTBEAT_MS = 15 * 60_000L
         private const val LOCK_RETRY_MS = 500L
         private const val PIP_PAUSE_RETRY_MS = 1_500L
+        private const val LEDGER_ENSURE_RETRY_MS = 30_000L
+        private const val LOCKED_LEDGER_FETCH_MS = 60_000L
     }
 }

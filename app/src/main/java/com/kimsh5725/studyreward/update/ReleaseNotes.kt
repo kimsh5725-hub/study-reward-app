@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.211",
+            date = "2027-01-01",
+            items = listOf(
+                "[동기화] 부모님이 준 보너스 시간이 자녀폰에서 다풀고 앱을 열어야만 들어오던 문제를 고쳤어요. 실시간 수신이 한도·오류로 끊겨도 자동으로 다시 연결하고, 시간이 만료돼 잠긴 동안에는 주기적으로 확인해서 앱을 열지 않아도 보너스가 들어오면 잠금이 풀려요.",
+            ),
+        ),
+        Entry(
             version = "0.10.210",
             date = "2027-01-01",
             items = listOf(
