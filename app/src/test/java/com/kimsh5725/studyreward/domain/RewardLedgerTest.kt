@@ -81,6 +81,44 @@ class RewardLedgerTest {
     }
 
     @Test
+    fun penaltyDisplayMinutesCoversAllPoolsWhileBalanceKeepsLedgerOnly() {
+        // 2027-01-01 v0.10.210: a penalty deducted only from the
+        // base/bonus pools stores creditedMinutes 0 (ledger share is
+        // 0) and used to display as "-0분". displayMinutes/penaltyMinutes
+        // show ceil(penaltyTotalSec / 60) while the balance math stays
+        // on creditedMinutes/deltaMinutes.
+        val ledger = RewardLedger().penaltyBreakdown(
+            penaltyId = "penalty-child-1-1000", childId = "child-1",
+            baseSec = 600, deviceBonusSec = 60, staticBonusSec = 300,
+            ledgerSec = 0, carriedSec = 0,
+            createdAtMs = 1000, dayKey = "2027-01-01",
+        ).ledger
+        val entry = ledger.entries.single()
+        assertEquals(0, entry.creditedMinutes)
+        assertEquals(16, entry.displayMinutes) // ceil(960 / 60)
+        assertEquals(16, ledger.penaltyMinutes("child-1"))
+        assertEquals(0, ledger.balanceMinutes("child-1"))
+        // Partial ledger share: ceil over the WHOLE deduction, not
+        // just the ledger minutes (ceil(61/60)=2 vs ceil(182/60)=4).
+        val mixed = ledger.penaltyBreakdown(
+            penaltyId = "penalty-child-1-2000", childId = "child-1",
+            baseSec = 60, deviceBonusSec = 0, staticBonusSec = 60,
+            ledgerSec = 61, carriedSec = 0,
+            createdAtMs = 2000, dayKey = "2027-01-01",
+        ).ledger
+        val mixedEntry = mixed.entries.last()
+        assertEquals(2, mixedEntry.creditedMinutes)
+        assertEquals(4, mixedEntry.displayMinutes)
+        assertEquals(20, mixed.penaltyMinutes("child-1"))
+        // Balance still deducts only the ledger share (0 - 2).
+        assertEquals(-2, mixed.balanceMinutes("child-1"))
+        // Recomputed after persistence too.
+        val restored = RewardLedger.deserialize(mixed.serialize())
+        assertEquals(4, restored.entries.last().displayMinutes)
+        assertEquals(20, restored.penaltyMinutes("child-1"))
+    }
+
+    @Test
     fun legacyPenaltyIsAuditOnlyAndDoesNotDoubleDeductRewardBalance() {
         // Legacy base-time penalty: the PENALTY entry is the audit
         // trail only, so the reward balance is unchanged even after
@@ -89,6 +127,8 @@ class RewardLedgerTest {
         val penalised = credited.penalty("pen1", "child-1", 25, 2_000L, "2026-12-23").ledger
         assertEquals(10, penalised.balanceMinutes("child-1"))
         assertEquals(25, penalised.penaltyMinutes("child-1"))
+        // Legacy base-only penalty keeps creditedMinutes as its display.
+        assertEquals(25, penalised.entries.last().displayMinutes)
         val restored = RewardLedger.deserialize(penalised.serialize())
         assertEquals(10, restored.balanceMinutes("child-1"))
         assertEquals(25, restored.penaltyMinutes("child-1"))

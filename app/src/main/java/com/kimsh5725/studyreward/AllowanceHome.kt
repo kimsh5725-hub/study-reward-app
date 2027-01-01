@@ -27,21 +27,53 @@ internal fun MainActivity.ensureAllowanceListener(childId: String) {
     // Keep the previous child's list out of this child's card, but
     // restore this child's cached list so settled stays deducted.
     allowanceRequests = allowanceCacheByChild[childId] ?: emptyList()
-    allowanceListener = TimeRequests.listenAllowance(this, childId) { requests ->
-        val key = requests.joinToString(",") { it.id + ":" + it.status }
-        val oldKey = allowanceRequests.joinToString(",") { it.id + ":" + it.status }
+    // v0.10.210: the old callback re-rendered only when the request
+    // id/status key changed. An empty first snapshot (no requests)
+    // kept key "" == "" so the card stayed on "불러오는 중…" forever,
+    // and listener failures never reported back at all. The pure
+    // AllowanceLoadState decides: first completion always renders
+    // (even empty), an error renders once with a guidance line.
+    var registering = true
+    fun rerenderIfNeeded(changed: Boolean) {
+        if (!changed || registering || allowanceListenerChildId != childId) return
+        when {
+            screen == Screen.CHILD_HOME -> showChildHome()
+            screen == Screen.PARENT_HOME -> showParentHome()
+            else -> Unit
+        }
+    }
+    allowanceListener = TimeRequests.listenAllowance(
+        this,
+        childId,
+        onError = { message ->
+            val prev = allowanceStateOf(childId)
+            val (next, changed) = prev.withError(message)
+            allowanceErrorByChild[childId] = next.errorMessage ?: message
+            rerenderIfNeeded(changed)
+        },
+    ) { requests ->
+        val prev = allowanceStateOf(childId)
+        val key = allowanceRequestKey(requests)
         allowanceRequests = requests
         allowanceCacheByChild[childId] = requests
         allowanceLoadedChildIds.add(childId)
-        if (key != oldKey && allowanceListenerChildId == childId) {
-            when {
-                screen == Screen.CHILD_HOME -> showChildHome()
-                screen == Screen.PARENT_HOME -> showParentHome()
-                else -> Unit
-            }
-        }
+        allowanceErrorByChild.remove(childId)
+        val (_, changed) = prev.withSnapshot(key)
+        rerenderIfNeeded(changed)
     }
+    registering = false
 }
+
+internal fun allowanceRequestKey(requests: List<TimeRequests.TimeRequest>): String =
+    requests.joinToString(",") { it.id + ":" + it.status }
+
+private fun MainActivity.allowanceStateOf(childId: String): AllowanceLoadState =
+    AllowanceLoadState(
+        requestKey = allowanceRequestKey(allowanceCacheByChild[childId].orEmpty()),
+        loaded = childId in allowanceLoadedChildIds ||
+            childId in allowanceErrorByChild,
+        errorMessage = allowanceErrorByChild[childId],
+    )
 
 /**
  * 자녀 홈 용돈 카드 본체. 실제 자녀 화면과 부모의 아이 화면
@@ -54,6 +86,7 @@ private fun MainActivity.allowanceCardView(
     balanceText: String,
     pending: TimeRequests.TimeRequest?,
     canRequest: Boolean,
+    notice: String? = null,
     onRequest: () -> Unit,
 ): LinearLayout {
     val card = homeCard()
@@ -65,6 +98,11 @@ private fun MainActivity.allowanceCardView(
             balanceText, 24f, MainActivity.COLOR_INK, bold = true,
         ).withBottomMargin(8),
     )
+    if (notice != null) {
+        card.addView(
+            text(notice, 13f, MainActivity.COLOR_MUTED).withBottomMargin(6),
+        )
+    }
     when {
         pending != null -> card.addView(
             text(
@@ -114,10 +152,16 @@ internal fun MainActivity.allowanceHomeCard(child: ChildProfile): LinearLayout {
         loadStudyHistory().allowanceBalanceWon(child.id), settled,
     )
     val pending = allowanceRequests.firstOrNull { it.isPending }
+    // v0.10.210: listener failed — show the accrued total with a
+    // guidance line instead of pretending settled requests were 0.
+    val notice = allowanceErrorByChild[child.id]?.let {
+        "용돈 요청 내역을 불러오지 못했어요 · 적립 합계 기준으로 보여요."
+    }
     return allowanceCardView(
         balanceText = "${"%,d".format(balance)}원",
         pending = pending,
         canRequest = AllowancePayout.canRequest(balance, hasPending = false),
+        notice = notice,
     ) { allowanceRequestDialog(child, balance) }
 }
 
@@ -218,10 +262,21 @@ internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout
     // Gemini edge 2: before this child's first snapshot, settled is
     // unknown — show loading instead of the pre-settlement total.
     val loaded = child.id in allowanceLoadedChildIds ||
-        allowanceCacheByChild.containsKey(child.id)
+        allowanceCacheByChild.containsKey(child.id) ||
+        child.id in allowanceErrorByChild
     val requests = when {
         allowanceListenerChildId == child.id -> allowanceRequests
         else -> allowanceCacheByChild[child.id] ?: emptyList()
+    }
+    val loadError = allowanceErrorByChild[child.id]
+    val notice = if (loadError != null) {
+        if (requests.isEmpty()) {
+            "용돈 요청 내역을 불러오지 못했어요 · 적립 합계 기준으로 보여요."
+        } else {
+            "용돈 요청 내역을 다시 불러오지 못했어요 · 마지막 내역 기준이에요."
+        }
+    } else {
+        null
     }
     val history = loadStudyHistory()
     val settled = AllowancePayout.settledWon(
@@ -244,6 +299,7 @@ internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout
             pending = pending,
             canRequest = loaded &&
                 AllowancePayout.canRequest(balance, hasPending = false),
+            notice = notice,
         ) {
             Toast.makeText(
                 this,
@@ -271,6 +327,7 @@ internal fun MainActivity.parentAllowanceCard(child: ChildProfile): LinearLayout
     )
     card.addView(head.withBottomMargin(6))
     val detail = when {
+        notice != null -> notice
         !loaded -> "정산 내역을 불러오고 있어요."
         pending != null ->
             "용돈 ${"%,d".format(pending.requestedAmount)}원 요청 중 · " +

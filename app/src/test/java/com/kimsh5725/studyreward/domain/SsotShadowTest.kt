@@ -218,4 +218,75 @@ class SsotShadowTest {
         assertEquals(0, child.carriedRemainingSec)
         assertEquals(180, child.usedTodaySec)
     }
+
+    @Test
+    fun breakdownDeductsExcessLikeReconcileWithoutTouchingLedgerPool() {
+        // v0.10.210: only carried (60s) + reward ledger (30 min), and
+        // derived usage 180s vs counter 0 => excess 180s. reconcile
+        // drains carried 60s and leaves the ledger balance untouched
+        // (a delta that drew from the ledger already has its SPEND
+        // entry). The old childTimeBreakdown lumped the ledger minutes
+        // into the bonus pool and took the excess from there first,
+        // double-charging the ledger and keeping carried, so the
+        // displayed pools disagreed with reconcile before it ran.
+        val start = TimeWalletState(
+            children = listOf(
+                ChildWallet(
+                    childId = "child-1",
+                    dayKey = "2027-01-01",
+                    baseRemainingSec = 0,
+                    baseGrantedSec = 3_600,
+                    childWideBonusSec = 0,
+                    carriedRemainingSec = 60,
+                    usedTodaySec = 0,
+                ),
+            ),
+            deltas = listOf(
+                delta("usage-tablet-1"),
+                delta("usage-tablet-2"),
+                delta("usage-tablet-3"),
+            ),
+        )
+        val breakdown = start.childTimeBreakdown("child-1", 30)
+        assertEquals(0, breakdown.baseSec)
+        assertEquals(30 * 60, breakdown.bonusSec) // ledger pool untouched
+        assertEquals(0, breakdown.carriedSec) // excess took carried first
+        assertEquals(30 * 60, breakdown.totalSec)
+        val reconciled = SsotShadow.reconcile(start)
+        assertEquals(
+            reconciled.personalRemainingSec("child-1", 30),
+            breakdown.totalSec,
+        )
+        // Same waterfall order as reconcile across every pool: base ->
+        // child-device bonus -> static child-wide bonus -> carried.
+        val ordered = TimeWalletState(
+            children = listOf(
+                ChildWallet(
+                    childId = "child-1",
+                    dayKey = "2027-01-01",
+                    baseRemainingSec = 30,
+                    baseGrantedSec = 3_600,
+                    childWideBonusSec = 30,
+                    childDeviceBonusSec = 30,
+                    carriedRemainingSec = 30,
+                    usedTodaySec = 0,
+                ),
+            ),
+            deltas = listOf(
+                delta("usage-tablet-1"),
+                delta("usage-tablet-2"),
+                delta("usage-tablet-3"),
+            ),
+        )
+        val orderedBreakdown =
+            ordered.childTimeBreakdown("child-1", rewardBalanceMinutes = 30)
+        assertEquals(0, orderedBreakdown.baseSec)
+        assertEquals(30 * 60, orderedBreakdown.bonusSec)
+        assertEquals(0, orderedBreakdown.carriedSec)
+        assertEquals(
+            SsotShadow.reconcile(ordered)
+                .personalRemainingSec("child-1", 30),
+            orderedBreakdown.totalSec,
+        )
+    }
 }

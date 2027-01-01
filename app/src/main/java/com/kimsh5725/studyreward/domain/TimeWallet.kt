@@ -331,6 +331,15 @@ data class TimeWalletState(
         // folded it into the pools. After reconcile the excess is
         // 0, so this never double-counts. Missing deltas (derived
         // behind the counter) change nothing: no phantom time.
+        //
+        // v0.10.210: follow the exact same order as
+        // SsotShadow.reconcile — base -> child-device bonus -> static
+        // child-wide bonus -> carried — and leave the reward-ledger
+        // balance untouched. A delta that drew from the ledger already
+        // reduced it through its SPEND entry, so taking the excess out
+        // of the lumped bonus pool (including rewardBalanceMinutes)
+        // double-charged the ledger minutes and left carried unspent,
+        // disagreeing with reconcile before it ran.
         var owed = SsotShadow.excessUsedSec(this, childId)
         fun take(poolSec: Int): Int {
             val used = minOf(poolSec.coerceAtLeast(0), owed)
@@ -338,12 +347,11 @@ data class TimeWalletState(
             return poolSec.coerceAtLeast(0) - used
         }
         val base = take(child.baseRemainingSec)
-        val bonus = take(
-            child.childDeviceBonusSec.coerceAtLeast(0) +
-                child.childWideBonusSec.coerceAtLeast(0) +
-                rewardBalanceMinutes.coerceAtLeast(0) * 60,
-        )
+        val device = take(child.childDeviceBonusSec)
+        val static = take(child.childWideBonusSec)
         val carried = take(child.carriedRemainingSec)
+        val bonus = device + static +
+            rewardBalanceMinutes.coerceAtLeast(0) * 60
         return ChildTimeBreakdown(
             baseSec = base,
             bonusSec = bonus,

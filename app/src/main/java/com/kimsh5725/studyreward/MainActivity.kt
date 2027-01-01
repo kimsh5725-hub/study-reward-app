@@ -203,6 +203,8 @@ class MainActivity : Activity() {
     internal val allowanceCacheByChild =
         mutableMapOf<String, List<TimeRequests.TimeRequest>>()
     internal val allowanceLoadedChildIds = mutableSetOf<String>()
+    /** Per-child last allowance-listener failure message (v0.10.210). */
+    internal val allowanceErrorByChild = mutableMapOf<String, String>()
     /** Parent-home 현재 위치 card: latest fix per linked device. */
     private var parentLocationLatest: Map<String, LocationSync.Latest?> =
         emptyMap()
@@ -5238,7 +5240,10 @@ class MainActivity : Activity() {
                 it.kind == RewardEntryKind.SPEND ||
                     it.kind == RewardEntryKind.PENALTY
             }
-            .sumOf { it.creditedMinutes }
+            // v0.10.210: PENALTY entries off base/bonus pools have
+            // creditedMinutes 0; displayMinutes carries the whole
+            // deduction so the 사용·벌점 sum is not short by it.
+            .sumOf { it.displayMinutes }
         // 학습·풀이 횟수: 문제풀이 + 공부하기 레슨 완료.
         val quizCount = allEntries.count {
             it.totalQuestions > 0 || it.sessionId.startsWith("lesson-")
@@ -5315,7 +5320,9 @@ class MainActivity : Activity() {
                     entry.kind == RewardEntryKind.CREDIT &&
                         !entry.sessionId.startsWith("settle-") ->
                         "+${entry.creditedMinutes}분"
-                    else -> "-${entry.creditedMinutes}분"
+                    // v0.10.210: 벌점 row shows ceil(penaltyTotalSec/60)
+                    // instead of the ledger-only creditedMinutes (-0분).
+                    else -> "-${entry.displayMinutes}분"
                 }
                 val record = if (entry.totalQuestions > 0) {
                     loadStudyHistory().records

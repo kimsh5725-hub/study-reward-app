@@ -363,15 +363,34 @@ object TimeRequests {
         }
     }
 
-    /** Child device: 이 자녀의 용돈 요청 전체(pending+정산 합산용). */
+    /**
+     * Child device: 이 자녀의 용돈 요청 전체(pending+정산 합산용).
+     *
+     * v0.10.210: [onError] reports a listener that could not start
+     * (missing config / quota gate / no collection) or a snapshot
+     * error, so the allowance card can stop showing
+     * "불러오는 중…" forever and show the accrued total plus a
+     * guidance line instead. Default no-op keeps other callers safe.
+     */
     fun listenAllowance(
         context: Context,
         childId: String,
+        onError: (String) -> Unit = {},
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
-        if (!FirebaseSync.isConfigured(context) || childId.isBlank()) return null
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
-        val col = collection(context) ?: return null
+        if (!FirebaseSync.isConfigured(context) || childId.isBlank()) {
+            onError("연결 정보가 없어 용돈 요청 내역을 불러오지 못했어요.")
+            return null
+        }
+        if (FirebaseSync.nonEssentialQuotaBlocked(context)) {
+            onError("서버 사용 한도에 걸려 용돈 요청 내역을 잠시 불러오지 못했어요.")
+            return null
+        }
+        val col = collection(context)
+        if (col == null) {
+            onError("가족 연결 정보가 없어 용돈 요청 내역을 불러오지 못했어요.")
+            return null
+        }
         val appContext = context.applicationContext
         // v0.10.201: was an unbounded whereEqualTo listener that
         // re-read this child's whole request history on every
@@ -387,6 +406,7 @@ object TimeRequests {
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     FirebaseSync.noteQuotaFailure(appContext, error)
+                    onError("용돈 요청 내역을 불러오지 못했어요: ${friendlyError(error)}")
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener

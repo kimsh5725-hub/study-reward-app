@@ -114,6 +114,25 @@ data class RewardEntry(
     val deltaMinutes: Int
         get() = if (kind == RewardEntryKind.CREDIT) creditedMinutes else -creditedMinutes
 
+    /**
+     * Minutes shown to people for this entry (v0.10.210).
+     *
+     * A #181 PENALTY entry stores only the reward-ledger share in
+     * [creditedMinutes]; a penalty that came entirely off the base /
+     * bonus pools therefore has creditedMinutes == 0 and used to be
+     * listed as "-0분". Display uses the whole breakdown rounded up
+     * to a minute (the same rounding as the lock guard):
+     * ceil([penaltyTotalSec] / 60). Legacy base-only penalties keep
+     * [creditedMinutes]. Balance math must keep using [creditedMinutes]
+     * / [deltaMinutes] — never this property.
+     */
+    val displayMinutes: Int
+        get() = if (kind == RewardEntryKind.PENALTY && hasPenaltyBreakdown) {
+            (penaltyTotalSec + 59) / 60
+        } else {
+            creditedMinutes
+        }
+
     /** Total seconds a #181 penalty deducted across every pool. */
     val penaltyTotalSec: Int
         get() = penaltyBaseSec + penaltyDeviceBonusSec +
@@ -181,7 +200,7 @@ data class RewardLedger(val entries: List<RewardEntry> = emptyList()) {
 
     fun penaltyMinutes(childId: String): Int =
         entries.filter { it.childId == childId && it.kind == RewardEntryKind.PENALTY }
-            .sumOf { it.creditedMinutes }
+            .sumOf { it.displayMinutes }
 
     /** Penalty seconds recorded on [dayKey] ("오늘 벌점" display). */
     fun penaltySecOn(childId: String, dayKey: String): Int =
