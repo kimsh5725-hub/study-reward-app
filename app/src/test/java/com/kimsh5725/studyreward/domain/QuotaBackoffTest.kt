@@ -35,4 +35,16 @@ class QuotaBackoffTest {
         val now = kstMs("2027-01-01T16:59:30")
         assertTrue(QuotaBackoff.untilMs(now) >= now + 120_000L)
     }
+
+    @Test
+    fun firstFailuresPauseBrieflyNotUntilReset() {
+        // 2027-01-02: one 429 froze downloads until 17:00 KST.
+        val now = kstMs("2027-01-01T08:30")
+        assertEquals(now + 10 * 60_000L, QuotaBackoff.untilMs(now, 1))
+        assertEquals(now + 30 * 60_000L, QuotaBackoff.untilMs(now, 2))
+        assertEquals(
+            "2027-01-01T17:02",
+            kstText(QuotaBackoff.untilMs(now, 3)),
+        )
+    }
 }

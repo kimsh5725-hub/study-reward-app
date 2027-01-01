@@ -306,4 +306,39 @@ class DeviceAppPolicyTest {
         // Absent field (old doc) never flips the lock.
         assertEquals(null, DeviceAppPolicy().lockEnabledToApply(0L))
     }
+
+    @Test
+    fun `safety packages survive pruning when installed list misses them`() {
+        // 2027-01-02: 삼성페이가 설치목록에서 빠지면 허용목록에서도
+        // 지워져 잠금화면 아이콘이 사라졌다.
+        val policy = DeviceAppPolicy(
+            installedApps = listOf(
+                InstalledApp("카메라", "com.example.camera"),
+            ),
+            allowedPackages = setOf(
+                "com.example.camera",
+                "com.samsung.android.spay",
+                "com.example.removed",
+            ),
+        )
+        assertEquals(
+            setOf("com.example.camera", "com.samsung.android.spay"),
+            policy.prunedToInstalled().allowedPackages,
+        )
+    }
+
+    @Test
+    fun `default allowed candidates survive installed cap`() {
+        val many = (1..400).map {
+            InstalledApp("앱$it", "com.example.app$it")
+        } + InstalledApp("월렛", "com.samsung.android.spay")
+        val normalized = DeviceAppPolicy.normalizeInstalled(
+            many, ownPackage = "com.kimsh5725.studyreward",
+        )
+        assertTrue(
+            normalized.any {
+                it.packageName == "com.samsung.android.spay"
+            },
+        )
+    }
 }

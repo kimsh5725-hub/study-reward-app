@@ -80,6 +80,15 @@ class LockGuardService : AccessibilityService() {
     private var requestListener: ListenerRegistration? = null
     /** Last ledger-listener (re)registration attempt (v0.10.211). */
     private var lastLedgerEnsureMs = 0L
+    /** Last device-policy listener (re)registration attempt. */
+    private var lastDevicePolicyEnsureMs = 0L
+    /**
+     * Last non-transient foreground package and when the current
+     * transient surface (shade/chooser/picker) first appeared
+     * (2027-01-02 전수점검 전화·문자 재잠금).
+     */
+    private var lastStablePkg: String? = null
+    private var transientSinceMs = 0L
     /** Last locked-state ledger fallback fetch (v0.10.211). */
     private var lastLockedLedgerFetchMs = 0L
     /** Launcher package, resolved once for PiP metering. */
@@ -178,6 +187,7 @@ class LockGuardService : AccessibilityService() {
         // locked also pull the ledger periodically as a fallback,
         // so unlocking never depends on opening the app.
         ensureLedgerListener(now)
+        ensureDevicePolicyListener(now)
         if (GuardState.isLocked(this)) maybeFetchLedgerWhileLocked(now)
         // Single lock source of truth (#1 P0-1): derive the flag from
         // the remaining time before judging the foreground window.
@@ -308,8 +318,67 @@ class LockGuardService : AccessibilityService() {
                 handler.post {
                     ledgerListener?.remove()
                     ledgerListener = null
-                    // Retry soon, not after the full throttle.
-                    lastLedgerEnsureMs = 0L
+                    // Keep the 30s cooldown (2027-01-02
+                    // 전수점검): resetting it here re-registered
+                    // every 1s tick on a persistent error
+                    // (PERMISSION_DENIED 등), and each initial
+                    // snapshot burned the local quota meter.
+                }
+            },
+        )
+    }
+
+    /**
+     * Device-doc listener (lock switch + allowed list), retried
+     * throttled from tick() like the ledger listener. Before
+     * 2027-01-02 this registered once in onServiceConnected and
+     * applied only the lock switch: a quota-gated or pre-pairing
+     * start (or a listener error) left it dead for the service
+     * lifetime, and allowed-list changes waited for the
+     * publishAndApply fallback get (15분 하트비트 + 쿼터 스킵),
+     * so a newly allowed app kept draining time.
+     */
+    private fun ensureDevicePolicyListener(
+        now: Long = System.currentTimeMillis(),
+    ) {
+        if (devicePolicyListener != null) return
+        if (now - lastDevicePolicyEnsureMs < LEDGER_ENSURE_RETRY_MS) {
+            return
+        }
+        lastDevicePolicyEnsureMs = now
+        val pairedId = FamilyAuth.pairedDeviceId(this) ?: return
+        devicePolicyListener = DeviceAppPolicySync.listen(
+            this,
+            pairedId,
+            onChange = { policy ->
+                handler.post {
+                    // Allowed list first: metering reads it every
+                    // tick, so applying here stops the drain
+                    // within a second of the parent's change.
+                    DeviceAppPolicySync.applyAllowedPolicy(this, policy)
+                    if (DeviceAppPolicySync.applyLockPolicy(
+                            this, policy,
+                        )
+                    ) {
+                        LockReconciler.reconcile(this)
+                        if (!GuardState.isLocked(this)) {
+                            lockOverlay.hide()
+                            abandonPipAudioFocus()
+                            pipPausedPackages = emptySet()
+                        }
+                        // Publish the applied state back so
+                        // the parent toggle shows 반영 완료.
+                        DeviceAppPolicySync.publishAndApply(
+                            this, pairedId,
+                        )
+                    }
+                }
+            },
+            onError = {
+                handler.post {
+                    devicePolicyListener?.remove()
+                    devicePolicyListener = null
+                    // Cooldown stays: tick retries after 30s.
                 }
             },
         )
@@ -420,35 +489,11 @@ class LockGuardService : AccessibilityService() {
             ringListener = DeviceCommands.listenForRing(this)
         }
         ensureLedgerListener()
-        // Per-device lock switch (2026-12-31): a parent flip in
-        // 기기관리 must land at once, not on the 15-minute sync.
-        // Same pairing caveat as the ring listener above; the
-        // publishAndApply sync path covers a late pairing.
-        if (devicePolicyListener == null) {
-            FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
-                devicePolicyListener =
-                    DeviceAppPolicySync.listen(this, pairedId) { policy ->
-                        handler.post {
-                            if (DeviceAppPolicySync.applyLockPolicy(
-                                    this, policy,
-                                )
-                            ) {
-                                LockReconciler.reconcile(this)
-                                if (!GuardState.isLocked(this)) {
-                                    lockOverlay.hide()
-                                    abandonPipAudioFocus()
-                                    pipPausedPackages = emptySet()
-                                }
-                                // Publish the applied state back so
-                                // the parent toggle shows 반영 완료.
-                                DeviceAppPolicySync.publishAndApply(
-                                    this, pairedId,
-                                )
-                            }
-                        }
-                    }
-            }
-        }
+        // Per-device lock switch + allowed list: a parent change
+        // must land at once, not on the 15-minute sync. Retried
+        // from tick() so quota-gated / pre-pairing / error-killed
+        // registration recovers (2027-01-02 전수점검).
+        ensureDevicePolicyListener()
         // 16: request-granted bonus must land while another app
         // is foreground, not only in MainActivity/LockActivity.
         if (requestListener == null) {
@@ -526,6 +571,31 @@ class LockGuardService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * Transient-surface deferral (2027-01-02 전수점검): shade /
+     * chooser / permission / file-picker packages flashing over
+     * an allowed (or own) app must not re-lock or log an escape.
+     * Returns true while enforcement should wait: the previous
+     * stable app was allowed/own and the transient surface has
+     * been up for under [TRANSIENT_DEFER_MS] total (chained
+     * transient packages share the same deadline; repeated
+     * events never extend it). A restricted stable app gets no
+     * deferral, so escaping to a real app still locks at once.
+     */
+    private fun deferTransient(pkg: String, now: Long): Boolean {
+        if (!GuardPolicy.isTransientPackage(pkg)) {
+            lastStablePkg = pkg
+            transientSinceMs = 0L
+            return false
+        }
+        if (transientSinceMs == 0L) transientSinceMs = now
+        val stable = lastStablePkg ?: return false
+        val stableAllowed = stable == packageName ||
+            stable in GuardState.effectiveAllowedPackages(this)
+        return stableAllowed &&
+            now - transientSinceMs < TRANSIENT_DEFER_MS
+    }
+
     private fun onForeground(pkg: String) {
         if (GuardState.lockDisabled(this)) return
         val now = System.currentTimeMillis()
@@ -537,6 +607,9 @@ class LockGuardService : AccessibilityService() {
             gracePkg = null
             handler.removeCallbacksAndMessages(GRACE_TOKEN)
         }
+        // Track stable/transient even for own-package events so
+        // a shade over our screen defers like one over 전화·문자.
+        val transientDeferred = deferTransient(pkg, now)
         if (pkg == packageName || pkg == previous) return
         // Critical fix (2026-12-28): while MainActivity is resumed, a
         // non-own package here is a transient window over our own
@@ -545,6 +618,8 @@ class LockGuardService : AccessibilityService() {
         // MainActivity first. Judging it as an escape re-locked the
         // child mid-quiz at 0 minutes and logged a false escape.
         if (com.kimsh5725.studyreward.MainActivity.isResumed) return
+        // Shade/chooser/picker over an allowed app: not an escape.
+        if (transientDeferred) return
 
         val (clickPkg, clickAt) = GuardState.lastNotificationClick(this)
         val trigger = GuardPolicy.estimateTrigger(pkg, clickPkg, clickAt, now)
@@ -858,6 +933,14 @@ class LockGuardService : AccessibilityService() {
             lockOverlay.hide()
             return
         }
+        // Transient surface over an allowed app: wait out the
+        // short deferral instead of covering 전화·문자 with the
+        // overlay. Past the deadline this falls through and
+        // locks, so the shade cannot be lived in.
+        if (deferTransient(pkg, now)) {
+            lockOverlay.hide()
+            return
+        }
         lockOverlay.show(GuardState.lockReason(this))
         if (now - lastLockShownAtMs >= LOCK_RETRY_MS) {
             lastLockShownAtMs = now
@@ -977,6 +1060,7 @@ class LockGuardService : AccessibilityService() {
         private const val LOCK_RETRY_MS = 500L
         private const val PIP_PAUSE_RETRY_MS = 1_500L
         private const val LEDGER_ENSURE_RETRY_MS = 30_000L
+        private const val TRANSIENT_DEFER_MS = 2_000L
         private const val LOCKED_LEDGER_FETCH_MS = 60_000L
     }
 }

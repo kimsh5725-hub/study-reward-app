@@ -253,4 +253,38 @@ class GuardPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun phoneCompanionScreensAllowedWhileLocked() {
+        // 2027-01-02: 전화·문자 본체는 열리는데 연락처·통화 설정
+        // 보조 화면으로 넘어가면 재잠금됐다.
+        for (pkg in listOf(
+            "com.samsung.android.app.telephonyui",
+            "com.samsung.android.app.contacts",
+            "com.android.contacts",
+            "com.google.android.contacts",
+        )) {
+            val d = GuardPolicy.onForeground(
+                pkg = pkg, ownPkg = own, locked = true,
+                allowedPackages = emptySet(),
+                expiredPackages = emptySet(),
+                recentEscapeAtMs = emptyList(), nowMs = 1_000L,
+            )
+            assertEquals(pkg, GuardAction.ALLOW, d.action)
+            assertEquals(true, GuardPolicy.isChargeExempt(pkg, emptySet()))
+        }
+    }
+
+    @Test
+    fun transientSurfacesAreChargeExemptButNotSafety() {
+        // Shade/chooser/picker: never charged, but not blanket
+        // safety packages (deferral is LockGuardService's job).
+        assertEquals(true, GuardPolicy.isTransientPackage("com.android.systemui"))
+        assertEquals(
+            true,
+            GuardPolicy.isChargeExempt("com.android.systemui", emptySet()),
+        )
+        assertEquals(false, GuardPolicy.isSafetyPackage("com.android.systemui"))
+        assertEquals(false, GuardPolicy.isTransientPackage("com.example.game"))
+    }
 }

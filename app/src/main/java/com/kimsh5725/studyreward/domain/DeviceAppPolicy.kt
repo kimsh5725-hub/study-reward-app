@@ -131,7 +131,14 @@ data class DeviceAppPolicy(
     fun prunedToInstalled(): DeviceAppPolicy {
         if (installedApps.isEmpty()) return this
         val installed = installedApps.map { it.packageName }.toSet()
-        return copy(allowedPackages = allowedPackages intersect installed)
+        // Safety packages (전화·삼성페이 등) survive pruning even
+        // when the published installed list misses them: they are
+        // always allowed anyway, and dropping 삼성페이 here hid
+        // its lock-screen shortcut (2027-01-02 전수점검).
+        return copy(
+            allowedPackages = (allowedPackages intersect installed) +
+                (allowedPackages intersect GuardPolicy.SAFETY_PACKAGES),
+        )
     }
 
     /**
@@ -342,6 +349,9 @@ data class DeviceAppPolicy(
                 "삼성페이" to listOf(
                     "com.samsung.android.spay",
                     "com.samsung.android.spayfw",
+                    // 삼성패스만 있는 기기에서도 행이 생기게
+                    // 마지막 후보로 둔다 (본체 있으면 기존대로 숨음).
+                    "com.samsung.android.samsungpass",
                 ),
             )
 
@@ -491,8 +501,8 @@ data class DeviceAppPolicy(
             )
         }
 
-        fun normalizeInstalled(apps: List<InstalledApp>, ownPackage: String): List<InstalledApp> =
-            apps.asSequence()
+        fun normalizeInstalled(apps: List<InstalledApp>, ownPackage: String): List<InstalledApp> {
+            val cleaned = apps.asSequence()
                 .filter { it.packageName.isNotBlank() && it.packageName != ownPackage }
                 .map {
                     InstalledApp(
@@ -501,8 +511,18 @@ data class DeviceAppPolicy(
                     )
                 }
                 .distinctBy { it.packageName }
-                .sortedBy { it.label.lowercase() }
-                .take(MAX_INSTALLED_APPS)
                 .toList()
+            // 기본 허용(전화·메시지·삼성페이) 후보는 300개 절단에
+            // 밀려나면 안 된다: 라벨 정렬 절단은 한글 라벨 앱을
+            // 먼저 잘라 삼성페이가 목록에서 사라질 수 있었다
+            // (2027-01-02 전수점검). 기본 후보를 먼저 확보한다.
+            val defaults = cleaned.filter {
+                isDefaultAllowedPackage(it.packageName)
+            }
+            val rest = cleaned
+                .filter { !isDefaultAllowedPackage(it.packageName) }
+                .sortedBy { it.label.lowercase() }
+            return (defaults + rest).take(MAX_INSTALLED_APPS)
+        }
     }
 }

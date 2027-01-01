@@ -61,6 +61,11 @@ class LockActivity : Activity() {
 
     private var preview = false
     private var requestListener: com.google.firebase.firestore.ListenerRegistration? = null
+    /** Allowed-app grid container, rebuilt on resume (2027-01-02). */
+    private var allowedGrid: LinearLayout? = null
+    /** Parent reply waiting for this screen to be resumed. */
+    private var pendingReply: String? = null
+    private var replyDialog: AlertDialog? = null
 
     /**
      * The lock state is derived from the remaining time (#1 P0-1): when
@@ -137,11 +142,16 @@ class LockActivity : Activity() {
                     }
                     if (isEmpty()) append("부모님이 요청을 확인하셨어요.")
                 }
-                AlertDialog.Builder(this, R.style.DapulgoDialog)
-                    .setTitle("부모님 답장")
-                    .setMessage(body)
-                    .setPositiveButton("확인", null)
-                    .show()
+                // Lifecycle guard (2027-01-02 전수점검): a reply
+                // arriving while 전화 is in front (paused) or
+                // after finish crashed with BadTokenException.
+                // Hold it and show once on resume instead.
+                if (isFinishing || isDestroyed) return@listenForChild
+                if (!isResumed) {
+                    pendingReply = body
+                    return@listenForChild
+                }
+                showReplyDialog(body)
             }
         }
 
@@ -213,7 +223,6 @@ class LockActivity : Activity() {
             )
         })
 
-        val allowed = buildAllowedApps()
         layout.addView(text("허용된 앱", 13f, muted = true).apply {
             gravity = Gravity.START
             layoutParams = LinearLayout.LayoutParams(
@@ -221,7 +230,19 @@ class LockActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(28); bottomMargin = dp(4) }
         })
-        layout.addView(allowedAppGrid(allowed))
+        // Kept as a field so onResume can rebuild it: this
+        // activity is reused (CLEAR_TOP|SINGLE_TOP), so onCreate
+        // alone left the grid stale when the parent changed the
+        // allowed list while the lock screen was up.
+        allowedGrid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            addView(allowedAppGrid(buildAllowedApps()))
+        }
+        layout.addView(allowedGrid)
 
         layout.addView(Button(this).apply {
             text = "부모님께 시간 요청하기"
@@ -240,6 +261,16 @@ class LockActivity : Activity() {
             isFillViewport = true
             addView(layout)
         })
+    }
+
+    private fun showReplyDialog(body: String) {
+        if (isFinishing || isDestroyed) return
+        replyDialog?.dismiss()
+        replyDialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
+            .setTitle("부모님 답장")
+            .setMessage(body)
+            .setPositiveButton("확인", null)
+            .show()
     }
 
     /**
@@ -274,6 +305,29 @@ class LockActivity : Activity() {
         if (hasSms) {
             apps += AllowedApp("문자", "", smsIntent)
             defaultSms?.let { shownPackages += it }
+        }
+        // 삼성페이 shortcut (2027-01-02 전수점검): it is a safety
+        // package, so the parentAllowed filter below always hid
+        // it, and it may have no launcher intent to find anyway.
+        // Show it like 전화·문자 when a candidate is installed.
+        val payCandidates = listOf(
+            "com.samsung.android.spay",
+            "com.samsung.android.spayfw",
+            "com.samsung.android.samsungpass",
+        )
+        val payPkg = payCandidates.firstOrNull { pkg ->
+            runCatching {
+                packageManager.getApplicationInfo(pkg, 0)
+            }.isSuccess
+        }
+        if (payPkg != null) {
+            val payIntent = runCatching {
+                packageManager.getLaunchIntentForPackage(payPkg)
+            }.getOrNull() ?: Intent(Intent.ACTION_MAIN)
+                .setPackage(payPkg)
+            payIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            apps += AllowedApp("삼성페이", "", payIntent)
+            shownPackages += payCandidates
         }
         val systemBasics = GuardState.systemAllowedPackages(this)
         val parentAllowed = GuardState.allowedPackages(this)
@@ -396,6 +450,17 @@ class LockActivity : Activity() {
         // or left over after time was granted): close at once.
         if (!preview && !GuardState.isLocked(this)) {
             finish()
+            return
+        }
+        // Parent may have changed the allowed list while this
+        // screen was paused/reused: rebuild the grid.
+        allowedGrid?.let { grid ->
+            grid.removeAllViews()
+            grid.addView(allowedAppGrid(buildAllowedApps()))
+        }
+        pendingReply?.let { body ->
+            pendingReply = null
+            showReplyDialog(body)
         }
     }
 
@@ -419,6 +484,8 @@ class LockActivity : Activity() {
     }
 
     override fun onDestroy() {
+        replyDialog?.dismiss()
+        replyDialog = null
         requestListener?.remove()
         requestListener = null
         try {

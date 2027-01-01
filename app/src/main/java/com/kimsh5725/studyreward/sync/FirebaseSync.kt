@@ -117,9 +117,13 @@ object FirebaseSync {
     }
 
     private fun noteDownloadSuccess(context: Context, op: String) {
+        // A download that reached the server proves quota is
+        // back: clear the 429 streak so the next failure starts
+        // at the short pause again (2027-01-02 전수점검).
         prefs(context).edit()
             .remove("dl_backoff_fails:$op")
             .remove("dl_backoff_until:$op")
+            .remove("quota_429_streak")
             .apply()
     }
 
@@ -290,8 +294,12 @@ object FirebaseSync {
             return false
         }
         countMeter(context, "quota429", 1, path)
+        // Consecutive-failure streak drives the staged backoff;
+        // cleared by the next successful download.
+        val streak = prefs(context).getInt("quota_429_streak", 0) + 1
+        prefs(context).edit().putInt("quota_429_streak", streak).apply()
         val until = com.kimsh5725.studyreward.domain.QuotaBackoff
-            .untilMs(System.currentTimeMillis())
+            .untilMs(System.currentTimeMillis(), streak)
         if (until > quotaBackoffUntilMs(context)) {
             prefs(context).edit().putLong(KEY_QUOTA_UNTIL_MS, until).apply()
         }
@@ -1206,7 +1214,13 @@ object FirebaseSync {
         // newest-500 cap); the incremental pass pages so a burst
         // of new records is not truncated at 500.
         val startedAt = System.currentTimeMillis()
-        if (nonEssentialQuotaBlocked(context) ||
+        // 문항 상세 is essential like the ledger (2027-01-02
+        // 전수점검): gating it on the local hard-cap estimate
+        // (nonEssentialQuotaBlocked) left 부모 화면 문항 기록만
+        // 비어 있었다 while 점수·적립 arrived. Only a real 429
+        // freeze (quotaBackedOff) pauses it; the incremental
+        // query is a handful of docs a day.
+        if (quotaBackedOff(context) ||
             downloadBackedOff(context, "study")
         ) {
             onDone(emptyList())
@@ -1231,16 +1245,24 @@ object FirebaseSync {
             query.get()
                 .addOnSuccessListener { snap ->
                     countReads(context, snap.documents.size, "study_history")
+                    // Cursor advances only past documents that
+                    // parsed: a malformed doc must stay inside
+                    // the overlap window for a retry instead of
+                    // being skipped forever (2027-01-02).
                     for (doc in snap.documents) {
+                        val record = parseStudyRecord(
+                            doc.id, doc.data ?: emptyMap(),
+                        ) ?: continue
+                        found += record
                         val uploaded = uploadedAtMs(doc)
                         if (uploaded > maxUploadedMs) {
                             maxUploadedMs = uploaded
                         }
                     }
-                    found += snap.documents.mapNotNull { doc ->
-                        parseStudyRecord(doc.id, doc.data ?: emptyMap())
-                    }
-                    if (incremental && snap.documents.size >= 500) {
+                    // Page the full pass too: capping it at the
+                    // newest 500 permanently hid late-uploaded
+                    // older sessions once the cursor passed them.
+                    if (snap.documents.size >= 500) {
                         page(snap.documents.last())
                     } else {
                         saveCursorMs(
@@ -1260,6 +1282,10 @@ object FirebaseSync {
                                 startedAt,
                             )
                         }
+                        // Missing until now: the failure counter
+                        // never reset, so one intermittent error
+                        // re-armed a 10-minute block every time.
+                        noteDownloadSuccess(context, "study")
                         onDone(found)
                     }
                 }
@@ -1497,7 +1523,6 @@ object FirebaseSync {
 
     @Volatile
     private var immediateUploadFailures = 0
-
     @Volatile
     private var immediateUploadNextAllowedMs = 0L
 

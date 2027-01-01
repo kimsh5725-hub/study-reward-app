@@ -402,18 +402,7 @@ object DeviceAppPolicySync {
                             System.currentTimeMillis(),
                         )
                     }
-                    val appliedAt = GuardState.appPolicyAppliedAtMs(context)
-                    if (policy.policyUpdatedAtMs > appliedAt) {
-                        GuardState.setAllowedPackages(
-                            context,
-                            policy.prunedToInstalled().allowedPackages,
-                        )
-                        // No per-app expiry list anymore (shared time pool).
-                        GuardState.setExpiredPackages(context, emptySet())
-                        GuardState.setAppPolicyAppliedAtMs(
-                            context, policy.policyUpdatedAtMs,
-                        )
-                    }
+                    applyAllowedPolicy(context, policy)
                 }
                 .addOnFailureListener { e ->
                     FirebaseSync.noteQuotaFailure(context, e)
@@ -758,6 +747,7 @@ object DeviceAppPolicySync {
         context: Context,
         deviceId: String,
         onChange: (DeviceAppPolicy) -> Unit,
+        onError: () -> Unit = {},
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
         if (FirebaseSync.quotaBackedOff(context)) return null
@@ -772,6 +762,10 @@ object DeviceAppPolicySync {
                     "device_policy_listen_fail", role = "parent",
                     code = error.code.name,
                 )
+                // Tell the caller so it can drop the dead
+                // registration and re-register (2027-01-02:
+                // a dead listener used to stay non-null forever).
+                onError()
             } else if (doc != null) {
                 FirebaseSync.countReads(appContext, 1, "policy")
                 onChange(parse(doc.data))
@@ -832,6 +826,46 @@ object DeviceAppPolicySync {
             .addOnFailureListener { e ->
                 onDone(false, "저장하지 못했어요: ${e.message}")
             }
+    }
+
+    /**
+     * Child device: apply the parent's allowed list to local
+     * GuardState (2027-01-02 전수점검). This used to live only
+     * inside publishAndApply's throttled fallback get, while the
+     * realtime device-doc listener applied just the lock switch
+     * -- so a newly allowed app (클래스5) kept draining time
+     * until the next 15-minute heartbeat, and forever when the
+     * quota backoff skipped the get. The listener now calls this
+     * on every snapshot; the fallback get keeps calling it too.
+     *
+     * Same-version self-heal: if pruning dropped an entry when
+     * this version first applied (installed list missing it at
+     * that moment), the applied timestamp already advanced, so
+     * the newer-than check alone would never restore it. When
+     * the same version now prunes to a different set than the
+     * local one, re-apply. Returns true when local state changed.
+     */
+    fun applyAllowedPolicy(
+        context: Context,
+        policy: DeviceAppPolicy,
+    ): Boolean {
+        if (policy.policyUpdatedAtMs <= 0L) return false
+        val appliedAt = GuardState.appPolicyAppliedAtMs(context)
+        val pruned = policy.prunedToInstalled().allowedPackages
+        val current = GuardState.allowedPackages(context)
+        val newer = policy.policyUpdatedAtMs > appliedAt
+        val heal = policy.policyUpdatedAtMs == appliedAt &&
+            pruned != current
+        if (!newer && !heal) return false
+        if (pruned != current) {
+            GuardState.setAllowedPackages(context, pruned)
+        }
+        // No per-app expiry list anymore (shared time pool).
+        GuardState.setExpiredPackages(context, emptySet())
+        GuardState.setAppPolicyAppliedAtMs(
+            context, policy.policyUpdatedAtMs,
+        )
+        return pruned != current
     }
 
     /**

@@ -59,6 +59,14 @@ object GuardPolicy {
         "com.samsung.android.incallui",
         "com.android.incallui",
         "com.android.server.telecom",
+        // 전화·연락처 보조 화면 (2027-01-02 전수점검): 본체만
+        // 허용하면 연락처 탭·통화 설정으로 넘어가는 순간
+        // 보조 패키지가 전경이 돼 재잠금됐다.
+        "com.samsung.android.app.telephonyui",
+        "com.samsung.android.app.contacts",
+        "com.samsung.android.contacts",
+        "com.android.contacts",
+        "com.google.android.contacts",
         "com.android.emergency",
         "com.samsung.android.emergency",
         // 문자
@@ -85,6 +93,32 @@ object GuardPolicy {
     fun isSafetyPackage(pkg: String): Boolean = pkg in SAFETY_PACKAGES
 
     /**
+     * Transient system surfaces (2027-01-02 전수점검): notification
+     * shade, app chooser, permission and file pickers. These are
+     * not apps the child chose; when they flash over an allowed
+     * app the lock must not slam shut (전화·문자 쓰다 재잠금).
+     * They are NOT safety packages: no lock-screen shortcut and
+     * no blanket allow -- LockGuardService only defers
+     * enforcement briefly when the previous stable app was
+     * allowed/own, and a restricted app behind them still locks
+     * at once. Metering never charges them (see isChargeExempt).
+     */
+    val TRANSIENT_PACKAGES: Set<String> = setOf(
+        "com.android.systemui",
+        "com.android.intentresolver",
+        "android",
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller",
+        "com.android.documentsui",
+        "com.google.android.documentsui",
+        "com.google.android.providers.media.module",
+        "com.android.providers.media.module",
+    )
+
+    fun isTransientPackage(pkg: String): Boolean =
+        pkg in TRANSIENT_PACKAGES
+
+    /**
      * Packages whose use never consumes the time pool
      * (2027-01-01 user report): a parent-allowed app is free
      * whether time remains or the device is locked -- before
@@ -95,7 +129,8 @@ object GuardPolicy {
      * only charging is exempt.
      */
     fun isChargeExempt(pkg: String, allowedPackages: Set<String>): Boolean =
-        pkg in allowedPackages || isSafetyPackage(pkg)
+        pkg in allowedPackages || isSafetyPackage(pkg) ||
+            isTransientPackage(pkg)
 
     val DEFAULT_CONFIG = GuardConfig()
     const val GRACE_MS = 2_500L

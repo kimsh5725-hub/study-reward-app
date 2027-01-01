@@ -87,6 +87,50 @@ object SyncPlan {
                 ),
             )
         }
+        // 문항별 상세 goes right after the ledger (2027-01-02
+        // 전수점검): it used to upload last, behind the per-minute
+        // usage deltas, so a quota stop mid-round starved it
+        // round after round. Newest first so the session the
+        // parent is waiting for lands before older backlog.
+        // 문항별 상세 + 풀이노트 (v0.10.26): one append-only doc per
+        // finished session so a parent device can show every
+        // question, both answers and the note strokes. Answers and
+        // strokes ride as compact strings (SolutionNote wire form).
+        for (record in history.records.sortedByDescending { it.createdAtMs }) {
+            val id = "study:${record.sessionId}"
+            if (id in syncedIds) continue
+            docs += SyncDocument(
+                id = id,
+                path = "families/$familyId/studyHistory/${record.sessionId}",
+                fields = mapOf(
+                    "childId" to record.childId,
+                    "deviceId" to deviceId,
+                    "dayKey" to record.dayKey,
+                    "createdAtMs" to record.createdAtMs,
+                    "score" to record.score.toLong(),
+                    "totalQuestions" to record.totalQuestions.toLong(),
+                    "firstCorrect" to record.firstCorrect.toLong(),
+                    "retryCorrect" to record.retryCorrect.toLong(),
+                    "questionIds" to record.questionIds.joinToString(","),
+                    "wrongQuestionIds" to
+                        record.wrongQuestionIds.joinToString(","),
+                    "firstAnswers" to encodeSyncAnswers(record.firstAnswers),
+                    "retryAnswers" to encodeSyncAnswers(record.retryAnswers),
+                    "noteStrokes" to limitNoteStrokes(
+                        encodeSyncAnswers(record.noteStrokes),
+                    ),
+                    "creditedMinutes" to record.creditedMinutes.toLong(),
+                    "allowanceWon" to record.allowanceWon.toLong(),
+                    "perfectBonusMinutes" to record.perfectBonusMinutes.toLong(),
+                    "perfectBonusWon" to record.perfectBonusWon.toLong(),
+                    "durationSeconds" to record.durationSeconds,
+                    "parentCorrectQuestionIds" to
+                        record.parentCorrectQuestionIds.joinToString(","),
+                    "reportedQuestionIds" to
+                        record.reportedQuestionIds.joinToString(","),
+                ),
+            )
+        }
         for (delta in wallet.deltas) {
             val id = "usage:${delta.id}"
             if (id in syncedIds) continue
@@ -126,45 +170,6 @@ object SyncPlan {
                     "recoverMs" to event.recoverMs,
                     "prevHash" to event.prevHash,
                     "hash" to event.hash,
-                ),
-            )
-        }
-        // 문항별 상세 + 풀이노트 (v0.10.26): one append-only doc per
-        // finished session so a parent device can show every
-        // question, both answers and the note strokes. Answers and
-        // strokes ride as compact strings (SolutionNote wire form).
-        for (record in history.records) {
-            val id = "study:${record.sessionId}"
-            if (id in syncedIds) continue
-            docs += SyncDocument(
-                id = id,
-                path = "families/$familyId/studyHistory/${record.sessionId}",
-                fields = mapOf(
-                    "childId" to record.childId,
-                    "deviceId" to deviceId,
-                    "dayKey" to record.dayKey,
-                    "createdAtMs" to record.createdAtMs,
-                    "score" to record.score.toLong(),
-                    "totalQuestions" to record.totalQuestions.toLong(),
-                    "firstCorrect" to record.firstCorrect.toLong(),
-                    "retryCorrect" to record.retryCorrect.toLong(),
-                    "questionIds" to record.questionIds.joinToString(","),
-                    "wrongQuestionIds" to
-                        record.wrongQuestionIds.joinToString(","),
-                    "firstAnswers" to encodeSyncAnswers(record.firstAnswers),
-                    "retryAnswers" to encodeSyncAnswers(record.retryAnswers),
-                    "noteStrokes" to limitNoteStrokes(
-                        encodeSyncAnswers(record.noteStrokes),
-                    ),
-                    "creditedMinutes" to record.creditedMinutes.toLong(),
-                    "allowanceWon" to record.allowanceWon.toLong(),
-                    "perfectBonusMinutes" to record.perfectBonusMinutes.toLong(),
-                    "perfectBonusWon" to record.perfectBonusWon.toLong(),
-                    "durationSeconds" to record.durationSeconds,
-                    "parentCorrectQuestionIds" to
-                        record.parentCorrectQuestionIds.joinToString(","),
-                    "reportedQuestionIds" to
-                        record.reportedQuestionIds.joinToString(","),
                 ),
             )
         }
