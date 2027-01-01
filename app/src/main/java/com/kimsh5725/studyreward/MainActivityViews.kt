@@ -441,18 +441,31 @@ internal fun MainActivity.moveRow(
 }
 
 /**
- * 동기화 지연 배지 (백로그 #301, v0.10.201): shown while the
- * Firestore quota backoff is active so a stale screen is not
- * mistaken for a lost bonus. Null when sync is healthy, so
- * callers can addView only when present. Child-home wiring
- * needs a MainActivity edit (512KB push limit) and follows
- * separately; the parent home device card shows it now.
+ * 동기화 지연 배지 (백로그 #301, v0.10.201; v0.10.205 하드
+ * 차단 포함): shown while the Firestore quota backoff (429)
+ * or this device's hard quota guard is active, with the
+ * reason, so a stale screen is not mistaken for a lost
+ * bonus. Null when sync is healthy, so callers can addView
+ * only when present. The parent home device card shows it
+ * at its top; child-home wiring needs a MainActivity edit
+ * (512KB push limit) and follows separately.
  */
 internal fun MainActivity.syncDelayBadge(): View? {
-    if (!com.kimsh5725.studyreward.sync.FirebaseSync
-            .quotaBackedOff(this)
-    ) {
+    val sync = com.kimsh5725.studyreward.sync.FirebaseSync
+    val backedOff = sync.quotaBackedOff(this)
+    val guardTripped = sync.quotaGuardTripped(this)
+    if (!backedOff && !guardTripped) {
         return null
+    }
+    val meter = com.kimsh5725.studyreward.domain.QuotaMeter
+    val reason = when {
+        backedOff -> "서버 사용량 한도(429)"
+        sync.quotaMeterToday(this) >= meter.HARD_READS &&
+            sync.quotaWritesToday(this) >= meter.HARD_WRITES ->
+            "이 기기 하루 읽기·쓰기 상한 도달"
+        sync.quotaWritesToday(this) >= meter.HARD_WRITES ->
+            "이 기기 하루 쓰기 상한 도달"
+        else -> "이 기기 하루 읽기 상한 도달"
     }
     val lastMs = com.kimsh5725.studyreward.sync.FirebaseSync
         .lastSyncMs(this)
@@ -466,7 +479,7 @@ internal fun MainActivity.syncDelayBadge(): View? {
     return slimBanner(MainActivity.COLOR_SELECTED_BG).apply {
         addView(
             text(
-                "동기화 지연 중이에요 (서버 사용량 한도). " +
+                "동기화 지연 · 사유: " + reason + ". " +
                     "기록은 기기에 남아 있고 한도가 풀리면 " +
                     "자동으로 반영돼요." + lastLabel,
                 13f, MainActivity.COLOR_INK, bold = true,
@@ -952,49 +965,73 @@ internal fun MainActivity.deviceLockSwitchView(
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
     }
+    // policy==null means the device doc has not loaded yet:
+    // show a loading line and keep the switch disabled so an
+    // unknown state is never toggled blind (v0.10.205, 1-c).
+    var confirmedChecked = policy?.lockEnabled ?: true
+    var reverting = false
+    val statusView = text(
+        when {
+            policy == null -> "잠금 상태 불러오는 중…"
+            policy.lockAppliedEnabled == null ->
+                "반영 상태 확인 전 (자녀 기기 업데이트 후 표시)"
+            policy.lockAppliedEnabled == confirmedChecked ->
+                if (confirmedChecked) "반영 완료 · 잠금 켜짐"
+                else "반영 완료 · 잠금 꺼짐"
+            else -> "반영 대기 중…"
+        },
+        13f, MainActivity.COLOR_MUTED,
+    )
     val lockSwitch = android.widget.Switch(this).apply {
         text = "이 기기 잠금 사용"
         textSize = 16f
-        isChecked = policy?.lockEnabled ?: true
+        isChecked = confirmedChecked
+        isEnabled = policy != null
         contentDescription = "${device.name} 잠금 사용"
         layoutParams = LinearLayout.LayoutParams(-1, -2)
             .apply { topMargin = dp(6) }
     }
     lockSwitch.setOnCheckedChangeListener { _, checked ->
+        if (reverting) return@setOnCheckedChangeListener
+        // Optimistic update (v0.10.205, 1-c): the switch and
+        // status line move immediately; a failed save reverts
+        // both to the last confirmed state.
+        lockSwitch.isEnabled = false
+        statusView.text = if (checked) {
+            "잠금 켜는 중… 자녀 기기 반영 대기"
+        } else {
+            "잠금 끄는 중… 자녀 기기 반영 대기"
+        }
         com.kimsh5725.studyreward.sync.DeviceAppPolicySync
             .saveLockEnabled(this, device.id, checked) { ok, message ->
-                Toast.makeText(
-                    this,
-                    if (ok) {
+                lockSwitch.isEnabled = true
+                if (ok) {
+                    confirmedChecked = checked
+                    statusView.text = "반영 대기 중…"
+                    Toast.makeText(
+                        this,
                         if (checked) {
                             "${device.name} 잠금을 켰어요. " +
                                 "자녀 기기에 반영되면 표시돼요."
                         } else {
                             "${device.name} 잠금과 시간 차감을 " +
                                 "껐어요. 사용 기록은 계속 남아요."
-                        }
-                    } else {
-                        message
-                    },
-                    Toast.LENGTH_LONG,
-                ).show()
+                        },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    reverting = true
+                    lockSwitch.isChecked = confirmedChecked
+                    reverting = false
+                    statusView.text =
+                        "저장하지 못해 이전 상태로 되돌렸어요."
+                    Toast.makeText(
+                        this, message, Toast.LENGTH_LONG,
+                    ).show()
+                }
             }
     }
     box.addView(lockSwitch)
-    val applied = policy?.lockAppliedEnabled
-    val desired = policy?.lockEnabled ?: true
-    box.addView(
-        text(
-            when {
-                applied == null ->
-                    "반영 상태 확인 전 (자녀 기기 업데이트 후 표시)"
-                applied == desired ->
-                    if (desired) "반영 완료 · 잠금 켜짐"
-                    else "반영 완료 · 잠금 꺼짐"
-                else -> "반영 대기 중…"
-            },
-            13f, MainActivity.COLOR_MUTED,
-        ),
-    )
+    box.addView(statusView)
     return box
 }
