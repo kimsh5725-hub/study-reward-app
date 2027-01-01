@@ -616,9 +616,11 @@ class LockGuardService : AccessibilityService() {
      * actually foreground during it. Elapsed seconds accumulate in
      * the meter remainder (displayed per second) and each full 60s
      * delta is charged through the waterfall, so sync deltas stay
-     * 1-minute records. Lock-allowed apps consume time while time
-     * remains and are free only while locked (that is what the
-     * allowance is for); this app never consumes time. Hitting
+     * 1-minute records. Parent-allowed apps (and safety
+     * phone/pay packages) never consume time, locked or not
+     * (2027-01-01 user report: an allowed class app drained
+     * the pool while time remained); this app never consumes
+     * time either. Hitting
      * exactly zero flushes the remainder and engages the lock.
      */
     private fun meterUsage(
@@ -649,9 +651,14 @@ class LockGuardService : AccessibilityService() {
             if (meterDayKey != null && todayKey < meterDayKey) meterDayKey else todayKey
         if (meterDayKey != null && todayKey > meterDayKey) {
             val pending = GuardState.meterRemainderSec(this)
-            if (!charge) {
-                // Lock off across the 06:00 boundary: the pending
-                // sub-minute remainder is dropped, never charged.
+            val pendingPkg = lastMeterPkg ?: pkg ?: ""
+            if (!charge || GuardPolicy.isChargeExempt(
+                    pendingPkg, GuardState.effectiveAllowedPackages(this),
+                )
+            ) {
+                // Lock off across the 06:00 boundary, or the pending
+                // remainder belongs to a charge-exempt (allowed /
+                // safety) app: dropped, never charged.
             } else if (pending > 0 && ActiveProfileResolver.resolve(this) != null) {
                 UsageMeter.drawDelta(
                     context = this,
@@ -718,12 +725,14 @@ class LockGuardService : AccessibilityService() {
             return
         }
         // #3 P0-3: metering continues while locked for restricted
-        // apps (clamped at 0). Lock-allowed apps are free only
-        // while locked; while time remains they consume it like
-        // any other app (v0.10.39 P0: allowed-app use never
-        // decreased the remaining time at all).
-        if (GuardState.isLocked(this) &&
-            chargePkg in GuardState.effectiveAllowedPackages(this)
+        // apps (clamped at 0). Parent-allowed and safety packages
+        // are charge-exempt in every state (2027-01-01): allowed
+        // means free, not merely reachable while locked. The
+        // sub-minute remainder from a preceding restricted app is
+        // kept -- it belongs to that app, not to this interval.
+        if (GuardPolicy.isChargeExempt(
+                chargePkg, GuardState.effectiveAllowedPackages(this),
+            )
         ) {
             meterCarryMs = 0L
             return

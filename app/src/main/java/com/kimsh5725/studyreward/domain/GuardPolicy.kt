@@ -84,6 +84,19 @@ object GuardPolicy {
 
     fun isSafetyPackage(pkg: String): Boolean = pkg in SAFETY_PACKAGES
 
+    /**
+     * Packages whose use never consumes the time pool
+     * (2027-01-01 user report): a parent-allowed app is free
+     * whether time remains or the device is locked -- before
+     * this, allowed apps were free only while locked, so an
+     * allowed class app still drained the pool while time
+     * remained. Safety packages (phone/pay/installer) are
+     * likewise always free. Usage records still accumulate;
+     * only charging is exempt.
+     */
+    fun isChargeExempt(pkg: String, allowedPackages: Set<String>): Boolean =
+        pkg in allowedPackages || isSafetyPackage(pkg)
+
     val DEFAULT_CONFIG = GuardConfig()
     const val GRACE_MS = 2_500L
     const val REPEAT_WINDOW_MS = 60_000L
@@ -179,8 +192,10 @@ object GuardPolicy {
      * or a lock-allowed app, so charging only the foreground
      * package let PiP viewing drain nothing (2026-12-31 review).
      * When the foreground is a real restricted app it already
-     * drains the pool, so it keeps the charge. Safety packages
-     * (phone/pay) in PiP never become the charge target.
+     * drains the pool, so it keeps the charge. Charge-exempt
+     * packages (parent-allowed apps and safety phone/pay) in
+     * PiP never become the charge target either: an allowed
+     * app playing in PiP is still free (2027-01-01).
      */
     fun pictureInPictureMeterPackage(
         foregroundPkg: String?,
@@ -190,10 +205,10 @@ object GuardPolicy {
         launcherPackages: Set<String> = emptySet(),
     ): String? {
         val pip = pipPackages.firstOrNull { pkg ->
-            pkg != ownPkg && !isSafetyPackage(pkg)
+            pkg != ownPkg && !isChargeExempt(pkg, allowedPackages)
         } ?: return foregroundPkg
         return if (foregroundPkg == null || foregroundPkg == ownPkg ||
-            foregroundPkg in allowedPackages ||
+            isChargeExempt(foregroundPkg, allowedPackages) ||
             foregroundPkg in launcherPackages ||
             foregroundPkg == "com.android.systemui"
         ) {

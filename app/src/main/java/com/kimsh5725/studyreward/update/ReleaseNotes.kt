@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.212",
+            date = "2027-01-01",
+            items = listOf(
+                "[시간] 부모님이 허용한 앱을 써도 남은 시간이 소모되던 문제를 고쳤어요. 이제 허용앱은 시간이 남아 있을 때도, 잠긴 동안에도 시간을 쓰지 않아요(전화·결제 같은 안전 앱도 마찬가지예요). 앱별 사용시간 기록은 그대로 쌓여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.211",
             date = "2027-01-01",
             items = listOf(

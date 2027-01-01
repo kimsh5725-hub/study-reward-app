@@ -218,4 +218,39 @@ class GuardPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun allowedAndSafetyAppsAreChargeExempt() {
+        // 2027-01-01: an allowed class app drained the pool while
+        // time remained. Allowed means free in every state.
+        val allowed = setOf("com.example.class5")
+        assertEquals(true, GuardPolicy.isChargeExempt("com.example.class5", allowed))
+        assertEquals(true, GuardPolicy.isChargeExempt("com.android.dialer", emptySet()))
+        assertEquals(true, GuardPolicy.isChargeExempt("com.samsung.android.spay", emptySet()))
+        assertEquals(false, GuardPolicy.isChargeExempt("com.example.game", allowed))
+    }
+
+    @Test
+    fun allowedAppInPipIsNeverCharged() {
+        // An allowed app playing in PiP over this app stays free:
+        // metering keeps the (exempt) foreground, not the PiP pkg.
+        assertEquals(
+            own,
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = own,
+                pipPackages = listOf("com.example.class5"),
+                ownPkg = own,
+                allowedPackages = setOf("com.example.class5"),
+            ),
+        )
+        // A restricted PiP over a safety foreground (call) still drains.
+        assertEquals(
+            "com.google.android.youtube",
+            GuardPolicy.pictureInPictureMeterPackage(
+                foregroundPkg = "com.android.dialer",
+                pipPackages = listOf("com.google.android.youtube"),
+                ownPkg = own, allowedPackages = emptySet(),
+            ),
+        )
+    }
 }
