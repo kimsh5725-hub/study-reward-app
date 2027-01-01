@@ -126,4 +126,96 @@ class SsotShadowTest {
             ),
         )
     }
+
+    @Test
+    fun reconcileDeductsExcessDerivedUsageFromPools() {
+        // Deltas say 180s used, counter/pools only counted 60s:
+        // the extra 120s comes off base first (waterfall).
+        val start = wallet(
+            usedTodaySec = 60,
+            deltas = listOf(
+                delta("usage-tablet-1"),
+                delta("usage-tablet-2"),
+                delta("usage-tablet-3"),
+            ),
+        )
+        val reconciled = SsotShadow.reconcile(start)
+        val child = reconciled.child("child-1")!!
+        assertEquals(180, child.usedTodaySec)
+        assertEquals(3_600 - 120, child.baseRemainingSec)
+        // Idempotent: second reconcile changes nothing.
+        assertEquals(reconciled, SsotShadow.reconcile(reconciled))
+        // Display/lock remaining reflects the derived value.
+        assertEquals(
+            3_600 - 120,
+            reconciled.personalRemainingSec("child-1", 0),
+        )
+    }
+
+    @Test
+    fun missingDeltasKeepLegacyValueAndPools() {
+        // Counter ahead of deltas (trimmed/not downloaded): never
+        // invent remaining time by switching to the smaller value.
+        val start = wallet(
+            usedTodaySec = 300,
+            deltas = listOf(delta("usage-tablet-1")),
+        )
+        val reconciled = SsotShadow.reconcile(start)
+        assertEquals(start, reconciled)
+        val check = SsotShadow.check(start, RewardLedger())[0]
+        assertEquals(300, check.effectiveUsedSec)
+        assertEquals(0, check.excessUsedSec)
+        assertEquals(240, check.missingUsedSec)
+    }
+
+    @Test
+    fun breakdownSubtractsExcessBeforeReconcile() {
+        // Even an unreconciled wallet must not display/unlock the
+        // phantom 120s (stage 2 display + stage 3 lock read here).
+        val start = wallet(
+            usedTodaySec = 60,
+            deltas = listOf(
+                delta("usage-tablet-1"),
+                delta("usage-tablet-2"),
+                delta("usage-tablet-3"),
+            ),
+        )
+        assertEquals(
+            3_600 - 120,
+            start.childTimeBreakdown("child-1", 0).totalSec,
+        )
+        assertEquals(
+            3_600 - 120,
+            start.usableRemainingSec(
+                "child-1", "tablet", 0, deviceCommonUsable = true,
+            ),
+        )
+    }
+
+    @Test
+    fun excessSpillsPastBaseIntoBonusAndCarried() {
+        val start = TimeWalletState(
+            children = listOf(
+                ChildWallet(
+                    childId = "child-1",
+                    dayKey = "2027-01-01",
+                    baseRemainingSec = 60,
+                    baseGrantedSec = 3_600,
+                    childWideBonusSec = 60,
+                    carriedRemainingSec = 60,
+                    usedTodaySec = 0,
+                ),
+            ),
+            deltas = listOf(
+                delta("usage-tablet-1"),
+                delta("usage-tablet-2"),
+                delta("usage-tablet-3"),
+            ),
+        )
+        val child = SsotShadow.reconcile(start).child("child-1")!!
+        assertEquals(0, child.baseRemainingSec)
+        assertEquals(0, child.childWideBonusSec)
+        assertEquals(0, child.carriedRemainingSec)
+        assertEquals(180, child.usedTodaySec)
+    }
 }

@@ -77,7 +77,10 @@ object DailySettlement {
         weekdayIndex: Int,
         nowMs: Long,
     ): Result {
-        var currentWallet = wallet
+        // SSOT (#15): yesterday's excess derived usage comes off
+        // the pools before the carryover pool is measured, so
+        // phantom seconds are never carried into today.
+        var currentWallet = SsotShadow.reconcile(wallet)
         var currentLedger = ledger
         val events = mutableListOf<SettlementEvent>()
         for (managed in family.children) {

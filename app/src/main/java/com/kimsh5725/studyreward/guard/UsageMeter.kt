@@ -47,7 +47,7 @@ object UsageMeter {
     private var cachedDayKey: String? = null
     private var cachedSnapshot: Snapshot? = null
 
-    // SSOT stage 1 shadow (#15): last logged signature + time, so
+    // SSOT derivation (#15): last logged signature + time, so
     // the diagnostic line is written on change (or every 5 minutes
     // as a heartbeat), never on every snapshot tick. In-memory
     // only; a process restart logs once more, which is harmless.
@@ -99,8 +99,14 @@ object UsageMeter {
         // entries; deduct each once from this device's wallet too.
         // Running it here means every wallet reader (guard tick,
         // child home, sync merge) converges without a special path.
-        val (wallet, penaltiesApplied) =
+        val (penalizedWallet, penaltiesApplied) =
             settled.wallet.withRemotePenalties(settled.ledger.entries)
+        // SSOT stages 2-3 (#15): fold excess delta-derived usage
+        // into the pools in this single load path, so every reader
+        // (child home display, parent fallback, lock guard) uses
+        // the derived value. Missing deltas keep the legacy value
+        // (see SsotShadow); remaining time never grows here.
+        val wallet = SsotShadow.reconcile(penalizedWallet)
         // 1s guard poll (v0.10.39): do not rewrite prefs when
         // nothing changed.
         if (wallet != storedWallet || settled.ledger != ledger) {
@@ -125,23 +131,26 @@ object UsageMeter {
         )
         cachedDayKey = requestedDay
         cachedSnapshot = result
-        logSsotShadow(context, result, nowMs)
+        logSsotDerived(context, penalizedWallet, settled.ledger, nowMs)
         return result
     }
 
     /**
-     * SSOT stage 1 shadow (#15): compare delta-derived used time
-     * with the wallet counter and log the numbers. Display, lock
-     * and settlement keep using the legacy values; this must never
-     * throw into a snapshot caller.
+     * SSOT stages 2-3 (#15): log how the delta-derived used time
+     * compared with the legacy counter before reconcile folded
+     * any excess into the pools. MATCH = derived authoritative,
+     * EXCESS_APPLIED = derived was ahead and remaining shrank,
+     * MISSING_FALLBACK = deltas behind, legacy kept. This must
+     * never throw into a snapshot caller.
      */
-    private fun logSsotShadow(
+    private fun logSsotDerived(
         context: Context,
-        snap: Snapshot,
+        wallet: TimeWalletState,
+        ledger: RewardLedger,
         nowMs: Long,
     ) {
         try {
-            val checks = SsotShadow.check(snap.wallet, snap.ledger)
+            val checks = SsotShadow.check(wallet, ledger)
             if (checks.isEmpty()) return
             val signature = SsotShadow.signature(checks)
             if (signature == lastShadowSignature &&
@@ -154,8 +163,12 @@ object UsageMeter {
             com.kimsh5725.studyreward.diag.DiagLog.init(context)
             for (check in checks) {
                 com.kimsh5725.studyreward.diag.DiagLog.log(
-                    "ssot_shadow",
-                    code = if (check.matches) "MATCH" else "USED_DIFF",
+                    "ssot_derived",
+                    code = when {
+                        check.matches -> "MATCH"
+                        check.excessUsedSec > 0 -> "EXCESS_APPLIED"
+                        else -> "MISSING_FALLBACK"
+                    },
                     count = check.deltaCount,
                     minutes = check.ledgerBalanceMin,
                     derivedSec = check.derivedUsedSec,
@@ -164,7 +177,7 @@ object UsageMeter {
                 )
             }
         } catch (ignored: Exception) {
-            // Diagnostics only: a shadow failure changes nothing.
+            // Diagnostics only: a log failure changes nothing.
         }
     }
 

@@ -324,12 +324,30 @@ data class TimeWalletState(
 
     fun childTimeBreakdown(childId: String, rewardBalanceMinutes: Int): ChildTimeBreakdown {
         val child = child(childId) ?: return ChildTimeBreakdown(0, 0, 0)
-        return ChildTimeBreakdown(
-            baseSec = child.baseRemainingSec.coerceAtLeast(0),
-            bonusSec = child.childDeviceBonusSec.coerceAtLeast(0) +
+        // SSOT stages 2-3 (#15): derived usage the pools have not
+        // deducted yet comes off the breakdown in waterfall order,
+        // so home display and lock (both read through here) use the
+        // delta-derived value even before SsotShadow.reconcile has
+        // folded it into the pools. After reconcile the excess is
+        // 0, so this never double-counts. Missing deltas (derived
+        // behind the counter) change nothing: no phantom time.
+        var owed = SsotShadow.excessUsedSec(this, childId)
+        fun take(poolSec: Int): Int {
+            val used = minOf(poolSec.coerceAtLeast(0), owed)
+            owed -= used
+            return poolSec.coerceAtLeast(0) - used
+        }
+        val base = take(child.baseRemainingSec)
+        val bonus = take(
+            child.childDeviceBonusSec.coerceAtLeast(0) +
                 child.childWideBonusSec.coerceAtLeast(0) +
                 rewardBalanceMinutes.coerceAtLeast(0) * 60,
-            carriedSec = child.carriedRemainingSec.coerceAtLeast(0),
+        )
+        val carried = take(child.carriedRemainingSec)
+        return ChildTimeBreakdown(
+            baseSec = base,
+            bonusSec = bonus,
+            carriedSec = carried,
             baseGrantedSec = child.baseGrantedSec.coerceAtLeast(0),
         )
     }
@@ -391,8 +409,11 @@ data class TimeWalletState(
         config: UsageConfig = UsageConfig(),
     ): DrawResult {
         require(seconds > 0) { "seconds must be > 0" }
-        val child = child(childId) ?: error("unknown child $childId")
-        val device = device(deviceId) ?: DeviceWallet(deviceId)
+        // SSOT (#15): draw from derived pools; excess derived
+        // usage is folded in first so it cannot be spent twice.
+        val start = SsotShadow.reconcile(this)
+        val child = start.child(childId) ?: error("unknown child $childId")
+        val device = start.device(deviceId) ?: DeviceWallet(deviceId)
         var remaining = seconds
 
         // Device temporary-open time is spent first and alone: while
@@ -423,7 +444,7 @@ data class TimeWalletState(
         val carriedSec = minOf(remaining, child.carriedRemainingSec.coerceAtLeast(0))
         remaining -= carriedSec
 
-        val seq = nextSeq
+        val seq = start.nextSeq
         val deltaId = "usage-$deviceId-$seq"
         var newLedger = ledger
         var changeSec = 0
@@ -467,14 +488,18 @@ data class TimeWalletState(
         val newDevice = device.copy(
             bonusRemainingSec = device.bonusRemainingSec - deviceCommonSec,
         )
-        val wallet = copy(
-            children = children.map { if (it.childId == childId) newChild else it },
-            devices = if (device(deviceId) == null) {
-                devices + newDevice
-            } else {
-                devices.map { if (it.deviceId == deviceId) newDevice else it }
+        val wallet = start.copy(
+            children = start.children.map {
+                if (it.childId == childId) newChild else it
             },
-            deltas = (deltas + delta).takeLast(config.maxDeltasKept),
+            devices = if (start.device(deviceId) == null) {
+                start.devices + newDevice
+            } else {
+                start.devices.map {
+                    if (it.deviceId == deviceId) newDevice else it
+                }
+            },
+            deltas = (start.deltas + delta).takeLast(config.maxDeltasKept),
             nextSeq = seq + 1,
         )
         return DrawResult(
@@ -687,7 +712,10 @@ data class TimeWalletState(
         // against those; the local pools only clamp in
         // withPenaltyBreakdown, and a parent wallet that has no
         // entry for the child yet must not block the penalty.
-        val available = availableOverride ?: child(childId)?.let {
+        // SSOT (#15): plan against derived pools, not phantom
+        // seconds the deltas already spent.
+        val reconciled = SsotShadow.reconcile(this)
+        val available = availableOverride ?: reconciled.child(childId)?.let {
             PenaltyBreakdown(
                 baseSec = it.baseRemainingSec.coerceAtLeast(0),
                 deviceBonusSec = it.childDeviceBonusSec.coerceAtLeast(0),
@@ -709,7 +737,7 @@ data class TimeWalletState(
             ledgerSec = take(available.ledgerSec),
             carriedSec = take(available.carriedSec),
         )
-        val wallet = withPenaltyBreakdown(childId, breakdown)
+        val wallet = reconciled.withPenaltyBreakdown(childId, breakdown)
         return PenaltyResult(
             wallet = wallet,
             breakdown = breakdown,

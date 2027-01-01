@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.209",
+            date = "2027-01-01",
+            items = listOf(
+                "[시간] 시간 계산 단일화: 오늘 사용 시간을 사용 기록(델타) 합산으로 계산해 화면 표시와 잠금 판단이 같은 값을 써요. 기록이 아직 도착하지 않은 기기에서는 기존 값을 유지해 남은 시간이 갑자기 늘거나 잠금이 풀리지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.208",
             date = "2027-01-01",
             items = listOf(

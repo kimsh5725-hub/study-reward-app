@@ -23,7 +23,7 @@ object AppLog {
         "quiz_finish", "lock_on", "lock_off",
         "screen_off_pause", "screen_on_resume",
         "lesson_voice_fail", "swipe_fail",
-        "ssot_shadow",
+        "ssot_shadow", "ssot_derived",
     )
 
     private val ROLES = setOf("parent", "child", "unknown")
@@ -45,7 +45,7 @@ object AppLog {
         count: Int? = null,
         minutes: Int? = null,
         score: Int? = null,
-        // SSOT shadow (#15 stage 1): derived vs legacy seconds.
+        // SSOT derivation (#15): derived vs legacy seconds.
         // Numbers only, like every other field here.
         derivedSec: Int? = null,
         legacySec: Int? = null,
