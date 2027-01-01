@@ -746,8 +746,10 @@ object DeviceAppPolicySync {
     fun listen(
         context: Context,
         deviceId: String,
-        onChange: (DeviceAppPolicy) -> Unit,
+        // onError before onChange so existing trailing-lambda
+        // callers still bind to onChange.
         onError: () -> Unit = {},
+        onChange: (DeviceAppPolicy) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
         if (FirebaseSync.quotaBackedOff(context)) return null

@@ -242,7 +242,7 @@ class LockActivity : Activity() {
             )
             addView(allowedAppGrid(buildAllowedApps()))
         }
-        layout.addView(allowedGrid)
+        allowedGrid?.let { layout.addView(it) }
 
         layout.addView(Button(this).apply {
             text = "부모님께 시간 요청하기"
