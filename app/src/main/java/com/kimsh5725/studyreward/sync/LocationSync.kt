@@ -182,13 +182,17 @@ object LocationSync {
         onDone: (Config?) -> Unit,
     ) {
         val ref = configDoc(context, deviceId)
-        if (ref == null) {
+        if (ref == null || FirebaseSync.quotaBackedOff(context)) {
             onDone(null)
             return
         }
+        FirebaseSync.countReads(context, 1)
         ref.get()
             .addOnSuccessListener { snap -> onDone(parseConfig(snap)) }
-            .addOnFailureListener { onDone(null) }
+            .addOnFailureListener { e ->
+                FirebaseSync.noteQuotaFailure(context, e)
+                onDone(null)
+            }
     }
 
     fun setEnabled(
@@ -320,7 +324,12 @@ object LocationSync {
     ): ListenerRegistration? {
         if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = requestDoc(context, deviceId) ?: return null
-        return ref.addSnapshotListener { snap, _ ->
+        return ref.addSnapshotListener { snap, error ->
+            if (error != null) {
+                FirebaseSync.noteQuotaFailure(context, error)
+                return@addSnapshotListener
+            }
+            if (snap != null) FirebaseSync.countReads(context, 1)
             if (snap == null || !snap.exists()) {
                 onState(null)
             } else {
@@ -344,7 +353,12 @@ object LocationSync {
     ): ListenerRegistration? {
         if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = latestDoc(context, deviceId) ?: return null
-        return ref.addSnapshotListener { snap, _ ->
+        return ref.addSnapshotListener { snap, error ->
+            if (error != null) {
+                FirebaseSync.noteQuotaFailure(context, error)
+                return@addSnapshotListener
+            }
+            if (snap != null) FirebaseSync.countReads(context, 1)
             onLatest(snap?.takeIf { it.exists() }?.let { parseLatest(it) })
         }
     }
@@ -360,11 +374,16 @@ object LocationSync {
             onDone(null, "가족 연결이 필요해요.")
             return
         }
+        if (FirebaseSync.quotaBackedOff(context)) {
+            onDone(null, "서버 사용량 한도에 걸려 위치 기록을 잠시 불러올 수 없어요.")
+            return
+        }
         ref.whereEqualTo("childId", childId)
             .whereEqualTo("dayKey", dayKey)
             .limit(1000)
             .get()
             .addOnSuccessListener { snap ->
+                FirebaseSync.countReads(context, snap.documents.size)
                 onDone(
                     snap.documents.mapNotNull { parsePoint(it) }
                         .sortedBy { it.recordedAtMs },
@@ -372,12 +391,14 @@ object LocationSync {
                 )
             }
             .addOnFailureListener { e ->
+                FirebaseSync.noteQuotaFailure(context, e)
                 onDone(null, e.message ?: "위치 기록을 불러오지 못했어요.")
             }
     }
 
     /** Best-effort 30-day retention cleanup when a parent opens the tab. */
     fun cleanupOldPoints(context: Context) {
+        if (FirebaseSync.quotaBackedOff(context)) return
         if (!FamilyAuth.isParentSignedIn(context)) return
         val ref = points(context) ?: return
         ref.whereLessThan(
@@ -385,7 +406,11 @@ object LocationSync {
             LocationPolicy.retentionCutoffMs(System.currentTimeMillis()),
         ).limit(100).get()
             .addOnSuccessListener { snap ->
+                FirebaseSync.countReads(context, snap.documents.size)
                 snap.documents.forEach { it.reference.delete() }
+            }
+            .addOnFailureListener { e ->
+                FirebaseSync.noteQuotaFailure(context, e)
             }
     }
 
@@ -404,6 +429,7 @@ object LocationSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
+                FirebaseSync.countReads(context, snap.documents.size)
             onPlaces(
                 snap.documents.mapNotNull { parsePlace(it) }
                     .sortedBy { it.name },
@@ -497,8 +523,7 @@ object LocationSync {
     }
 
     /** Parent: recent enter/exit events for one child, newest first. */
-    fun listenChildEvents(
-        context: Context,
+    fun listenChildEvents(        context: Context,
         childId: String,
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
@@ -512,6 +537,7 @@ object LocationSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
+                FirebaseSync.countReads(context, snap.documents.size)
                 onEvents(
                     snap.documents.mapNotNull { parseEvent(it) }
                         .sortedByDescending { it.recordedAtMs }
@@ -540,6 +566,7 @@ object LocationSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
+                FirebaseSync.countReads(context, snap.documents.size)
                 onEvents(
                     snap.documents.mapNotNull { parseEvent(it) }
                         .sortedBy { it.recordedAtMs },
@@ -612,6 +639,7 @@ object LocationSync {
                 FirebaseSync.noteQuotaFailure(context, error)
                 return@addSnapshotListener
             }
+            if (snap != null) FirebaseSync.countReads(context, 1)
             onConfig(parseConfig(snap))
         }
     }
@@ -623,7 +651,12 @@ object LocationSync {
     ): ListenerRegistration? {
         if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = requestDoc(context, deviceId) ?: return null
-        return ref.addSnapshotListener { snap, _ ->
+        return ref.addSnapshotListener { snap, error ->
+            if (error != null) {
+                FirebaseSync.noteQuotaFailure(context, error)
+                return@addSnapshotListener
+            }
+            if (snap != null) FirebaseSync.countReads(context, 1)
             if (snap == null || !snap.exists()) return@addSnapshotListener
             onRequest(
                 RequestState(

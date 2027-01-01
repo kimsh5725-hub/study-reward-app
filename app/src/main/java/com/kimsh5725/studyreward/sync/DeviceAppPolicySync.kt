@@ -497,8 +497,7 @@ object DeviceAppPolicySync {
     ) {
         if (!FirebaseSync.isConfigured(context)) return
         val ref = deviceRef(context, deviceId) ?: return
-        val prefs = context.getSharedPreferences(
-            "device_app_policy", Context.MODE_PRIVATE,
+        val prefs = context.getSharedPreferences(            "device_app_policy", Context.MODE_PRIVATE,
         )
         val now = System.currentTimeMillis()
         if (!force &&
@@ -667,9 +666,42 @@ object DeviceAppPolicySync {
             onDone(LoadResult(false, null, "가족 연결이 아직 없어요."))
             return
         }
+        // Quota backoff: do not hit the server at all; the cache
+        // is the only read that cannot burn quota.
+        if (FirebaseSync.quotaBackedOff(context)) {
+            ref.get(Source.CACHE)
+                .addOnSuccessListener { doc ->
+                    if (doc.exists()) {
+                        onDone(
+                            LoadResult(
+                                true, parse(doc.data),
+                                "서버 사용량 한도라 기기에 저장된 목록을 보여줘요.",
+                            ),
+                        )
+                    } else {
+                        onDone(
+                            LoadResult(
+                                false, null,
+                                "서버 사용량 한도에 걸렸고 저장된 목록도 없어요. " +
+                                    "한도가 초기화된 뒤 다시 시도해 주세요.",
+                            ),
+                        )
+                    }
+                }
+                .addOnFailureListener { e ->
+                    onDone(
+                        LoadResult(
+                            false, null,
+                            "불러오지 못했어요: ${e.message}",
+                        ),
+                    )
+                }
+            return
+        }
         // Server first: a cached empty doc must not mask a list the
         // child just published (2026-12-27 조회 안 됨). Offline
         // falls back to the cache instead of failing outright.
+        FirebaseSync.countReads(context, 1)
         ref.get(Source.SERVER)
             .addOnSuccessListener { doc ->
                 if (!doc.exists()) {
@@ -683,7 +715,8 @@ object DeviceAppPolicySync {
                     onDone(LoadResult(true, parse(doc.data), ""))
                 }
             }
-            .addOnFailureListener {
+            .addOnFailureListener { e ->
+                FirebaseSync.noteQuotaFailure(context, e)
                 ref.get(Source.CACHE)
                     .addOnSuccessListener { doc ->
                         if (doc.exists()) {
