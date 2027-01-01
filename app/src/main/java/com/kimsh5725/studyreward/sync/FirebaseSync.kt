@@ -833,7 +833,10 @@ object FirebaseSync {
         // uploadedAt between daily full reconciliations (see the
         // cursor constants above) instead of paging the whole
         // ledger every 30s auto-sync round.
-        if (nonEssentialQuotaBlocked(context) ||
+        // Ledger is essential (parent bonus/penalty delivery):
+        // only a real 429 backoff gates it, not this device's
+        // estimated hard-cap guard (2027-01-01 stale child home).
+        if (quotaBackedOff(context) ||
             downloadBackedOff(context, "ledger")
         ) {
             onDone(null)

@@ -679,9 +679,6 @@ class MainActivity : Activity() {
         autoSyncNow("resume")
         // Location MVP: restart collection when both switches are on.
         if (deviceRole() == ROLE_CHILD) LocationConsent.startIfAllowed(this)
-        // Foreground-only pairing watch: re-arm it only when the activity
-        // returns to the still-visible child waiting screen (v0.10.36).
-        // A screen change drops pairingWaitingVisible, so a stale code
         // can no longer be re-armed (v0.10.37 MEDIUM 2).
         val resumePairingCode = pairingResumeCode
         pairingResumeCode = null
@@ -701,7 +698,6 @@ class MainActivity : Activity() {
         }
         // onPause stops the 1s tick and always fills
         // deletionProtectionAtPause; gating rerender on it being
-        // null froze the home ~40min (2026-12-31). Rerender unless
         // the deletion branch above already did.
         val deletionChanged = deletionWasOn != null &&
             deletionWasOn != deletionProtectionOn()
@@ -916,7 +912,6 @@ class MainActivity : Activity() {
                     .apply()
             }
             // Back from the detail lands on that child's 기록 for
-            // the session's day, not on the preview/home we came from.
             backStack.clear()
             backStack.add {
                 showChildHistory(record.childId, record.dayKey)
@@ -1106,7 +1101,6 @@ class MainActivity : Activity() {
                     Toast.makeText(
                         this, "업데이트 확인 실패: ${result.message}", Toast.LENGTH_LONG,
                     ).show()
-                    // Offline/failed: notes are bundled, so still open.
                     if (openNotesOnNoUpdate) showReleaseNotes()
                 }
             }
@@ -1125,8 +1119,6 @@ class MainActivity : Activity() {
         if (screen == Screen.CHILD_LESSON) stopSpeaking()
         // Pairing watcher is foreground-only (battery): remember the
         // waiting screen's code to re-arm on resume, then drop the
-        // Firestore listener (v0.10.36). Nothing is remembered when the
-        // watcher was off or the waiting screen is not visible (v0.10.37).
         pairingResumeCode = if (pairingWaitingVisible) pairingWatchCode else null
         stopPairingWatch()
         // Structured log flush point (v0.10.32).
@@ -1156,8 +1148,6 @@ class MainActivity : Activity() {
         stopChildHomeTick()
         stopParentHomeTick()
         stopPairingWatch()
-        // Every screen change leaves the waiting screen as well: drop its
-        // resume code and visibility flag so onResume cannot re-arm the
         // watcher on another screen (v0.10.37 MEDIUM 2).
         pairingWaitingVisible = false
         pairingResumeCode = null
@@ -1328,10 +1318,7 @@ class MainActivity : Activity() {
                         text(pending, 44f, COLOR_PRIMARY, bold = true, center = true)
                             .withBottomMargin(6),
                     )
-                    // v0.10.36: the approval arrives over Firestore while
                     // this screen is visible — no confirm tap needed.
-                    // v0.10.37: the line is kept as the status view so a
-                    // listener error / expired code updates it in place.
                     watchStatusText = text(
                         "부모님이 승인하면 저절로 다음으로 넘어가요.",
                         14f, COLOR_MINT, bold = true, center = true,
@@ -1371,7 +1358,6 @@ class MainActivity : Activity() {
         }
         layout.addView(textButton("← 처음으로") { showDeviceSetup() })
         setContentView(screenWithBottom(layout, null))
-        // Foreground-only: finish by itself as soon as the parent approves.
         pairingStatusView = watchStatusText
         if (showsPending) {
             pairingWaitingVisible = startPairingWatch(pending!!)
@@ -1404,7 +1390,6 @@ class MainActivity : Activity() {
             layout.addView(primaryButton("다음: 가족 등록") {
                 showParentFamilyRegister()
             }.withBottomMargin(8))
-            // Resetting to the first step keeps the Google session, so
             // switching accounts needs an explicit logout here too
             // (2026-12-24 user request), not only in 공통 설정.
             layout.addView(secondaryButton("다른 구글 계정으로 바꾸기 (로그아웃)") {
@@ -1704,8 +1689,6 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(COLOR_BG)
-            // Extra bottom padding + no clipping: the last keypad row's
-            // elevation shadow was cut off at the dialog edge (v0.10.13).
             setPadding(dp(24), dp(20), dp(24), dp(32))
             clipChildren = false
             clipToPadding = false
@@ -2076,7 +2059,6 @@ class MainActivity : Activity() {
                 val snap = UsageMeter.snapshot(this@MainActivity)
                 val signature = childHomeSignatureOf(snap, childId)
                 if (signature != childHomeSignature) {
-                    // Pools moved under the open home (penalty, bonus,
                     // settlement): redraw everything, not just hero.
                     showChildHome()
                     return
@@ -2137,7 +2119,6 @@ class MainActivity : Activity() {
             remainder -= chargeSec
             GuardState.setMeterRemainderSec(this, remainder, today)
             WidgetUpdater.refreshAll(this)
-            // Parent screen moves with this charge (2026-12-31).
             FamilyAuth.pairedDeviceId(this)?.let { pairedId ->
                 DeviceAppPolicySync.publishWalletNow(this, pairedId)
             }
@@ -4244,7 +4225,6 @@ class MainActivity : Activity() {
             showParentHome()
         }
 
-        // Pager dots inside the child header card (2026-12-31).
         var pagerRow: LinearLayout? = null
         if (family.children.size > 1) {
             pagerRow = LinearLayout(this).apply {
@@ -4273,7 +4253,6 @@ class MainActivity : Activity() {
         }
 
         // Swipe container for the child-name header card only
-        // (2026-12-31): header swipe changes child, elsewhere on
         // home pages to the next tab. Intercept a clear horizontal
         // drag before children consume it (v0.10.6).
         val cardBox = object : LinearLayout(this) {
@@ -4497,20 +4476,34 @@ class MainActivity : Activity() {
                 ),
             ),
         )
-        remoteTime?.let {
+        // the figures above are then the parent local ledger only.
+        val syncNote = if (remoteTime == null) {
+            "아이 기기 기준값 없음 · 동기화 대기 중 (부모 기록 기준)"
+        } else {
             val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREAN)
-                .format(java.util.Date(it.updatedAtMs))
-            val pendingBonus = it.pendingBonusMin.sum()
+                .format(java.util.Date(remoteTime.updatedAtMs))
+            val pendingBonus = remoteTime.pendingBonusMin.sum()
             val pendingNote = when {
-                pendingBonus > 0 && it.pendingPenaltySec > 0 ->
+                pendingBonus > 0 && remoteTime.pendingPenaltySec > 0 ->
                     "보너스 +${pendingBonus}분·벌점 반영 대기 중 · "
                 pendingBonus > 0 -> "보너스 +${pendingBonus}분 반영 대기 중 · "
-                it.pendingPenaltySec > 0 -> "벌점 반영 대기 중 · "
+                remoteTime.pendingPenaltySec > 0 -> "벌점 반영 대기 중 · "
                 else -> ""
             }
-            info.addView(text("${pendingNote}아이 기기 $at 기준 값이에요", 13f, COLOR_MUTED)
-                .apply { maxLines = 1 }.withBottomMargin(8))
+            val staleNote = if (System.currentTimeMillis() -
+                remoteTime.updatedAtMs > 10 * 60_000L
+            ) " · 동기화 지연" else ""
+            "${pendingNote}아이 기기 $at 기준 값이에요$staleNote"
         }
+        val quotaUntil = FirebaseSync.quotaBackoffUntilMs(this)
+        val quotaNote = if (System.currentTimeMillis() < quotaUntil) {
+            val resetAt = java.text.SimpleDateFormat(
+                "MM/dd HH:mm", java.util.Locale.KOREAN,
+            ).format(java.util.Date(quotaUntil))
+            " · 서버 한도라 $resetAt 이후 재개"
+        } else ""
+        info.addView(text("$syncNote$quotaNote", 13f, COLOR_MUTED)
+            .apply { maxLines = 2 }.withBottomMargin(8))
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
             info.addView(
