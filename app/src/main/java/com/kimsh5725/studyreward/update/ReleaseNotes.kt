@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.206",
+            date = "2027-01-01",
+            items = listOf(
+                "[문제] 긴 문장제 문제가 큰 글씨에서 6줄을 넘으면 말줄임표로 잘리던 것을 고쳤어요. 이제 문제 길이에 따라 글씨 크기를 단계로 줄여서 문제 전체가 끝까지 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.205",
             date = "2027-01-01",
             items = listOf(

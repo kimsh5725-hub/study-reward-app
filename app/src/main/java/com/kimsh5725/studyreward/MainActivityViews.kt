@@ -100,14 +100,21 @@ internal fun MainActivity.addPrompt(
 ) {
     val table = PromptTable.parse(prompt)
     if (table == null) {
+        // Never ellipsize a question: a long word problem cut off
+        // with "..." cannot be solved (2027-01-01 Q13 report).
+        // Step the big quiz size down by length instead, so the
+        // whole prompt stays readable without eating the screen.
+        val promptLength = (prefix + prompt).length
+        val effectiveSize = when {
+            sizeSp < 28f -> sizeSp
+            promptLength <= 55 -> sizeSp
+            promptLength <= 85 -> 24f
+            promptLength <= 120 -> 22f
+            else -> 20f
+        }
         container.addView(
-            text(prefix + prompt, sizeSp, MainActivity.COLOR_INK, bold = true).apply {
-                setLineSpacing(0f, 1.35f)
-                if (sizeSp >= 28f) {
-                    // 틀고정 영역이 화면을 다 먹지 않게 높이 상한.
-                    maxLines = 6
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                }
+            text(prefix + prompt, effectiveSize, MainActivity.COLOR_INK, bold = true).apply {
+                setLineSpacing(0f, if (effectiveSize < sizeSp) 1.25f else 1.35f)
             }.withBottomMargin(bottomMarginDp),
         )
         return
