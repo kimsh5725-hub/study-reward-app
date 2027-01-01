@@ -370,7 +370,7 @@ object TimeRequests {
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context) || childId.isBlank()) return null
-        if (FirebaseSync.quotaBackedOff(context)) return null
+        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
         // v0.10.201: was an unbounded whereEqualTo listener that
@@ -390,7 +390,10 @@ object TimeRequests {
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                FirebaseSync.countReads(appContext, snapshot.documents.size)
+                FirebaseSync.countReads(
+                    appContext, snapshot.documentChanges.size,
+                    "time_requests",
+                )
                 onUpdate(
                     snapshot.documents.mapNotNull { parse(it.id, it.data) }
                         .filter { it.childId == childId && it.isAllowance }
@@ -413,7 +416,7 @@ object TimeRequests {
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
-        if (FirebaseSync.quotaBackedOff(context)) return null
+        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
         // v0.10.200 (Firestore quota): the unbounded listener
@@ -434,7 +437,10 @@ object TimeRequests {
                 return@addSnapshotListener
             }
             if (snapshot == null) return@addSnapshotListener
-            FirebaseSync.countReads(appContext, snapshot.documents.size)
+            FirebaseSync.countReads(
+                    appContext, snapshot.documentChanges.size,
+                    "time_requests",
+                )
             val kind = parentKind()
             val requests = snapshot.documents.mapNotNull { parse(it.id, it.data) }
                 .filter { MessageRecipient.visibleTo(it.recipient, kind) }
@@ -469,7 +475,7 @@ object TimeRequests {
         onReply: (TimeRequest) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context) || deviceId.isBlank()) return null
-        if (FirebaseSync.quotaBackedOff(context)) return null
+        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
         // v0.10.201: 30 days / newest 100 like the parent listener
@@ -487,7 +493,10 @@ object TimeRequests {
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                FirebaseSync.countReads(appContext, snapshot.documents.size)
+                FirebaseSync.countReads(
+                    appContext, snapshot.documentChanges.size,
+                    "time_requests",
+                )
                 val answered = snapshot.documents
                     .mapNotNull { parse(it.id, it.data) }
                     .filter { it.deviceId == deviceId && !it.isPending }

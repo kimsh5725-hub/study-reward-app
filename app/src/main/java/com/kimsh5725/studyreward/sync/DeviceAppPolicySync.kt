@@ -388,7 +388,7 @@ object DeviceAppPolicySync {
                 return@ensureAnonymousAuth
             }
             prefs.edit().putLong("policy_get_at_ms", now).apply()
-            FirebaseSync.countReads(context, 1)
+            FirebaseSync.countReads(context, 1, "policy")
             ref.get()
                 .addOnSuccessListener { doc ->
                     if (!doc.exists()) return@addOnSuccessListener
@@ -701,7 +701,7 @@ object DeviceAppPolicySync {
         // Server first: a cached empty doc must not mask a list the
         // child just published (2026-12-27 조회 안 됨). Offline
         // falls back to the cache instead of failing outright.
-        FirebaseSync.countReads(context, 1)
+        FirebaseSync.countReads(context, 1, "policy")
         ref.get(Source.SERVER)
             .addOnSuccessListener { doc ->
                 if (!doc.exists()) {
@@ -773,7 +773,7 @@ object DeviceAppPolicySync {
                     code = error.code.name,
                 )
             } else if (doc != null) {
-                FirebaseSync.countReads(appContext, 1)
+                FirebaseSync.countReads(appContext, 1, "policy")
                 onChange(parse(doc.data))
             }
         }

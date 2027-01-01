@@ -139,42 +139,157 @@ object FirebaseSync {
     fun quotaBackedOff(context: Context): Boolean =
         System.currentTimeMillis() < quotaBackoffUntilMs(context)
 
-    // v0.10.201: local read estimate (QuotaMeter). Counts documents
-    // this device asked Firestore for on the hot paths (listeners,
-    // upload tx.get, device-doc get) per Pacific quota day, so the
-    // next quota incident can be attributed without the console.
-    // It is an estimate: cache hits and failed reads differ.
-    fun countReads(context: Context, docs: Int) {
-        if (docs <= 0) return
-        val p = prefs(context)
+    // v0.10.201/204: local usage meter + runaway guard
+    // (QuotaMeter). Counts documents this device asked Firestore
+    // for, per call path and per Pacific quota day, so a quota
+    // incident names the device, path and count without the
+    // Firebase console. Crossing the soft cap uploads the meter
+    // once via diagnostics; crossing the hard cap pauses
+    // non-essential downloads/listeners until the reset (see
+    // [nonEssentialQuotaBlocked]) so one looping device cannot
+    // burn the family-wide Spark quota. Essential lock/policy
+    // paths are never gated by the guard. Estimate only: cache
+    // hits may not bill, cold paths may be uncounted.
+    private val quotaMeterLock = Any()
+
+    private fun meterDay(context: Context): String {
         val day = com.kimsh5725.studyreward.domain.QuotaMeter
             .dayKey(System.currentTimeMillis())
-        val prev = if (p.getString("quota_meter_day", null) == day) {
-            p.getLong("quota_meter_reads", 0L)
-        } else {
-            0L
+        val p = prefs(context)
+        if (p.getString("quota_meter_day", null) != day) {
+            val edit = p.edit().putString("quota_meter_day", day)
+            for (key in p.all.keys) {
+                if (key.startsWith("quota_meter_") &&
+                    key != "quota_meter_day"
+                ) {
+                    edit.remove(key)
+                }
+            }
+            edit.apply()
         }
-        p.edit().putString("quota_meter_day", day)
-            .putLong("quota_meter_reads", prev + docs).apply()
+        return day
     }
 
-    fun quotaMeterToday(context: Context): Long {
-        val p = prefs(context)
-        val day = com.kimsh5725.studyreward.domain.QuotaMeter
-            .dayKey(System.currentTimeMillis())
-        return if (p.getString("quota_meter_day", null) == day) {
-            p.getLong("quota_meter_reads", 0L)
-        } else {
-            0L
+    private fun meterTotal(context: Context, kind: String): Long {
+        meterDay(context)
+        return prefs(context).getLong("quota_meter_$kind", 0L)
+    }
+
+    private fun countMeter(
+        context: Context,
+        kind: String,
+        docs: Int,
+        path: String,
+    ) {
+        if (docs <= 0) return
+        val label = com.kimsh5725.studyreward.domain.QuotaMeter
+            .label(path)
+        var report: String? = null
+        synchronized(quotaMeterLock) {
+            meterDay(context)
+            val p = prefs(context)
+            val edit = p.edit()
+            edit.putLong(
+                "quota_meter_$kind",
+                p.getLong("quota_meter_$kind", 0L) + docs,
+            )
+            edit.putLong(
+                "quota_meter_${kind}_$label",
+                p.getLong("quota_meter_${kind}_$label", 0L) + docs,
+            )
+            edit.apply()
+            // apply() updates the in-memory prefs at once, so
+            // these totals already include this count.
+            val reads = p.getLong("quota_meter_reads", 0L)
+            val writes = p.getLong("quota_meter_writes", 0L)
+            val meter = com.kimsh5725.studyreward.domain.QuotaMeter
+            // Report once per threshold per quota day; the flag is
+            // set before uploading so the diagnostics write itself
+            // cannot retrigger the report.
+            if (meter.hardTripped(reads, writes) &&
+                !p.getBoolean("quota_meter_hard_reported", false)
+            ) {
+                p.edit().putBoolean("quota_meter_hard_reported", true)
+                    .apply()
+                report = "quota_guard"
+            } else if (meter.softTripped(reads, writes) &&
+                !p.getBoolean("quota_meter_soft_reported", false)
+            ) {
+                p.edit().putBoolean("quota_meter_soft_reported", true)
+                    .apply()
+                report = "quota_soft"
+            }
         }
+        report?.let { uploadDiagnostics(context, reason = it) }
+    }
+
+    fun countReads(context: Context, docs: Int, path: String = "other") =
+        countMeter(context, "reads", docs, path)
+
+    fun countWrites(context: Context, docs: Int, path: String = "other") =
+        countMeter(context, "writes", docs, path)
+
+    fun quotaMeterToday(context: Context): Long =
+        meterTotal(context, "reads")
+
+    fun quotaWritesToday(context: Context): Long =
+        meterTotal(context, "writes")
+
+    fun quota429Today(context: Context): Long =
+        meterTotal(context, "quota429")
+
+    /** True once this device passed its hard daily cap. */
+    fun quotaGuardTripped(context: Context): Boolean =
+        com.kimsh5725.studyreward.domain.QuotaMeter.hardTripped(
+            quotaMeterToday(context),
+            quotaWritesToday(context),
+        )
+
+    /**
+     * Gate for non-essential downloads/listeners: the 429 backoff
+     * or this device's own hard cap. Lock/policy paths keep using
+     * [quotaBackedOff] only, so a tripped guard never blocks a
+     * lock release.
+     */
+    fun nonEssentialQuotaBlocked(context: Context): Boolean =
+        quotaBackedOff(context) || quotaGuardTripped(context)
+
+    /** "ledger_sync:r120/w3,policy:r40" style top-path summary. */
+    fun quotaByPathSummary(context: Context): String {
+        meterDay(context)
+        val p = prefs(context)
+        val paths = sortedSetOf<String>()
+        for (key in p.all.keys) {
+            for (kind in listOf("reads", "writes", "quota429")) {
+                val prefix = "quota_meter_${kind}_"
+                if (key.startsWith(prefix)) {
+                    paths += key.removePrefix(prefix)
+                }
+            }
+        }
+        return paths.map { path ->
+            val r = p.getLong("quota_meter_reads_$path", 0L)
+            val w = p.getLong("quota_meter_writes_$path", 0L)
+            val q = p.getLong("quota_meter_quota429_$path", 0L)
+            Triple(path, r + w, "$path:r$r/w$w" +
+                if (q > 0) "/429:$q" else "")
+        }.sortedByDescending { it.second }
+            .take(8)
+            .joinToString(",") { it.third }
+            .take(400)
     }
 
     /** Record a quota failure; true when [e] was RESOURCE_EXHAUSTED. */
-    internal fun noteQuotaFailure(context: Context, e: Exception): Boolean {
+    internal fun noteQuotaFailure(
+        context: Context,
+        e: Exception,
+        path: String = "other",
+    ): Boolean {
         val code = (e as? FirebaseFirestoreException)?.code
         if (code != FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
             return false
         }
+        countMeter(context, "quota429", 1, path)
         val until = com.kimsh5725.studyreward.domain.QuotaBackoff
             .untilMs(System.currentTimeMillis())
         if (until > quotaBackoffUntilMs(context)) {
@@ -396,6 +511,15 @@ object FirebaseSync {
                         "appVersion" to version.take(20),
                         "reason" to reason.take(24),
                         "summary" to DiagLog.summaryText(context).take(8_000),
+                        // v0.10.204: quota meter rides diagnostics so
+                        // a runaway names device/path/count at once.
+                        "quotaDay" to com.kimsh5725.studyreward.domain
+                            .QuotaMeter.dayKey(System.currentTimeMillis()),
+                        "quotaReads" to quotaMeterToday(context),
+                        "quotaWrites" to quotaWritesToday(context),
+                        "quota429" to quota429Today(context),
+                        "quotaGuard" to quotaGuardTripped(context),
+                        "quotaByPath" to quotaByPathSummary(context),
                         "updatedAtMs" to System.currentTimeMillis(),
                         "updatedAt" to FieldValue.serverTimestamp(),
                         "authUid" to uid,
@@ -554,6 +678,7 @@ object FirebaseSync {
             .collection("families").document(fid)
             .collection("devices").get()
             .addOnSuccessListener { snap ->
+                countReads(appContext, snap.documents.size, "devices")
                 val docs = snap.documents.map { doc ->
                     doc.id to (doc.data ?: emptyMap<String, Any?>())
                 }
@@ -652,6 +777,7 @@ object FirebaseSync {
                 .collection("families").document(fid)
                 .collection("devices").document(deviceId).get()
                 .addOnSuccessListener { doc ->
+                    countReads(context, 1, "devices")
                     val data = doc.data
                     if (!doc.exists() || data == null) {
                         onDone(null)
@@ -707,7 +833,7 @@ object FirebaseSync {
         // uploadedAt between daily full reconciliations (see the
         // cursor constants above) instead of paging the whole
         // ledger every 30s auto-sync round.
-        if (quotaBackedOff(context) ||
+        if (nonEssentialQuotaBlocked(context) ||
             downloadBackedOff(context, "ledger")
         ) {
             onDone(null)
@@ -732,6 +858,7 @@ object FirebaseSync {
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
+                    countReads(context, snap.documents.size, "ledger_sync")
                     for (doc in snap.documents) {
                         val uploaded = uploadedAtMs(doc)
                         if (uploaded > maxUploadedMs) {
@@ -798,7 +925,8 @@ object FirebaseSync {
         // v0.10.201: do not even register while quota-backed-off;
         // the initial snapshot would only fail until the reset.
         // Callers re-register on screen entry / service start.
-        if (quotaBackedOff(context)) return null
+        // v0.10.204: the local hard cap gates registration too.
+        if (nonEssentialQuotaBlocked(context)) return null
         val appContext = context.applicationContext
         // v0.10.174: once a cursor exists, subscribe only to the
         // overlap window after it instead of re-reading the newest
@@ -825,7 +953,7 @@ object FirebaseSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                countReads(appContext, snap.documents.size)
+                countReads(appContext, snap.documentChanges.size, "ledger_listener")
                 val remote = snap.documents.mapNotNull { doc ->
                     parseLedgerEntry(doc.id, doc.data ?: emptyMap())
                 }
@@ -880,7 +1008,7 @@ object FirebaseSync {
     ): ListenerRegistration? {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) return null
-        if (quotaBackedOff(context)) return null
+        if (nonEssentialQuotaBlocked(context)) return null
         val appContext = context.applicationContext
         return FirebaseFirestore.getInstance()
             .collection("families").document(fid)
@@ -895,7 +1023,7 @@ object FirebaseSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                countReads(appContext, snap.documents.size)
+                countReads(appContext, snap.documentChanges.size, "ledger_listener")
                 // Newest 100, handed over oldest-first so alerts
                 // post in session order.
                 onEntries(
@@ -928,7 +1056,7 @@ object FirebaseSync {
         // reconciliations; re-reading two days of 1-minute deltas
         // every 30s round was a quota burner on its own.
         val startedAt = System.currentTimeMillis()
-        if (quotaBackedOff(context) ||
+        if (nonEssentialQuotaBlocked(context) ||
             downloadBackedOff(context, "usage")
         ) {
             onDone(null)
@@ -985,6 +1113,7 @@ object FirebaseSync {
                 if (after != null) query = query.startAfter(after)
                 query.get()
                     .addOnSuccessListener { snap ->
+                        countReads(context, snap.documents.size, "app_usage")
                         for (doc in snap.documents) {
                             val uploaded = uploadedAtMs(doc)
                             if (uploaded > maxUploadedMs) {
@@ -1065,7 +1194,7 @@ object FirebaseSync {
         // newest-500 cap); the incremental pass pages so a burst
         // of new records is not truncated at 500.
         val startedAt = System.currentTimeMillis()
-        if (quotaBackedOff(context) ||
+        if (nonEssentialQuotaBlocked(context) ||
             downloadBackedOff(context, "study")
         ) {
             onDone(emptyList())
@@ -1089,6 +1218,7 @@ object FirebaseSync {
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
+                    countReads(context, snap.documents.size, "study_history")
                     for (doc in snap.documents) {
                         val uploaded = uploadedAtMs(doc)
                         if (uploaded > maxUploadedMs) {
@@ -1542,7 +1672,7 @@ object FirebaseSync {
             return
         }
         val doc = docs[index]
-        countReads(context, 1)
+        countReads(context, 1, "upload")
         val ref = FirebaseFirestore.getInstance().document(doc.path)
         // authUid + server uploadedAt are what firestore.rules verify;
         // the plan itself stays pure/offline-testable.
@@ -1558,6 +1688,7 @@ object FirebaseSync {
                 true
             }
         }.addOnSuccessListener { created ->
+            if (created) countWrites(context, 1, "upload")
             clearError(context)
             markSynced(context, doc.id)
             uploadNext(
