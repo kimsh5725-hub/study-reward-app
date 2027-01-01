@@ -95,28 +95,28 @@ private fun MainActivity.addUsageSessionSection(
     sessions: List<UsageSessions.Session>,
     totalSec: Long,
     apps: List<UsageSessions.AppUse>,
+    childLocal: Boolean = false,
 ) {
     // 앱 이름은 자녀 기기가 올린 설치 목록에서 온다. 아직 없으면
     // 패키지명으로 먼저 그리고 도착하면 다시 그린다.
-    ensureParentDevicePolicyListeners(
-        family.devices
-            .filter { !it.revoked && childId in it.childIds }
-            .map { it.id },
-    )
-    val labels = parentDevicePolicies.values
-        .flatMap { it.usageLabels().entries }
-        .associate { it.key to it.value }
-    fun appLabel(pkg: String): String {
-        labels[pkg]?.takeIf { it.isNotBlank() }?.let { return it }
-        if (pkg.isBlank()) return "알 수 없는 앱"
-        return try {
-            val info = packageManager.getApplicationInfo(pkg, 0)
-            packageManager.getApplicationLabel(info).toString()
-                .ifBlank { pkg }
-        } catch (e: Exception) {
-            pkg
-        }
+    // 자녀폰 로컬 표시는 부모 기기 문서 구독이 필요 없다.
+    // 앱 이름은 이 기기 설치 목록에서 바로 찾는다.
+    if (!childLocal) {
+        ensureParentDevicePolicyListeners(
+            family.devices
+                .filter { !it.revoked && childId in it.childIds }
+                .map { it.id },
+        )
     }
+    val labels = if (childLocal) {
+        emptyMap()
+    } else {
+        parentDevicePolicies.values
+            .flatMap { it.usageLabels().entries }
+            .associate { it.key to it.value }
+    }
+    fun appLabel(pkg: String): String =
+        labels[pkg]?.takeIf { it.isNotBlank() } ?: localAppLabel(pkg)
     fun appRows(parent: LinearLayout, uses: List<UsageSessions.AppUse>) {
         if (uses.isEmpty()) {
             parent.addView(
@@ -185,7 +185,11 @@ private fun MainActivity.addUsageSessionSection(
     if (showAll) {
         totalDetail.addView(
             text(
-                "동기화된 최근 사용 기록 기준이에요.",
+                if (childLocal) {
+                    "이 기기에 쌓인 최근 사용 기록 기준이에요."
+                } else {
+                    "동기화된 최근 사용 기록 기준이에요."
+                },
                 13f, MainActivity.COLOR_MUTED,
             ).withBottomMargin(4),
         )
@@ -201,8 +205,13 @@ private fun MainActivity.addUsageSessionSection(
     if (sessions.isEmpty()) {
         layout.addView(
             text(
-                "아직 사용 세션이 없어요. 자녀가 앱을 쓰면 " +
-                    "여기 세션으로 묶여 쌓여요.",
+                if (childLocal) {
+                    "아직 사용 세션이 없어요. 앱을 쓰면 " +
+                        "여기 시간대별로 묶여 쌓여요."
+                } else {
+                    "아직 사용 세션이 없어요. 자녀가 앱을 쓰면 " +
+                        "여기 세션으로 묶여 쌓여요."
+                },
                 15f, MainActivity.COLOR_MUTED,
             ).withBottomMargin(8),
         )
@@ -317,4 +326,125 @@ internal fun MainActivity.spendRangeRow(
         ).withBottomMargin(6),
     )
     return row
+}
+
+/** 이 기기에 설치된 앱 이름 (자녀폰 로컬 표시용). */
+private fun MainActivity.localAppLabel(pkg: String): String {
+    if (pkg.isBlank()) return "알 수 없는 앱"
+    return try {
+        val info = packageManager.getApplicationInfo(pkg, 0)
+        packageManager.getApplicationLabel(info).toString().ifBlank { pkg }
+    } catch (e: Exception) {
+        pkg
+    }
+}
+
+/**
+ * 자녀폰 앱 실행 이력 (2027-01-01 사용자 요청): 부모 기록 탭에만
+ * 있던 앱별·세션별 이력을 자녀 이력 탭에도 보여준다. 자녀폰
+ * 로컬 델타를 읽으므로 동기화 쿼터가 차도 이 기기 기록은 보인다.
+ */
+internal fun MainActivity.addChildUsageHistory(
+    layout: LinearLayout,
+    childId: String,
+    day: String,
+    showAll: Boolean,
+) {
+    if (previewChildId != null) return
+    val deltas = UsageMeter.snapshot(this).wallet.deltas.filter {
+        it.childId == childId && (showAll || it.dayKey == day)
+    }
+    layout.addView(sectionLabel("앱 실행 이력"))
+    addUsageSessionSection(
+        layout, familyAdmin(), childId, day, showAll,
+        UsageSessions.sessions(deltas),
+        UsageSessions.totalSec(deltas),
+        UsageSessions.appTotals(deltas),
+        childLocal = true,
+    )
+    layout.addView(
+        text(
+            "시간이 차감된 사용 기준이에요. 잠금 중 허용 앱의 " +
+                "무료 사용은 포함되지 않아요.",
+            13f, MainActivity.COLOR_MUTED,
+        ).withBottomMargin(8),
+    )
+}
+
+/** 자녀 홈 카드: 오늘 앱별 사용 상위 3개, 누르면 이력 탭으로. */
+internal fun MainActivity.childUsageHomeCard(
+    childId: String,
+): LinearLayout {
+    val deltas = UsageMeter.snapshot(this).wallet.deltas.filter {
+        it.childId == childId && it.dayKey == todayKey()
+    }
+    val apps = UsageSessions.appTotals(deltas)
+    val sessions = UsageSessions.sessions(deltas)
+    val card = homeCard().apply {
+        isClickable = true
+        isFocusable = true
+        contentDescription = "오늘 앱 실행 이력 보기"
+        setOnClickListener { showChildStudyHistory() }
+    }
+    val head = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    head.addView(
+        text(
+            "오늘 앱 실행 이력", 16f, MainActivity.COLOR_INK, bold = true,
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        },
+    )
+    head.addView(
+        text(
+            "총 " + AppUsage.durationLabel(
+                UsageSessions.totalSec(deltas),
+            ) + " ›",
+            15f, MainActivity.COLOR_PRIMARY, bold = true,
+        ),
+    )
+    card.addView(head)
+    if (apps.isEmpty()) {
+        card.addView(
+            text(
+                "아직 오늘 앱 사용 기록이 없어요. 앱을 쓰면 " +
+                    "여기에 앱별로 쌓여요.",
+                14f, MainActivity.COLOR_MUTED,
+            ).withBottomMargin(4),
+        )
+    } else {
+        for (use in apps.take(3)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }
+            row.addView(
+                text(
+                    localAppLabel(use.packageName),
+                    15f, MainActivity.COLOR_INK,
+                ).apply {
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
+            )
+            row.addView(
+                text(
+                    AppUsage.durationLabel(use.seconds),
+                    15f, MainActivity.COLOR_MUTED,
+                ),
+            )
+            card.addView(row)
+        }
+        card.addView(
+            text(
+                "세션 ${sessions.size}회 · 앱 ${apps.size}개 · " +
+                    "눌러서 시간대별로 보기",
+                13f, MainActivity.COLOR_MUTED,
+            ).withBottomMargin(4),
+        )
+    }
+    return card
 }

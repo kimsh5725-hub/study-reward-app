@@ -140,11 +140,8 @@ class MainActivity : Activity() {
     /** True only while a swipe neighbour preview is rendering;
      * guards side effects a peek must not trigger. */
     internal var swipePreviewRendering = false
-    /** Swipe preview capture (SwipeTabs.kt): while true,
-     * setContentView only stores the neighbour root here instead
-     * of attaching it, so the current screen is never detached
-     * from the window (and its in-flight touch never cancelled)
-     * mid-drag. */
+    /** Swipe preview capture: setContentView stores the
+     * neighbour root here instead of attaching it (SwipeTabs). */
     internal var swipeCapturingRoot = false
     internal var swipeCapturedRoot: View? = null
     /** 공부하기 탭에서 펼쳐 둔 단원 번호들 (2026-12-27). */
@@ -175,10 +172,8 @@ class MainActivity : Activity() {
     }
 
     internal fun goTab(next: () -> Unit) {
-        // No debounce here: goTab is only called from bottomNav(),
-        // whose click listener already passed navDebounced() for
-        // this same tap. Checking again saw a 0ms gap and swallowed
-        // every 이력·보상·설정 tap (v0.10.42 regression).
+        // No debounce: bottomNav already debounced this tap;
+        // rechecking swallowed tab taps (v0.10.42).
         captureRewardDraft()
         backStack.clear()
         backStack.add { showParentHome() }
@@ -2551,6 +2546,9 @@ class MainActivity : Activity() {
         }
         layout.addView(todayStudyCard(child.id, snap.ledger))
         if (previewChildId == null) {
+            layout.addView(childUsageHomeCard(child.id))
+        }
+        if (previewChildId == null) {
             ensureAllowanceListener(child.id)
             layout.addView(allowanceHomeCard(child))
         } else {
@@ -3283,11 +3281,13 @@ class MainActivity : Activity() {
         stopSpeaking(); onHome = false
         val child = activeChild()
         val layout = screenLayout()
-        layout.addView(subHeader("문제 이력"))
+        layout.addView(subHeader("이력"))
         val day = selectedDay ?: todayKey()
         layout.addView(historyDateBar(day, showAll) { picked, all ->
             showChildStudyHistory(picked, all)
         })
+        addChildUsageHistory(layout, child.id, day, showAll)
+        layout.addView(sectionLabel("문제 이력"))
         val records = loadStudyHistory().records
             .filter { it.childId == child.id && it.totalQuestions > 0 && (showAll || it.dayKey == day) }
             .sortedByDescending { it.createdAtMs }

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.203",
+            date = "2027-01-01",
+            items = listOf(
+                "[자녀] 자녀폰에서도 앱 실행 이력을 볼 수 있어요. 자녀 홈에 오늘 앱별 사용시간 상위 앱이 보이고, 이력 탭에서는 날짜별로 총 사용·앱별 내역·시간대별 세션을 펼쳐 볼 수 있어요. 자녀폰에 쌓인 기록을 바로 읽어 동기화가 늦어도 보여요.",
+            ),
+        ),
+        Entry(
             version = "0.10.202",
             date = "2027-01-01",
             items = listOf(
