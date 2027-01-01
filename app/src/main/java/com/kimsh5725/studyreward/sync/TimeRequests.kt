@@ -370,13 +370,30 @@ object TimeRequests {
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context) || childId.isBlank()) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val col = collection(context) ?: return null
-        return col.whereEqualTo("childId", childId)
-            .addSnapshotListener { snapshot, _ ->
+        val appContext = context.applicationContext
+        // v0.10.201: was an unbounded whereEqualTo listener that
+        // re-read this child's whole request history on every
+        // registration. Range+order on createdAtMs needs only the
+        // single-field index; childId filters client-side.
+        val sinceMs = System.currentTimeMillis() - 30L * 24 * 60 * 60_000L
+        return col.whereGreaterThanOrEqualTo("createdAtMs", sinceMs)
+            .orderBy(
+                "createdAtMs",
+                com.google.firebase.firestore.Query.Direction.DESCENDING,
+            )
+            .limit(100)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    FirebaseSync.noteQuotaFailure(appContext, error)
+                    return@addSnapshotListener
+                }
                 if (snapshot == null) return@addSnapshotListener
+                FirebaseSync.countReads(appContext, snapshot.documents.size)
                 onUpdate(
                     snapshot.documents.mapNotNull { parse(it.id, it.data) }
-                        .filter { it.isAllowance }
+                        .filter { it.childId == childId && it.isAllowance }
                         .sortedByDescending { it.createdAtMs },
                 )
             }
@@ -396,6 +413,7 @@ object TimeRequests {
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
         // v0.10.200 (Firestore quota): the unbounded listener
@@ -410,8 +428,13 @@ object TimeRequests {
                 com.google.firebase.firestore.Query.Direction.DESCENDING,
             )
             .limit(100)
-            .addSnapshotListener { snapshot, _ ->
+            .addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                FirebaseSync.noteQuotaFailure(appContext, error)
+                return@addSnapshotListener
+            }
             if (snapshot == null) return@addSnapshotListener
+            FirebaseSync.countReads(appContext, snapshot.documents.size)
             val kind = parentKind()
             val requests = snapshot.documents.mapNotNull { parse(it.id, it.data) }
                 .filter { MessageRecipient.visibleTo(it.recipient, kind) }
@@ -446,14 +469,28 @@ object TimeRequests {
         onReply: (TimeRequest) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context) || deviceId.isBlank()) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
-        return col.whereEqualTo("deviceId", deviceId)
-            .addSnapshotListener { snapshot, _ ->
+        // v0.10.201: 30 days / newest 100 like the parent listener
+        // (was unbounded whereEqualTo); deviceId filters locally.
+        val sinceMs = System.currentTimeMillis() - 30L * 24 * 60 * 60_000L
+        return col.whereGreaterThanOrEqualTo("createdAtMs", sinceMs)
+            .orderBy(
+                "createdAtMs",
+                com.google.firebase.firestore.Query.Direction.DESCENDING,
+            )
+            .limit(100)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    FirebaseSync.noteQuotaFailure(appContext, error)
+                    return@addSnapshotListener
+                }
                 if (snapshot == null) return@addSnapshotListener
+                FirebaseSync.countReads(appContext, snapshot.documents.size)
                 val answered = snapshot.documents
                     .mapNotNull { parse(it.id, it.data) }
-                    .filter { !it.isPending }
+                    .filter { it.deviceId == deviceId && !it.isPending }
                     .sortedBy { it.createdAtMs }
                 for (request in answered) {
                     if (request.status == STATUS_GRANTED &&

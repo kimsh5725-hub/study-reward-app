@@ -123,10 +123,12 @@ object DeviceCommands {
         deviceId: String,
         onState: (RingState?) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = doc(context, deviceId) ?: return null
         val appContext = context.applicationContext
         return ref.addSnapshotListener { snap, error ->
             if (error != null) {
+                FirebaseSync.noteQuotaFailure(appContext, error)
                 FirebaseSync.recordError(appContext, "벨소리 상태 수신", error)
                 return@addSnapshotListener
             }
@@ -157,10 +159,12 @@ object DeviceCommands {
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
         val deviceId = FamilyAuth.pairedDeviceId(context) ?: return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = doc(context, deviceId) ?: return null
         val appContext = context.applicationContext
         return ref.addSnapshotListener { snap, error ->
             if (error != null) {
+                FirebaseSync.noteQuotaFailure(appContext, error)
                 FirebaseSync.recordError(appContext, "벨소리 명령 수신", error)
                 return@addSnapshotListener
             }

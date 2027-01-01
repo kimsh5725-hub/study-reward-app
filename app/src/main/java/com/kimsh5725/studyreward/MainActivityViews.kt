@@ -440,6 +440,41 @@ internal fun MainActivity.moveRow(
     addView(text(" ›", 17f, MainActivity.COLOR_MUTED, bold = true))
 }
 
+/**
+ * 동기화 지연 배지 (백로그 #301, v0.10.201): shown while the
+ * Firestore quota backoff is active so a stale screen is not
+ * mistaken for a lost bonus. Null when sync is healthy, so
+ * callers can addView only when present. Child-home wiring
+ * needs a MainActivity edit (512KB push limit) and follows
+ * separately; the parent home device card shows it now.
+ */
+internal fun MainActivity.syncDelayBadge(): View? {
+    if (!com.kimsh5725.studyreward.sync.FirebaseSync
+            .quotaBackedOff(this)
+    ) {
+        return null
+    }
+    val lastMs = com.kimsh5725.studyreward.sync.FirebaseSync
+        .lastSyncMs(this)
+    val lastLabel = if (lastMs > 0L) {
+        " · 마지막 동기화 " + java.text.SimpleDateFormat(
+            "HH:mm", java.util.Locale.KOREAN,
+        ).format(java.util.Date(lastMs))
+    } else {
+        ""
+    }
+    return slimBanner(MainActivity.COLOR_SELECTED_BG).apply {
+        addView(
+            text(
+                "동기화 지연 중이에요 (서버 사용량 한도). " +
+                    "기록은 기기에 남아 있고 한도가 풀리면 " +
+                    "자동으로 반영돼요." + lastLabel,
+                13f, MainActivity.COLOR_INK, bold = true,
+            ),
+        )
+    }
+}
+
 /** Slim one-line banner (자녀 홈 4원칙): small padding, no card. */
 internal fun MainActivity.slimBanner(fill: Int): LinearLayout =
     LinearLayout(this).apply {
@@ -497,7 +532,6 @@ text = label
         layoutParams = LinearLayout.LayoutParams(-1, dp(58))
         setOnClickListener { onClick() }
     }
-
 internal fun MainActivity.secondaryButton(label: String, onClick: () -> Unit): Button =
     Button(this).apply {
         text = label

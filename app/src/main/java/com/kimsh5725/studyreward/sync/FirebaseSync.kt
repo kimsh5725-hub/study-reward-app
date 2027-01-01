@@ -139,6 +139,36 @@ object FirebaseSync {
     fun quotaBackedOff(context: Context): Boolean =
         System.currentTimeMillis() < quotaBackoffUntilMs(context)
 
+    // v0.10.201: local read estimate (QuotaMeter). Counts documents
+    // this device asked Firestore for on the hot paths (listeners,
+    // upload tx.get, device-doc get) per Pacific quota day, so the
+    // next quota incident can be attributed without the console.
+    // It is an estimate: cache hits and failed reads differ.
+    fun countReads(context: Context, docs: Int) {
+        if (docs <= 0) return
+        val p = prefs(context)
+        val day = com.kimsh5725.studyreward.domain.QuotaMeter
+            .dayKey(System.currentTimeMillis())
+        val prev = if (p.getString("quota_meter_day", null) == day) {
+            p.getLong("quota_meter_reads", 0L)
+        } else {
+            0L
+        }
+        p.edit().putString("quota_meter_day", day)
+            .putLong("quota_meter_reads", prev + docs).apply()
+    }
+
+    fun quotaMeterToday(context: Context): Long {
+        val p = prefs(context)
+        val day = com.kimsh5725.studyreward.domain.QuotaMeter
+            .dayKey(System.currentTimeMillis())
+        return if (p.getString("quota_meter_day", null) == day) {
+            p.getLong("quota_meter_reads", 0L)
+        } else {
+            0L
+        }
+    }
+
     /** Record a quota failure; true when [e] was RESOURCE_EXHAUSTED. */
     internal fun noteQuotaFailure(context: Context, e: Exception): Boolean {
         val code = (e as? FirebaseFirestoreException)?.code
@@ -765,6 +795,10 @@ object FirebaseSync {
     ): ListenerRegistration? {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) return null
+        // v0.10.201: do not even register while quota-backed-off;
+        // the initial snapshot would only fail until the reset.
+        // Callers re-register on screen entry / service start.
+        if (quotaBackedOff(context)) return null
         val appContext = context.applicationContext
         // v0.10.174: once a cursor exists, subscribe only to the
         // overlap window after it instead of re-reading the newest
@@ -786,10 +820,12 @@ object FirebaseSync {
             .limit(500)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
+                    noteQuotaFailure(appContext, error)
                     recordError(appContext, "원장 실시간 수신", error)
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
+                countReads(appContext, snap.documents.size)
                 val remote = snap.documents.mapNotNull { doc ->
                     parseLedgerEntry(doc.id, doc.data ?: emptyMap())
                 }
@@ -844,6 +880,8 @@ object FirebaseSync {
     ): ListenerRegistration? {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) return null
+        if (quotaBackedOff(context)) return null
+        val appContext = context.applicationContext
         return FirebaseFirestore.getInstance()
             .collection("families").document(fid)
             .collection("ledger")
@@ -852,10 +890,12 @@ object FirebaseSync {
             .limit(100)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
-                    recordError(context.applicationContext, "퀴즈 알림 수신", error)
+                    noteQuotaFailure(appContext, error)
+                    recordError(appContext, "퀴즈 알림 수신", error)
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
+                countReads(appContext, snap.documents.size)
                 // Newest 100, handed over oldest-first so alerts
                 // post in session order.
                 onEntries(
@@ -1502,6 +1542,7 @@ object FirebaseSync {
             return
         }
         val doc = docs[index]
+        countReads(context, 1)
         val ref = FirebaseFirestore.getInstance().document(doc.path)
         // authUid + server uploadedAt are what firestore.rules verify;
         // the plan itself stays pure/offline-testable.
@@ -1527,6 +1568,21 @@ object FirebaseSync {
             )
         }.addOnFailureListener { e ->
             recordError(context, "기록 업로드(${doc.id.substringBefore(':')})", e)
+            if (noteQuotaFailure(context, e)) {
+                // v0.10.201: RESOURCE_EXHAUSTED — every remaining
+                // tx.get would fail the same way until the Pacific
+                // reset, so stop here instead of walking the whole
+                // pending queue. Unattempted docs stay pending
+                // (not marked synced) and upload after the reset;
+                // the persisted quota backoff gates downloads and
+                // listeners meanwhile.
+                uploadNext(
+                    context, docs, docs.size, uid,
+                    uploaded, alreadyPresent,
+                    failed + (docs.size - index), onDone,
+                )
+                return@addOnFailureListener
+            }
             // Keep going: one rejected document must not starve the
             // SPEND/usage/lock documents behind it. The failed id is
             // not marked synced, so the next run retries it.

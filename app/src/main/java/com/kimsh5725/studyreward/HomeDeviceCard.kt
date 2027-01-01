@@ -41,6 +41,7 @@ internal fun MainActivity.addHomeDeviceCardBody(
     // 탑3+기타 누적 게이지와 범례로 보여준다. v0.10.129
     // 릴리즈 노트에 적힌 모습이 실제 코드에 없던 것을
     // 이번에 맞춘다.
+    syncDelayBadge()?.let { deviceCard.addView(it) }
     linked.forEach { linkedDevice ->
         val fix = locationLatest[linkedDevice.id]
         // Battery comes from the device doc now (separate from

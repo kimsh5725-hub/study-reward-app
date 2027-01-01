@@ -377,6 +377,18 @@ object DeviceAppPolicySync {
             publishBattery(context, ref, prefs, now)
             publishWallet(context, ref, prefs, now)
             publishLockApplied(context, ref, prefs, now)
+            // v0.10.201: this device-doc get ran on every
+            // publishAndApply (guard connect, screen-on, heartbeat)
+            // with no throttle and no quota handling. The policy
+            // also arrives via the guard's device-doc listener, so
+            // a 2-minute throttle only delays the fallback path.
+            val policyGetDue = forceInstalled ||
+                now - prefs.getLong("policy_get_at_ms", 0L) > 2 * 60_000L
+            if (!policyGetDue || FirebaseSync.quotaBackedOff(context)) {
+                return@ensureAnonymousAuth
+            }
+            prefs.edit().putLong("policy_get_at_ms", now).apply()
+            FirebaseSync.countReads(context, 1)
             ref.get()
                 .addOnSuccessListener { doc ->
                     if (!doc.exists()) return@addOnSuccessListener
@@ -402,6 +414,9 @@ object DeviceAppPolicySync {
                             context, policy.policyUpdatedAtMs,
                         )
                     }
+                }
+                .addOnFailureListener { e ->
+                    FirebaseSync.noteQuotaFailure(context, e)
                 }
         }
     }
@@ -712,9 +727,12 @@ object DeviceAppPolicySync {
         onChange: (DeviceAppPolicy) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = deviceRef(context, deviceId) ?: return null
+        val appContext = context.applicationContext
         return ref.addSnapshotListener { doc, error ->
             if (error != null) {
+                FirebaseSync.noteQuotaFailure(appContext, error)
                 // A dead listener used to be silent, leaving the
                 // parent card empty with no trace (#253).
                 DiagLog.log(
@@ -722,6 +740,7 @@ object DeviceAppPolicySync {
                     code = error.code.name,
                 )
             } else if (doc != null) {
+                FirebaseSync.countReads(appContext, 1)
                 onChange(parse(doc.data))
             }
         }

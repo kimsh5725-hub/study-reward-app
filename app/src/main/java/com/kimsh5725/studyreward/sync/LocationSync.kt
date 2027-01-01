@@ -318,6 +318,7 @@ object LocationSync {
         deviceId: String,
         onState: (RequestState?) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = requestDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) {
@@ -341,6 +342,7 @@ object LocationSync {
         deviceId: String,
         onLatest: (Latest?) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = latestDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, _ ->
             onLatest(snap?.takeIf { it.exists() }?.let { parseLatest(it) })
@@ -394,9 +396,14 @@ object LocationSync {
         context: Context,
         onPlaces: (List<Place>) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = places(context) ?: return null
         return ref.limit(50).addSnapshotListener { snap, error ->
-            if (error != null || snap == null) return@addSnapshotListener
+            if (error != null) {
+                    FirebaseSync.noteQuotaFailure(context, error)
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
             onPlaces(
                 snap.documents.mapNotNull { parsePlace(it) }
                     .sortedBy { it.name },
@@ -495,11 +502,16 @@ object LocationSync {
         childId: String,
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = events(context) ?: return null
         return ref.whereEqualTo("childId", childId)
             .limit(100)
             .addSnapshotListener { snap, error ->
-                if (error != null || snap == null) return@addSnapshotListener
+                if (error != null) {
+                    FirebaseSync.noteQuotaFailure(context, error)
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
                 onEvents(
                     snap.documents.mapNotNull { parseEvent(it) }
                         .sortedByDescending { it.recordedAtMs }
@@ -518,11 +530,16 @@ object LocationSync {
         sinceMs: Long,
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = events(context) ?: return null
         return ref.whereGreaterThan("recordedAtMs", sinceMs)
             .limit(100)
             .addSnapshotListener { snap, error ->
-                if (error != null || snap == null) return@addSnapshotListener
+                if (error != null) {
+                    FirebaseSync.noteQuotaFailure(context, error)
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
                 onEvents(
                     snap.documents.mapNotNull { parseEvent(it) }
                         .sortedBy { it.recordedAtMs },
@@ -588,9 +605,13 @@ object LocationSync {
         deviceId: String,
         onConfig: (Config) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = configDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, error ->
-            if (error != null) return@addSnapshotListener
+            if (error != null) {
+                FirebaseSync.noteQuotaFailure(context, error)
+                return@addSnapshotListener
+            }
             onConfig(parseConfig(snap))
         }
     }
@@ -600,6 +621,7 @@ object LocationSync {
         deviceId: String,
         onRequest: (RequestState) -> Unit,
     ): ListenerRegistration? {
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = requestDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) return@addSnapshotListener
