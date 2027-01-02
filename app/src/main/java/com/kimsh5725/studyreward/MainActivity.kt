@@ -2478,7 +2478,7 @@ class MainActivity : Activity() {
                     "오늘 기본" to minuteLabel(childDisplay.baseMin * 60),
                     "오늘 보너스" to minuteLabel(childDisplay.bonusMin * 60),
                     // parent preview keeps it.
-                    (if (previewChildId != null) "이월" else "아껴둔 시간") to
+                    "어제 남은 시간" to
                         minuteLabel(childDisplay.carriedMin * 60),
                     // #308: 감점 on the child's own screen, 벌점 in
                     // the parent preview (same split as 이월 above).
@@ -3305,20 +3305,20 @@ class MainActivity : Activity() {
      * Parent-only ledger/penalty entries stay on the parent 이력.
      */
     internal fun showChildStudyHistory(selectedDay: String? = null, showAll: Boolean = false) {
-        audit("자녀 이력 메뉴", dedupe = true)
+        audit("자녀 기록 메뉴", dedupe = true)
         backStack.clear()
         navTab = "history"
         screen = Screen.CHILD_HISTORY
         stopSpeaking(); onHome = false
         val child = activeChild()
         val layout = screenLayout()
-        layout.addView(subHeader("이력"))
+        layout.addView(subHeader("기록"))
         val day = selectedDay ?: todayKey()
         layout.addView(historyDateBar(day, showAll) { picked, all ->
             showChildStudyHistory(picked, all)
         })
         addChildUsageHistory(layout, child.id, day, showAll)
-        layout.addView(sectionLabel("문제 이력"))
+        layout.addView(sectionLabel("문제 기록"))
         val records = loadStudyHistory().records
             .filter { it.childId == child.id && it.totalQuestions > 0 && (showAll || it.dayKey == day) }
             .sortedByDescending { it.createdAtMs }
@@ -4525,7 +4525,7 @@ class MainActivity : Activity() {
                 listOf(
                     "오늘 기본" to minuteLabel(parentDisplay.baseMin * 60),
                     "오늘 보너스" to minuteLabel(parentDisplay.bonusMin * 60),
-                    "이월" to minuteLabel(parentDisplay.carriedMin * 60),
+                    "어제 남은 시간" to minuteLabel(parentDisplay.carriedMin * 60),
                     "오늘 벌점" to if (todayPenaltySec > 0) {
                         "-${minuteLabel(parentDisplay.penaltyMin * 60)}"
                     } else {
@@ -4658,7 +4658,7 @@ class MainActivity : Activity() {
                 ),
             ),
         )
-        historyBox.addView(moveRow("풀이·사용·위치 이력 보기") {
+        historyBox.addView(moveRow("풀이·사용·위치 기록 보기") {
             goDeeper({ showParentHome() }) { showChildHistory(managed.id) }
         })
         layout.addView(historyBox)
@@ -8203,8 +8203,8 @@ class MainActivity : Activity() {
             text(
                 if (totalSec > 0) {
                     "지금 남은 총 시간 ${TimePools.format(totalSec)}에서 " +
-                        "차감해요. 기본시간·보너스·지난번 남은 시간 순서로 " +
-                        "빠지고, 내일로 이월되지 않아요."
+                        "차감해요. 기본시간·보너스·어제 남은 시간 순서로 " +
+                        "빠지고, 내일로 넘어가지 않아요."
                 } else {
                     "지금 남은 시간이 없어서 차감할 게 없어요."
                 },
@@ -8345,7 +8345,7 @@ class MainActivity : Activity() {
                         .setTitle("${existing.name} 삭제")
                         .setMessage(
                             "자녀 프로필과 기기 연결이 목록에서 사라져요.\n\n" +
-                                "보상 원장·이력 기록은 지워지지 않고 서버에 " +
+                                "보상 원장·기록은 지워지지 않고 서버에 " +
                                 "남아요. 같은 이름으로 다시 추가하면 새 " +
                                 "자녀가 되어 옛 기록과 이어지지 않으니, " +
                                 "되살리려면 공통 설정의 '중복·보관 자녀 " +
@@ -9350,16 +9350,16 @@ class MainActivity : Activity() {
         layout.addView(form)
         layout.addView(
             sectionLabelWithHelp(
-                "지난번 남은 시간 이월", "남은 시간 이월",
+                "어제 남은 시간", "내일로 넘어가는 시간",
                 "어제 안 쓰고 남은 시간의 일부를 오늘로 넘겨요. 매일 06:00에 정산해요.\n\n" +
-                    "예시: 어제 20분이 남고 이월 비율 50%면 오늘 10분이 더해져요. " +
-                    "최소 점수 조건을 두면 그 점수를 넘긴 날만 이월돼요.",
+                    "예시: 어제 20분이 남고 넘어가는 비율 50%면 오늘 10분이 더해져요. " +
+                    "최소 점수 조건을 두면 그 점수를 넘긴 날만 내일로 넘어가요.",
             ),
         )
         val carryCard = card()
         val draftForChild = policyDraftChildId == childId
         val carrySwitch = Switch(this).apply {
-            text = "이월 사용"; textSize = 17f
+            text = "내일로 넘어가는 시간 사용"; textSize = 17f
             isChecked = if (draftForChild) {
                 policyDraftCarryEnabled ?: child.carryoverConfig.enabled
             } else {
@@ -9368,7 +9368,7 @@ class MainActivity : Activity() {
         }
         carryCard.addView(carrySwitch)
         val ratioInput = presetStepperInput(
-            carryCard, "이월 비율 % (0~100)",
+            carryCard, "넘어가는 비율 % (0~100)",
             if (draftForChild) {
                 policyDraftRatio ?: child.carryoverConfig.ratioPercent.toString()
             } else {
@@ -9442,7 +9442,7 @@ class MainActivity : Activity() {
                 policyDraftRatio = null
                 policyDraftMinScore = null
             }
-            autoSaveStatus.text = "자동 저장됐어요. 이력 탭에서 확인할 수 있어요."
+            autoSaveStatus.text = "자동 저장됐어요. 기록 탭에서 확인할 수 있어요."
             autoSaveStatus.setTextColor(COLOR_PRIMARY_DARK)
             autoSaveStatus.visibility = View.VISIBLE
             WidgetUpdater.refreshAll(this)
@@ -11071,7 +11071,7 @@ class MainActivity : Activity() {
                         ).show()
                     }
                 },
-                Tab("history", "이력", R.drawable.ic_dapulgo_history_tint) {
+                Tab("history", "기록", R.drawable.ic_dapulgo_history_tint) {
                     showChildStudyHistory()
                 },
                 Tab("settings", "설정", R.drawable.ic_dapulgo_settings_tint) {

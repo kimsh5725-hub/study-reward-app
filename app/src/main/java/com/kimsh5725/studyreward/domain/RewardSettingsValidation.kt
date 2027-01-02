@@ -182,7 +182,7 @@ object RewardSettingsValidation {
         if (ratio == null || ratio !in 0..100) {
             errors += RewardSettingError(
                 Field.CARRY_RATIO,
-                "이월을 켰으면 이월 비율을 0~100으로 입력해야 해요.",
+                "내일로 넘어가는 시간을 켰으면 넘어가는 비율을 0~100으로 입력해야 해요.",
             )
         }
         val minScore = minScorePercent.trim()
@@ -191,7 +191,7 @@ object RewardSettingsValidation {
             if (value == null || value !in 1..100) {
                 errors += RewardSettingError(
                     Field.CARRY_MIN_SCORE,
-                    "이월 최소 점수 조건은 비우거나 1~100으로 입력해 주세요.",
+                    "내일로 넘어가는 시간의 최소 점수 조건은 비우거나 1~100으로 입력해 주세요.",
                 )
             }
         }

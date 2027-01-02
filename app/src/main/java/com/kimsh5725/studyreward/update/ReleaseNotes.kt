@@ -19,6 +19,14 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.227",
+            date = "2027-01-02",
+            items = listOf(
+                "[용어] 시간 표현을 바꿨어요. 어제에서 넘어온 시간은 '어제 남은 시간', 오늘 남은 시간이 내일로 가는 양은 '내일로 넘어가는 시간'으로 보여요. 자녀·부모 화면과 설정·안내 문구가 같은 표현을 써요.",
+                "[기록] '이력' 탭과 문제·앱 실행 이력 표현을 '기록'으로 바꿨어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.226",
             date = "2027-01-02",
             items = listOf(

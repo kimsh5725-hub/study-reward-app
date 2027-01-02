@@ -104,16 +104,17 @@ object Carryover {
         val existing = existingCarriedMinutes.coerceAtLeast(0)
         val planned = plannedMinutes.coerceAtLeast(0)
         val total = existing + planned
-        // "이월" is hard for a child to read (2026-12-30 user): child
-        // mode says 아껴둔 시간, parent preview keeps 이월.
+        // 2027-01-02 user wording: 어제 남은 시간 (incoming tile) /
+        // 내일로 넘어가는 시간 (this outgoing notice), same for
+        // child and parent preview.
         return when {
             forChild && existing > 0 ->
-                "내일 아껴둘 시간 총 ${total}분 " +
-                    "(아껴둔 ${existing} + 추가 ${planned})"
-            forChild -> "내일 아껴둘 시간 총 ${total}분"
+                "내일로 넘어가는 시간 총 ${total}분 " +
+                    "(기존 ${existing} + 추가 ${planned})"
+            forChild -> "내일로 넘어가는 시간 총 ${total}분"
             existing > 0 ->
-                "내일 이월 예정 총 ${total}분 (기존 ${existing} + 추가 ${planned})"
-            else -> "내일 이월 예정 총 ${total}분"
+                "내일로 넘어가는 시간 총 ${total}분 (기존 ${existing} + 추가 ${planned})"
+            else -> "내일로 넘어가는 시간 총 ${total}분"
         }
     }
 

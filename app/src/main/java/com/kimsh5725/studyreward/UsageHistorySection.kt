@@ -403,7 +403,7 @@ internal fun MainActivity.addChildUsageHistory(
     val deltas = UsageMeter.snapshot(this).wallet.deltas.filter {
         it.childId == childId && (showAll || it.dayKey == day)
     }
-    layout.addView(sectionLabel("앱 실행 이력"))
+    layout.addView(sectionLabel("앱 실행 기록"))
     addUsageSessionSection(
         layout, familyAdmin(), childId, day, showAll,
         UsageSessions.sessions(deltas),
@@ -432,7 +432,7 @@ internal fun MainActivity.childUsageHomeCard(
     val card = homeCard().apply {
         isClickable = true
         isFocusable = true
-        contentDescription = "오늘 앱 실행 이력 보기"
+        contentDescription = "오늘 앱 실행 기록 보기"
         setOnClickListener { showChildStudyHistory() }
     }
     val head = LinearLayout(this).apply {
@@ -441,7 +441,7 @@ internal fun MainActivity.childUsageHomeCard(
     }
     head.addView(
         text(
-            "오늘 앱 실행 이력", 16f, MainActivity.COLOR_INK, bold = true,
+            "오늘 앱 실행 기록", 16f, MainActivity.COLOR_INK, bold = true,
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         },

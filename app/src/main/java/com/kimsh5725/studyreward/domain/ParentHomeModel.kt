@@ -71,10 +71,10 @@ object ParentHomeModel {
     }
 
     fun carryoverSummary(config: CarryoverConfig): String = when {
-        !config.enabled -> "이월 꺼짐"
+        !config.enabled -> "내일로 넘어가는 시간 꺼짐"
         config.minScorePercent != null ->
-            "이월 ${config.ratioPercent}% · 점수 ${config.minScorePercent}↑"
-        else -> "이월 ${config.ratioPercent}%"
+            "내일로 넘어가는 시간 ${config.ratioPercent}% · 점수 ${config.minScorePercent}↑"
+        else -> "내일로 넘어가는 시간 ${config.ratioPercent}%"
     }
 
     /** One-line reward-mode summary; the mode itself is family-common. */

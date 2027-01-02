@@ -1625,7 +1625,7 @@ private fun MainActivity.swipePageFor(
             "공부하기", { showStudyTab() }, { showStudyTab() },
         )
         SwipeTabsPolicy.CHILD_HISTORY -> realSwipePage(
-            "이력",
+            "기록",
             { showChildStudyHistory() },
             { showChildStudyHistory() },
         )

@@ -66,12 +66,12 @@ class ParentHomeModelTest {
 
     @Test
     fun summaries() {
-        assertEquals("이월 꺼짐", ParentHomeModel.carryoverSummary(
+        assertEquals("내일로 넘어가는 시간 꺼짐", ParentHomeModel.carryoverSummary(
             CarryoverConfig(enabled = false),
         ))
-        assertEquals("이월 50%", ParentHomeModel.carryoverSummary(CarryoverConfig()))
+        assertEquals("내일로 넘어가는 시간 50%", ParentHomeModel.carryoverSummary(CarryoverConfig()))
         assertEquals(
-            "이월 50% · 점수 80↑",
+            "내일로 넘어가는 시간 50% · 점수 80↑",
             ParentHomeModel.carryoverSummary(CarryoverConfig(minScorePercent = 80)),
         )
     }

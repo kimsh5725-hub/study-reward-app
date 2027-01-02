@@ -326,7 +326,7 @@ data class FamilyAdminState(
             summary = listOf(
                 changes,
                 if (after.carryoverConfig != before.carryoverConfig) {
-                    "이월 " + ParentHomeModel.carryoverSummary(after.carryoverConfig)
+                    ParentHomeModel.carryoverSummary(after.carryoverConfig)
                 } else {
                     ""
                 },
