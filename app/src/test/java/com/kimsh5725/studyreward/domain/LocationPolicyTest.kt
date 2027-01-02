@@ -1075,11 +1075,10 @@ class LocationPolicyTest {
             today[0].copy(lat = 37.5018),
         )
         assertNull(LocationPolicy.carryStartMs(prev, elsewhere))
-        // Both inside one registered place (집 반경) carries
-        // even past 80m, so indoor GPS jumping does not break it.
+        // 달토끼 v1.0.380 carryInDays is centre-distance only:
+        // a registered place no longer widens the 80m rule.
         val home = LocationPolicy.StayPlace(37.5010, 127.0, 150)
-        assertEquals(
-            22 * hour,
+        assertNull(
             LocationPolicy.carryStartMs(prev, elsewhere, listOf(home)),
         )
         // Abnormally large gap (device off): no carry.
@@ -1093,6 +1092,56 @@ class LocationPolicyTest {
         // No previous day / empty today: no carry.
         assertNull(LocationPolicy.carryStartMs(emptyList(), today))
         assertNull(LocationPolicy.carryStartMs(prev, emptyList()))
+    }
+
+    @Test
+    fun carryInDaysWalksBackSingleStayDays() {
+        // 달토끼 v1.0.380 RouteLog.carryInDays: 거점 1개인 날만
+        // 계속 거슬러 가고, 2개 이상인 날의 마지막 거점에서
+        // 멈춘다. 최대 14일, 공백 12시간·거리 80m 조건 동일.
+        val hour = 60 * 60_000L
+        fun stay(startH: Long, endH: Long, lat: Double = 37.5000) =
+            LocationPolicy.StaySegment(
+                startMs = startH * hour, endMs = endH * hour,
+                sampleCount = 3, lat = lat, lng = 127.0,
+            )
+        val today = listOf(stay(24 * 3 + 1, 24 * 3 + 8))
+        val yesterday = listOf(stay(24 * 2 + 20, 24 * 3))
+        val twoDaysAgo = listOf(
+            stay(24 + 9, 24 + 12, 37.5100),
+            stay(24 + 18, 24 * 2 + 19),
+        )
+        val threeDaysAgo = listOf(stay(20, 24 + 8))
+        val carry = LocationPolicy.carryInDays(
+            listOf(yesterday, twoDaysAgo, threeDaysAgo), today,
+        )
+        assertEquals((24 + 18) * hour, carry?.startMs)
+        assertEquals(2, carry?.daysBack)
+        // Empty day breaks the walk; yesterday still carries.
+        val broken = LocationPolicy.carryInDays(
+            listOf(yesterday, emptyList(), threeDaysAgo), today,
+        )
+        assertEquals((24 * 2 + 20) * hour, broken?.startMs)
+        assertEquals(1, broken?.daysBack)
+        // Gap over 12h on the first previous day: no carry.
+        assertNull(
+            LocationPolicy.carryInDays(
+                listOf(listOf(stay(24 * 2, 24 * 2 + 10))), today,
+            ),
+        )
+        // 14-day cap: 20 single-stay days still stop at 14.
+        val many = (1..20).map { back ->
+            listOf(
+                stay(
+                    24L * (30 - back) + 20,
+                    24L * (31 - back),
+                ),
+            )
+        }
+        val capped = LocationPolicy.carryInDays(
+            many, listOf(stay(24 * 30 + 1, 24 * 30 + 8)),
+        )
+        assertEquals(14, capped?.daysBack)
     }
 
     @Test

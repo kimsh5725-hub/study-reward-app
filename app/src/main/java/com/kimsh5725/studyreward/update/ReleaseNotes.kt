@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.224",
+            date = "2027-01-02",
+            items = listOf(
+                "[위치] 동선 첫 거점의 체류 시작을 달토끼와 같은 조건으로 맞췄어요. 전날 하루만 보던 것을 최대 14일까지 거슬러 가며, 거점이 하나뿐인 날만 이어가고 공백 12시간·거리 80m를 넘으면 멈춰요. 며칠 전부터 이어진 체류인지 라벨도 달토끼와 같게 표시해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.223",
             date = "2027-01-02",
             items = listOf(

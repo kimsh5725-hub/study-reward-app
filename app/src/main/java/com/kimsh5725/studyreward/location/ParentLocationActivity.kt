@@ -135,11 +135,15 @@ class ParentLocationActivity : Activity() {
     // re-reading up to 1,000 points per burst.
     private var routeFetchDay: String? = null
     private var routeFetchPending = false
-    // Yesterday's route (carry-over stays) changes rarely;
-    // reuse it for 5 minutes across date flips.
-    private var prevRouteDay: String? = null
-    private var prevStaysDay: String? = null
-    private var prevRouteFetchedAtMs = 0L
+    // Carry-over routes (previous days) change rarely; reuse
+    // each day for 5 minutes. Cache key is "$childId:$day" so
+    // switching children never reuses another child's route.
+    private val carryRouteCache = mutableMapOf<
+        String, Pair<Long, List<LocationSync.Point>>>()
+    // Bumped on every refresh so a stale sequential carry walk
+    // (day/child changed mid-flight) stops instead of writing
+    // into the new screen.
+    private var carryWalkToken = 0
     private var selectedStayStartMs: Long = -1L
     // 세션 카드 주소 변환 (v0.10.86): 약 100m 격자 캐시 +
     // 한 번에 하나씩 순차 변환해 지오코더 스로틀을 피한다.
@@ -245,10 +249,16 @@ class ParentLocationActivity : Activity() {
     private var placeEvents: List<LocationSync.PlaceEvent> = emptyList()
     private var pendingCoord: LatLng? = null
     private var routePoints: List<LocationSync.Point> = emptyList()
-    // 전날부터 이어진 첫 체류의 시작(달토끼 carryIn). 전날 경로를
-    // 함께 읽어 LocationPolicy.carryStartMs로 계산한다.
+    // 전날부터 이어진 첫 체류의 시작(달토끼 carryInDays,
+    // 최대 14일 역추적). 이전 날짜 경로를 어제부터 하루씩
+    // 순차로 읽어 LocationPolicy.carryInDays로 계산한다.
     private var carryStartMs: Long? = null
-    private var prevStays: List<LocationPolicy.StaySegment> = emptyList()
+    private var carryDaysBack = 0
+    // Previous days' raw points in walk order (yesterday
+    // first), kept so a late places arrival can recompute
+    // carryStartMs from the same data without re-reading.
+    private var carryPrevPoints: List<List<LocationSync.Point>> =
+        emptyList()
     private var latestByDevice: Map<String, LocationSync.Latest?> = emptyMap()
     private val listeners = mutableListOf<ListenerRegistration>()
 
@@ -1309,8 +1319,12 @@ class ParentLocationActivity : Activity() {
             places = updated
             renderPlaces()
             // 체류 병합·장소명이 등록 장소 기준이라, 장소가 늦게
-            // 도착해도 동선 목록까지 다시 그린다.
-            if (!settingsMode && routeLoaded) renderRouteList()
+            // 도착해도 동선 목록까지 다시 그린다. 이월 시작도
+            // 같은 데이터로 다시 계산한다(재조회 없음).
+            if (!settingsMode && routeLoaded) {
+                recomputeCarry()
+                renderRouteList()
+            }
             drawRoute()
         }?.let { listeners += it }
         if (childId.isNotBlank()) {
@@ -1611,31 +1625,15 @@ class ParentLocationActivity : Activity() {
         routeError = null
         statusView.text = "$dayKey 경로를 불러오는 중…"
         carryStartMs = null
-        val prevDay = prevDayKey(requestedDay)
-        val prevFresh = prevRouteDay == prevDay &&
-            prevStaysDay == prevDay &&
-            System.currentTimeMillis() - prevRouteFetchedAtMs <
-            5 * 60_000L
-        if (!prevFresh) {
-            LocationSync.fetchRoute(this, childId, prevDay) { prev, _ ->
-                if (prev != null) {
-                    prevRouteDay = prevDay
-                    prevRouteFetchedAtMs =
-                        System.currentTimeMillis()
-                }
-                if (dayKey != requestedDay) return@fetchRoute
-                prevStays = prev?.let { staysFor(it) } ?: emptyList()
-                if (prev != null) prevStaysDay = prevDay
-                carryStartMs = LocationPolicy.carryStartMs(
-                    prevStays, currentStays(), stayPlaces(),
-                )
-                renderRouteList()
-                drawRoute()
-            }
-        }
+        carryDaysBack = 0
+        carryPrevPoints = emptyList()
+        val token = ++carryWalkToken
+        val requestedChild = childId
         LocationSync.fetchRoute(this, childId, dayKey) { points, error ->
             if (routeFetchDay == requestedDay) routeFetchDay = null
-            if (dayKey != requestedDay) return@fetchRoute
+            if (dayKey != requestedDay || childId != requestedChild) {
+                return@fetchRoute
+            }
             routeLoaded = true
             if (points == null) {
                 routeError = error ?: "네트워크를 확인해 주세요."
@@ -1649,16 +1647,110 @@ class ParentLocationActivity : Activity() {
                     "$dayKey 위치 ${points.size}건 · ${latestText()}"
                 }
             }
-            carryStartMs = LocationPolicy.carryStartMs(
-                prevStays, currentStays(), stayPlaces(),
-            )
+            recomputeCarry()
             renderRouteList()
             drawRoute()
             if (routeFetchPending) {
                 routeFetchPending = false
                 refreshRoute()
+            } else if (points != null && points.isNotEmpty()) {
+                // 첫 거점이 있을 때만 이전 날짜를 거슬러 읽는다.
+                walkCarryBack(
+                    requestedDay, requestedChild, token,
+                    daysBack = 1,
+                    curFirst = currentStays().firstOrNull(),
+                    collected = emptyList(),
+                )
             }
         }
+    }
+
+    /** Recompute carry from already-read previous days. */
+    private fun recomputeCarry() {
+        val carry = LocationPolicy.carryInDays(
+            carryPrevPoints.map { staysFor(it) },
+            currentStays(),
+        )
+        carryStartMs = carry?.startMs
+        carryDaysBack = carry?.daysBack ?: 0
+    }
+
+    /**
+     * 달토끼 carryInDays 역추적 (최대 14일): 어제부터 하루씩
+     * 순차로만 읽는다 — 14일을 병렬로 읽으면 날짜 전환 때
+     * 최대 14,000건 읽기가 터진다. 빈 날·연결 실패(공백
+     * 12시간 초과·거리 80m 초과·시간 겹침)·조회 실패면 즉시
+     * 멈추고, 거점 2개 이상인 날은 그날 마지막 거점에서
+     * 멈춘다. 거점 1개뿐인 날만 하루 더 거슬러 간다.
+     */
+    private fun walkCarryBack(
+        requestedDay: String,
+        requestedChild: String,
+        token: Int,
+        daysBack: Int,
+        curFirst: LocationPolicy.StaySegment?,
+        collected: List<List<LocationSync.Point>>,
+    ) {
+        if (curFirst == null ||
+            daysBack > LocationPolicy.MAX_CARRY_DAYS ||
+            token != carryWalkToken ||
+            dayKey != requestedDay || childId != requestedChild
+        ) {
+            return
+        }
+        var prevDay = requestedDay
+        repeat(daysBack) { prevDay = prevDayKey(prevDay) }
+        val cacheKey = "$requestedChild:$prevDay"
+        val cached = carryRouteCache[cacheKey]
+        if (cached != null &&
+            System.currentTimeMillis() - cached.first < 5 * 60_000L
+        ) {
+            applyCarryDay(
+                requestedDay, requestedChild, token, daysBack,
+                curFirst, collected, cached.second,
+            )
+            return
+        }
+        LocationSync.fetchRoute(this, requestedChild, prevDay) { prev, _ ->
+            if (token != carryWalkToken ||
+                dayKey != requestedDay || childId != requestedChild
+            ) {
+                return@fetchRoute
+            }
+            if (prev == null) return@fetchRoute
+            carryRouteCache[cacheKey] =
+                System.currentTimeMillis() to prev
+            applyCarryDay(
+                requestedDay, requestedChild, token, daysBack,
+                curFirst, collected, prev,
+            )
+        }
+    }
+
+    private fun applyCarryDay(
+        requestedDay: String,
+        requestedChild: String,
+        token: Int,
+        daysBack: Int,
+        curFirst: LocationPolicy.StaySegment,
+        collected: List<List<LocationSync.Point>>,
+        prevPoints: List<LocationSync.Point>,
+    ) {
+        val prevStays = staysFor(prevPoints)
+        val last = prevStays.lastOrNull() ?: return
+        if (!LocationPolicy.carryLinks(last, curFirst)) return
+        val nextCollected = collected + listOf(prevPoints)
+        carryPrevPoints = nextCollected
+        recomputeCarry()
+        renderRouteList()
+        drawRoute()
+        if (prevStays.size != 1) return
+        walkCarryBack(
+            requestedDay, requestedChild, token,
+            daysBack = daysBack + 1,
+            curFirst = last,
+            collected = nextCollected,
+        )
     }
 
     private fun prevDayKey(key: String): String {
@@ -1789,11 +1881,25 @@ class ParentLocationActivity : Activity() {
                 stay.startMs
             }
             val staySec = (stay.endMs - effStart) / 1000L
-            val range = if (stay.endMs > effStart) {
-                val prefix = if (effStart < stay.startMs) "전날 " else ""
-                "$prefix${formatTime(effStart)}~${formatTime(stay.endMs)}"
-            } else {
-                formatTime(stay.startMs)
+            // 달토끼 carryInDays 라벨 동일: 하루 전이면
+            // "전날 HH:mm~HH:mm · (전날부터)", 이틀 이상
+            // 거슬러 가면 "M/d HH:mm~HH:mm · (M/d부터)".
+            fun hhmm(ms: Long): String =
+                SimpleDateFormat("HH:mm", Locale.KOREAN)
+                    .format(Date(ms))
+            fun md(ms: Long): String =
+                SimpleDateFormat("M/d", Locale.KOREAN)
+                    .format(Date(ms))
+            val range = when {
+                effStart < stay.startMs && carryDaysBack == 1 ->
+                    "전날 ${hhmm(effStart)}~${hhmm(stay.endMs)}" +
+                        " · (전날부터)"
+                effStart < stay.startMs && carryDaysBack >= 2 ->
+                    "${md(effStart)} ${hhmm(effStart)}~" +
+                        "${hhmm(stay.endMs)} · (${md(effStart)}부터)"
+                stay.endMs > effStart ->
+                    "${formatTime(effStart)}~${formatTime(stay.endMs)}"
+                else -> formatTime(stay.startMs)
             }
             val sub = StringBuilder(range)
             if (staySec > 0L) {
@@ -1868,8 +1974,13 @@ class ParentLocationActivity : Activity() {
                 )
             }
         }
-        val stayTotalSec = stays.sumOf {
-            (it.endMs - it.startMs).coerceAtLeast(0L)
+        val stayTotalSec = stays.withIndex().sumOf { (i, it) ->
+            val effStart = if (i == 0) {
+                carryStartMs ?: it.startMs
+            } else {
+                it.startMs
+            }
+            (it.endMs - effStart).coerceAtLeast(0L)
         } / 1000L
         routeList.addView(
             text(

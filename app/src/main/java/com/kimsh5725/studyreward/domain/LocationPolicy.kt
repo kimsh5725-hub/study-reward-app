@@ -561,32 +561,64 @@ object LocationPolicy {
     /** RouteLog.CARRY_MAX_GAP_MS: longest overnight gap carried. */
     const val CARRY_MAX_GAP_MS = 12 * 60 * 60 * 1000L
 
+    /** RouteLog.MAX_CARRY_DAYS: carry-back search limit. */
+    const val MAX_CARRY_DAYS = 14
+
+    /** A carried first stay: its real start and how many days back. */
+    data class CarryIn(val startMs: Long, val daysBack: Int)
+
     /**
-     * RouteLog.carryIn (달토끼 오늘의동선, v1.0.76): when the
-     * previous day's last stay and this day's first stay are
-     * the same place (centres within [STAY_RADIUS_M], or both
-     * inside one registered place so indoor GPS jumping at
-     * home does not break it) and the gap between them is at
-     * most [CARRY_MAX_GAP_MS], the first stay started the
-     * previous day — return that start so the list shows
-     * "전날 HH:mm~HH:mm" and the stay time sums from there
-     * instead of restarting at this day's first point
-     * (2026-12-28 user report). Null when there is nothing to
-     * carry: no previous stay, a different place, overlapping
-     * times, or an abnormally large gap (device off).
+     * RouteLog carry link: the previous day's last stay joins
+     * [curFirst] when it ends no later than [curFirst] starts,
+     * the gap is at most [CARRY_MAX_GAP_MS], and the centres
+     * are within [STAY_RADIUS_M] (달토끼 v1.0.380 기준).
+     */
+    fun carryLinks(last: StaySegment, curFirst: StaySegment): Boolean =
+        last.endMs <= curFirst.startMs &&
+            curFirst.startMs - last.endMs <= CARRY_MAX_GAP_MS &&
+            distanceM(last.lat, last.lng, curFirst.lat, curFirst.lng) <=
+            STAY_RADIUS_M
+
+    /**
+     * RouteLog.carryInDays (달토끼 v1.0.380): walk back day by
+     * day (yesterday first in [prevDays]) while each day holds
+     * a single stay that links to the stay after it; a day with
+     * 2+ stays ends the walk at its last stay. At most
+     * [MAX_CARRY_DAYS] days are considered. Null when the first
+     * previous day does not link (empty, gap over 12h, over
+     * 80m, or overlapping times).
+     */
+    fun carryInDays(
+        prevDays: List<List<StaySegment>>,
+        stays: List<StaySegment>,
+    ): CarryIn? {
+        var curFirst = stays.firstOrNull() ?: return null
+        var carry: CarryIn? = null
+        for ((index, prev) in prevDays.take(MAX_CARRY_DAYS)
+            .withIndex()) {
+            val last = prev.lastOrNull() ?: break
+            if (!carryLinks(last, curFirst)) break
+            carry = CarryIn(last.startMs, index + 1)
+            if (prev.size != 1) break
+            curFirst = last
+        }
+        return carry
+    }
+
+    /**
+     * One-day carry (kept for existing callers/tests): the
+     * previous day's last stay start when it links to this
+     * day's first stay under [carryLinks]. [places] no longer
+     * widens the 80m rule — 달토끼 v1.0.380 carryInDays uses
+     * centre distance only, and 다풀고 matches it exactly
+     * (2027-01-02 user request); registered places still shape
+     * the stays themselves via [staySegments].
      */
     fun carryStartMs(
         prevStays: List<StaySegment>,
         stays: List<StaySegment>,
         places: List<StayPlace> = emptyList(),
-    ): Long? {
-        val prev = prevStays.lastOrNull() ?: return null
-        val first = stays.firstOrNull() ?: return null
-        if (prev.endMs >= first.startMs) return null
-        if (first.startMs - prev.endMs > CARRY_MAX_GAP_MS) return null
-        if (!sameStay(prev, first, places)) return null
-        return prev.startMs
-    }
+    ): Long? = carryInDays(listOf(prevStays), stays)?.startMs
 
     /**
      * RoutePath.sessionByVisit: the session a stay was arrived
