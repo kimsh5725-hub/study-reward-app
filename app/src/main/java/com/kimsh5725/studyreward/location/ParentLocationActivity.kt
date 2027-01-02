@@ -128,6 +128,18 @@ class ParentLocationActivity : Activity() {
     // periodic redraw, so a hand-panned map stays where it was put.
     private var cameraMoveRequested = true
     private var routeLoaded = false
+    // v0.10.223: load failure must not read as "no records".
+    private var routeError: String? = null
+    // Same-day route fetch already in flight: coalesce the
+    // refresh bursts from latest/event listeners instead of
+    // re-reading up to 1,000 points per burst.
+    private var routeFetchDay: String? = null
+    private var routeFetchPending = false
+    // Yesterday's route (carry-over stays) changes rarely;
+    // reuse it for 5 minutes across date flips.
+    private var prevRouteDay: String? = null
+    private var prevStaysDay: String? = null
+    private var prevRouteFetchedAtMs = 0L
     private var selectedStayStartMs: Long = -1L
     // 세션 카드 주소 변환 (v0.10.86): 약 100m 격자 캐시 +
     // 한 번에 하나씩 순차 변환해 지오코더 스로틀을 피한다.
@@ -1590,22 +1602,43 @@ class ParentLocationActivity : Activity() {
         nextDayArrow?.alpha = if (isToday) 0.3f else 1f
         nextDayArrow?.isClickable = !isToday
         if (childId.isBlank()) return
-        statusView.text = "$dayKey 경로를 불러오는 중…"
         val requestedDay = dayKey
+        if (routeFetchDay == requestedDay) {
+            routeFetchPending = true
+            return
+        }
+        routeFetchDay = requestedDay
+        routeError = null
+        statusView.text = "$dayKey 경로를 불러오는 중…"
         carryStartMs = null
-        LocationSync.fetchRoute(this, childId, prevDayKey(requestedDay)) { prev, _ ->
-            if (dayKey != requestedDay) return@fetchRoute
-            prevStays = prev?.let { staysFor(it) } ?: emptyList()
-            carryStartMs = LocationPolicy.carryStartMs(
-                prevStays, currentStays(), stayPlaces(),
-            )
-            renderRouteList()
-            drawRoute()
+        val prevDay = prevDayKey(requestedDay)
+        val prevFresh = prevRouteDay == prevDay &&
+            prevStaysDay == prevDay &&
+            System.currentTimeMillis() - prevRouteFetchedAtMs <
+            5 * 60_000L
+        if (!prevFresh) {
+            LocationSync.fetchRoute(this, childId, prevDay) { prev, _ ->
+                if (prev != null) {
+                    prevRouteDay = prevDay
+                    prevRouteFetchedAtMs =
+                        System.currentTimeMillis()
+                }
+                if (dayKey != requestedDay) return@fetchRoute
+                prevStays = prev?.let { staysFor(it) } ?: emptyList()
+                if (prev != null) prevStaysDay = prevDay
+                carryStartMs = LocationPolicy.carryStartMs(
+                    prevStays, currentStays(), stayPlaces(),
+                )
+                renderRouteList()
+                drawRoute()
+            }
         }
         LocationSync.fetchRoute(this, childId, dayKey) { points, error ->
+            if (routeFetchDay == requestedDay) routeFetchDay = null
             if (dayKey != requestedDay) return@fetchRoute
             routeLoaded = true
             if (points == null) {
+                routeError = error ?: "네트워크를 확인해 주세요."
                 statusView.text = "경로를 불러오지 못했어요. ${error ?: ""}"
                 routePoints = emptyList()
             } else {
@@ -1621,6 +1654,10 @@ class ParentLocationActivity : Activity() {
             )
             renderRouteList()
             drawRoute()
+            if (routeFetchPending) {
+                routeFetchPending = false
+                refreshRoute()
+            }
         }
     }
 
@@ -1691,8 +1728,16 @@ class ParentLocationActivity : Activity() {
         if (routePoints.isEmpty()) {
             routeList.addView(
                 text(
-                    "이 날짜에는 기록이 없어요. 수집을 켜고 자녀 기기에서 " +
-                        "위치 권한을 허용하면 경로가 쌓여요.",
+                    when {
+                        routeError != null ->
+                            "위치 기록을 불러오지 못했어요. 기록이 " +
+                                "없는 게 아니에요. $routeError"
+                        !routeLoaded -> "위치 기록을 불러오는 중…"
+                        else ->
+                            "이 날짜에는 기록이 없어요. 수집을 켜고 " +
+                                "자녀 기기에서 위치 권한을 허용하면 " +
+                                "경로가 쌓여요."
+                    },
                     14f,
                     color = tokens.muted,
                 ),

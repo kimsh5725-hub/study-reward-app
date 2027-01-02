@@ -161,24 +161,49 @@ object ParentPlaceAlerts {
      * back to the system list when the direct request is absent.
      */
     fun requestBatteryExemption(context: Context) {
-        if (batteryExempt(context)) return
-        try {
-            context.startActivity(
+        // Already exempt: still open the system list so the row
+        // never looks dead (2027-01-02 user: excluded state also
+        // had no reaction). Not exempt: ask directly; that intent
+        // needs REQUEST_IGNORE_BATTERY_OPTIMIZATIONS in the
+        // manifest, which was missing, so the request silently
+        // went nowhere and the user got no feedback at all.
+        val intents = if (batteryExempt(context)) {
+            listOf(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.packageName),
+                ),
+            )
+        } else {
+            listOf(
                 Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     Uri.parse("package:" + context.packageName),
                 ),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.packageName),
+                ),
             )
-        } catch (_: Exception) {
+        }
+        for (intent in intents) {
             try {
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
-                    ),
-                )
+                if (context !is android.app.Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
             } catch (_: Exception) {
+                // Try the next, more general settings screen.
             }
         }
+        android.widget.Toast.makeText(
+            context,
+            "배터리 설정을 열지 못했어요. 기기 설정에서 다풀고 배터리 사용량을 제한 없음으로 바꿔 주세요.",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
     }
 
     /** True while the quiet listening row can still be shown. */

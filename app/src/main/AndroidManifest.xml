@@ -19,6 +19,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Battery-optimization exemption request from common settings
+         (2027-01-02): ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+         throws without this permission, so the settings row
+         silently did nothing. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Android 11+ package visibility (#8 P1-4): the child device must see
          launcher apps to publish its installed-app list for the parent's

@@ -182,7 +182,7 @@ object LocationSync {
         onDone: (Config?) -> Unit,
     ) {
         val ref = configDoc(context, deviceId)
-        if (ref == null || FirebaseSync.nonEssentialQuotaBlocked(context)) {
+        if (ref == null || FirebaseSync.quotaBackedOff(context)) {
             onDone(null)
             return
         }
@@ -317,12 +317,19 @@ object LocationSync {
         }
     }
 
+    // v0.10.223: location listeners/reads here are user-facing
+    // or essential (parent screen latest/request/route/events/
+    // places/config, child own config/request), so only a real
+    // Firestore 429 backoff may block them. The local hard-cap
+    // estimate (nonEssentialQuotaBlocked) blanked the parent
+    // screen and deafened the child realtime-request listener
+    // (2027-01-02 reports). Only cleanupOldPoints stays gated.
     fun listenRequest(
         context: Context,
         deviceId: String,
         onState: (RequestState?) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = requestDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, error ->
             if (error != null) {
@@ -351,7 +358,7 @@ object LocationSync {
         deviceId: String,
         onLatest: (Latest?) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = latestDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, error ->
             if (error != null) {
@@ -374,7 +381,7 @@ object LocationSync {
             onDone(null, "가족 연결이 필요해요.")
             return
         }
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) {
+        if (FirebaseSync.quotaBackedOff(context)) {
             onDone(null, "서버 사용량 한도에 걸려 위치 기록을 잠시 불러올 수 없어요.")
             return
         }
@@ -421,7 +428,7 @@ object LocationSync {
         context: Context,
         onPlaces: (List<Place>) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = places(context) ?: return null
         return ref.limit(50).addSnapshotListener { snap, error ->
             if (error != null) {
@@ -527,7 +534,7 @@ object LocationSync {
         childId: String,
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = events(context) ?: return null
         return ref.whereEqualTo("childId", childId)
             .limit(100)
@@ -642,7 +649,7 @@ object LocationSync {
         deviceId: String,
         onConfig: (Config) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = configDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, error ->
             if (error != null) {
@@ -659,7 +666,7 @@ object LocationSync {
         deviceId: String,
         onRequest: (RequestState) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = requestDoc(context, deviceId) ?: return null
         return ref.addSnapshotListener { snap, error ->
             if (error != null) {

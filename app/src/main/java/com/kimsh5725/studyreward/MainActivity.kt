@@ -5461,14 +5461,8 @@ class MainActivity : Activity() {
                 layout.addView(dividerView())
             }
         }
-        layout.addView(
-            textButton("벌점 주기") { penaltyDialog(childId, child.name) }.apply {
-                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    topMargin = dp(8)
-                }
-            },
-        )
+        // 2027-01-02 user: no penalty button on the record tab
+        // (home keeps its bonus/penalty buttons).
         pendingSwipeKey = when (activeFilter) {
             RecordFilter.BONUS_PENALTY -> "record-bonus"
             RecordFilter.USAGE -> "record-usage"
