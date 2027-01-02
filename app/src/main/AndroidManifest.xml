@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Android 11+ package visibility (#8 P1-4): the child device must see
@@ -145,13 +145,35 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- Parent alert listener (no FCM): place enter/exit (opt-in
-             in location settings) + child quiz completion (default
-             on, off switch in 공통 설정). Visible while running. -->
+        <!-- Parent resident alert listener (no FCM, 2027-01-02 user
+             choice): place enter/exit + child quiz completion +
+             time/allowance requests, on both parent phones.
+             specialUse, not dataSync: Android 15 caps dataSync FGS
+             at 6h/24h and bars launching it from BOOT_COMPLETED,
+             which silently killed realtime alerts. The persistent
+             row uses a MIN-importance channel the parent can hide
+             without stopping alerts. -->
         <service
             android:name=".location.ParentPlaceAlertService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Parent device listens in realtime for child place enter/exit, quiz completion and time requests so alerts are not missed while the app is closed" />
+        </service>
+
+        <!-- Restart the parent resident listener after reboot or an
+             app update, without waiting for the parent to open the
+             app. No-op on child devices (role guard in code). -->
+        <receiver
+            android:name=".location.ParentAlertBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Force-publish the child app list after an app update or
              reboot, without waiting for the child to open the app. -->

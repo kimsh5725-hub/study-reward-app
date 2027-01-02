@@ -439,6 +439,11 @@ object TimeRequests {
         // caller drops the dead registration and re-registers on
         // the next home entry / resume instead of staying deaf.
         onError: () -> Unit = {},
+        // v0.10.217: the resident parent service is the sole
+        // notifier; the parent-home UI listener passes false so
+        // the same request is not claimed twice and reads are not
+        // double-counted while the app is open.
+        notify: Boolean = true,
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
@@ -473,8 +478,14 @@ object TimeRequests {
             val requests = snapshot.documents.mapNotNull { parse(it.id, it.data) }
                 .filter { MessageRecipient.visibleTo(it.recipient, kind) }
                 .sortedByDescending { it.createdAtMs }
-            val fresh = requests.filter { it.isPending }
-                .filter { claimOnce(appContext, KEY_NOTIFIED_PARENT_IDS, it.id) }
+            val fresh = if (!notify) {
+                emptyList()
+            } else {
+                requests.filter { it.isPending }
+                    .filter {
+                        claimOnce(appContext, KEY_NOTIFIED_PARENT_IDS, it.id)
+                    }
+            }
             if (fresh.isNotEmpty()) {
                 val first = fresh.first()
                 notify(

@@ -5,12 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.net.Uri
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -23,6 +26,7 @@ import com.kimsh5725.studyreward.domain.RewardEntryKind
 import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.sync.FirebaseSync
 import com.kimsh5725.studyreward.sync.LocationSync
+import com.kimsh5725.studyreward.sync.TimeRequests
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -95,17 +99,10 @@ object ParentPlaceAlerts {
     }
 
     fun startIfEnabled(context: Context) {
-        if (!enabled(context)) return
-        if (!FamilyAuth.isParentSignedIn(context)) return
-        try {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, ParentPlaceAlertService::class.java),
-            )
-        } catch (_: Exception) {
-            // Background FGS restrictions: opening the location tab
-            // (a foreground context) retries via the toggle state.
-        }
+        // The resident service also carries quiz/request alerts,
+        // so it runs on a parent device even when place alerts
+        // are off; refreshListeners drops the place listener.
+        ParentResidentService.startIfParent(context)
     }
 
     /**
@@ -153,6 +150,37 @@ object ParentPlaceAlerts {
         }
     }
 
+    /** True when Android battery optimization exempts the app. */
+    fun batteryExempt(context: Context): Boolean =
+        context.getSystemService(android.os.PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+    /**
+     * Ask for the battery-optimization exemption that keeps the
+     * resident listener alive on aggressive OEM builds. Falls
+     * back to the system list when the direct request is absent.
+     */
+    fun requestBatteryExemption(context: Context) {
+        if (batteryExempt(context)) return
+        try {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + context.packageName),
+                ),
+            )
+        } catch (_: Exception) {
+            try {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                    ),
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     /** True while the quiet listening row can still be shown. */
     fun listeningChannelEnabled(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
@@ -166,15 +194,9 @@ object ParentPlaceAlerts {
     }
 
     fun stop(context: Context) {
-        // The service is shared with quiz alerts; only stop it when
-        // neither alert kind wants it running.
-        if (ParentQuizAlerts.enabled(context)) {
-            ParentQuizAlerts.startIfEnabled(context)
-            return
-        }
-        context.stopService(
-            Intent(context, ParentPlaceAlertService::class.java),
-        )
+        // Turning place alerts off only drops that listener; the
+        // resident service keeps quiz/request alerts alive.
+        ParentResidentService.startIfParent(context)
     }
 }
 
@@ -210,17 +232,9 @@ object ParentQuizAlerts {
             editor.putLong(KEY_WATERMARK_MS, System.currentTimeMillis())
         }
         editor.apply()
-        if (enabled) {
-            startIfEnabled(context)
-        } else if (!ParentPlaceAlerts.enabled(context)) {
-            context.stopService(
-                Intent(context, ParentPlaceAlertService::class.java),
-            )
-        } else {
-            // Place alerts keep the service; restart it so the quiz
-            // listener is dropped.
-            ParentPlaceAlerts.startIfEnabled(context)
-        }
+        // Either way the resident service re-evaluates which
+        // listeners exist; request alerts have no off switch.
+        ParentResidentService.startIfParent(context)
     }
 
     fun watermarkMs(context: Context): Long {
@@ -260,16 +274,59 @@ object ParentQuizAlerts {
             !entry.sessionId.startsWith("bonus-")
 
     fun startIfEnabled(context: Context) {
-        if (!enabled(context)) return
-        if (!FamilyAuth.isParentSignedIn(context)) return
+        ParentResidentService.startIfParent(context)
+    }
+}
+
+/**
+ * Resident parent alert service starter (2027-01-02 user choice:
+ * parent self-resident on both phones, no FCM, no dalto bridge).
+ *
+ * One foreground service per parent phone keeps the place, quiz
+ * and time/allowance-request listeners alive while the app is
+ * closed. It is started from the parent home, from the alert
+ * toggles, and after reboot / app update by
+ * [ParentAlertBootReceiver]. A child device never runs it: the
+ * stored device role wins over a leftover parent sign-in.
+ */
+object ParentResidentService {
+
+    fun isParentDevice(context: Context): Boolean {
+        val role = context.getSharedPreferences(
+            "parent_settings", Context.MODE_PRIVATE,
+        ).getString("device_role", null)
+        if (role == "child") return false
+        return FamilyAuth.isParentSignedIn(context)
+    }
+
+    fun startIfParent(context: Context) {
+        if (!isParentDevice(context)) return
         try {
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, ParentPlaceAlertService::class.java),
             )
         } catch (_: Exception) {
-            // Background FGS restrictions: opening the parent home
-            // (a foreground context) retries.
+            // Background FGS restrictions (e.g. a toggle flipped
+            // from a background context): opening the parent home
+            // retries from a foreground context. BOOT_COMPLETED
+            // and MY_PACKAGE_REPLACED are exempt starts.
+        }
+    }
+}
+
+/**
+ * Reboot / app-update restart for the resident parent listener.
+ * Force-stopped apps get no broadcasts until the parent opens
+ * the app once; that is an Android limit, not a setting.
+ */
+class ParentAlertBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON",
+            -> ParentResidentService.startIfParent(context)
         }
     }
 }
@@ -278,6 +335,9 @@ class ParentPlaceAlertService : Service() {
 
     private var eventsListener: ListenerRegistration? = null
     private var quizListener: ListenerRegistration? = null
+    private var requestListener: ListenerRegistration? = null
+    private val retryHandler = Handler(Looper.getMainLooper())
+    private val retryRunnable = Runnable { refreshListeners() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -295,54 +355,98 @@ class ParentPlaceAlertService : Service() {
         return START_STICKY
     }
 
+    /**
+     * A listener that failed to register (quota gate, family not
+     * resolved yet) or terminated on error must not leave the
+     * resident service deaf until the next app open: retry on a
+     * slow cadence. Firestore itself reconnects on network loss;
+     * this covers the registrations Firestore gives up on.
+     */
+    private fun scheduleRetry() {
+        retryHandler.removeCallbacks(retryRunnable)
+        retryHandler.postDelayed(retryRunnable, RETRY_DELAY_MS)
+    }
+
     private fun refreshListeners() {
-        val placeOn = ParentPlaceAlerts.enabled(this)
-        val quizOn = ParentQuizAlerts.enabled(this)
-        if ((!placeOn && !quizOn) ||
-            !FamilyAuth.isParentSignedIn(this)
-        ) {
+        if (!ParentResidentService.isParentDevice(this)) {
             stopSelf()
             return
         }
+        val placeOn = ParentPlaceAlerts.enabled(this)
+        val quizOn = ParentQuizAlerts.enabled(this)
+        var missing = false
         if (placeOn && eventsListener == null) {
             // Listen from a little before the watermark; notified-id
             // dedupe keeps restarts from re-alerting the same event.
             val sinceMs = ParentPlaceAlerts.watermarkMs(this) - 60_000L
-            eventsListener =
-                LocationSync.listenEventsSince(this, sinceMs) { events ->
-                    events.forEach { event -> notifyEvent(event) }
-                }
+            eventsListener = LocationSync.listenEventsSince(
+                this, sinceMs,
+                onError = {
+                    eventsListener = null
+                    scheduleRetry()
+                },
+            ) { events ->
+                events.forEach { event -> notifyEvent(event) }
+            }
+            if (eventsListener == null) missing = true
         } else if (!placeOn) {
             eventsListener?.remove(); eventsListener = null
         }
         if (quizOn && quizListener == null) {
             val sinceMs = ParentQuizAlerts.watermarkMs(this) - 60_000L
-            quizListener =
-                FirebaseSync.listenLedgerSince(this, sinceMs) { entries ->
-                    entries.forEach { entry -> notifyQuiz(entry) }
-                }
+            quizListener = FirebaseSync.listenLedgerSince(
+                this, sinceMs,
+                onError = {
+                    quizListener = null
+                    scheduleRetry()
+                },
+            ) { entries ->
+                entries.forEach { entry -> notifyQuiz(entry) }
+            }
+            if (quizListener == null) missing = true
         } else if (!quizOn) {
             quizListener?.remove(); quizListener = null
         }
-        if (eventsListener == null && quizListener == null) stopSelf()
+        // Time/allowance requests and child messages: always on
+        // for a parent device (no off switch). This listener used
+        // to live in MainActivity only, so a killed process meant
+        // no request notification until the app was reopened.
+        // TimeRequests posts the notification and claims each
+        // request id once; the parent-home UI listener no longer
+        // notifies (notify = false there).
+        if (requestListener == null) {
+            requestListener = TimeRequests.listenForParent(
+                this,
+                parentKind = {
+                    getSharedPreferences(
+                        "parent_settings", Context.MODE_PRIVATE,
+                    ).getString("parent_kind", null)
+                },
+                onError = {
+                    requestListener = null
+                    scheduleRetry()
+                },
+            ) { }
+            if (requestListener == null) missing = true
+        }
+        if (missing) scheduleRetry()
     }
 
     override fun onDestroy() {
+        retryHandler.removeCallbacks(retryRunnable)
         eventsListener?.remove(); eventsListener = null
         quizListener?.remove(); quizListener = null
+        requestListener?.remove(); requestListener = null
         super.onDestroy()
     }
 
     override fun onTimeout(startId: Int) {
-        // shortService budget exhausted: stop cleanly; the location
-        // tab toggle can start it again.
+        // specialUse has no time budget; kept so a system timeout
+        // on any future type change still stops cleanly.
         stopSelf()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        // Android 15 calls this two-arg overload for dataSync FGS
-        // budget exhaustion; without it the system stops the
-        // service abruptly instead of letting us clean up.
         stopSelf()
     }
 
@@ -510,14 +614,8 @@ class ParentPlaceAlertService : Service() {
                 .setSmallIcon(R.drawable.ic_dapulgo_location_tint)
                 .setContentTitle("다풀고 부모 알림 받는 중")
                 .setContentText(
-                    when {
-                        ParentPlaceAlerts.enabled(this) &&
-                            ParentQuizAlerts.enabled(this) ->
-                            "자녀가 문제를 풀거나 장소에 도착·출발하면 알려드려요."
-                        ParentQuizAlerts.enabled(this) ->
-                            "자녀가 문제를 다 풀면 알려드려요."
-                        else -> "자녀가 장소에 도착·출발하면 알려드려요."
-                    },
+                    "장소 도착·출발, 문제풀이 완료, 자녀 요청을 " +
+                        "실시간으로 알려드려요.",
                 )
                 .setContentIntent(openIntent)
                 .addAction(0, "이 표시만 끄기", openIntent)
@@ -525,7 +623,7 @@ class ParentPlaceAlertService : Service() {
                     NotificationCompat.BigTextStyle().bigText(
                         "이 표시를 눌러 카테고리를 끄면 알림창의 " +
                             "이 한 칸만 사라져요. 실제 도착·출발·" +
-                            "문제풀이 알림은 별도 카테고리라 " +
+                            "문제풀이·요청 알림은 별도 카테고리라 " +
                             "그대로 오고, 알림 수신도 계속 동작해요.",
                     ),
                 )
@@ -534,11 +632,15 @@ class ParentPlaceAlertService : Service() {
                 .setSilent(true)
                 .setShowWhen(false)
                 .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            // specialUse (2027-01-02): dataSync is capped at
+            // 6h/24h on Android 15 and cannot be launched from
+            // BOOT_COMPLETED, so a dataSync resident listener
+            // silently died and never restarted after reboot.
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -585,5 +687,6 @@ class ParentPlaceAlertService : Service() {
         private const val ALERT_CHANNEL_ID = "place_alerts"
         private const val QUIZ_CHANNEL_ID = "quiz_alerts"
         private const val NOTIFICATION_ID = 7102
+        private const val RETRY_DELAY_MS = 5 * 60_000L
     }
 }

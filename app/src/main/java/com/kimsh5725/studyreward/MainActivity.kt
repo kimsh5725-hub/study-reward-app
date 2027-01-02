@@ -3881,6 +3881,7 @@ class MainActivity : Activity() {
             // Dead listener: drop it so the next home entry /
             // resume re-registers (v0.10.216 realtime events).
             onError = { parentRequestListener = null },
+            notify = false, // resident service notifies (v0.10.217)
         ) { requests ->
             pendingTimeRequests = requests.filter { it.isPending }
             val ids = pendingTimeRequests.map { it.id }.toSet()
@@ -5819,7 +5820,9 @@ class MainActivity : Activity() {
             sectionLabelWithHelp(
                 "알림", "알림",
                 "자녀가 문제를 다 풀면 이 기기에 점수와 보상 시간 " +
-                    "알림이 와요. 알림 표시가 떠 있는 동안 받아요.\n\n" +
+                    "알림이 와요. 장소 도착·출발과 자녀 시간·용돈 " +
+                    "요청도 앱을 닫아 둬도 실시간으로 와요. 재부팅·" +
+                    "업데이트 뒤에도 자동으로 다시 시작해요.\n\n" +
                     "예시: 아이가 80점으로 마치면 '문제풀이 완료 · " +
                     "보상 +20분' 알림이 와요. 장소 도착·출발 알림은 " +
                     "위치 설정에서 따로 켜고 꺼요.",
@@ -5854,6 +5857,13 @@ class MainActivity : Activity() {
             ).show()
         }
         alertCard.addView(quizAlertSwitch)
+        // v0.10.217 resident: hide MIN row / battery exemption.
+        settingsRow(alertCard, "상주 표시만 숨기기", value =
+            if (ParentPlaceAlerts.listeningChannelEnabled(this)) "표시 중" else "숨김",
+        ) { ParentPlaceAlerts.openListeningChannelSettings(this) }
+        settingsRow(alertCard, "배터리 최적화 제외", value =
+            if (ParentPlaceAlerts.batteryExempt(this)) "제외됨" else "설정 필요",
+        ) { ParentPlaceAlerts.requestBatteryExemption(this) }
         layout.addView(alertCard)
         // ---- 모양 ----
         // Parent theme only; the child picks their own on the child

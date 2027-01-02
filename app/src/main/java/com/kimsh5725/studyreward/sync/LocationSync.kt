@@ -554,6 +554,10 @@ object LocationSync {
     fun listenEventsSince(
         context: Context,
         sinceMs: Long,
+        // v0.10.217: a terminated listener reports here so the
+        // resident service drops the dead registration and
+        // re-registers instead of staying deaf.
+        onError: () -> Unit = {},
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
         if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
@@ -563,6 +567,7 @@ object LocationSync {
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirebaseSync.noteQuotaFailure(context, error)
+                    onError()
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener

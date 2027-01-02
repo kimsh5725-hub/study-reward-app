@@ -1063,6 +1063,10 @@ object FirebaseSync {
     fun listenLedgerSince(
         context: Context,
         sinceMs: Long,
+        // v0.10.217: a terminated listener reports here so the
+        // resident service drops the dead registration and
+        // re-registers instead of staying deaf.
+        onError: () -> Unit = {},
         onEntries: (List<RewardEntry>) -> Unit,
     ): ListenerRegistration? {
         val fid = familyId(context)
@@ -1078,6 +1082,7 @@ object FirebaseSync {
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     recordError(appContext, "퀴즈 알림 수신", error)
+                    onError()
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
