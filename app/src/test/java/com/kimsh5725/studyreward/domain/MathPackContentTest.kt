@@ -114,26 +114,26 @@ class MathPackContentTest {
     /**
      * 프롬프트가 보기의 숫자만으로 정답을 가릴 수 있는 조건이면 그 정답 후보(보기 목록)를 돌려준다.
      * 지원하지 않는 유형이면 null. 지원 조건(2026-12-31, 복수 정답 재발 방지):
-     *  - '(천/백/십/일)의 자리 숫자가 N' 조건을 모두 만족하는 수 — 복수 정답 신고의 핵심 유형
-     *  - '(천/백/십/일)의 자리 숫자가 가장 큰/작은 수'
-     *  - '각 자리 숫자의 합이 N인 수'
+     *  - '(천/백/십/일)의 자리 숫자가/숫자는 N' 조건을 모두 만족하는 수 — 복수 정답 신고의 핵심 유형
+     *  - '(천/백/십/일)의 자리 숫자가/숫자는 가장 큰/작은 수' (반대 조건 포함)
+     *  - '각 자리 숫자의/숫자는 합이 N인 수'
      *  - '가장 큰/작은 수', '세/네 자리 수 중에서 가장 큰/작은 수', 'N에 가장 가까운 세 자리 수'
      *  - 'N보다 큰 수', 'N보다 M 더 큰 수', 'A와/과 B 중(를 비교할 때) 더 큰 수'
      */
     private fun conditionCandidates(prompt: String, labels: List<String>, nums: List<Int>): List<String>? {
         val head = prompt.substringBefore("?")
-        Regex("(천|백|십|일)의 자리 숫자가 가장 (큰|작은)").find(head)?.let { m ->
+        Regex("(천|백|십|일)의 자리 (?:숫자가|숫자는) 가장 (큰|작은)").find(head)?.let { m ->
             val place = m.groupValues[1]
             val biggest = m.groupValues[2] == "큰"
             val digits = nums.map { placeDigit(it, place) }
             val best = if (biggest) digits.maxOrNull()!! else digits.minOrNull()!!
             return labels.filterIndexed { i, _ -> digits[i] == best }
         }
-        Regex("각 자리 숫자의 합이 (\\d+)인").find(head)?.let { m ->
+        Regex("각 자리 숫자의 합(?:이|은) (\\d+)인").find(head)?.let { m ->
             val target = m.groupValues[1].toInt()
             return labels.filterIndexed { i, _ -> digitSum(nums[i]) == target }
         }
-        val placeConds = Regex("(천|백|십|일)의 자리 (?:숫자가|에는)\\s*(\\d+)").findAll(head)
+        val placeConds = Regex("(천|백|십|일)의 자리 (?:숫자가|숫자는|에는)\\s*(\\d+)").findAll(head)
             .map { it.groupValues[1] to it.groupValues[2].toInt() }
             .toList()
         if (placeConds.isNotEmpty()) {
@@ -146,7 +146,7 @@ class MathPackContentTest {
                     (!head.contains("네 자리 수") || n in 1000..9999)
             }
         }
-        Regex("^다음 수 중에서 가장 (큰|작은) 수는 어느").find(head)?.let { m ->
+        Regex("^(?:다음 수 )?(?:중에서 |중 )?가장 (큰|작은) 수는 어느").find(head)?.let { m ->
             val biggest = m.groupValues[1] == "큰"
             val best = if (biggest) nums.maxOrNull()!! else nums.minOrNull()!!
             return labels.filterIndexed { i, _ -> nums[i] == best }
@@ -163,7 +163,7 @@ class MathPackContentTest {
             val best = if (biggest) pool.max() else pool.min()
             return labels.filterIndexed { i, _ -> nums[i] in range && nums[i] == best }
         }
-        Regex("^(세|네) 자리 수 중에서 가장 (큰|작은) 수는").find(head)?.let { m ->
+        Regex("^(세|네) 자리 수 (?:중에서|중) 가장 (큰|작은) 수는").find(head)?.let { m ->
             val range = if (m.groupValues[1] == "세") 100..999 else 1000..9999
             val biggest = m.groupValues[2] == "큰"
             val pool = nums.filter { it in range }
@@ -197,6 +197,11 @@ class MathPackContentTest {
         val packs = packFiles()
         assertTrue(packs.isNotEmpty())
         val failures = mutableListOf<String>()
+        // #299: condition-shaped prompts the parser cannot judge
+        // used to be skipped silently, so a new phrasing (반대 조건·
+        // 자릿수·조사 변형) could ship unverified. Collect them and
+        // fail with the list instead of continuing past them.
+        val skipped = mutableListOf<String>()
         var checked = 0
         for (file in packs) {
             val root = JSONObject(file.readText())
@@ -210,7 +215,27 @@ class MathPackContentTest {
                 if (nums.any { it == null }) continue
                 val values = nums.filterNotNull()
                 val prompt = q.optString("prompt")
-                val candidates = conditionCandidates(prompt, labels, values) ?: continue
+                val candidates = conditionCandidates(prompt, labels, values)
+                if (candidates == null) {
+                    // Only flag prompts that look like the supported
+                    // condition family; mixed-relation prompts
+                    // (보다/작습니다/큽니다/나머지/바꾸) are a
+                    // deliberate non-goal of this checker.
+                    val head = prompt.substringBefore("?")
+                    val conditionShaped =
+                        Regex("(천|백|십|일)의 자리 (?:숫자가|숫자는|에는)")
+                            .containsMatchIn(head) ||
+                            "각 자리" in head ||
+                            Regex("가장 (큰|작은) (?:(?:세|네) 자리 )?수")
+                                .containsMatchIn(head)
+                    val mixedRelation = listOf(
+                        "보다", "작습니다", "큽니다", "나머지", "바꾸",
+                    ).any { it in head }
+                    if (conditionShaped && !mixedRelation) {
+                        skipped += "${file.name} ${q.optString("id")} | $prompt"
+                    }
+                    continue
+                }
                 checked++
                 val answer = q.optString("answer")
                 if (candidates != listOf(answer)) {
@@ -219,6 +244,11 @@ class MathPackContentTest {
             }
         }
         assertTrue("조건 검사 대상 문항이 없습니다", checked > 0)
+        assertTrue(
+            "조건형인데 파서가 판정하지 못해 건너뛴 문항 ${skipped.size}건" +
+                "(검사 ${checked}문항):\n" + skipped.take(20).joinToString("\n"),
+            skipped.isEmpty(),
+        )
         assertTrue(
             "복수 정답·조건 불일치 ${failures.size}건(검사 ${checked}문항):\n" + failures.take(20).joinToString("\n"),
             failures.isEmpty(),

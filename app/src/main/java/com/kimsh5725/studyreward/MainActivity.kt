@@ -876,7 +876,17 @@ class MainActivity : Activity() {
                 ) {
                     activeChildId = childId
                 }
-                if (questions.isEmpty()) showChildHome() else showRewardGuide()
+                // #311: lock-screen / widget entry lands on the
+                // quiz path in one tap. A live session stays as-is
+                // and a saved draft resumes -- the old guide ->
+                // 시작하기 path restarted at question 1 and
+                // overwrote the draft (2026-12-28 lock fix).
+                when {
+                    questions.isEmpty() -> showChildHome()
+                    screen == Screen.QUIZ -> Unit
+                    else -> loadQuizDraft(activeChildId)
+                        ?.let { resumeQuiz(it) } ?: showRewardGuide()
+                }
                 true
             }
             WidgetUpdater.ACTION_OPEN_PROFILE_SELECT -> {
@@ -1064,16 +1074,24 @@ class MainActivity : Activity() {
         // Immediate feedback: without it a manual tap looks like a
         // no-op while the network check runs (on-device check
         // 2026-12-24: tap_no_change on 업데이트 확인).
+        // #312: the progress dialog used to be non-cancellable, so
+        // a slow network (10s connect + 10s read) looked like the
+        // tap did nothing and trapped the screen. Let the user
+        // cancel; a result arriving after cancel is ignored.
+        var checkCancelled = false
         val progress = if (manual) {
             AlertDialog.Builder(this, R.style.DapulgoDialog)
                 .setTitle("업데이트 확인 중…")
                 .setMessage("최신 버전을 확인하고 있어요. 잠시만 기다려 주세요.")
-                .setCancelable(false)
+                .setCancelable(true)
+                .setNegativeButton("취소") { _, _ -> checkCancelled = true }
+                .setOnCancelListener { checkCancelled = true }
                 .show()
         } else {
             null
         }
         AppUpdater.check(this) { result ->
+            if (checkCancelled) return@check
             progress?.dismiss()
             when (result) {
                 is AppUpdater.CheckResult.Available -> {
@@ -2345,7 +2363,13 @@ class MainActivity : Activity() {
         }
         greetingText.addView(
             text(
-                device.name +
+                // #308: child-facing wording -- the default device
+                // name reads as a label about the child, not theirs.
+                (if (previewChildId == null && device.name == "자녀 기기") {
+                    "내 기기"
+                } else {
+                    device.name
+                }) +
                     if (usedTodaySec > 0) {
                         " · 오늘 사용 ${minuteLabel(usedTodaySec)}"
                     } else {
@@ -2456,7 +2480,10 @@ class MainActivity : Activity() {
                     // parent preview keeps it.
                     (if (previewChildId != null) "이월" else "아껴둔 시간") to
                         minuteLabel(childDisplay.carriedMin * 60),
-                    "오늘 벌점" to if (todayPenaltySec > 0) {
+                    // #308: 감점 on the child's own screen, 벌점 in
+                    // the parent preview (same split as 이월 above).
+                    (if (previewChildId != null) "오늘 벌점" else "오늘 감점") to
+                        if (todayPenaltySec > 0) {
                         "-${minuteLabel(childDisplay.penaltyMin * 60)}"
                     } else {
                         "0분"
@@ -2522,7 +2549,10 @@ class MainActivity : Activity() {
                 ),
             ),
         )
-        layout.addView(bonusCard)
+        // #307: an all-zero bonus card repeats 0분 five times under
+        // a gauge that already shows 오늘 보너스 0분 -- show the
+        // breakdown only once there is a bonus to break down.
+        if (todayBonus.sum() > 0) layout.addView(bonusCard)
         val deviceOpenSec = if (previewChildId != null) {
             0
         } else {
@@ -2687,6 +2717,12 @@ class MainActivity : Activity() {
             draft != null -> primaryButton(
                 "▶  이어서 풀기 (${draft.progressLabel})",
             ) { resumeQuiz(draft) }
+            // #311: with no time left the guide is a dead step
+            // between the child and earning time -- draw the
+            // envelope and start. With time left, keep the guide.
+            totalSec <= 0 -> primaryButton(" 문제 풀어 시간 얻기") {
+                showEnvelopeDraw { envelope -> startQuiz(envelope) }
+            }
             else -> primaryButton(" 문제 풀고 시간 벌기") { showRewardGuide() }
         }
         pendingSwipeKey = "child-home"
@@ -11243,166 +11279,6 @@ class MainActivity : Activity() {
             if (registration != null) parentDevicePolicyListeners[id] = registration
             else parentDevicePolicyListeners.remove(id)
         }
-    }
-
-    private fun weekdayMinutesSheet(
-        dayLabel: String,
-        initial: Int,
-        onPicked: (Int) -> Unit,
-    ) {
-        var value = initial.coerceIn(0, 1430)
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-        }
-        // Keep the TextView type (withBottomMargin returns View,
-        // which has no .text -- that broke CI on 80153e2/198b13d).
-        val valueText = text("${value}분", 28f, COLOR_PRIMARY, bold = true, center = true)
-            .apply {
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                    bottomMargin = dp(8)
-                }
-            }
-        form.addView(valueText)
-        val slider = SeekBar(this).apply {
-            max = 24
-            progress = value.coerceAtMost(240) / 10
-            progressTintList = ColorStateList.valueOf(COLOR_PRIMARY)
-            thumbTintList = ColorStateList.valueOf(COLOR_PRIMARY)
-            progressBackgroundTintList = ColorStateList.valueOf(COLOR_TRACK)
-        }
-        val presetButtons = mutableListOf<Pair<Int, Button>>()
-        fun render() {
-            valueText.text = "${value}분"
-            val shown = value.coerceAtMost(240) / 10
-            if (slider.progress != shown) slider.progress = shown
-            for ((preset, button) in presetButtons) {
-                val selected = preset == value
-                button.background = ripple(
-                    if (selected) COLOR_PRIMARY else COLOR_SELECTED_BG, null, 14,
-                )
-                button.setTextColor(if (selected) Color.WHITE else COLOR_PRIMARY_DARK)
-            }
-        }
-        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    value = (progress * 10).coerceIn(0, 1430)
-                    valueText.text = "${value}분"
-                }
-            }
-            override fun onStartTrackingTouch(bar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar?) = Unit
-        })
-        form.addView(slider.withBottomMargin(2))
-        val sliderLabels = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        sliderLabels.addView(
-            text("0분", 12f, COLOR_MUTED).apply {
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            },
-        )
-        sliderLabels.addView(text("240분", 12f, COLOR_MUTED))
-        form.addView(sliderLabels.withBottomMargin(10))
-        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((index, preset) in listOf(60, 90, 120).withIndex()) {
-            val button = compactButton("${preset}분", heightDp = 40) {
-                value = preset
-                render()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                    if (index > 0) leftMargin = dp(6)
-                }
-            }
-            presetButtons.add(preset to button)
-            presetRow.addView(button)
-        }
-        render()
-        form.addView(presetRow.withBottomMargin(8))
-        val stepRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        stepRow.addView(
-            compactButton("−10분", heightDp = 40) {
-                value = (value - 10).coerceIn(0, 1430)
-                render()
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
-        )
-        stepRow.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(6), 1)
-        })
-        stepRow.addView(
-            compactButton("+10분", heightDp = 40) {
-                value = (value + 10).coerceIn(0, 1430)
-                render()
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
-        )
-        form.addView(stepRow)
-        val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
-            .setTitle("${dayLabel} 기본 시간")
-            .setView(form)
-            .setPositiveButton("확인") { _, _ -> onPicked(value) }
-            .setNegativeButton("취소", null)
-            .show()
-        dialog.window?.apply {
-            setGravity(Gravity.BOTTOM)
-            setLayout(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
-    }
-
-    /**
-     * Thin one-line settings row inside a section card (2026-12-24
-     * common-settings unification): label left, optional value and
-     * with the child's profile-colour dot.
-     */
-    private fun settingsRow(
-        parent: LinearLayout,
-        label: String,
-        value: String? = null,
-        danger: Boolean = false,
-        accent: Boolean = false,
-        colorName: String? = null,
-        onClick: () -> Unit,
-    ) {
-        var hasRow = false
-        for (i in 0 until parent.childCount) {
-            if (parent.getChildAt(i).tag == "settings_row") hasRow = true
-        }
-        if (hasRow) {
-            parent.addView(View(this).apply {
-                setBackgroundColor(COLOR_BORDER)
-                layoutParams = LinearLayout.LayoutParams(-1, dp(1))
-            })
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            tag = "settings_row"
-            setPadding(dp(2), dp(13), dp(2), dp(13))
-            contentDescription = if (value == null) label else "$label, $value"
-            setOnClickListener { onClick() }
-        }
-        row.addView(
-            when {
-                colorName != null -> childTitleText(label, colorName, 15f)
-                danger -> text(label, 15f, COLOR_DANGER, bold = true)
-                accent -> text(label, 15f, COLOR_PRIMARY_DARK, bold = true)
-                else -> text(label, 15f, COLOR_INK, bold = true)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            },
-        )
-        if (value != null) {
-            row.addView(text(value, 13f, COLOR_MUTED).apply {
-                setPadding(dp(8), 0, dp(4), 0)
-            })
-        }
-        row.addView(text("›", 18f, COLOR_MUTED, bold = true))
-        parent.addView(row)
     }
 
     /**

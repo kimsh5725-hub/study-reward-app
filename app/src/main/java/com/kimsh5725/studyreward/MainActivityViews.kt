@@ -1,5 +1,6 @@
 package com.kimsh5725.studyreward
 
+import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,6 +15,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.kimsh5725.studyreward.domain.BonusSources
@@ -202,6 +204,11 @@ internal fun MainActivity.infoRow(label: String, value: String): LinearLayout =
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(7), 0, dp(7))
+        // #309: one accessibility item ("label, value") instead of
+        // two loose text nodes.
+        contentDescription = "$label, $value"
+        importantForAccessibility =
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(
             text(label, 14f, MainActivity.COLOR_MUTED).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -1127,3 +1134,173 @@ internal fun MainActivity.deviceLockSwitchView(
     box.addView(statusView)
     return box
 }
+
+// Moved out of MainActivity.kt (v0.10.225): the file passed the
+// 512KB push limit of the dalto-chat-mcp route again. Behaviour
+// unchanged; colours resolve through MainActivity theme tokens.
+
+internal fun MainActivity.weekdayMinutesSheet(
+    dayLabel: String,
+    initial: Int,
+    onPicked: (Int) -> Unit,
+) {
+    var value = initial.coerceIn(0, 1430)
+    val form = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(8), dp(20), 0)
+    }
+    // Keep the TextView type (withBottomMargin returns View,
+    // which has no .text -- that broke CI on 80153e2/198b13d).
+    val valueText = text("${value}분", 28f, MainActivity.COLOR_PRIMARY, bold = true, center = true)
+        .apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8)
+            }
+        }
+    form.addView(valueText)
+    val slider = SeekBar(this).apply {
+        max = 24
+        progress = value.coerceAtMost(240) / 10
+        progressTintList = ColorStateList.valueOf(MainActivity.COLOR_PRIMARY)
+        thumbTintList = ColorStateList.valueOf(MainActivity.COLOR_PRIMARY)
+        progressBackgroundTintList = ColorStateList.valueOf(MainActivity.COLOR_TRACK)
+    }
+    val presetButtons = mutableListOf<Pair<Int, Button>>()
+    fun render() {
+        valueText.text = "${value}분"
+        val shown = value.coerceAtMost(240) / 10
+        if (slider.progress != shown) slider.progress = shown
+        for ((preset, button) in presetButtons) {
+            val selected = preset == value
+            button.background = ripple(
+                if (selected) MainActivity.COLOR_PRIMARY else MainActivity.COLOR_SELECTED_BG, null, 14,
+            )
+            button.setTextColor(if (selected) Color.WHITE else MainActivity.COLOR_PRIMARY_DARK)
+        }
+    }
+    slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+            if (fromUser) {
+                value = (progress * 10).coerceIn(0, 1430)
+                valueText.text = "${value}분"
+            }
+        }
+        override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+        override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+    })
+    form.addView(slider.withBottomMargin(2))
+    val sliderLabels = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+    }
+    sliderLabels.addView(
+        text("0분", 12f, MainActivity.COLOR_MUTED).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        },
+    )
+    sliderLabels.addView(text("240분", 12f, MainActivity.COLOR_MUTED))
+    form.addView(sliderLabels.withBottomMargin(10))
+    val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    for ((index, preset) in listOf(60, 90, 120).withIndex()) {
+        val button = compactButton("${preset}분", heightDp = 40) {
+            value = preset
+            render()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                if (index > 0) leftMargin = dp(6)
+            }
+        }
+        presetButtons.add(preset to button)
+        presetRow.addView(button)
+    }
+    render()
+    form.addView(presetRow.withBottomMargin(8))
+    val stepRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    stepRow.addView(
+        compactButton("−10분", heightDp = 40) {
+            value = (value - 10).coerceIn(0, 1430)
+            render()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+    )
+    stepRow.addView(View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(6), 1)
+    })
+    stepRow.addView(
+        compactButton("+10분", heightDp = 40) {
+            value = (value + 10).coerceIn(0, 1430)
+            render()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f) },
+    )
+    form.addView(stepRow)
+    val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
+        .setTitle("${dayLabel} 기본 시간")
+        .setView(form)
+        .setPositiveButton("확인") { _, _ -> onPicked(value) }
+        .setNegativeButton("취소", null)
+        .show()
+    dialog.window?.apply {
+        setGravity(Gravity.BOTTOM)
+        setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+    }
+}
+
+
+/**
+ * Thin one-line settings row inside a section card (2026-12-24
+ * common-settings unification): label left, optional value and
+ * with the child's profile-colour dot.
+ */
+internal fun MainActivity.settingsRow(
+    parent: LinearLayout,
+    label: String,
+    value: String? = null,
+    danger: Boolean = false,
+    accent: Boolean = false,
+    colorName: String? = null,
+    onClick: () -> Unit,
+) {
+    var hasRow = false
+    for (i in 0 until parent.childCount) {
+        if (parent.getChildAt(i).tag == "settings_row") hasRow = true
+    }
+    if (hasRow) {
+        parent.addView(View(this).apply {
+            setBackgroundColor(MainActivity.COLOR_BORDER)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+        })
+    }
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        isClickable = true
+        isFocusable = true
+        tag = "settings_row"
+        setPadding(dp(2), dp(13), dp(2), dp(13))
+        contentDescription = if (value == null) label else "$label, $value"
+        // #309: read the row as one item; without this TalkBack
+        // walks label, value and the › chevron separately.
+        importantForAccessibility =
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        setOnClickListener { onClick() }
+    }
+    row.addView(
+        when {
+            colorName != null -> childTitleText(label, colorName, 15f)
+            danger -> text(label, 15f, MainActivity.COLOR_DANGER, bold = true)
+            accent -> text(label, 15f, MainActivity.COLOR_PRIMARY_DARK, bold = true)
+            else -> text(label, 15f, MainActivity.COLOR_INK, bold = true)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        },
+    )
+    if (value != null) {
+        row.addView(text(value, 13f, MainActivity.COLOR_MUTED).apply {
+            setPadding(dp(8), 0, dp(4), 0)
+        })
+    }
+    row.addView(text("›", 18f, MainActivity.COLOR_MUTED, bold = true))
+    parent.addView(row)
+}
+

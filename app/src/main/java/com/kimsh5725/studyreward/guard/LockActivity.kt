@@ -41,6 +41,7 @@ import com.kimsh5725.studyreward.sync.FamilyAuth
 import com.kimsh5725.studyreward.domain.MessageRecipient
 import com.kimsh5725.studyreward.sync.TimeRequests
 import com.kimsh5725.studyreward.update.AppUpdater
+import com.kimsh5725.studyreward.widget.WidgetUpdater
 
 /**
  * C05 lock screen (soft lock). Shown when the child's time is used up and
@@ -161,9 +162,14 @@ class LockActivity : Activity() {
             setPadding(dp(24), dp(40), dp(24), dp(28))
         }
 
+        // #310: version stays visible on the lock screen so a
+        // parent can tell which build is locked without unlocking.
         layout.addView(text(
             "다풀고 v${AppUpdater.currentVersionName(this)}", 12f, muted = true,
-        ))
+        ).apply {
+            contentDescription =
+                "다풀고 버전 ${AppUpdater.currentVersionName(this@LockActivity)}"
+        })
         // Mascot on a soft round halo.
         layout.addView(FrameLayout(this).apply {
             background = oval(CORAL_SOFT)
@@ -213,7 +219,12 @@ class LockActivity : Activity() {
             // intact); a fresh instance lands on child home, where
             // the draft resume button continues the same run.
             startActivity(
+                // #311: ACTION_OPEN_QUIZ lands on the reward guide
+                // (or resumes a saved draft) in one tap instead of
+                // the home screen; MainActivity keeps a live quiz
+                // session untouched on this path.
                 Intent(this, MainActivity::class.java)
+                    .setAction(WidgetUpdater.ACTION_OPEN_QUIZ)
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -245,7 +256,10 @@ class LockActivity : Activity() {
         allowedGrid?.let { layout.addView(it) }
 
         layout.addView(Button(this).apply {
-            text = "부모님께 시간 요청하기"
+            // #310: name both halves of this entry point -- asking
+            // by message and the parent PIN unlock behind it.
+            text = "부모님께 시간 요청 · 부모 해제"
+            contentDescription = "부모님께 시간 요청하기, 부모 PIN으로 잠금 해제"
             textSize = 15f
             isAllCaps = false
             setTextColor(Color.parseColor(MUTED))
