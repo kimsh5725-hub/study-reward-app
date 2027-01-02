@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.221",
+            date = "2027-01-02",
+            items = listOf(
+                "[기록] 홈에는 오늘 앱 사용이 뜨는데 기록 탭 앱·사용은 비어 보이던 문제를 고쳤어요. 사용 기록 동기화가 늦으면 홈과 같은 자녀 기기 요약으로 앱별·총합을 먼저 보여주고, 동기화 지연 안내를 함께 띄워요. 세션 기록은 동기화되면 나타나요.",
+            ),
+        ),
+        Entry(
             version = "0.10.220",
             date = "2027-01-02",
             items = listOf(

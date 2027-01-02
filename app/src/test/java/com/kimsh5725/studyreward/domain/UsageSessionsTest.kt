@@ -152,4 +152,38 @@ class UsageSessionsTest {
             sessions.map { it.totalSec }.sortedDescending(),
         )
     }
+
+    @Test
+    fun summaryFallbackMergesSameDayDevicesOnly() {
+        val policies = listOf(
+            DeviceAppPolicy(
+                appUsageDayKey = "2027-01-02",
+                appUsageSec = mapOf(
+                    "com.example.video" to 600L,
+                    "com.example.game" to 120L,
+                    "com.example.zero" to 0L,
+                ),
+            ),
+            DeviceAppPolicy(
+                appUsageDayKey = "2027-01-02",
+                appUsageSec = mapOf("com.example.video" to 60L),
+            ),
+            // Yesterday's summary must not leak into today.
+            DeviceAppPolicy(
+                appUsageDayKey = "2027-01-01",
+                appUsageSec = mapOf("com.example.old" to 999L),
+            ),
+        )
+        assertEquals(
+            listOf(
+                UsageSessions.AppUse("com.example.video", 660L),
+                UsageSessions.AppUse("com.example.game", 120L),
+            ),
+            UsageSessions.summaryFallback(policies, "2027-01-02"),
+        )
+        assertEquals(
+            emptyList<UsageSessions.AppUse>(),
+            UsageSessions.summaryFallback(policies, "2027-01-03"),
+        )
+    }
 }

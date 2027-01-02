@@ -42,8 +42,33 @@ internal fun MainActivity.addHistorySummary(
         emptyList()
     }
     val sessions = UsageSessions.sessions(usageDeltas)
-    val totalSec = UsageSessions.totalSec(usageDeltas)
-    val apps = UsageSessions.appTotals(usageDeltas)
+    // 오늘 보기에서 델타가 아직 안 내려왔으면 홈 카드와 같은
+    // 기기 요약으로 폴백한다 (2027-01-02). 전체·지난 날짜는
+    // 요약이 오늘 것만 있어 폴백하지 않는다.
+    val fallbackApps = if (
+        activeFilter == RecordFilter.USAGE && !showAll &&
+        usageDeltas.isEmpty()
+    ) {
+        UsageSessions.summaryFallback(
+            family.devices
+                .filter { !it.revoked && childId in it.childIds }
+                .mapNotNull { parentDevicePolicies[it.id] },
+            day,
+        )
+    } else {
+        emptyList()
+    }
+    val summaryFallback = fallbackApps.isNotEmpty()
+    val totalSec = if (summaryFallback) {
+        fallbackApps.sumOf { it.seconds }
+    } else {
+        UsageSessions.totalSec(usageDeltas)
+    }
+    val apps = if (summaryFallback) {
+        fallbackApps
+    } else {
+        UsageSessions.appTotals(usageDeltas)
+    }
     // 요약 줄: 박스 없이 글자 3열 + 얇은 세로 구분선.
     layout.addView(
         infoColumns(
@@ -66,16 +91,29 @@ internal fun MainActivity.addHistorySummary(
     if (activeFilter == RecordFilter.USAGE) {
         addUsageSessionSection(
             layout, family, childId, day, showAll, sessions, totalSec, apps,
+            summaryFallback = summaryFallback,
         )
     }
 }
 
-/** 앱 이름이 늦게 도착하면 패키지명 대신 이름으로 다시 그린다. */
+/**
+ * 앱 이름이 늦게 도착하면 패키지명 대신 이름으로 다시 그린다.
+ * 오늘 델타가 비어 요약 폴백을 보여주는 중이면 요약이 새로
+ * 도착할 때도 다시 그린다 (2027-01-02).
+ */
 internal fun MainActivity.redrawUsageHistoryIfLabelsChanged(
     prev: DeviceAppPolicy?,
     policy: DeviceAppPolicy,
 ) {
-    if (prev?.usageLabels() != policy.usageLabels() &&
+    val labelsChanged = prev?.usageLabels() != policy.usageLabels()
+    val fallbackChanged = !historyShowAll &&
+        historyDay == todayKey() &&
+        (prev?.appUsageDayKey != policy.appUsageDayKey ||
+            prev?.appUsageSec != policy.appUsageSec) &&
+        UsageMeter.snapshot(this).wallet.deltas.none {
+            it.childId == historyChildId && it.dayKey == historyDay
+        }
+    if ((labelsChanged || fallbackChanged) &&
         navTab == "history" &&
         historyFilter == RecordFilter.USAGE &&
         historyChildId.isNotBlank()
@@ -96,6 +134,7 @@ private fun MainActivity.addUsageSessionSection(
     totalSec: Long,
     apps: List<UsageSessions.AppUse>,
     childLocal: Boolean = false,
+    summaryFallback: Boolean = false,
 ) {
     // 앱 이름은 자녀 기기가 올린 설치 목록에서 온다. 아직 없으면
     // 패키지명으로 먼저 그리고 도착하면 다시 그린다.
@@ -201,6 +240,16 @@ private fun MainActivity.addUsageSessionSection(
         totalChevron.text = if (open) "접기 ‹" else "앱별 보기 ›"
     }
     layout.addView(totalCard)
+    if (summaryFallback) {
+        layout.addView(
+            text(
+                "부모폰 동기화 지연으로 오늘 앱 사용 요약만 " +
+                    "표시해요. 세션 기록은 동기화되면 나타나요. " +
+                    "요약에는 잠금 중 무료 허용 앱 사용도 포함돼요.",
+                13f, MainActivity.COLOR_MUTED,
+            ).withBottomMargin(8),
+        )
+    }
     layout.addView(sectionLabel("최근 세션 기록"))
     if (sessions.isEmpty()) {
         layout.addView(

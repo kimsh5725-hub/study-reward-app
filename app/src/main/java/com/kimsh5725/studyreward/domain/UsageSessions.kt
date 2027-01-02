@@ -149,4 +149,30 @@ object UsageSessions {
 
     fun totalSec(deltas: List<UsageDelta>): Long =
         deltas.sumOf { chargedSec(it) }
+
+    /**
+     * 기록 탭 오늘 보기 폴백 (2027-01-02): 홈 카드는 기기 문서의
+     * appUsageSec 요약을 바로 읽는데 기록 탭은 동기화된 델타만
+     * 읽어, 델타가 늦으면 홈엔 떠도 기록 탭은 비어 보였다.
+     * 델타가 비어 있을 때만 같은 날짜 요약으로 앱별·총합을
+     * 보여준다. 요약은 잠금 중 무료 허용 앱도 포함하므로
+     * 델타 기준 총합과 다를 수 있어 화면에 그 사실을 밝힌다.
+     * 다른 날짜 요약은 섞지 않는다.
+     */
+    fun summaryFallback(
+        policies: List<DeviceAppPolicy>,
+        dayKey: String,
+    ): List<AppUse> {
+        val merged = mutableMapOf<String, Long>()
+        for (policy in policies) {
+            if (policy.appUsageDayKey != dayKey) continue
+            for ((pkg, sec) in policy.appUsageSec) {
+                if (pkg.isBlank() || sec <= 0L) continue
+                merged[pkg] = (merged[pkg] ?: 0L) + sec
+            }
+        }
+        return merged.entries
+            .map { (pkg, sec) -> AppUse(pkg, sec) }
+            .sortedByDescending { it.seconds }
+    }
 }
