@@ -6660,6 +6660,22 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
+        // Cap the form height (user video 2027-01-02): with the
+        // new-device/new-profile sections expanded the uncapped
+        // ScrollView measured taller than the screen and pushed
+        // the dialog's 승인/취소 button row below the fold. The
+        // button row stays outside this scroll area; capping the
+        // scroll height keeps it reachable on small screens and
+        // with the keyboard up, and the form scrolls instead.
+        val formScroll = object : ScrollView(this) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val cap = (resources.displayMetrics.heightPixels * 0.5f).toInt()
+                super.onMeasure(
+                    widthSpec,
+                    View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST),
+                )
+            }
+        }.apply { addView(form) }
         val codeInput = EditText(this).apply {
             hint = "자녀 기기 코드 6자리"
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -6736,6 +6752,9 @@ class MainActivity : Activity() {
             val newButton = compactButton("+ 새 프로필 생성", heightDp = 40) {
                 createNew = !createNew
                 renderToggles()
+                if (createNew) {
+                    formScroll.post { formScroll.fullScroll(View.FOCUS_DOWN) }
+                }
             }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(40)) }
             toggleButtons[NEW_PROFILE_ID] = newButton
             form.addView(newButton.withBottomMargin(6))
@@ -6775,6 +6794,7 @@ class MainActivity : Activity() {
             val newDeviceButton = compactButton("새 기기로 등록", heightDp = 40) {
                 selectedDeviceId = null
                 renderDevices()
+                formScroll.post { formScroll.fullScroll(View.FOCUS_DOWN) }
             }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(40)) }
             deviceButtons[NEW_PROFILE_ID] = newDeviceButton
             form.addView(newDeviceButton.withBottomMargin(6))
@@ -6833,10 +6853,13 @@ class MainActivity : Activity() {
         val dialog = AlertDialog.Builder(this, R.style.DapulgoDialog)
             .setTitle("자녀 기기 페어링")
             .setMessage("자녀 기기에 뜬 6자리 코드를 입력해 주세요.")
-            .setView(ScrollView(this).apply { addView(form) })
+            .setView(formScroll)
             .setPositiveButton("승인", null)
             .setNegativeButton("취소", null)
             .create()
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+        )
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val code = codeInput.text.toString().trim()

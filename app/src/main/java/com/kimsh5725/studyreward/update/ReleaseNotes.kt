@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.226",
+            date = "2027-01-02",
+            items = listOf(
+                "[페어링] 자녀 기기 등록에서 '새 기기로 등록'을 고르면 폼이 길어져 아래 승인 버튼이 화면 밖으로 밀려나던 문제를 고쳤어요. 폼 스크롤 영역 높이를 제한해 승인·취소 버튼이 항상 보이고, 키보드가 올라와도 버튼이 가려지지 않아요.",
+            ),
+        ),
+        Entry(
             version = "0.10.225",
             date = "2027-01-02",
             items = listOf(
