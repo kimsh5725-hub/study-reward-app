@@ -1071,7 +1071,14 @@ object FirebaseSync {
     ): ListenerRegistration? {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null) return null
-        if (nonEssentialQuotaBlocked(context)) return null
+        // v0.10.222 (#314): parent quiz alerts are essential, like
+        // the time-request listener. The local hard-cap estimate
+        // (nonEssentialQuotaBlocked) must not block registration --
+        // a parent phone at its own 8,000-read cap went deaf while
+        // the records still synced. Only a real Firestore 429
+        // backoff defers registration; the resident service
+        // retries every 5 minutes.
+        if (quotaBackedOff(context)) return null
         val appContext = context.applicationContext
         return FirebaseFirestore.getInstance()
             .collection("families").document(fid)
@@ -1515,7 +1522,14 @@ object FirebaseSync {
         onDone: (List<UnifiedLog.Entry>) -> Unit,
     ) {
         val fid = familyId(context)
-        if (!isConfigured(context) || fid == null) {
+        // v0.10.222: the unified log is non-essential and this
+        // fetch reads up to 300 audit docs plus parentPins, so it
+        // takes the non-essential gate and meters its reads --
+        // uncounted, opening the log could burn real quota while
+        // the local guard saw nothing. Local entries still show.
+        if (!isConfigured(context) || fid == null ||
+            nonEssentialQuotaBlocked(context)
+        ) {
             onDone(emptyList())
             return
         }
@@ -1524,6 +1538,7 @@ object FirebaseSync {
         fun fetchRegistrations(shared: List<UnifiedLog.Entry>) {
             family.collection("parentPins").get()
                 .addOnSuccessListener { snap ->
+                    countReads(context, snap.documents.size, "audit_log")
                     val registrations = snap.documents.mapNotNull { doc ->
                         UnifiedLog.fromParentRegistration(
                             actorName = doc.getString("actorName")
@@ -1540,6 +1555,7 @@ object FirebaseSync {
             .limit(300)
             .get()
             .addOnSuccessListener { snap ->
+                countReads(context, snap.documents.size, "audit_log")
                 fetchRegistrations(
                     snap.documents.mapNotNull { doc ->
                         UnifiedLog.fromSharedAudit(

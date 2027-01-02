@@ -560,7 +560,12 @@ object LocationSync {
         onError: () -> Unit = {},
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        // v0.10.222 (#314): parent place alerts are essential,
+        // same rule as the quiz/time-request listeners. Only a
+        // real Firestore 429 backoff defers registration; the
+        // local hard-cap estimate must not deafen the parent
+        // phone. The resident service retries every 5 minutes.
+        if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = events(context) ?: return null
         return ref.whereGreaterThan("recordedAtMs", sinceMs)
             .limit(100)
