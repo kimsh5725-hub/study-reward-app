@@ -518,7 +518,8 @@ object FirebaseSync {
         prefs(context).edit().putStringSet(KEY_SYNCED_IDS, next).apply()
     }
 
-    private fun prefs(context: Context) =        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
      * Last write failure, kept for diagnosis (v0.10.31): the parent
@@ -1021,7 +1022,8 @@ object FirebaseSync {
             onDone(null)
             return
         }
-        val startedAt = System.currentTimeMillis()        val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
+        val startedAt = System.currentTimeMillis()
+        val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
         val incremental =
             incrementalOk(context, KEY_LEDGER_CURSOR_MS, fid)
         val reconcile =
@@ -1533,7 +1535,8 @@ object FirebaseSync {
             score = num("score").toInt().coerceIn(0, 100),
             totalQuestions = num("totalQuestions").toInt().coerceAtLeast(0),
             firstCorrect = num("firstCorrect").toInt().coerceAtLeast(0),
-            retryCorrect = num("retryCorrect").toInt().coerceAtLeast(0),            creditedMinutes = num("creditedMinutes").toInt().coerceAtLeast(0),
+            retryCorrect = num("retryCorrect").toInt().coerceAtLeast(0),
+            creditedMinutes = num("creditedMinutes").toInt().coerceAtLeast(0),
             allowanceWon = num("allowanceWon").toInt().coerceAtLeast(0),
             perfectBonusMinutes = num("perfectBonusMinutes").toInt().coerceAtLeast(0),
             perfectBonusWon = num("perfectBonusWon").toInt().coerceAtLeast(0),
