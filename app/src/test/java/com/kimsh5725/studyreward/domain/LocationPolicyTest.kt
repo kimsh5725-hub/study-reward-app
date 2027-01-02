@@ -1100,7 +1100,7 @@ class LocationPolicyTest {
         // 계속 거슬러 가고, 2개 이상인 날의 마지막 거점에서
         // 멈춘다. 최대 14일, 공백 12시간·거리 80m 조건 동일.
         val hour = 60 * 60_000L
-        fun stay(startH: Long, endH: Long, lat: Double = 37.5000) =
+        fun stay(startH: Int, endH: Int, lat: Double = 37.5000) =
             LocationPolicy.StaySegment(
                 startMs = startH * hour, endMs = endH * hour,
                 sampleCount = 3, lat = lat, lng = 127.0,
@@ -1133,8 +1133,8 @@ class LocationPolicyTest {
         val many = (1..20).map { back ->
             listOf(
                 stay(
-                    24L * (30 - back) + 20,
-                    24L * (31 - back),
+                    24 * (30 - back) + 20,
+                    24 * (31 - back),
                 ),
             )
         }
