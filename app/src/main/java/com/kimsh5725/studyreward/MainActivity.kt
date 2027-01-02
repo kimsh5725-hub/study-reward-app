@@ -402,6 +402,14 @@ class MainActivity : Activity() {
     private var remoteDeviceAppInfo: Map<String, String> = emptyMap()
     private var autoSyncInFlight = false
     internal var lastAutoSyncMs = 0L
+    // v0.10.216 parent-home entry sync: hide the previous
+    // remaining-time figure behind "싱크 중…" until the entry
+    // fetch lands (HomeSyncPolicy). Event data stays realtime.
+    private var parentHomeSyncing = false
+    private var parentHomeSyncFailed = false
+    private var parentHomeSyncGen = 0
+    private var lastParentHomeSyncDoneMs = 0L
+    private var pausedAtMs = 0L
     /** Sync requested while one was already running; rerun after. */
     private var pendingAutoSyncReason: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -678,6 +686,15 @@ class MainActivity : Activity() {
         // child heartbeat goes out immediately instead of waiting
         // for the 120-minute interval, pending records upload, and
         // the remote ledger merges in.
+        if (screen == Screen.PARENT_HOME &&
+            HomeSyncPolicy.shouldSyncOnResume(
+                System.currentTimeMillis(), pausedAtMs,
+                lastParentHomeSyncDoneMs, parentHomeSyncing,
+            )
+        ) beginParentHomeSync()
+        // Re-register realtime listeners that died while away.
+        if (screen == Screen.PARENT_HOME) ensureParentRequestListener()
+        if (screen == Screen.CHILD_HOME) ensureChildRequestListener()
         autoSyncNow("resume")
         // Location MVP: restart collection when both switches are on.
         if (deviceRole() == ROLE_CHILD) LocationConsent.startIfAllowed(this)
@@ -1109,6 +1126,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onPause() {
+        pausedAtMs = System.currentTimeMillis()
         isResumed = false
         // Leaving mid-lesson/mid-quiz must not keep TTS speaking
         // over other apps (2026-12-27 Gemini review point).
@@ -1266,9 +1284,6 @@ class MainActivity : Activity() {
     /**
      * Child onboarding: pairing request first, always. There is no
      * standalone profile creation on the child device (user rule
-     * 2026-12-23): the profile is decided on the parent device at
-     * approval time (create, or pick an existing child) and arrives
-     * with the approval. If pairing never completes, no profile is
      * left behind on this device either.
      */
     private fun showChildOnboarding() {
@@ -2154,10 +2169,6 @@ class MainActivity : Activity() {
     /**
      * #196 gate screen: the child home (and quiz entry) stays closed
      * until the accessibility watchdog is on, because without it
-     * usage is never metered and the lock never engages. The only
-     * ways forward are the PIN-gated parent paths: turn the
-     * permission on, or open parent settings. Returning from system
-     * settings rerenders via onResume (screen stays CHILD_HOME), so
      * the gate lifts by itself once the permission is on.
      */
     private fun showChildPermissionGate() {
@@ -3388,15 +3399,6 @@ class MainActivity : Activity() {
     /**
      * 문항별 상세 (v0.10.26): every question of one session in order —
      * 처음/다시 답, 정답, 풀이, 풀이노트.
-     *
-     * P0 (2026-12-26 user): this screen is shared by child 이력 and
-     * parent 기록, but it used to stamp itself CHILD_HISTORY either
-     * way, so a parent opening it got the child bottom menu
-     * (문제풀기 included — the parent could actually solve problems
-     * as the child). [parentMode] keeps the parent's screen, theme
-     * and bottom menu; the two modes never mix.
-     *
-     * 전체/틀린 문항 tabs (2026-12-26 user): 틀린 문항 = first answer
      * wrong (retry-correct included, same set as wrongQuestionIds).
      */
     private fun showRecordDetail(
@@ -3626,10 +3628,6 @@ class MainActivity : Activity() {
     /**
      * 부모 정답 처리 (v0.10.81): a wrong question the parent judges
      * correct (bad grading, ambiguous prompt). Score/counts are
-     * recomputed as if it were first-pass correct, and only the
-     * reward delta is credited, under the idempotent ledger id
-     * parent-correct-<sessionId>-<questionId> so a double tap or a
-     * second parent phone can never credit twice. The delta lands
      * on today so the time is usable now.
      */
     private fun parentMarkCorrect(
@@ -3880,6 +3878,9 @@ class MainActivity : Activity() {
         parentRequestListener = TimeRequests.listenForParent(
             this,
             parentKind = { prefs().getString(KEY_PARENT_KIND, null) },
+            // Dead listener: drop it so the next home entry /
+            // resume re-registers (v0.10.216 realtime events).
+            onError = { parentRequestListener = null },
         ) { requests ->
             pendingTimeRequests = requests.filter { it.isPending }
             val ids = pendingTimeRequests.map { it.id }.toSet()
@@ -3899,7 +3900,10 @@ class MainActivity : Activity() {
         ensureRingListener()
         if (childRequestListener != null) return
         val deviceId = FamilyAuth.pairedDeviceId(this) ?: return
-        childRequestListener = TimeRequests.listenForChild(this, deviceId) { request ->
+        childRequestListener = TimeRequests.listenForChild(
+            this, deviceId,
+            onError = { childRequestListener = null },
+        ) { request ->
             val body = buildString {
                 if (request.status == TimeRequests.STATUS_GRANTED &&
                     request.bonusMinutes > 0
@@ -4147,6 +4151,15 @@ class MainActivity : Activity() {
     }
 
     internal fun showParentHome() {
+        // Entry (not a rerender while already home): sync the
+        // remaining time behind "싱크 중…" (v0.10.216). Covers app
+        // start, tab return and coming back from records/detail.
+        if (!swipePreviewRendering && screen != Screen.PARENT_HOME &&
+            HomeSyncPolicy.shouldSyncOnEntry(
+                System.currentTimeMillis(),
+                lastParentHomeSyncDoneMs, parentHomeSyncing,
+            )
+        ) beginParentHomeSync()
         audit("부모 홈 메뉴", dedupe = true)
         backStack.clear()
         navTab = "home"
@@ -4447,15 +4460,19 @@ class MainActivity : Activity() {
             )
         }
         info.addView(remainingHead)
+        // v0.10.216: while the entry sync runs, never show the
+        // previous figure -- "싱크 중…" until the fresh value
+        // swaps in (timeout falls back below with its basis).
         info.addView(
             text(
-                "${minuteLabel(parentDisplay.remainingMin * 60)} 남음",
+                if (parentHomeSyncing) "싱크 중…"
+                else "${minuteLabel(parentDisplay.remainingMin * 60)} 남음",
                 42f, COLOR_PRIMARY_DARK, bold = true,
             ).apply { maxLines = 1 }.withBottomMargin(6),
         )
         val parentPoolSec =
             breakdown.baseSec + breakdown.bonusSec + breakdown.carriedSec
-        if (parentPoolSec > 0) {
+        if (!parentHomeSyncing && parentPoolSec > 0) {
             info.addView(
                 progressBar(
                     breakdown.totalSec.coerceIn(0, parentPoolSec),
@@ -4464,7 +4481,7 @@ class MainActivity : Activity() {
             )
         }
         // 타일은 오늘 받은 전체(고정), 주황 숫자만 차감된다.
-        info.addView(
+        if (!parentHomeSyncing) info.addView(
             infoColumns(
                 listOf(
                     "오늘 기본" to minuteLabel(parentDisplay.baseMin * 60),
@@ -4504,7 +4521,13 @@ class MainActivity : Activity() {
             ).format(java.util.Date(quotaUntil))
             " · 서버 한도라 $resetAt 이후 재개"
         } else ""
-        info.addView(text("$syncNote$quotaNote", 13f, COLOR_MUTED)
+        val shownSyncNote = when {
+            parentHomeSyncing -> "최신 잔여시간을 가져오고 있어요"
+            parentHomeSyncFailed ->
+                "싱크 실패 · 이전 값이에요 ($syncNote)"
+            else -> "$syncNote$quotaNote"
+        }
+        info.addView(text(shownSyncNote, 13f, COLOR_MUTED)
             .apply { maxLines = 2 }.withBottomMargin(8))
         val deviceOpenSec = UsageMeter.deviceOpenRemainingSec(snap, device.id)
         if (deviceOpenSec > 0) {
@@ -4721,15 +4744,23 @@ class MainActivity : Activity() {
         return "$label · 이 기기 기준 마지막 확인 $lastText · 주기 ${interval}분$appliedNote"
     }
 
-    /**
-     * Automatic two-way sync (v0.10.31 P0). Before this, uploads ran
-     * only from the developer-settings manual button and the ledger
-     * never downloaded, so parent and child balances silently
-     * diverged. Throttled to once per 15s per process; study /
-     * pairing / bonus callers reset the throttle for immediacy.
-     * Failures are recorded by [FirebaseSync] for diagnosis and
-     * never block the screen.
-     */
+    // Entry sync: "싱크 중…" until autoSyncNow branches land,
+    // then one rerender swaps in the fresh figure; timeout falls
+    // back to the previous figure. Forces past the 15s throttle.
+    private fun beginParentHomeSync() {
+        parentHomeSyncing = true
+        parentHomeSyncFailed = false
+        val gen = ++parentHomeSyncGen
+        lastAutoSyncMs = 0L
+        mainHandler.postDelayed({
+            if (parentHomeSyncing && gen == parentHomeSyncGen) {
+                parentHomeSyncing = false
+                parentHomeSyncFailed = true
+                if (screen == Screen.PARENT_HOME) showParentHome()
+            }
+        }, HomeSyncPolicy.TIMEOUT_MS)
+    }
+
     internal fun autoSyncNow(reason: String) {
         if (swipePreviewRendering) return
         val now = System.currentTimeMillis()
@@ -4806,6 +4837,17 @@ class MainActivity : Activity() {
             if (pending != null) {
                 lastAutoSyncMs = 0L
                 autoSyncNow(pending)
+                return
+            }
+            // Entry sync landed: swap "싱크 중…" for the fresh
+            // figure (v0.10.216). Periodic syncs also refresh the
+            // freshness stamp so a quick home return skips it.
+            lastParentHomeSyncDoneMs = System.currentTimeMillis()
+            if (parentHomeSyncing) {
+                parentHomeSyncing = false
+                parentHomeSyncFailed = false
+                parentHomeSyncGen++
+                if (screen == Screen.PARENT_HOME) showParentHome()
             }
         }
         // #5 P1-1: ledger merge and usage-delta apply are one logical
@@ -5491,18 +5533,6 @@ class MainActivity : Activity() {
     /**
      * Common settings (2026-12-24 user screenshot + pickle spec):
      * one white rounded card per section, no menu floating outside
-     * a card, and thin one-line rows with a pale divider and a
-     * right-hand chevron instead of big full-width pill buttons.
-     * Only the family-info save stays a (small) primary button,
-     * inside its card. Logout / role switch keep their confirm
-     * dialogs; a child row opens an edit/delete sheet.
-     */
-
-    /**
-     * #206 설정 허브: 5분류 시간·문항·보상·위치·공통 (S2 순서).
-     * 시간은 요일별 기본 시간·이월(showChildPolicy), 보상은 보상 방식·값(showParent),
-     * 문항은 문제 수·도전 문제·출처 태그 전용 화면
-     * (showParentQuestions, v0.10.55 분리). 위치는 수집 기능이 아직
      * 없어 준비 중 화면을 정직하게 보여준다. 공통은 기존 공통 설정.
      */
     private fun showParentSettingsHub(childId: String?) {
@@ -6271,10 +6301,6 @@ class MainActivity : Activity() {
     /**
      * After pairing approval the parent-decided profiles are the
      * authoritative ones. A profile that does not exist locally yet
-     * is created from the approval payload (the child device never
-     * creates a standalone profile first); a single local profile
-     * from an older version is renamed to the approved id so its
-     * balances stay attached, then name/grade/level are synced.
      * Sample children/devices are removed first (v0.10.46 P0).
      */
     private fun adoptPairedProfiles(status: FamilyAuth.PairingStatus) {
@@ -6453,9 +6479,6 @@ class MainActivity : Activity() {
     /**
      * The watch ended without an approval (v0.10.37 MEDIUM 3): take the
      * listener down, tell the child with a toast, and update the
-     * waiting screen. EXPIRED / MISSING / INCOMPLETE drop the dead code
-     * and re-render so 새 코드 받기 is the next tap; a listener error
-     * keeps the code and turns the status line into a retry prompt
      * (지금 확인 / 새 코드 받기).
      */
     private fun recoverPairingWatch(status: FamilyAuth.PairingStatus) {
@@ -6486,11 +6509,6 @@ class MainActivity : Activity() {
     /**
      * Child device: pairing is approved — adopt the parent-decided
      * profiles (local ManagedDevice registration, active profile
-     * binding, first sync), close onboarding when it was the first
-     * pairing, and land on the child home (v0.10.36).
-     *
-     * v0.10.37 (LOW 4): a manual 지금 확인 answer and the live listener
-     * can both carry the approval. The in-flight flag plus the finished
      * code keep the toast / home transition to a single run.
      */
     private fun finishChildPairing(status: FamilyAuth.PairingStatus) {
@@ -6589,10 +6607,6 @@ class MainActivity : Activity() {
     /**
      * Parent: enter the child device's code and approve it.
      * Profile rule (user, 2026-12-23): if no child is registered
-     * yet, this popup creates the profile; if children exist, pick
-     * among them (multi-select for shared devices) or create a new
-     * profile. Grade/level are button chips, never typed. Nothing
-     * is saved locally until approval succeeds: on failure/cancel
      * the entered profile is discarded with the pairing.
      */
     private fun approvePairingDialog(
@@ -8193,9 +8207,6 @@ class MainActivity : Activity() {
     /**
      * #193: before creating a new child profile, download the server
      * roster and merge it in. A data-cleared or spouse device otherwise
-     * sees an empty list and creates a duplicate child id for a kid who
-     * already exists (splitting the ledger and forcing re-pairing).
-     * When children were just restored the parent is pointed at the
      * existing list first; adding another is still possible.
      */
     internal fun addChildAfterRestore() {
@@ -8385,9 +8396,6 @@ class MainActivity : Activity() {
     /**
      * #193 child delete = server archive first, then local removal.
      * Hard delete is denied by firestore.rules, so the server doc is
-     * soft-archived (ledger untouched, restorable from the 정리
-     * screen). If the archive write fails the local copy stays, so the
-     * child does not silently reappear on the next roster restore.
      * Without a family link there is nothing on the server to archive.
      */
     private fun deleteChild(child: ManagedChild, onDone: () -> Unit) {
@@ -11190,7 +11198,13 @@ class MainActivity : Activity() {
             // Null 등록 저장 금지: 배터리·탑3·허용앱이 빈다(#252~255).
             if (parentDevicePolicyListeners[id] != null) continue
             val registration =
-                DeviceAppPolicySync.listen(this, id) { incoming ->
+                DeviceAppPolicySync.listen(
+                    this, id,
+                    // Dead listener: drop the registration so the
+                    // next home entry re-registers instead of the
+                    // card freezing on a stale snapshot.
+                    onError = { parentDevicePolicyListeners.remove(id) },
+                ) { incoming ->
                     val prev = parentDevicePolicies[id]
                     val policy = DeviceAppPolicy
                         .mergeRemoteSnapshot(prev, incoming)
@@ -11335,9 +11349,6 @@ class MainActivity : Activity() {
     /**
      * Thin one-line settings row inside a section card (2026-12-24
      * common-settings unification): label left, optional value and
-     * a chevron right, pale divider above every row but the first
-     * in the card. Replaces the big full-width pill buttons that
-     * floated inside/outside cards. [colorName] renders the label
      * with the child's profile-colour dot.
      */
     private fun settingsRow(
@@ -11391,10 +11402,6 @@ class MainActivity : Activity() {
     /**
      * One-line row + tap sheet (design opt1) wrapping
      * [presetStepperInput]: the settings screen shows label and
-     * current value only; tapping opens a sheet with the stepper
-     * and preset chips. The returned EditText is a detached value
-     * holder read by the save button exactly like the expanded
-     * input was, so tab switches and unsaved edits behave the
      * same. Cancelling the sheet keeps the old value.
      */
     internal fun presetRowInput(

@@ -21,15 +21,21 @@ class SignalPolicyTest {
     }
 
     @Test
-    fun `child spend and usage deltas are throttled usage`() {
-        val decision = SignalPolicy.classify(
-            listOf("ledger:spend-1", "usage:d1"),
-            mapOf("ledger:spend-1" to "spend"),
-            isParent = false,
+    fun `plain spend publishes no hint`() {
+        // v0.10.216: remaining time is fetched on parent-home
+        // entry instead of hinting every few minutes.
+        assertNull(
+            SignalPolicy.classify(
+                listOf("ledger:spend-1", "usage:d1"),
+                mapOf("ledger:spend-1" to "spend"),
+                isParent = false,
+            ),
         )
-        assertEquals(SignalPolicy.Channel.USAGE, decision?.channel)
-        assertEquals(false, decision?.immediate)
-        assertEquals("usage", decision?.kind)
+        assertNull(
+            SignalPolicy.classify(
+                listOf("usage:d1"), emptyMap(), isParent = true,
+            ),
+        )
     }
 
     @Test
@@ -53,34 +59,6 @@ class SignalPolicyTest {
     @Test
     fun `empty round publishes nothing`() {
         assertNull(SignalPolicy.classify(emptyList(), emptyMap(), false))
-    }
-
-    @Test
-    fun `spend hint is throttled to five minutes`() {
-        val spend = SignalPolicy.PublishDecision(
-            SignalPolicy.Channel.USAGE, false, "usage",
-        )
-        val event = spend.copy(immediate = true, kind = "lock")
-        val now = 1_000_000L
-        assertTrue(SignalPolicy.mayPublish(spend, 0L, now))
-        assertFalse(
-            SignalPolicy.mayPublish(
-                spend, now - SignalPolicy.USAGE_THROTTLE_MS + 1, now,
-            ),
-        )
-        assertTrue(
-            SignalPolicy.mayPublish(
-                spend, now - SignalPolicy.USAGE_THROTTLE_MS, now,
-            ),
-        )
-        // Immediate events ignore the throttle.
-        assertTrue(SignalPolicy.mayPublish(event, now, now))
-        // A future stamp (clock rollback) cannot mute spend hints.
-        assertTrue(
-            SignalPolicy.mayPublish(
-                spend, now + SignalPolicy.USAGE_THROTTLE_MS + 1, now,
-            ),
-        )
     }
 
     @Test

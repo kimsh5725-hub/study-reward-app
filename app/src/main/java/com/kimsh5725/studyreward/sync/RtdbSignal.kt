@@ -29,7 +29,8 @@ import com.kimsh5725.studyreward.widget.WidgetUpdater
  *   /dapulgo_sync/v1/families/{familyId}/devices/{id}   authUid
  *   /dapulgo_sync/v1/families/{familyId}/signal/policy
  *   /dapulgo_sync/v1/families/{familyId}/signal/event/{deviceId}
- *   /dapulgo_sync/v1/families/{familyId}/signal/usage/{deviceId}
+ * Plain spend publishes no hint (v0.10.216): parent-home entry
+ * fetches the latest remaining time behind "싱크 중…" instead.
  * Payload is minimal and carries no personal data:
  *   {v, kind, senderUid, seq, atMs(server timestamp)}
  * senderUid only lets a device ignore its own hint and dedupe
@@ -47,8 +48,6 @@ import com.kimsh5725.studyreward.widget.WidgetUpdater
 object RtdbSignal {
 
     private const val PREFS = "rtdb_signal"
-    private const val KEY_LAST_USAGE_MS = "last_usage_signal_ms"
-    private const val KEY_PENDING_USAGE = "pending_usage_signal"
     private const val KEY_SEQ = "signal_seq"
     private const val KEY_MIRROR_DAY = "members_mirror_day"
 
@@ -63,6 +62,9 @@ object RtdbSignal {
 
     @Volatile
     private var refreshQueued = false
+
+    @Volatile
+    private var lastMirrorAttemptMs = 0L
 
     private fun prefs(context: Context) =
         context.applicationContext
@@ -118,11 +120,6 @@ object RtdbSignal {
                     ?: return
                 signal.child("event").child(deviceId)
             }
-            SignalPolicy.Channel.USAGE -> {
-                val deviceId = FamilyAuth.pairedDeviceId(appContext)
-                    ?: return
-                signal.child("usage").child(deviceId)
-            }
         }
         val payload = mapOf<String, Any>(
             "v" to 1L,
@@ -157,37 +154,19 @@ object RtdbSignal {
      */
     fun publishAfterUpload(context: Context, landed: List<SyncDocument>) {
         val appContext = context.applicationContext
-        if (landed.isEmpty()) {
-            flushPendingUsage(appContext)
-            return
-        }
+        if (landed.isEmpty()) return
         val isParent = !FirebaseSync.isAnonymous(appContext)
         val ledgerKinds = landed
             .filter { it.id.startsWith("ledger:") }
             .associate { doc ->
                 doc.id to (doc.fields["kind"] as? String ?: "")
             }
+        // Null = plain-spend-only round: no hint by design
+        // (v0.10.216); home entry fetches the latest value.
         val decision = SignalPolicy.classify(
             landed.map { it.id }, ledgerKinds, isParent,
         ) ?: return
-        val now = System.currentTimeMillis()
-        val p = prefs(appContext)
-        if (!SignalPolicy.mayPublish(
-                decision, p.getLong(KEY_LAST_USAGE_MS, 0L), now,
-            )
-        ) {
-            // Spend inside the 5-minute window: remember it and
-            // flush on the first round after the window.
-            p.edit().putBoolean(KEY_PENDING_USAGE, true).apply()
-            return
-        }
         writeHint(appContext, decision)
-        // An immediate event hint also covers any spend in the
-        // same round, so it resets the usage throttle too.
-        p.edit()
-            .putLong(KEY_LAST_USAGE_MS, now)
-            .putBoolean(KEY_PENDING_USAGE, false)
-            .apply()
     }
 
     /** Parent-side immediate event (allowed apps / lock switch). */
@@ -198,26 +177,6 @@ object RtdbSignal {
                 SignalPolicy.Channel.POLICY, true, kind,
             ),
         )
-    }
-
-    private fun flushPendingUsage(context: Context) {
-        val p = prefs(context)
-        if (!p.getBoolean(KEY_PENDING_USAGE, false)) return
-        val now = System.currentTimeMillis()
-        val decision = SignalPolicy.PublishDecision(
-            SignalPolicy.Channel.USAGE, false, "usage",
-        )
-        if (!SignalPolicy.mayPublish(
-                decision, p.getLong(KEY_LAST_USAGE_MS, 0L), now,
-            )
-        ) {
-            return
-        }
-        writeHint(context, decision)
-        p.edit()
-            .putLong(KEY_LAST_USAGE_MS, now)
-            .putBoolean(KEY_PENDING_USAGE, false)
-            .apply()
     }
 
     /**
@@ -231,20 +190,23 @@ object RtdbSignal {
     fun ensureListening(context: Context) {
         val appContext = context.applicationContext
         val fid = FirebaseSync.familyId(appContext) ?: return
+        // Mirror retry (피클 교차점검): members written but devices
+        // failed used to leave signals denied until the next day,
+        // because ensureListening returned early once listening.
+        // ensureMembersMirror is day-gated and attempt-throttled,
+        // so calling it on every sync entry is cheap once done.
+        ensureMembersMirror(appContext)
         if (listeningFamilyId == fid) return
         val root = familyRef(appContext) ?: return
         if (FirebaseSync.currentUid(appContext) == null) return
         listeningFamilyId = fid
-        ensureMembersMirror(appContext)
         val signal = root.child("signal")
         // Everyone hears parent policy events (a second parent
         // hears the first parent's bonus too; own hints are
         // filtered by senderUid). Only parents listen to child
-        // usage/event nodes -- rules also keep a child from
-        // reading a sibling device's usage timing.
+        // event nodes. No usage node: plain spend has no hint.
         listenNode(appContext, signal.child("policy"), "policy")
         if (FirebaseSync.isAnonymous(appContext)) return
-        listenNode(appContext, signal.child("usage"), "usage")
         listenNode(appContext, signal.child("event"), "event")
     }
 
@@ -263,7 +225,7 @@ object RtdbSignal {
                         if (value.containsKey("kind")) {
                             hints += value
                         } else {
-                            // usage/{deviceId} children.
+                            // event/{deviceId} children.
                             for (child in snapshot.children) {
                                 (child.value as? Map<*, *>)?.let {
                                     hints += it
@@ -451,6 +413,12 @@ object RtdbSignal {
         val today = RewardDayKey.of(System.currentTimeMillis())
         val p = prefs(context)
         if (p.getString(KEY_MIRROR_DAY, null) == today) return
+        // Incomplete mirror retries on later sync entries, but at
+        // most every 10 minutes so a denied mirror cannot turn
+        // the 30s sync loop into a Firestore read loop.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastMirrorAttemptMs < 10 * 60_000L) return
+        lastMirrorAttemptMs = nowMs
         val root = familyRef(context) ?: return
         val fid = FirebaseSync.familyId(context) ?: return
         val db = com.google.firebase.firestore.FirebaseFirestore

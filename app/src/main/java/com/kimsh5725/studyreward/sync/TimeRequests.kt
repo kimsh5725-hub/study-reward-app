@@ -382,10 +382,12 @@ object TimeRequests {
             onError("연결 정보가 없어 용돈 요청 내역을 불러오지 못했어요.")
             return null
         }
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) {
-            onError("서버 사용 한도에 걸려 용돈 요청 내역을 잠시 불러오지 못했어요.")
-            return null
-        }
+        // v0.10.216: message/request listeners are essential
+        // realtime paths (user decision: every event except plain
+        // spend is immediate while the app is alive). The local
+        // quota guard must not keep them from ever attaching --
+        // same rule listenLedger already follows. A real 429
+        // still surfaces through the snapshot error below.
         val col = collection(context)
         if (col == null) {
             onError("가족 연결 정보가 없어 용돈 요청 내역을 불러오지 못했어요.")
@@ -433,10 +435,15 @@ object TimeRequests {
         // kind change applies without re-registering. Unknown kind
         // sees everything, so a message is never lost.
         parentKind: () -> String? = { null },
+        // v0.10.216: a terminated listener reports here so the
+        // caller drops the dead registration and re-registers on
+        // the next home entry / resume instead of staying deaf.
+        onError: () -> Unit = {},
         onUpdate: (List<TimeRequest>) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context)) return null
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        // Essential realtime path: no local quota gate (see
+        // listenAllowance).
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
         // v0.10.200 (Firestore quota): the unbounded listener
@@ -454,6 +461,7 @@ object TimeRequests {
             .addSnapshotListener { snapshot, error ->
             if (error != null) {
                 FirebaseSync.noteQuotaFailure(appContext, error)
+                onError()
                 return@addSnapshotListener
             }
             if (snapshot == null) return@addSnapshotListener
@@ -492,10 +500,12 @@ object TimeRequests {
     fun listenForChild(
         context: Context,
         deviceId: String,
+        onError: () -> Unit = {},
         onReply: (TimeRequest) -> Unit,
     ): ListenerRegistration? {
         if (!FirebaseSync.isConfigured(context) || deviceId.isBlank()) return null
-        if (FirebaseSync.nonEssentialQuotaBlocked(context)) return null
+        // Essential realtime path: no local quota gate (see
+        // listenAllowance).
         val col = collection(context) ?: return null
         val appContext = context.applicationContext
         // v0.10.201: 30 days / newest 100 like the parent listener
@@ -510,6 +520,7 @@ object TimeRequests {
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     FirebaseSync.noteQuotaFailure(appContext, error)
+                    onError()
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
