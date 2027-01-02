@@ -1665,6 +1665,10 @@ object FirebaseSync {
             return
         }
         if (docs.isEmpty()) {
+            // A throttled spend hint may be due even when this
+            // round has nothing to upload (RTDB hint, v0.10.215).
+            RtdbSignal.publishAfterUpload(context, emptyList())
+            RtdbSignal.ensureListening(context)
             onDone(UploadResult(0, 0, 0, "동기화할 기록이 없어요."))
             return
         }
@@ -1678,7 +1682,7 @@ object FirebaseSync {
                 )
                 return@ensureAnonymousAuth
             }
-            uploadNext(context, docs, 0, uid, 0, 0, 0, onDone)
+            uploadNext(context, docs, 0, uid, 0, 0, 0, mutableListOf(), onDone)
         }
     }
 
@@ -1690,9 +1694,14 @@ object FirebaseSync {
         uploaded: Int,
         alreadyPresent: Int,
         failed: Int,
+        landed: MutableList<SyncDocument>,
         onDone: (UploadResult) -> Unit,
     ) {
         if (index >= docs.size) {
+            // RTDB hint (v0.10.215): one hint per finished round,
+            // only for documents Firestore actually confirmed.
+            RtdbSignal.publishAfterUpload(context, landed)
+            RtdbSignal.ensureListening(context)
             if (uploaded + alreadyPresent > 0) {
                 prefs(context).edit()
                     .putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis())
@@ -1766,11 +1775,12 @@ object FirebaseSync {
             if (created) countWrites(context, 1, "upload")
             clearError(context)
             markSynced(context, doc.id)
+            landed += doc
             uploadNext(
                 context, docs, index + 1, uid,
                 uploaded + if (created) 1 else 0,
                 alreadyPresent + if (created) 0 else 1,
-                failed, onDone,
+                failed, landed, onDone,
             )
         }.addOnFailureListener { e ->
             val quotaFailed = noteQuotaFailure(context, e, kind = "write")
@@ -1791,7 +1801,7 @@ object FirebaseSync {
                 uploadNext(
                     context, docs, docs.size, uid,
                     uploaded, alreadyPresent,
-                    failed + (docs.size - index), onDone,
+                    failed + (docs.size - index), landed, onDone,
                 )
                 return@addOnFailureListener
             }
@@ -1800,7 +1810,7 @@ object FirebaseSync {
             // not marked synced, so the next run retries it.
             uploadNext(
                 context, docs, index + 1, uid,
-                uploaded, alreadyPresent, failed + 1, onDone,
+                uploaded, alreadyPresent, failed + 1, landed, onDone,
             )
         }
     }

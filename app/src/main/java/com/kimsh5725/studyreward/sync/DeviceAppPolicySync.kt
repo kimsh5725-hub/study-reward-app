@@ -795,7 +795,13 @@ object DeviceAppPolicySync {
             ),
             SetOptions.merge(),
         )
-            .addOnSuccessListener { onDone(true, "") }
+            .addOnSuccessListener {
+                // RTDB hint (v0.10.215): allowed-list changes are
+                // events, so the child pulls them at once instead
+                // of waiting for its next poll.
+                RtdbSignal.publishPolicyEvent(context, "allowed")
+                onDone(true, "")
+            }
             .addOnFailureListener { e -> onDone(false, "저장하지 못했어요: ${e.message}") }
     }
 
@@ -824,7 +830,10 @@ object DeviceAppPolicySync {
             ),
             SetOptions.merge(),
         )
-            .addOnSuccessListener { onDone(true, "") }
+            .addOnSuccessListener {
+                RtdbSignal.publishPolicyEvent(context, "lock_switch")
+                onDone(true, "")
+            }
             .addOnFailureListener { e ->
                 onDone(false, "저장하지 못했어요: ${e.message}")
             }

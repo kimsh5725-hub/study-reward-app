@@ -1,0 +1,66 @@
+{
+  "rules": {
+    "dapulgo_sync": {
+      "v1": {
+        "families": {
+          "$familyId": {
+            "members": {
+              ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).exists()",
+              ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').exists() && newData.child(auth.uid).val() == 'parent') || root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent')",
+              "$uid": {
+                ".validate": "newData.isString() && (newData.val() == 'parent' || newData.val() == 'child')"
+              }
+            },
+            "devices": {
+              ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).exists()",
+              ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (!root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').exists() || root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent')",
+              "$deviceId": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+              }
+            },
+            "signal": {
+              "policy": {
+                ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).exists()",
+                ".write": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent'",
+                ".validate": "newData.hasChildren(['v', 'kind', 'senderUid', 'seq', 'atMs']) && newData.child('v').val() == 1 && (newData.child('kind').val() == 'ledger' || newData.child('kind').val() == 'allowed' || newData.child('kind').val() == 'lock_switch' || newData.child('kind').val() == 'policy' || newData.child('kind').val() == 'usage') && newData.child('senderUid').val() == auth.uid && newData.child('seq').isNumber() && newData.child('seq').val() >= 0 && newData.child('atMs').isNumber() && newData.child('atMs').val() <= now + 5000 && newData.child('atMs').val() >= now - 300000 && (!data.exists() || newData.child('atMs').val() >= data.child('atMs').val())",
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "event": {
+                "$deviceId": {
+                  ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent' || (auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('devices').child($deviceId).val() == auth.uid)",
+                  ".write": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('devices').child($deviceId).val() == auth.uid && (!data.exists() || now - data.child('atMs').val() >= 3000)",
+                  ".validate": "newData.hasChildren(['v', 'kind', 'senderUid', 'seq', 'atMs']) && newData.child('v').val() == 1 && (newData.child('kind').val() == 'ledger' || newData.child('kind').val() == 'study' || newData.child('kind').val() == 'lock') && newData.child('senderUid').val() == auth.uid && newData.child('seq').isNumber() && newData.child('seq').val() >= 0 && newData.child('atMs').isNumber() && newData.child('atMs').val() <= now + 5000 && newData.child('atMs').val() >= now - 300000 && (!data.exists() || newData.child('atMs').val() >= data.child('atMs').val())",
+                  "$other": {
+                    ".validate": false
+                  }
+                },
+                ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent'"
+              },
+              "usage": {
+                "$deviceId": {
+                  ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent' || (auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('devices').child($deviceId).val() == auth.uid)",
+                  ".write": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('devices').child($deviceId).val() == auth.uid && (!data.exists() || now - data.child('atMs').val() >= 300000)",
+                  ".validate": "newData.hasChildren(['v', 'kind', 'senderUid', 'seq', 'atMs']) && newData.child('v').val() == 1 && (newData.child('kind').val() == 'usage') && newData.child('senderUid').val() == auth.uid && newData.child('seq').isNumber() && newData.child('seq').val() >= 0 && newData.child('atMs').isNumber() && newData.child('atMs').val() <= now + 5000 && newData.child('atMs').val() >= now - 300000 && (!data.exists() || newData.child('atMs').val() >= data.child('atMs').val())",
+                  "$other": {
+                    ".validate": false
+                  }
+                },
+                ".read": "auth != null && root.child('dapulgo_sync').child('v1').child('families').child($familyId).child('members').child(auth.uid).val() == 'parent'"
+              },
+              "$other": {
+                ".read": false,
+                ".write": false
+              }
+            },
+            "$other": {
+              ".read": false,
+              ".write": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

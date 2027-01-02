@@ -40,8 +40,8 @@ android {
         // Release tag convention: v<versionName>+<versionCode> (docs/RELEASE.md).
         // Bump both for every distributed build; the in-app updater compares
         // versionCode only.
-        versionCode = 224
-        versionName = "0.10.214"
+        versionCode = 225
+        versionName = "0.10.215"
     }
 
     // Release signing key lives outside the repository (DESIGN.md). CI
@@ -94,6 +94,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    // RTDB hint signal only (v0.10.215); Firestore stays SSOT.
+    implementation("com.google.firebase:firebase-database")
     implementation("androidx.core:core:1.13.1")
     // Naver Map Android SDK (위치 MVP 1단계); repository in settings.
     implementation("com.naver.maps:map-sdk:3.24.1")

@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.215",
+            date = "2027-01-02",
+            items = listOf(
+                "[동기화] 보너스·벌점·허용앱·잠금 전환·문제 완료 같은 이벤트는 실시간 힌트 신호로 상대 기기가 바로 기존 동기화 경로로 가져가요. 단순 시간 차감은 5분 간격으로 묶어 알려요. 신호를 놓쳐도 기존 주기 동기화가 그대로 복구해요.",
+            ),
+        ),
+        Entry(
             version = "0.10.214",
             date = "2027-01-02",
             items = listOf(

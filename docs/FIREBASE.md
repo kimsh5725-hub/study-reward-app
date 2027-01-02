@@ -111,3 +111,32 @@
 2. 실기기 확인: 부모 Google 로그인 → 가족 생성 → 자녀 기기 코드
    발급 → 부모 승인 → 자녀 기기 자동 연결(대기 화면 실시간 감지) → 동기화 업로드.
 3. attempts 동기화와 CREDIT 정산 경로(자녀 기기 CREDIT 대기 해소).
+
+## RTDB 힌트 신호 (v0.10.215)
+
+Firestore 원장·계산·폴링은 그대로 두고, "새 데이터가 있으니
+기존 경로로 조회하라"는 힌트만 RTDB로 보낸다. 신호 유실은
+지연일 뿐 정확성에 영향이 없다.
+
+- 경로: `/dapulgo_sync/v1/families/{familyId}/` 아래
+  `members/{uid}`(역할 문자열), `devices/{deviceId}`(authUid),
+  `signal/policy`(부모 이벤트), `signal/event/{deviceId}`
+  (자녀 즉시 이벤트), `signal/usage/{deviceId}`(단순 차감,
+  클라이언트 5분 throttle + 규칙 5분 최소 간격).
+- 페이로드: `{v, kind, senderUid, seq, atMs}`만. 이름·금액·
+  시간량·패키지명은 넣지 않는다. ACK 노드는 두지 않는다
+  (힌트 전용이라 correctness에 불필요하고 삭제 경합만 는다).
+- RTDB 규칙은 Firestore 멤버십을 참조할 수 없어 부모 앱이
+  하루 한 번 `parentUids`/`childUids`/`devices.authUid`를
+  미러링한다. 미러가 없으면 fail-closed로 신호만 꺼지고
+  폴링이 그대로 동작한다. 구버전 기기도 폴링 그대로다.
+- 규칙 파일은 저장소 루트 `database.rules.json`. 게시 전
+  에뮬레이터 규칙 테스트를 거칠 것.
+
+### 콘솔 조치 (신호 활성화에 필요)
+
+1. 같은 프로젝트에 Realtime Database 인스턴스 생성(잠금 모드).
+2. `database.rules.json` 게시. 테스트 모드(공개)로 열지 말 것.
+3. `google-services.json`을 다시 받아 `firebase_url` 포함을
+   확인하고 GitHub 시크릿 갱신. 그 전에는 신버전 앱도 신호만
+   꺼진 채(degrade) 배포 가능하다.
