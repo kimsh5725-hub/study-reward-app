@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.kimsh5725.studyreward.domain.LocationPolicy
 import java.util.UUID
 
@@ -164,7 +165,38 @@ object LocationSync {
     private fun events(context: Context) =
         familyDoc(context)?.collection("locationEvents")
 
+    // v0.10.230: route reads were the location tab's repeat
+    // cost. A past day's points do not change (except a late
+    // backlog upload), yet every screen open / carry-over walk
+    // re-read the whole day (up to 1,000 docs), and today's
+    // whole day was re-read on every refresh burst. Cache per
+    // child+day for the process lifetime: today briefly (a new
+    // latest fix invalidates it in listenLatest, so a genuinely
+    // new point still refetches at once), yesterday longer
+    // (late uploads still land within the half hour), older
+    // days longest. Identical in-flight reads coalesce.
+    private data class RouteCacheEntry(
+        val fetchedAtMs: Long,
+        val points: List<Point>,
+    )
+
+    private val routeCache = mutableMapOf<String, RouteCacheEntry>()
+    private val routeWaiters =
+        mutableMapOf<String, MutableList<(List<Point>?, String?) -> Unit>>()
+
+    private fun routeCacheTtlMs(dayKey: String, todayKey: String): Long =
+        when {
+            dayKey >= todayKey -> 5 * 60_000L
+            // Yesterday: a device that was offline overnight can
+            // still upload yesterday's points this morning.
+            dayKey >= LocationPolicy.dayKey(
+                System.currentTimeMillis() - 2 * 24 * 60 * 60_000L,
+            ) -> 30 * 60_000L
+            else -> 6 * 60 * 60_000L
+        }
+
     // ---------- parent: config / realtime request ----------
+
 
     fun fetchEnabled(
         context: Context,
@@ -365,8 +397,32 @@ object LocationSync {
                 FirebaseSync.noteQuotaFailure(context, error)
                 return@addSnapshotListener
             }
-            if (snap != null) FirebaseSync.countReads(context, 1, "location")
-            onLatest(snap?.takeIf { it.exists() }?.let { parseLatest(it) })
+            if (snap != null && !snap.metadata.isFromCache) {
+                FirebaseSync.countReads(context, 1, "location")
+            }
+            val latest = snap?.takeIf { it.exists() }
+                ?.let { parseLatest(it) }
+            if (latest != null) {
+                // A fix newer than anything in today's cached
+                // route means the route gained a point: drop the
+                // cache so the next fetchRoute really reads.
+                val todayKey = LocationPolicy.dayKey(
+                    System.currentTimeMillis(),
+                )
+                synchronized(routeCache) {
+                    val stale = routeCache.keys.filter { key ->
+                        key.endsWith(":$todayKey") &&
+                            latest.childIds.any { childId ->
+                                key.contains(":$childId:")
+                            } &&
+                            (routeCache[key]?.points
+                                ?.maxOfOrNull { it.recordedAtMs }
+                                ?: 0L) < latest.recordedAtMs
+                    }
+                    stale.forEach { routeCache.remove(it) }
+                }
+            }
+            onLatest(latest)
         }
     }
 
@@ -381,8 +437,41 @@ object LocationSync {
             onDone(null, "가족 연결이 필요해요.")
             return
         }
+        val cacheKey =
+            "${FirebaseSync.familyId(context)}:$childId:$dayKey"
+        val todayKey = LocationPolicy.dayKey(System.currentTimeMillis())
+        synchronized(routeCache) {
+            val cached = routeCache[cacheKey]
+            if (cached != null &&
+                System.currentTimeMillis() - cached.fetchedAtMs <
+                routeCacheTtlMs(dayKey, todayKey)
+            ) {
+                onDone(cached.points, null)
+                return
+            }
+            val waiters = routeWaiters[cacheKey]
+            if (waiters != null) {
+                waiters += onDone
+                return
+            }
+            routeWaiters[cacheKey] = mutableListOf(onDone)
+        }
+        fun deliver(points: List<Point>?, error: String?) {
+            val waiters = synchronized(routeCache) {
+                if (points != null) {
+                    routeCache[cacheKey] = RouteCacheEntry(
+                        System.currentTimeMillis(), points,
+                    )
+                }
+                routeWaiters.remove(cacheKey) ?: emptyList()
+            }
+            waiters.forEach { it(points, error) }
+        }
         if (FirebaseSync.quotaBackedOff(context)) {
-            onDone(null, "서버 사용량 한도에 걸려 위치 기록을 잠시 불러올 수 없어요.")
+            deliver(
+                null,
+                "서버 사용량 한도에 걸려 위치 기록을 잠시 불러올 수 없어요.",
+            )
             return
         }
         ref.whereEqualTo("childId", childId)
@@ -390,8 +479,11 @@ object LocationSync {
             .limit(1000)
             .get()
             .addOnSuccessListener { snap ->
-                FirebaseSync.countReads(context, snap.documents.size, "location")
-                onDone(
+                FirebaseSync.countReads(
+                    context,
+                    maxOf(1, snap.documents.size), "location",
+                )
+                deliver(
                     snap.documents.mapNotNull { parsePoint(it) }
                         .sortedBy { it.recordedAtMs },
                     null,
@@ -399,22 +491,49 @@ object LocationSync {
             }
             .addOnFailureListener { e ->
                 FirebaseSync.noteQuotaFailure(context, e)
-                onDone(null, e.message ?: "위치 기록을 불러오지 못했어요.")
+                deliver(null, e.message ?: "위치 기록을 불러오지 못했어요.")
             }
     }
 
-    /** Best-effort 30-day retention cleanup when a parent opens the tab. */
+    /**
+     * Best-effort 30-day retention cleanup when a parent opens
+     * the tab. v0.10.230: at most once a day per device -- it
+     * ran on every tab open, and the empty query still bills
+     * the 1-read minimum each time. A full page (100 deleted)
+     * does not arm the throttle, so a backlog keeps draining
+     * on later opens.
+     */
     fun cleanupOldPoints(context: Context) {
         if (FirebaseSync.nonEssentialQuotaBlocked(context)) return
         if (!FamilyAuth.isParentSignedIn(context)) return
+        val prefs = context.getSharedPreferences(
+            "location_sync", Context.MODE_PRIVATE,
+        )
+        val lastCleanupMs = prefs.getLong("cleanup_points_ms", 0L)
+        if (System.currentTimeMillis() - lastCleanupMs <
+            24 * 60 * 60_000L
+        ) {
+            return
+        }
         val ref = points(context) ?: return
         ref.whereLessThan(
             "recordedAtMs",
             LocationPolicy.retentionCutoffMs(System.currentTimeMillis()),
         ).limit(100).get()
             .addOnSuccessListener { snap ->
-                FirebaseSync.countReads(context, snap.documents.size, "location")
+                FirebaseSync.countReads(
+                    context,
+                    maxOf(1, snap.documents.size), "location",
+                )
                 snap.documents.forEach { it.reference.delete() }
+                if (snap.documents.size < 100) {
+                    prefs.edit()
+                        .putLong(
+                            "cleanup_points_ms",
+                            System.currentTimeMillis(),
+                        )
+                        .apply()
+                }
             }
             .addOnFailureListener { e ->
                 FirebaseSync.noteQuotaFailure(context, e)
@@ -436,7 +555,9 @@ object LocationSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                FirebaseSync.countReads(context, snap.documents.size, "location")
+                FirebaseSync.countReads(
+                    context, snap.documentChanges.size, "location",
+                )
             onPlaces(
                 snap.documents.mapNotNull { parsePlace(it) }
                     .sortedBy { it.name },
@@ -529,14 +650,27 @@ object LocationSync {
             }
     }
 
-    /** Parent: recent enter/exit events for one child, newest first. */
-    fun listenChildEvents(        context: Context,
+    /**
+     * Parent: recent enter/exit events for one child, newest
+     * first. v0.10.230: this used to listen to the child's
+     * whole event history (limit 100, no date filter, no
+     * orderBy -- so not even the newest 100) and discard all
+     * but 30 on every tab open. Now only the last 30 days,
+     * newest first, family-wide (a range+order on the same
+     * field needs no composite index; the child filter is
+     * applied locally, families are small).
+     */
+    fun listenChildEvents(
+        context: Context,
         childId: String,
         onEvents: (List<PlaceEvent>) -> Unit,
     ): ListenerRegistration? {
         if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = events(context) ?: return null
-        return ref.whereEqualTo("childId", childId)
+        val sinceMs = System.currentTimeMillis() -
+            30L * 24 * 60 * 60_000L
+        return ref.whereGreaterThanOrEqualTo("recordedAtMs", sinceMs)
+            .orderBy("recordedAtMs", Query.Direction.DESCENDING)
             .limit(100)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
@@ -544,9 +678,12 @@ object LocationSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                FirebaseSync.countReads(context, snap.documents.size, "location")
+                FirebaseSync.countReads(
+                    context, snap.documentChanges.size, "location",
+                )
                 onEvents(
                     snap.documents.mapNotNull { parseEvent(it) }
+                        .filter { it.childId == childId }
                         .sortedByDescending { it.recordedAtMs }
                         .take(30),
                 )
@@ -575,6 +712,7 @@ object LocationSync {
         if (FirebaseSync.quotaBackedOff(context)) return null
         val ref = events(context) ?: return null
         return ref.whereGreaterThan("recordedAtMs", sinceMs)
+            .orderBy("recordedAtMs", Query.Direction.ASCENDING)
             .limit(100)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
@@ -583,7 +721,9 @@ object LocationSync {
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                FirebaseSync.countReads(context, snap.documents.size, "location")
+                FirebaseSync.countReads(
+                    context, snap.documentChanges.size, "location",
+                )
                 onEvents(
                     snap.documents.mapNotNull { parseEvent(it) }
                         .sortedBy { it.recordedAtMs },

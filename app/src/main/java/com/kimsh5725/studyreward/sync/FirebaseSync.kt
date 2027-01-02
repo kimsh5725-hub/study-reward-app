@@ -866,6 +866,30 @@ object FirebaseSync {
                             appContext,
                             maxOf(1, all.documents.size), "devices",
                         )
+                        // v0.10.230: backfill archived=false on
+                        // legacy docs (parent only; rules allow a
+                        // parent device update). Without this the
+                        // filtered query stays empty and every
+                        // cache refresh pays the filtered read
+                        // plus this unfiltered fallback, forever.
+                        if (!isAnonymous(appContext)) {
+                            all.documents
+                                .filter {
+                                    !it.contains("archived")
+                                }
+                                .take(50)
+                                .forEach { doc ->
+                                    doc.reference.update(
+                                        mapOf<String, Any>(
+                                            "archived" to false,
+                                        ),
+                                    ).addOnSuccessListener {
+                                        countWrites(
+                                            appContext, 1, "devices",
+                                        )
+                                    }.addOnFailureListener { }
+                                }
+                        }
                         deliver(
                             all.documents
                                 .filter {
@@ -998,7 +1022,43 @@ object FirebaseSync {
      * a parent bonus never reached the tablet. Callers merge by
      * sessionId ([com.kimsh5725.studyreward.domain.RewardLedger.mergedWith]).
      */
+    // v0.10.230: overlapping download rounds (30s auto-sync,
+    // manual sync, listener backfill) each ran their own
+    // incremental query -- and an empty query still bills the
+    // 1-read minimum, per path, per round. Coalesce identical
+    // in-flight downloads: waiters share the running result,
+    // and the next round picks up anything newer. Essential
+    // sync is unchanged; only the duplicate query is removed.
+    private val ledgerWaiters =
+        mutableListOf<(List<RewardEntry>?) -> Unit>()
+    private val studyWaiters =
+        mutableListOf<(List<StudyRecord>) -> Unit>()
+    private val usageWaiters =
+        mutableListOf<Pair<List<String>, (List<UsageDelta>?) -> Unit>>()
+
+    @Volatile
+    private var lastUsageFetchOkMs: Long = 0L
+
     fun fetchLedgerEntries(
+        context: Context,
+        onDone: (List<RewardEntry>?) -> Unit,
+    ) {
+        synchronized(ledgerWaiters) {
+            val joinExisting = ledgerWaiters.isNotEmpty()
+            ledgerWaiters += onDone
+            if (joinExisting) return
+        }
+        fetchLedgerEntriesOnce(context) { result ->
+            val waiters = synchronized(ledgerWaiters) {
+                val copy = ledgerWaiters.toList()
+                ledgerWaiters.clear()
+                copy
+            }
+            waiters.forEach { it(result) }
+        }
+    }
+
+    private fun fetchLedgerEntriesOnce(
         context: Context,
         onDone: (List<RewardEntry>?) -> Unit,
     ) {
@@ -1261,6 +1321,67 @@ object FirebaseSync {
         context: Context,
         dayKeys: List<String>,
         onDone: (List<UsageDelta>?) -> Unit,
+    ) = fetchUsageDeltasCoalesced(context, dayKeys, false, onDone)
+
+    private fun fetchUsageDeltasCoalesced(
+        context: Context,
+        dayKeys: List<String>,
+        force: Boolean,
+        onDone: (List<UsageDelta>?) -> Unit,
+    ) {
+        // Usage deltas are produced in 1-minute windows, so
+        // polling faster than that mostly pays the empty-query
+        // minimum per day key (the parent's biggest path).
+        // Skip a round that starts within 50s of the last
+        // successful incremental fetch; the next round gets
+        // the same deltas, at most one round later. First
+        // fetches and the daily reconciliation never skip.
+        val fid = familyId(context)
+        val now = System.currentTimeMillis()
+        if (!force && fid != null &&
+            now - lastUsageFetchOkMs < 50_000L &&
+            incrementalOk(context, KEY_USAGE_CURSOR_MS, fid) &&
+            !reconcileDue(context, KEY_USAGE_CURSOR_MS, fid, now)
+        ) {
+            onDone(emptyList())
+            return
+        }
+        synchronized(usageWaiters) {
+            val joinExisting = usageWaiters.isNotEmpty()
+            usageWaiters += dayKeys to onDone
+            if (joinExisting) return
+        }
+        fetchUsageDeltasOnce(context, dayKeys) { result ->
+            if (result != null) {
+                lastUsageFetchOkMs = System.currentTimeMillis()
+            }
+            val waiters = synchronized(usageWaiters) {
+                val copy = usageWaiters.toList()
+                usageWaiters.clear()
+                copy
+            }
+            val retry = mutableListOf<
+                Pair<List<String>, (List<UsageDelta>?) -> Unit>>()
+            waiters.forEach { (keys, waiter) ->
+                if (keys == dayKeys) {
+                    waiter(result)
+                } else {
+                    retry += keys to waiter
+                }
+            }
+            retry.forEach { (keys, waiter) ->
+                // Different day keys (date rollover mid-flight)
+                // were not covered by the shared result; run
+                // them now instead of throttling them away.
+                fetchUsageDeltasCoalesced(context, keys, true, waiter)
+            }
+        }
+    }
+
+    private fun fetchUsageDeltasOnce(
+        context: Context,
+        dayKeys: List<String>,
+        onDone: (List<UsageDelta>?) -> Unit,
     ) {
         val fid = familyId(context)
         if (!isConfigured(context) || fid == null || dayKeys.isEmpty()) {
@@ -1408,6 +1529,25 @@ object FirebaseSync {
      * [com.kimsh5725.studyreward.domain.StudyHistory.mergedWith].
      */
     fun fetchStudyHistory(
+        context: Context,
+        onDone: (List<StudyRecord>) -> Unit,
+    ) {
+        synchronized(studyWaiters) {
+            val joinExisting = studyWaiters.isNotEmpty()
+            studyWaiters += onDone
+            if (joinExisting) return
+        }
+        fetchStudyHistoryOnce(context) { result ->
+            val waiters = synchronized(studyWaiters) {
+                val copy = studyWaiters.toList()
+                studyWaiters.clear()
+                copy
+            }
+            waiters.forEach { it(result) }
+        }
+    }
+
+    private fun fetchStudyHistoryOnce(
         context: Context,
         onDone: (List<StudyRecord>) -> Unit,
     ) {
