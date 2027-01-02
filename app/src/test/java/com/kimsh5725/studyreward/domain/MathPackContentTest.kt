@@ -118,6 +118,7 @@ class MathPackContentTest {
      *  - '(천/백/십/일)의 자리 숫자가/숫자는 가장 큰/작은 수' (반대 조건 포함)
      *  - '각 자리 숫자의/숫자는 합이 N인 수'
      *  - '가장 큰/작은 수', '세/네 자리 수 중에서 가장 큰/작은 수', 'N에 가장 가까운 세 자리 수'
+     *  - 숫자 카드로 만들 수 있는 가장 큰/작은 세/네 자리 수, 가장 큰/작은 세/네 자리 수의 합·차
      *  - 'N보다 큰 수', 'N보다 M 더 큰 수', 'A와/과 B 중(를 비교할 때) 더 큰 수'
      */
     private fun conditionCandidates(prompt: String, labels: List<String>, nums: List<Int>): List<String>? {
@@ -133,6 +134,42 @@ class MathPackContentTest {
             val target = m.groupValues[1].toInt()
             return labels.filterIndexed { i, _ -> digitSum(nums[i]) == target }
         }
+        Regex("각 자리 숫자의 합이 가장 (큰|작은)").find(head)?.let { m ->
+            val sums = nums.map { digitSum(it) }
+            val best = if (m.groupValues[1] == "큰") sums.maxOrNull()!! else sums.minOrNull()!!
+            return labels.filterIndexed { i, _ -> sums[i] == best }
+        }
+        // 숫자 카드 구성: 보기를 비교하는 게 아니라 카드로 만들 수
+        // 있는 극값 자체가 정답이다. #299 스킵 실패 처리가 이 유형을
+        // 조건형으로 잡는데 파서가 판정하지 못해 CI가 막혔다(v0.10.225).
+        Regex("숫자 카드 ([0-9, ]+)을 한 번씩 사용하여 만들 수 있는 가장 (큰|작은) (세|네) 자리 수")
+            .find(head)?.let { m ->
+                val cards = m.groupValues[1].filter { it.isDigit() }.map { it - '0' }
+                val width = if (m.groupValues[3] == "세") 3 else 4
+                if (cards.size != width) return null
+                val target = if (m.groupValues[2] == "큰") {
+                    cards.sortedDescending().joinToString("").toInt()
+                } else {
+                    val asc = cards.sorted().toMutableList()
+                    if (asc.first() == 0) {
+                        val swap = asc.indexOfFirst { it != 0 }
+                        if (swap < 0) return null
+                        asc[0] = asc[swap]; asc[swap] = 0
+                    }
+                    asc.joinToString("").toInt()
+                }
+                return labels.filterIndexed { i, _ -> nums[i] == target }
+            }
+        Regex("가장 큰 (세|네) 자리 수와 가장 작은 (세|네) 자리 수의 (합|차)")
+            .find(head)?.let { m ->
+                fun extreme(word: String, biggest: Boolean): Int =
+                    if (word == "세") (if (biggest) 999 else 100)
+                    else (if (biggest) 9999 else 1000)
+                val big = extreme(m.groupValues[1], true)
+                val small = extreme(m.groupValues[2], false)
+                val target = if (m.groupValues[3] == "합") big + small else big - small
+                return labels.filterIndexed { i, _ -> nums[i] == target }
+            }
         val placeConds = Regex("(천|백|십|일)의 자리 (?:숫자가|숫자는|에는)\\s*(\\d+)").findAll(head)
             .map { it.groupValues[1] to it.groupValues[2].toInt() }
             .toList()
