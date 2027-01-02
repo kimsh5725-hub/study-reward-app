@@ -63,6 +63,18 @@ object RtdbSignal {
     @Volatile
     private var refreshQueued = false
 
+    // Kind of the queued trailing refresh, merged across hints
+    // that arrive while one is already queued (Gemini review
+    // 2027-01-02 P1): a policy-family hint must not be dropped
+    // just because a study/spend hint queued first, since only
+    // the policy kinds trigger the device-policy pull below.
+    // Guarded by synchronized(this) like refreshQueued.
+    private var queuedKind: String? = null
+
+    private fun isPolicyKind(kind: String?): Boolean =
+        kind == "allowed" || kind == "lock_switch" ||
+            kind == "policy"
+
     @Volatile
     private var lastMirrorAttemptMs = 0L
 
@@ -297,13 +309,25 @@ object RtdbSignal {
             // so a real event right after a spend hint is not
             // lost until the next poll.
             if (refreshInFlight || now - lastRefreshStartMs < 5_000L) {
+                // Merge kinds instead of dropping later hints:
+                // the refresh body always pulls ledger/deltas/
+                // study, so only a policy-family kind adds work
+                // and it wins over a queued non-policy kind.
+                if (isPolicyKind(kind) || queuedKind == null) {
+                    queuedKind = kind
+                }
                 if (!refreshQueued) {
                     refreshQueued = true
                     android.os.Handler(
                         android.os.Looper.getMainLooper(),
                     ).postDelayed({
-                        synchronized(this) { refreshQueued = false }
-                        refreshFromHint(context, kind)
+                        val merged = synchronized(this) {
+                            refreshQueued = false
+                            val k = queuedKind
+                            queuedKind = null
+                            k
+                        }
+                        refreshFromHint(context, merged ?: kind)
                     }, 5_000L)
                 }
                 return
@@ -312,7 +336,14 @@ object RtdbSignal {
             lastRefreshStartMs = now
         }
         val appContext = context.applicationContext
-        var branchesLeft = 3
+        // Two branches report completion: wallet (ledger+deltas
+        // together in applyWallet) and study history. The
+        // policy pull below is fire-and-forget and reconciles
+        // itself, so it is not counted. (Was 3 until v0.10.218:
+        // refreshInFlight stuck true after the first hint and
+        // every later hint looped on the 5s queue -- Gemini
+        // review 2027-01-02 P0.)
+        var branchesLeft = 2
         fun branchDone() {
             synchronized(this) {
                 branchesLeft -= 1
@@ -325,24 +356,37 @@ object RtdbSignal {
         var ledgerDone = false
         var deltas: List<com.kimsh5725.studyreward.domain.UsageDelta>? = null
         var deltasDone = false
+        var walletBranchDone = false
         fun applyWallet() {
-            if (!ledgerDone || !deltasDone) return
-            val remote = deltas
-            if (remote != null && remote.isNotEmpty()) {
-                val pairedId = FamilyAuth.pairedDeviceId(appContext)
-                UsageMeter.applyRemoteDeltas(
-                    appContext,
-                    remote.filter { it.deviceId != pairedId },
-                )
+            if (!ledgerDone || !deltasDone || walletBranchDone) {
+                return
             }
-            branchDone()
+            walletBranchDone = true
+            try {
+                val remote = deltas
+                if (remote != null && remote.isNotEmpty()) {
+                    val pairedId =
+                        FamilyAuth.pairedDeviceId(appContext)
+                    UsageMeter.applyRemoteDeltas(
+                        appContext,
+                        remote.filter { it.deviceId != pairedId },
+                    )
+                }
+            } finally {
+                // Even if applying throws, the branch must report
+                // or refreshInFlight sticks for good.
+                branchDone()
+            }
         }
         FirebaseSync.fetchLedgerEntries(appContext) { remote ->
-            if (remote != null && remote.isNotEmpty()) {
-                UsageMeter.mergeRemoteLedger(appContext, remote)
+            try {
+                if (remote != null && remote.isNotEmpty()) {
+                    UsageMeter.mergeRemoteLedger(appContext, remote)
+                }
+            } finally {
+                ledgerDone = true
+                applyWallet()
             }
-            ledgerDone = true
-            applyWallet()
         }
         val dayKeys = listOf(
             RewardDayKey.of(System.currentTimeMillis()),
@@ -356,25 +400,29 @@ object RtdbSignal {
             applyWallet()
         }
         FirebaseSync.fetchStudyHistory(appContext) { remote ->
-            if (remote.isNotEmpty()) {
-                val settings = appContext.getSharedPreferences(
-                    "parent_settings", Context.MODE_PRIVATE,
-                )
-                val local = StudyHistory.deserialize(
-                    settings.getString("study_history_v1", null),
-                )
-                val (merged, fresh) = local.mergedWith(remote)
-                if (fresh > 0) {
-                    settings.edit()
-                        .putString("study_history_v1", merged.serialize())
-                        .apply()
+            try {
+                if (remote.isNotEmpty()) {
+                    val settings = appContext.getSharedPreferences(
+                        "parent_settings", Context.MODE_PRIVATE,
+                    )
+                    val local = StudyHistory.deserialize(
+                        settings.getString("study_history_v1", null),
+                    )
+                    val (merged, fresh) = local.mergedWith(remote)
+                    if (fresh > 0) {
+                        settings.edit()
+                            .putString(
+                                "study_history_v1",
+                                merged.serialize(),
+                            )
+                            .apply()
+                    }
                 }
+            } finally {
+                branchDone()
             }
-            branchDone()
         }
-        if (kind == "allowed" || kind == "lock_switch" ||
-            kind == "policy"
-        ) {
+        if (isPolicyKind(kind)) {
             // Parent changed device policy: pull it through the
             // existing device-doc path and apply at once.
             FamilyAuth.pairedDeviceId(appContext)?.let { deviceId ->
@@ -433,10 +481,20 @@ object RtdbSignal {
                 if (parents.isEmpty() && children.isEmpty()) {
                     return@addOnSuccessListener
                 }
+                // Pre-count 1 (a failed query still bills the
+                // minimum); the success listener tops up to the
+                // actual document count (Gemini review P2).
                 FirebaseSync.countReads(context, 1, "signal_mirror")
                 db.collection("families").document(fid)
                     .collection("devices").get()
                     .addOnSuccessListener { devices ->
+                        if (devices.documents.size > 1) {
+                            FirebaseSync.countReads(
+                                context,
+                                devices.documents.size - 1,
+                                "signal_mirror",
+                            )
+                        }
                         val members = mutableMapOf<String, Any>()
                         for (uid in parents) members[uid] = "parent"
                         for (uid in children) {

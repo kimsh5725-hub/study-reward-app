@@ -453,9 +453,11 @@ internal fun MainActivity.moveRow(
  * or this device's hard quota guard is active, with the
  * reason, so a stale screen is not mistaken for a lost
  * bonus. Null when sync is healthy, so callers can addView
- * only when present. The parent home device card shows it
- * at its top; child-home wiring needs a MainActivity edit
- * (512KB push limit) and follows separately.
+ * only when present. Shown at the top of the parent home,
+ * NOT inside the child device card (2027-01-02: the guard
+ * trips on the parent phone, and inside the child's card it
+ * read as the child's sync being broken). Wording names the
+ * device that actually tripped.
  */
 internal fun MainActivity.syncDelayBadge(): View? {
     val sync = com.kimsh5725.studyreward.sync.FirebaseSync
@@ -465,21 +467,39 @@ internal fun MainActivity.syncDelayBadge(): View? {
         return null
     }
     val meter = com.kimsh5725.studyreward.domain.QuotaMeter
+    val onParent = deviceRole() == "parent"
+    val deviceLabel = if (onParent) "부모폰" else "이 기기"
     val reason = when {
         backedOff -> "서버 사용량 한도(429)"
         sync.quotaMeterToday(this) >= meter.HARD_READS &&
             sync.quotaWritesToday(this) >= meter.HARD_WRITES ->
-            "이 기기 하루 읽기·쓰기 상한 도달"
+            "$deviceLabel 하루 읽기·쓰기 상한 도달"
         sync.quotaWritesToday(this) >= meter.HARD_WRITES ->
-            "이 기기 하루 쓰기 상한 도달"
-        else -> "이 기기 하루 읽기 상한 도달"
+            "$deviceLabel 하루 쓰기 상한 도달"
+        else -> "$deviceLabel 하루 읽기 상한 도달"
+    }
+    // On the parent phone the records are not "on this device":
+    // they sit on the server / child device and this phone is
+    // the one that cannot read them right now.
+    val body = when {
+        onParent && backedOff ->
+            "자녀 기록이 사라진 게 아니에요. 서버 한도가 " +
+                "풀리면 부모폰이 자동으로 다시 불러와요."
+        onParent ->
+            "자녀 기기 문제가 아니에요. 부모폰이 오늘 읽을 " +
+                "양을 다 써서 일부 기록을 못 불러오고 있어요. " +
+                "한도가 풀리면(17시경) 자동으로 다시 불러와요."
+        else ->
+            "기록은 기기에 남아 있고 한도가 풀리면 " +
+                "자동으로 반영돼요."
     }
     val lastMs = com.kimsh5725.studyreward.sync.FirebaseSync
         .lastSyncMs(this)
     val lastLabel = if (lastMs > 0L) {
-        " · 마지막 동기화 " + java.text.SimpleDateFormat(
-            "HH:mm", java.util.Locale.KOREAN,
-        ).format(java.util.Date(lastMs))
+        " · $deviceLabel 마지막 동기화 " +
+            java.text.SimpleDateFormat(
+                "HH:mm", java.util.Locale.KOREAN,
+            ).format(java.util.Date(lastMs))
     } else {
         ""
     }
@@ -487,8 +507,7 @@ internal fun MainActivity.syncDelayBadge(): View? {
         addView(
             text(
                 "동기화 지연 · 사유: " + reason + ". " +
-                    "기록은 기기에 남아 있고 한도가 풀리면 " +
-                    "자동으로 반영돼요." + lastLabel,
+                    body + lastLabel,
                 13f, MainActivity.COLOR_INK, bold = true,
             ),
         )

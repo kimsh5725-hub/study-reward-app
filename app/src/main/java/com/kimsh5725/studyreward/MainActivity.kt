@@ -3167,7 +3167,7 @@ class MainActivity : Activity() {
             val succeeded = QuizSession.isCorrect(question, answer)
             recordChallengeAttempt(child.id, if (succeeded) "success" else "fail")
             var bonus = 0
-            // 도전 문제가 꺼져 있으면 실제 지급은 0분(ChallengeBonusSetting.effectiveBonusMinutes).
+            // 도전 꺼짐=0분(effectiveBonusMinutes).
             val effectiveChallengeBonus = ChallengeBonusSetting.effectiveBonusMinutes(
                 challengeEnabled(child.id), challengeBonusMinutes(child.id),
             )
@@ -4198,6 +4198,8 @@ class MainActivity : Activity() {
         val family = familyAdmin()
         val snap = UsageMeter.snapshot(this)
         val ledger = snap.ledger
+
+        syncDelayBadge()?.let { layout.addView(it) }
 
         // In-app time requests from children: reply / bonus right here.
         for (request in pendingTimeRequests) {
@@ -7755,7 +7757,7 @@ class MainActivity : Activity() {
             current.lockFirstPass()
             val wrong = current.wrongQuestions()
             if (wrong.isNotEmpty()) {
-                // Score stays hidden until after the retry decision (DESIGN 9.4).
+                // Score hidden until retry decision.
                 val layout = screenLayout()
                 layout.addView(mascot(R.drawable.mascot_retry, COLOR_MINT_BG, sizeDp = 124))
                 layout.addView(
