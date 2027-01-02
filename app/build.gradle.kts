@@ -104,3 +104,10 @@ dependencies {
     // so ProblemPackLoader parsing cannot be tested without it.
     testImplementation("org.json:json:20240303")
 }
+
+// 단언 본문(문항 id 목록 등)이 CI 로그에 보이게 한다(2027-01-02, #373 진단).
+tasks.withType<Test> {
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
