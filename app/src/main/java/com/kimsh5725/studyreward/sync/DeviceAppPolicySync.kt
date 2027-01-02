@@ -381,9 +381,15 @@ object DeviceAppPolicySync {
             // publishAndApply (guard connect, screen-on, heartbeat)
             // with no throttle and no quota handling. The policy
             // also arrives via the guard's device-doc listener, so
-            // a 2-minute throttle only delays the fallback path.
+            // the throttle only delays the fallback path.
+            // v0.10.229: 2 -> 15 minutes. At 2 minutes this single
+            // fallback get was up to 720 reads/day/device (472 in
+            // the first per-device meter report) for a document
+            // the listener already delivers; 15 minutes caps it at
+            // 96/day while still healing a dead listener the same
+            // quarter hour. forceInstalled still bypasses it.
             val policyGetDue = forceInstalled ||
-                now - prefs.getLong("policy_get_at_ms", 0L) > 2 * 60_000L
+                now - prefs.getLong("policy_get_at_ms", 0L) > 15 * 60_000L
             if (!policyGetDue || FirebaseSync.quotaBackedOff(context)) {
                 return@ensureAnonymousAuth
             }
@@ -497,8 +503,7 @@ object DeviceAppPolicySync {
         prefs.edit().putLong("wallet_now_attempt_at_ms", now).apply()
         FirebaseSync.ensureAnonymousAuth(context) { uid ->
             if (uid == null) return@ensureAnonymousAuth
-            publishWallet(
-                context, ref, prefs, System.currentTimeMillis(),
+            publishWallet(                context, ref, prefs, System.currentTimeMillis(),
             )
         }
     }
@@ -997,8 +1002,7 @@ object DeviceAppPolicySync {
             installedAppsPublishError =
                 (data["installedAppsPublishError"] as? String)?.take(60) ?: "",
             installedAppsPublishErrorAtMs =
-                (data["installedAppsPublishErrorAtMs"] as? Number)?.toLong() ?: 0L,
-            walletChildId = data["walletChildId"] as? String ?: "",
+                (data["installedAppsPublishErrorAtMs"] as? Number)?.toLong() ?: 0L,            walletChildId = data["walletChildId"] as? String ?: "",
             walletDayKey = data["walletDayKey"] as? String ?: "",
             walletCarriedSec =
                 ((data["walletCarriedSec"] as? Number)?.toInt() ?: 0)

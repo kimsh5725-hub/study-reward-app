@@ -69,13 +69,16 @@ object FirebaseSync {
     // under an hour. Downloads are now incremental on the server
     // `uploadedAt` timestamp every upload stamps (uploadNext), so
     // a record created offline and uploaded late still arrives.
-    // A 1-minute overlap re-reads the newest slice each round so
+    // A 15-second overlap re-reads the newest slice each round so
     // a merge/apply skipped or interrupted after the cursor moved
     // is retried; merges dedupe by id, so replays pay nothing
-    // twice. (Was 10 minutes, then 2 until v0.10.227: at a 30s
-    // auto-sync round the overlap window alone re-read usage
-    // deltas every round and helped burn the daily read quota.
-    // 1 minute still covers two rounds plus clock skew.)
+    // twice. (Was 10 minutes, then 2, then 1 until v0.10.228: at
+    // a 30s auto-sync round a 1-minute overlap re-read every new
+    // document about twice more per device. uploadedAt is a
+    // server timestamp, so a document that commits after a query
+    // always lands after the cursor; 15s only has to cover the
+    // interrupted-merge retry, and the daily window pass below
+    // is the backstop for anything older.)
     // v0.10.228: the daily FULL reconciliation is gone. It
     // re-read the whole ledger on every device every day, so
     // cost grew with history forever. Only a first run (no
@@ -88,16 +91,31 @@ object FirebaseSync {
     private const val KEY_LEDGER_CURSOR_MS = "ledger_cursor_ms"
     private const val KEY_USAGE_CURSOR_MS = "usage_cursor_ms"
     private const val KEY_STUDY_CURSOR_MS = "study_cursor_ms"
-    private const val CURSOR_OVERLAP_MS = 60_000L
+    private const val CURSOR_OVERLAP_MS = 15_000L
+    // A cursor is a server timestamp; a device clock running a
+    // little behind the server legitimately stores a cursor in
+    // its own near future. Only a cursor far ahead is poisoned
+    // (see cursorMs) -- this tolerance is deliberately separate
+    // from the small overlap above, or a slow clock would drop
+    // the cursor and force a whole-collection re-read.
+    private const val CURSOR_FUTURE_TOLERANCE_MS = 5 * 60_000L
     private const val RECONCILE_MS = 24 * 60 * 60_000L
     private const val RECONCILE_WINDOW_MS = 48 * 60 * 60_000L
+    // Usage deltas are one document per minute per device, so a
+    // 48h window pass re-reads up to ~2,880 of them per device
+    // every day -- by far the most expensive reconciliation.
+    // 24h still covers a full reward day of interrupted merges;
+    // ledger/study documents are sparse, so they keep 48h.
+    private const val USAGE_RECONCILE_WINDOW_MS = 24 * 60 * 60_000L
 
     private fun cursorMs(context: Context, key: String, fid: String): Long {
         val value = prefs(context).getLong("$key:$fid", 0L)
         // 17: a cursor poisoned ahead of server time (device clock
         // skew / reconnect) would hide new entries until the daily
         // full pass. Drop it and re-read the window; merges dedupe.
-        if (value > System.currentTimeMillis() + CURSOR_OVERLAP_MS) {
+        if (value > System.currentTimeMillis() +
+            CURSOR_FUTURE_TOLERANCE_MS
+        ) {
             prefs(context).edit().remove("$key:$fid").apply()
             return 0L
         }
@@ -252,6 +270,9 @@ object FirebaseSync {
         report?.let { uploadDiagnostics(context, reason = it, force = true) }
     }
 
+    // Firestore bills a query that returns nothing as one read,
+    // so query callers pass maxOf(1, size): metering empty rounds
+    // as 0 hid the real cost of the 30s auto-sync loop (v0.10.229).
     fun countReads(context: Context, docs: Int, path: String = "other") =
         countMeter(context, "reads", docs, path)
 
@@ -497,8 +518,7 @@ object FirebaseSync {
         prefs(context).edit().putStringSet(KEY_SYNCED_IDS, next).apply()
     }
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) =        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
      * Last write failure, kept for diagnosis (v0.10.31): the parent
@@ -827,7 +847,10 @@ object FirebaseSync {
         }
         devicesRef.whereEqualTo("archived", false).get()
             .addOnSuccessListener { snap ->
-                countReads(appContext, snap.documents.size, "devices")
+                countReads(
+                    appContext,
+                    maxOf(1, snap.documents.size), "devices",
+                )
                 if (snap.documents.isNotEmpty()) {
                     deliver(
                         snap.documents.map { doc ->
@@ -839,7 +862,8 @@ object FirebaseSync {
                 devicesRef.get()
                     .addOnSuccessListener { all ->
                         countReads(
-                            appContext, all.documents.size, "devices",
+                            appContext,
+                            maxOf(1, all.documents.size), "devices",
                         )
                         deliver(
                             all.documents
@@ -997,8 +1021,7 @@ object FirebaseSync {
             onDone(null)
             return
         }
-        val startedAt = System.currentTimeMillis()
-        val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
+        val startedAt = System.currentTimeMillis()        val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
         val incremental =
             incrementalOk(context, KEY_LEDGER_CURSOR_MS, fid)
         val reconcile =
@@ -1023,7 +1046,11 @@ object FirebaseSync {
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
-                    countReads(context, snap.documents.size, "ledger_sync")
+                    countReads(
+                        context,
+                        maxOf(1, snap.documents.size),
+                        "ledger_sync",
+                    )
                     if (!incremental || reconcile) {
                         backfillUploadedAt(context, snap.documents)
                     }
@@ -1291,7 +1318,8 @@ object FirebaseSync {
                     .collection("deltas")
                 var query = (when {
                     reconcile -> base.whereGreaterThanOrEqualTo(
-                        "windowEndMs", startedAt - RECONCILE_WINDOW_MS,
+                        "windowEndMs",
+                        startedAt - USAGE_RECONCILE_WINDOW_MS,
                     ).orderBy("windowEndMs", Query.Direction.DESCENDING)
                     incremental -> base.whereGreaterThan(
                         "uploadedAt", cursorTimestamp(cursor),
@@ -1303,7 +1331,11 @@ object FirebaseSync {
                 if (after != null) query = query.startAfter(after)
                 query.get()
                     .addOnSuccessListener { snap ->
-                        countReads(context, snap.documents.size, "app_usage")
+                        countReads(
+                            context,
+                            maxOf(1, snap.documents.size),
+                            "app_usage",
+                        )
                         if (!incremental || reconcile) {
                             backfillUploadedAt(context, snap.documents)
                         }
@@ -1422,7 +1454,11 @@ object FirebaseSync {
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
-                    countReads(context, snap.documents.size, "study_history")
+                    countReads(
+                        context,
+                        maxOf(1, snap.documents.size),
+                        "study_history",
+                    )
                     if (!incremental || reconcile) {
                         backfillUploadedAt(context, snap.documents)
                     }
@@ -1497,8 +1533,7 @@ object FirebaseSync {
             score = num("score").toInt().coerceIn(0, 100),
             totalQuestions = num("totalQuestions").toInt().coerceAtLeast(0),
             firstCorrect = num("firstCorrect").toInt().coerceAtLeast(0),
-            retryCorrect = num("retryCorrect").toInt().coerceAtLeast(0),
-            creditedMinutes = num("creditedMinutes").toInt().coerceAtLeast(0),
+            retryCorrect = num("retryCorrect").toInt().coerceAtLeast(0),            creditedMinutes = num("creditedMinutes").toInt().coerceAtLeast(0),
             allowanceWon = num("allowanceWon").toInt().coerceAtLeast(0),
             perfectBonusMinutes = num("perfectBonusMinutes").toInt().coerceAtLeast(0),
             perfectBonusWon = num("perfectBonusWon").toInt().coerceAtLeast(0),
@@ -1685,7 +1720,11 @@ object FirebaseSync {
         fun fetchRegistrations(shared: List<UnifiedLog.Entry>) {
             family.collection("parentPins").get()
                 .addOnSuccessListener { snap ->
-                    countReads(context, snap.documents.size, "audit_log")
+                    countReads(
+                        context,
+                        maxOf(1, snap.documents.size),
+                        "audit_log",
+                    )
                     val registrations = snap.documents.mapNotNull { doc ->
                         UnifiedLog.fromParentRegistration(
                             actorName = doc.getString("actorName")
@@ -1705,7 +1744,11 @@ object FirebaseSync {
             .limit(100)
             .get()
             .addOnSuccessListener { snap ->
-                countReads(context, snap.documents.size, "audit_log")
+                countReads(
+                        context,
+                        maxOf(1, snap.documents.size),
+                        "audit_log",
+                    )
                 fetchRegistrations(
                     snap.documents.mapNotNull { doc ->
                         UnifiedLog.fromSharedAudit(
