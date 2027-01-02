@@ -201,9 +201,23 @@ object AppUpdater {
      * prefs + file, so it survives process recreation during
      * install, unlike the in-memory downloading flag which is
      * cleared before the installer opens (2026-12-31 report).
+     *
+     * A manual check is never "handled" by the downloaded-file or
+     * installer-cooldown records: cancelling the installer left
+     * both behind, so the manual tap only toasted "already
+     * downloading" forever and never reopened the installer
+     * (2027-01-02 report). Manual taps fall through to
+     * [downloadAndInstall], which re-verifies the downloaded APK
+     * and opens the installer again; only a download actually in
+     * flight suppresses a manual tap.
      */
-    fun isUpdateHandled(context: Context, info: UpdateInfo): Boolean {
+    fun isUpdateHandled(
+        context: Context,
+        info: UpdateInfo,
+        manual: Boolean = false,
+    ): Boolean {
         if (isDownloadInProgress(context, info)) return true
+        if (manual) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // An install is in flight (installer opened recently for a
         // newer build): do not re-announce even a still-newer

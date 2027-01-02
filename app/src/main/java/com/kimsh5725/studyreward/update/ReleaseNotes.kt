@@ -19,6 +19,13 @@ object ReleaseNotes {
 
     val entries: List<Entry> = listOf(
         Entry(
+            version = "0.10.219",
+            date = "2027-01-02",
+            items = listOf(
+                "[업데이트] 설치 화면에서 취소한 뒤 업데이트 확인을 눌러도 '이미 다운로드하고 있어요'만 뜨고 다시 설치할 수 없던 문제를 고쳤어요. 직접 확인을 누르면 받아 둔 파일을 검증해 설치 화면을 다시 열어요.",
+            ),
+        ),
+        Entry(
             version = "0.10.218",
             date = "2027-01-02",
             items = listOf(

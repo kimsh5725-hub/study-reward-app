@@ -1079,7 +1079,7 @@ class MainActivity : Activity() {
                 is AppUpdater.CheckResult.Available -> {
                     val info = result.info
                     // Same version handled: no popup (manual: toast).
-                    if (AppUpdater.isUpdateHandled(this, info)) {
+                    if (AppUpdater.isUpdateHandled(this, info, manual)) {
                         if (manual) {
                             Toast.makeText(
                                 this,
