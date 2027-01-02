@@ -24,6 +24,16 @@ object AppLog {
         "screen_off_pause", "screen_on_resume",
         "lesson_voice_fail", "swipe_fail",
         "ssot_shadow", "ssot_derived",
+        // v0.10.220: message send/receive/reply and RTDB hint
+        // publish/receive. The rtdb_signal_*_fail names were
+        // already logged by RtdbSignal but never whitelisted, so
+        // encode() silently dropped every one of them.
+        "message_send_ok", "message_send_fail",
+        "message_recv_ok", "message_reply_ok", "message_reply_fail",
+        "message_reply_recv_ok",
+        "rtdb_signal_publish_ok", "rtdb_signal_publish_fail",
+        "rtdb_signal_recv", "rtdb_signal_listen_fail",
+        "rtdb_signal_unavailable", "rtdb_signal_mirror_fail",
     )
 
     private val ROLES = setOf("parent", "child", "unknown")

@@ -133,15 +133,31 @@ object RtdbSignal {
                 signal.child("event").child(deviceId)
             }
         }
+        val seq = nextSeq(appContext)
         val payload = mapOf<String, Any>(
             "v" to 1L,
             "kind" to decision.kind,
             "senderUid" to uid,
-            "seq" to nextSeq(appContext),
+            "seq" to seq,
             "atMs" to ServerValue.TIMESTAMP,
         )
         try {
             ref.setValue(payload)
+                .addOnSuccessListener {
+                    // v0.10.220: success was silent, so the log
+                    // could never prove a hint actually went out.
+                    DiagLog.init(appContext)
+                    DiagLog.log(
+                        "rtdb_signal_publish_ok",
+                        role = if (FirebaseSync.isAnonymous(appContext)) {
+                            "child"
+                        } else {
+                            "parent"
+                        },
+                        code = decision.kind,
+                        count = seq.toInt(),
+                    )
+                }
                 .addOnFailureListener { e ->
                     // Denied (rules / mirror not ready yet) or
                     // offline: polling still covers delivery.
@@ -292,6 +308,17 @@ object RtdbSignal {
             .putLong(lastSeqKey, seq)
             .apply()
         if (isFirstSnapshot) return
+        DiagLog.init(context)
+        DiagLog.log(
+            "rtdb_signal_recv",
+            role = if (FirebaseSync.isAnonymous(context)) {
+                "child"
+            } else {
+                "parent"
+            },
+            code = kind,
+            count = seq.toInt(),
+        )
         refreshFromHint(context, kind)
     }
 

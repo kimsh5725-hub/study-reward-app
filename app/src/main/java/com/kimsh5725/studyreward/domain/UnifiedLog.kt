@@ -65,6 +65,18 @@ object UnifiedLog {
         "lock_off" -> "잠금 꺼짐"
         "screen_off_pause" -> "화면 꺼짐(차감 일시정지)"
         "screen_on_resume" -> "화면 켜짐(차감 재개)"
+        "message_send_ok" -> "메시지 전송"
+        "message_send_fail" -> "메시지 전송 실패"
+        "message_recv_ok" -> "메시지 수신"
+        "message_reply_ok" -> "메시지 답장 전송"
+        "message_reply_fail" -> "메시지 답장 실패"
+        "message_reply_recv_ok" -> "답장 수신"
+        "rtdb_signal_publish_ok" -> "실시간 힌트 전송"
+        "rtdb_signal_publish_fail" -> "실시간 힌트 전송 실패"
+        "rtdb_signal_recv" -> "실시간 힌트 수신"
+        "rtdb_signal_listen_fail" -> "실시간 힌트 수신 실패"
+        "rtdb_signal_unavailable" -> "실시간 힌트 사용 불가"
+        "rtdb_signal_mirror_fail" -> "실시간 힌트 멤버 동기화 실패"
         else -> event
     }
 
@@ -74,7 +86,9 @@ object UnifiedLog {
     fun diagCategory(event: String): Category = when {
         event.startsWith("sync_") || event.startsWith("heartbeat_") ||
             event.startsWith("ledger_fetch_") ||
-            event.startsWith("diag_upload_") -> Category.SYNC
+            event.startsWith("diag_upload_") ||
+            event.startsWith("rtdb_signal_") -> Category.SYNC
+        event.startsWith("message_") -> Category.ACTIVITY
         event == "lock_on" || event == "lock_off" -> Category.LOCK
         AppLog.isError(event) -> Category.ERROR
         else -> Category.APP

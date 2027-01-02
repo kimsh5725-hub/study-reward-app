@@ -13,6 +13,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.kimsh5725.studyreward.MainActivity
 import com.kimsh5725.studyreward.R
+import com.kimsh5725.studyreward.diag.AuditLog
+import com.kimsh5725.studyreward.diag.DiagLog
 import com.kimsh5725.studyreward.domain.MessageRecipient
 import com.kimsh5725.studyreward.domain.OrderedIdSet
 import com.kimsh5725.studyreward.guard.UsageMeter
@@ -79,6 +81,30 @@ object TimeRequests {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * v0.10.220: message traffic in the unified log. Diag lines
+     * carry only the whitelisted event/role/code (recipient or
+     * status, never the message text); audit lines carry the
+     * actor name like the menu entries do. Before this, a sent
+     * message and its parent notification left no log trace at
+     * all, so the log could not prove delivery either way.
+     */
+    private fun logDiag(
+        context: Context,
+        event: String,
+        role: String,
+        code: String? = null,
+        count: Int? = null,
+        minutes: Int? = null,
+    ) {
+        DiagLog.init(context)
+        DiagLog.log(event, role = role, code = code, count = count, minutes = minutes)
+    }
+
+    private fun errorCode(e: Exception): String =
+        (e as? FirebaseFirestoreException)?.code?.name
+            ?: e.javaClass.simpleName
 
     private fun friendlyError(e: Exception): String {
         val code = (e as? FirebaseFirestoreException)?.code
@@ -163,6 +189,12 @@ object TimeRequests {
                     "createdAtMs" to System.currentTimeMillis(),
                 ),
             ).addOnSuccessListener {
+                logDiag(context, "message_send_ok", "child", code = to)
+                AuditLog.log(
+                    context, actor = childName, category = "활동",
+                    title = "메시지 전송",
+                    detail = "${MessageRecipient.label(to)}께",
+                )
                 onDone(
                     Result(
                         true,
@@ -171,6 +203,10 @@ object TimeRequests {
                     ),
                 )
             }.addOnFailureListener { e ->
+                logDiag(
+                    context, "message_send_fail", "child",
+                    code = errorCode(e),
+                )
                 onDone(Result(false, "메시지를 보내지 못했어요: ${friendlyError(e)}"))
             }
         }
@@ -250,6 +286,12 @@ object TimeRequests {
                 )
                 null
             }.addOnSuccessListener {
+                logDiag(context, "message_send_ok", "child", code = to)
+                AuditLog.log(
+                    context, actor = childName, category = "활동",
+                    title = "용돈 요청 전송",
+                    detail = "${MessageRecipient.label(to)}께 ${amountText}원",
+                )
                 onDone(
                     Result(
                         true,
@@ -257,6 +299,10 @@ object TimeRequests {
                     ),
                 )
             }.addOnFailureListener { e ->
+                logDiag(
+                    context, "message_send_fail", "child",
+                    code = errorCode(e),
+                )
                 val code = (e as? FirebaseFirestoreException)?.code
                 onDone(
                     Result(
@@ -338,6 +384,22 @@ object TimeRequests {
             tx.delete(pendingRef)
             null
         }.addOnSuccessListener {
+            logDiag(context, "message_reply_ok", "parent", code = status)
+            val actor = actorName.ifBlank { "부모" }
+            val title =
+                if (status == STATUS_GRANTED) "용돈 정산" else "용돈 요청 닫기"
+            val detail = request.childName +
+                " · ${"%,d".format(request.requestedAmount)}원"
+            val atMs = AuditLog.log(
+                context, actor = actor, category = "활동",
+                title = title, detail = detail,
+            )
+            if (atMs != null) {
+                FirebaseSync.uploadAuditEntry(
+                    context, atMs = atMs, actor = actor,
+                    category = "활동", title = title, detail = detail,
+                )
+            }
             onDone(
                 Result(
                     true,
@@ -349,6 +411,10 @@ object TimeRequests {
                 ),
             )
         }.addOnFailureListener { e ->
+            logDiag(
+                context, "message_reply_fail", "parent",
+                code = errorCode(e),
+            )
             val code = (e as? FirebaseFirestoreException)?.code
             onDone(
                 Result(
@@ -488,6 +554,20 @@ object TimeRequests {
             }
             if (fresh.isNotEmpty()) {
                 val first = fresh.first()
+                // Local only, no shared-audit upload: both parents
+                // receive the same request, so uploading would put
+                // one 수신 line per parent phone in the shared log.
+                logDiag(
+                    appContext, "message_recv_ok", "parent",
+                    code = first.recipient, count = fresh.size,
+                )
+                AuditLog.log(
+                    appContext, actor = first.childName,
+                    category = "활동",
+                    title = if (first.isAllowance) "용돈 요청 수신" else "메시지 수신",
+                    detail = "${MessageRecipient.label(first.recipient)}께" +
+                        if (fresh.size > 1) " · ${fresh.size}건" else "",
+                )
                 notify(
                     appContext,
                     NOTIFICATION_ID_PARENT,
@@ -581,6 +661,16 @@ object TimeRequests {
                     }
                     if (claimOnce(appContext, KEY_NOTIFIED_CHILD_IDS, request.id)) {
                         val who = request.actorName.ifBlank { "부모님" }
+                        logDiag(
+                            appContext, "message_reply_recv_ok", "child",
+                            code = request.status,
+                            minutes = request.bonusMinutes.takeIf { it > 0 },
+                        )
+                        AuditLog.log(
+                            appContext, actor = who, category = "활동",
+                            title = "답장 수신",
+                            detail = request.childName,
+                        )
                         val title = when {
                             request.isAllowance &&
                                 request.status == STATUS_GRANTED ->
@@ -663,6 +753,30 @@ object TimeRequests {
                 "repliedAt" to FieldValue.serverTimestamp(),
             ),
         ).addOnSuccessListener {
+            logDiag(
+                context, "message_reply_ok", "parent", code = status,
+                minutes = bonusMinutes.takeIf { it > 0 },
+            )
+            val actor = actorName.ifBlank { "부모" }
+            val title = when (status) {
+                STATUS_GRANTED -> "보너스 지급"
+                STATUS_DISMISSED -> "요청 닫기"
+                else -> "답장 전송"
+            }
+            val detail = request.childName +
+                if (bonusMinutes > 0) " · ${bonusMinutes}분" else ""
+            val atMs = AuditLog.log(
+                context, actor = actor, category = "활동",
+                title = title, detail = detail,
+            )
+            // One parent acts, so sharing cannot duplicate the
+            // line the way a receive entry would.
+            if (atMs != null) {
+                FirebaseSync.uploadAuditEntry(
+                    context, atMs = atMs, actor = actor,
+                    category = "활동", title = title, detail = detail,
+                )
+            }
             onDone(
                 Result(
                     true,
@@ -674,6 +788,10 @@ object TimeRequests {
                 ),
             )
         }.addOnFailureListener { e ->
+            logDiag(
+                context, "message_reply_fail", "parent",
+                code = errorCode(e),
+            )
             onDone(Result(false, "처리하지 못했어요: ${friendlyError(e)}"))
         }
     }

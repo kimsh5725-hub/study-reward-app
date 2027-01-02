@@ -46,6 +46,39 @@ class UnifiedLogTest {
     }
 
     @Test
+    fun messageAndHintDiagLinesAreLabelled() {
+        val recv = UnifiedLog.parseDiagLine(
+            AppLog.encode(
+                100L, "message_recv_ok", role = "parent",
+                code = "dad", count = 1,
+            )!!,
+            parentActor = "아빠",
+        )!!
+        assertEquals(UnifiedLog.Category.ACTIVITY, recv.category)
+        assertEquals("메시지 수신", recv.title)
+        assertEquals("아빠", recv.actor)
+
+        val hint = UnifiedLog.parseDiagLine(
+            AppLog.encode(
+                200L, "rtdb_signal_recv", role = "child",
+                code = "ledger", count = 7,
+            )!!,
+        )!!
+        assertEquals(UnifiedLog.Category.SYNC, hint.category)
+        assertEquals("실시간 힌트 수신", hint.title)
+        assertTrue(hint.detail.contains("LEDGER"))
+
+        val hintFail = UnifiedLog.parseDiagLine(
+            AppLog.encode(
+                300L, "rtdb_signal_publish_fail", role = "child",
+                code = "DatabaseException",
+            )!!,
+        )!!
+        assertEquals(UnifiedLog.Category.SYNC, hintFail.category)
+        assertTrue(hintFail.isError)
+    }
+
+    @Test
     fun mergeIsNewestFirstAndDropsLockHeartbeats() {
         val diag = listOf(
             AppLog.encode(100L, "app_start", role = "parent")!!,

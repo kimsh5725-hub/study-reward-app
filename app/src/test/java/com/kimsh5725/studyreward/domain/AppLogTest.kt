@@ -29,6 +29,30 @@ class AppLogTest {
     }
 
     @Test
+    fun messageAndHintEventsAreWhitelisted() {
+        // v0.10.220: RtdbSignal already logged rtdb_signal_*_fail
+        // but the whitelist dropped them; message traffic had no
+        // events at all. Every name the callers log must encode.
+        for (event in listOf(
+            "message_send_ok", "message_send_fail",
+            "message_recv_ok", "message_reply_ok",
+            "message_reply_fail", "message_reply_recv_ok",
+            "rtdb_signal_publish_ok", "rtdb_signal_publish_fail",
+            "rtdb_signal_recv", "rtdb_signal_listen_fail",
+            "rtdb_signal_unavailable", "rtdb_signal_mirror_fail",
+        )) {
+            assertTrue(event, AppLog.encode(1L, event) != null)
+        }
+        // 힌트 종류(kind)는 코드로 실린다.
+        val hint = AppLog.encode(
+            2L, "rtdb_signal_publish_ok", role = "child",
+            code = "ledger", count = 7,
+        )!!
+        assertTrue(hint.contains("\"code\":\"LEDGER\""))
+        assertTrue(hint.contains("\"count\":7"))
+    }
+
+    @Test
     fun numbersAreClamped() {
         val line = AppLog.encode(
             5L, "quiz_finish", count = -1, minutes = 30, score = 250,
