@@ -1133,7 +1133,7 @@ class LocationPolicyTest {
         val many = (1..20).map { back ->
             listOf(
                 stay(
-                    24 * (30 - back) + 20,
+                    24 * (30 - back) + 1,
                     24 * (31 - back),
                 ),
             )
