@@ -906,6 +906,21 @@ object FamilyAuth {
                 }
                 familyRef.collection("devices").get()
                     .addOnSuccessListener { deviceSnap ->
+                        // v0.10.228: backfill archived=false on
+                        // legacy device docs that predate the field,
+                        // so the frequent heartbeat fetch can exclude
+                        // archived devices server-side
+                        // (whereEqualTo archived=false misses docs
+                        // without the field). Parent-only path.
+                        for (doc in deviceSnap.documents) {
+                            if (!doc.contains("archived")) {
+                                doc.reference.update(
+                                    mapOf<String, Any>(
+                                        "archived" to false,
+                                    ),
+                                ).addOnFailureListener { }
+                            }
+                        }
                         val devices = deviceSnap.documents.mapNotNull { doc ->
                             val name = doc.getString("name")
                                 ?.takeIf { it.isNotBlank() }

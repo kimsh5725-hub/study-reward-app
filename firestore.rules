@@ -70,6 +70,20 @@ service cloud.firestore {
         && request.resource.data.uploadedAt == request.time;
     }
 
+    // v0.10.228 uploadedAt backfill: a parent may add exactly the
+    // server upload stamp to a legacy queue document that has
+    // none, so it joins the incremental download stream and the
+    // daily full reconciliation could be removed. Nothing else
+    // may change; documents that already carry a stamp are
+    // immutable as before.
+    function isUploadedAtBackfill(familyId) {
+      return isParent(familyId)
+        && !('uploadedAt' in resource.data)
+        && request.resource.data.diff(resource.data)
+             .affectedKeys().hasOnly(['uploadedAt'])
+        && request.resource.data.uploadedAt == request.time;
+    }
+
     // #197: records of an ARCHIVED child may be hard-deleted by a
     // parent (the child document itself is deleted last, so this
     // check still resolves while records are being removed).
@@ -454,7 +468,7 @@ service cloud.firestore {
             && request.resource.data.creditedMinutes >= 0
             && request.resource.data.creditedMinutes <= 1440)
         ) && validLedgerActor(familyId);
-        allow update: if false;
+        allow update: if isUploadedAtBackfill(familyId);
         // #197: archived child's records may be hard-deleted.
         allow delete: if isParent(familyId)
           && childArchived(familyId, resource.data.childId);
@@ -479,7 +493,7 @@ service cloud.firestore {
           && request.resource.data.firstAnswers is string
           && request.resource.data.noteStrokes is string
           && request.resource.data.noteStrokes.size() <= 200000;
-        allow update: if false;
+        allow update: if isUploadedAtBackfill(familyId);
         allow delete: if isParent(familyId)
           && childArchived(familyId, resource.data.childId);
       }
@@ -525,7 +539,7 @@ service cloud.firestore {
             + request.resource.data.deviceCommonSec
             + request.resource.data.childWideSec
             + request.resource.data.carriedSec) <= request.resource.data.requestedSec;
-        allow update: if false;
+        allow update: if isUploadedAtBackfill(familyId);
         allow delete: if isParent(familyId)
           && childArchived(familyId, resource.data.childId);
       }
@@ -985,17 +999,43 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // Diagnostics summary (v0.10.32): one latest document per
-      // family, overwritten on sync failure/recovery. The summary
-      // is whitelisted structured-log lines only (no answers, no
-      // personal data); size and fields are pinned here too. A
-      // child device may write only as its bound device.
+      // Diagnostics summary (v0.10.32, per-device v0.10.228):
+      // one document per device (diagId == deviceId), overwritten
+      // on sync failure/recovery and by the daily quota-meter
+      // report. The old family-wide 'latest' document stays
+      // writable for older app versions. The summary is
+      // whitelisted structured-log lines plus quota-meter counts
+      // only (no answers, no personal data); size and fields are
+      // pinned here too. A child device may write only as its
+      // bound device. (Before v0.10.228 the app already sent the
+      // quota* fields but this hasOnly list rejected every such
+      // upload, so the meter never reached the server.)
       match /diagnostics/{diagId} {
         allow read: if isMember(familyId);
-        allow create, update: if diagId == 'latest'
+        allow create, update: if (diagId == 'latest'
+            || diagId == request.resource.data.deviceId)
           && request.resource.data.keys().hasOnly(
                ['deviceId', 'role', 'appVersion', 'reason', 'summary',
+                'quotaDay', 'quotaReads', 'quotaWrites', 'quota429',
+                'quotaGuard', 'quotaByPath',
                 'updatedAtMs', 'updatedAt', 'authUid'])
+          && (!('quotaDay' in request.resource.data)
+            || (request.resource.data.quotaDay is string
+              && request.resource.data.quotaDay.size() <= 16))
+          && (!('quotaReads' in request.resource.data)
+            || (request.resource.data.quotaReads is int
+              && request.resource.data.quotaReads >= 0))
+          && (!('quotaWrites' in request.resource.data)
+            || (request.resource.data.quotaWrites is int
+              && request.resource.data.quotaWrites >= 0))
+          && (!('quota429' in request.resource.data)
+            || (request.resource.data.quota429 is int
+              && request.resource.data.quota429 >= 0))
+          && (!('quotaGuard' in request.resource.data)
+            || request.resource.data.quotaGuard is bool)
+          && (!('quotaByPath' in request.resource.data)
+            || (request.resource.data.quotaByPath is string
+              && request.resource.data.quotaByPath.size() <= 600))
           && request.resource.data.authUid == request.auth.uid
           && request.resource.data.updatedAt == request.time
           && request.resource.data.deviceId is string

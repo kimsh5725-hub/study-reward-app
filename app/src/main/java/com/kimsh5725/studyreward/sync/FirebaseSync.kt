@@ -69,20 +69,28 @@ object FirebaseSync {
     // under an hour. Downloads are now incremental on the server
     // `uploadedAt` timestamp every upload stamps (uploadNext), so
     // a record created offline and uploaded late still arrives.
-    // A 2-minute overlap re-reads the newest slice each round so
+    // A 1-minute overlap re-reads the newest slice each round so
     // a merge/apply skipped or interrupted after the cursor moved
     // is retried; merges dedupe by id, so replays pay nothing
-    // twice. (Was 10 minutes until v0.10.200: at a 30s auto-sync
-    // round the overlap window alone re-read ~10 usage deltas per
-    // device per round and helped burn the daily read quota.)
-    // Once a day (and on first run) each download does a
-    // full reconciliation pass, which also covers legacy documents
-    // without uploadedAt.
+    // twice. (Was 10 minutes, then 2 until v0.10.227: at a 30s
+    // auto-sync round the overlap window alone re-read usage
+    // deltas every round and helped burn the daily read quota.
+    // 1 minute still covers two rounds plus clock skew.)
+    // v0.10.228: the daily FULL reconciliation is gone. It
+    // re-read the whole ledger on every device every day, so
+    // cost grew with history forever. Only a first run (no
+    // cursor yet, e.g. a new device) reads everything; after
+    // that a once-a-day recent-window pass (48h by creation
+    // time) covers legacy documents without uploadedAt and
+    // interrupted merges, and a parent backfills uploadedAt on
+    // the legacy documents it sees so they join the incremental
+    // stream for every other device.
     private const val KEY_LEDGER_CURSOR_MS = "ledger_cursor_ms"
     private const val KEY_USAGE_CURSOR_MS = "usage_cursor_ms"
     private const val KEY_STUDY_CURSOR_MS = "study_cursor_ms"
-    private const val CURSOR_OVERLAP_MS = 2 * 60_000L
-    private const val FULL_RECONCILE_MS = 24 * 60 * 60_000L
+    private const val CURSOR_OVERLAP_MS = 60_000L
+    private const val RECONCILE_MS = 24 * 60 * 60_000L
+    private const val RECONCILE_WINDOW_MS = 48 * 60 * 60_000L
 
     private fun cursorMs(context: Context, key: String, fid: String): Long {
         val value = prefs(context).getLong("$key:$fid", 0L)
@@ -227,9 +235,21 @@ object FirebaseSync {
                 p.edit().putBoolean("quota_meter_soft_reported", true)
                     .apply()
                 report = "quota_soft"
+            } else if (reads >= 1_000L &&
+                p.getString("quota_meter_daily_reported", null) !=
+                meterDay(context)
+            ) {
+                // v0.10.228: one meter report per quota day even
+                // without a failure or cap trip, so per-device /
+                // per-path reads are visible on the server before
+                // the next incident, not only during one.
+                p.edit().putString(
+                    "quota_meter_daily_reported", meterDay(context),
+                ).apply()
+                report = "quota_daily"
             }
         }
-        report?.let { uploadDiagnostics(context, reason = it) }
+        report?.let { uploadDiagnostics(context, reason = it, force = true) }
     }
 
     fun countReads(context: Context, docs: Int, path: String = "other") =
@@ -283,9 +303,9 @@ object FirebaseSync {
             Triple(path, r + w, "$path:r$r/w$w" +
                 if (q > 0) "/429:$q" else "")
         }.sortedByDescending { it.second }
-            .take(8)
+            .take(12)
             .joinToString(",") { it.third }
-            .take(400)
+            .take(600)
     }
 
     /**
@@ -340,25 +360,64 @@ object FirebaseSync {
         }
     }
 
-    /** True when [key]'s download may go incremental for [fid]. */
+    /**
+     * True when [key]'s download may go incremental for [fid]:
+     * any existing cursor qualifies (v0.10.228 removed the daily
+     * full pass that used to force a whole-collection re-read).
+     * No cursor yet means first run / new device: full read.
+     */
     private fun incrementalOk(
+        context: Context,
+        key: String,
+        fid: String,
+    ): Boolean = cursorMs(context, key, fid) > 0L
+
+    /** Once-a-day recent-window reconciliation is due. */
+    private fun reconcileDue(
         context: Context,
         key: String,
         fid: String,
         now: Long,
     ): Boolean {
         if (cursorMs(context, key, fid) <= 0L) return false
-        val lastFull = prefs(context).getLong("$key-full:$fid", 0L)
-        return now - lastFull < FULL_RECONCILE_MS
+        val last = prefs(context).getLong("$key-full:$fid", 0L)
+        return now - last >= RECONCILE_MS
     }
 
-    private fun markFullFetch(
+    private fun markReconciled(
         context: Context,
         key: String,
         fid: String,
         now: Long,
     ) {
         prefs(context).edit().putLong("$key-full:$fid", now).apply()
+    }
+
+    /**
+     * Parent-only uploadedAt backfill for legacy documents the
+     * recent/full pass surfaces without one (rules allow a parent
+     * to add exactly that field). Capped per pass so a large
+     * legacy tail cannot storm writes; the rest backfill on
+     * later passes. Child devices never attempt it.
+     */
+    private fun backfillUploadedAt(
+        context: Context,
+        docs: List<DocumentSnapshot>,
+    ) {
+        if (isAnonymous(context)) return
+        var sent = 0
+        for (doc in docs) {
+            if (sent >= 100) break
+            if (uploadedAtMs(doc) > 0L) continue
+            sent += 1
+            doc.reference.update(
+                mapOf<String, Any>(
+                    "uploadedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).addOnSuccessListener {
+                countWrites(context, 1, "backfill")
+            }.addOnFailureListener { }
+        }
     }
 
     private fun uploadedAtMs(doc: DocumentSnapshot): Long = try {
@@ -509,7 +568,8 @@ object FirebaseSync {
     }
 
     /**
-     * diagnostics/latest summary (v0.10.32): newest whitelisted log
+     * diagnostics/{deviceId} summary (v0.10.32, per-device since
+     * v0.10.228): newest whitelisted log
      * lines only, attempted on failure/recovery and from the
      * developer-settings button ([force]). Throttled so a failing
      * channel cannot storm Firestore. Never records its own failure
@@ -548,13 +608,25 @@ object FirebaseSync {
             } catch (e: Exception) {
                 "?"
             }
+            // v0.10.228: one diagnostics document PER DEVICE.
+            // The old family-wide "latest" was overwritten by
+            // every device, so per-device meter comparison was
+            // impossible even when an upload landed. A parent
+            // phone has no paired device id, so it keeps a stable
+            // random install id (no account identifier in it).
+            val diagDeviceId = FamilyAuth.pairedDeviceId(context)
+                ?: prefs(context).getString("diag_device_id", null)
+                ?: ("parent-" + java.util.UUID.randomUUID()
+                    .toString().take(18)).also { generated ->
+                    prefs(context).edit()
+                        .putString("diag_device_id", generated).apply()
+                }
             FirebaseFirestore.getInstance()
                 .collection("families").document(fid)
-                .collection("diagnostics").document("latest")
+                .collection("diagnostics").document(diagDeviceId)
                 .set(
                     mapOf<String, Any>(
-                        "deviceId" to (FamilyAuth.pairedDeviceId(context)
-                            ?: "parent-device"),
+                        "deviceId" to diagDeviceId,
                         "role" to role,
                         "appVersion" to version.take(20),
                         "reason" to reason.take(24),
@@ -684,9 +756,10 @@ object FirebaseSync {
     // v0.10.200: heartbeats and device app info used to each run
     // their own full `devices` collection get() on every 30s
     // auto-sync round (2 x N reads/round/device). One shared
-    // 2-minute cache serves both; heartbeat writes land at most
-    // every 15 minutes, so 2 minutes of staleness is invisible.
-    private const val DEVICES_CACHE_MS = 120_000L
+    // cache serves both (5 minutes since v0.10.228); heartbeat
+    // writes land at most every 15 minutes, so that staleness
+    // is invisible.
+    private const val DEVICES_CACHE_MS = 300_000L
 
     @Volatile
     private var devicesCacheAtMs: Long = 0L
@@ -722,32 +795,66 @@ object FirebaseSync {
             devicesWaiters += onDone
             if (joinExisting) return
         }
-        FirebaseFirestore.getInstance()
+        // v0.10.228: archived devices are excluded server-side;
+        // they were most of the list and every cached refresh
+        // re-read them. Legacy docs without the archived field
+        // are backfilled by the parent roster fetch; until then
+        // an empty filtered result falls back to one unfiltered
+        // read so a legacy-only family never goes blank.
+        val devicesRef = FirebaseFirestore.getInstance()
             .collection("families").document(fid)
-            .collection("devices").get()
+            .collection("devices")
+        fun deliver(
+            docs: List<Pair<String, Map<String, Any?>>>,
+        ) {
+            devicesCache = docs
+            devicesCacheAtMs = System.currentTimeMillis()
+            val waiters = synchronized(devicesWaiters) {
+                val copy = devicesWaiters.toList()
+                devicesWaiters.clear()
+                copy
+            }
+            waiters.forEach { it(docs) }
+        }
+        fun fail(e: Exception) {
+            recordError(appContext, "기기 목록 조회", e)
+            val waiters = synchronized(devicesWaiters) {
+                val copy = devicesWaiters.toList()
+                devicesWaiters.clear()
+                copy
+            }
+            waiters.forEach { it(devicesCache ?: emptyList()) }
+        }
+        devicesRef.whereEqualTo("archived", false).get()
             .addOnSuccessListener { snap ->
                 countReads(appContext, snap.documents.size, "devices")
-                val docs = snap.documents.map { doc ->
-                    doc.id to (doc.data ?: emptyMap<String, Any?>())
+                if (snap.documents.isNotEmpty()) {
+                    deliver(
+                        snap.documents.map { doc ->
+                            doc.id to (doc.data ?: emptyMap<String, Any?>())
+                        },
+                    )
+                    return@addOnSuccessListener
                 }
-                devicesCache = docs
-                devicesCacheAtMs = System.currentTimeMillis()
-                val waiters = synchronized(devicesWaiters) {
-                    val copy = devicesWaiters.toList()
-                    devicesWaiters.clear()
-                    copy
-                }
-                waiters.forEach { it(docs) }
+                devicesRef.get()
+                    .addOnSuccessListener { all ->
+                        countReads(
+                            appContext, all.documents.size, "devices",
+                        )
+                        deliver(
+                            all.documents
+                                .filter {
+                                    it.getBoolean("archived") != true
+                                }
+                                .map { doc ->
+                                    doc.id to
+                                        (doc.data ?: emptyMap<String, Any?>())
+                                },
+                        )
+                    }
+                    .addOnFailureListener { e -> fail(e) }
             }
-            .addOnFailureListener { e ->
-                recordError(appContext, "기기 목록 조회", e)
-                val waiters = synchronized(devicesWaiters) {
-                    val copy = devicesWaiters.toList()
-                    devicesWaiters.clear()
-                    copy
-                }
-                waiters.forEach { it(devicesCache ?: emptyList()) }
-            }
+            .addOnFailureListener { e -> fail(e) }
     }
 
     /** Parent side: last heartbeat per device id (empty on failure). */
@@ -878,7 +985,7 @@ object FirebaseSync {
         // v0.10.48: page past the old hard 500 cap with a cursor;
         // a long-lived family ledger silently lost its oldest
         // entries on fresh installs. v0.10.174: incremental on
-        // uploadedAt between daily full reconciliations (see the
+        // uploadedAt, with a daily recent-window reconciliation (see the
         // cursor constants above) instead of paging the whole
         // ledger every 30s auto-sync round.
         // Ledger is essential (parent bonus/penalty delivery):
@@ -893,23 +1000,33 @@ object FirebaseSync {
         val startedAt = System.currentTimeMillis()
         val cursor = cursorMs(context, KEY_LEDGER_CURSOR_MS, fid)
         val incremental =
-            incrementalOk(context, KEY_LEDGER_CURSOR_MS, fid, startedAt)
+            incrementalOk(context, KEY_LEDGER_CURSOR_MS, fid)
+        val reconcile =
+            reconcileDue(context, KEY_LEDGER_CURSOR_MS, fid, startedAt)
         var maxUploadedMs = 0L
         val found = mutableListOf<RewardEntry>()
         fun page(after: DocumentSnapshot?) {
             val base = FirebaseFirestore.getInstance()
                 .collection("families").document(fid)
                 .collection("ledger")
-            var query = (if (incremental) {
-                base.whereGreaterThan("uploadedAt", cursorTimestamp(cursor))
-                    .orderBy("uploadedAt", Query.Direction.DESCENDING)
-            } else {
-                base.orderBy("createdAtMs", Query.Direction.DESCENDING)
+            var query = (when {
+                reconcile -> base.whereGreaterThanOrEqualTo(
+                    "createdAtMs", startedAt - RECONCILE_WINDOW_MS,
+                ).orderBy("createdAtMs", Query.Direction.DESCENDING)
+                incremental -> base.whereGreaterThan(
+                    "uploadedAt", cursorTimestamp(cursor),
+                ).orderBy("uploadedAt", Query.Direction.DESCENDING)
+                else -> base.orderBy(
+                    "createdAtMs", Query.Direction.DESCENDING,
+                )
             }).limit(500)
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
                     countReads(context, snap.documents.size, "ledger_sync")
+                    if (!incremental || reconcile) {
+                        backfillUploadedAt(context, snap.documents)
+                    }
                     for (doc in snap.documents) {
                         val uploaded = uploadedAtMs(doc)
                         if (uploaded > maxUploadedMs) {
@@ -926,15 +1043,15 @@ object FirebaseSync {
                             context, KEY_LEDGER_CURSOR_MS, fid,
                             when {
                                 maxUploadedMs > 0L -> maxUploadedMs
-                                incremental -> cursor
+                                (incremental || reconcile) -> cursor
                                 // No uploadedAt yet: device clock may
                                 // run ahead of the server, so keep the
                                 // cursor a day back (Gemini edge case).
                                 else -> 0L
                             },
                         )
-                        if (!incremental) {
-                            markFullFetch(
+                        if (!incremental || reconcile) {
+                            markReconciled(
                                 context, KEY_LEDGER_CURSOR_MS, fid,
                                 startedAt,
                             )
@@ -1122,8 +1239,7 @@ object FirebaseSync {
             return
         }
         val db = FirebaseFirestore.getInstance()
-        // v0.10.174: incremental on uploadedAt between daily full
-        // reconciliations; re-reading two days of 1-minute deltas
+        // v0.10.174: incremental on uploadedAt; re-reading two days of 1-minute deltas
         // every 30s round was a quota burner on its own.
         val startedAt = System.currentTimeMillis()
         if (nonEssentialQuotaBlocked(context) ||
@@ -1134,7 +1250,9 @@ object FirebaseSync {
         }
         val cursor = cursorMs(context, KEY_USAGE_CURSOR_MS, fid)
         val incremental =
-            incrementalOk(context, KEY_USAGE_CURSOR_MS, fid, startedAt)
+            incrementalOk(context, KEY_USAGE_CURSOR_MS, fid)
+        val reconcile =
+            reconcileDue(context, KEY_USAGE_CURSOR_MS, fid, startedAt)
         var maxUploadedMs = 0L
         val found = mutableListOf<UsageDelta>()
         var failed = false
@@ -1145,12 +1263,12 @@ object FirebaseSync {
                         context, KEY_USAGE_CURSOR_MS, fid,
                         when {
                             maxUploadedMs > 0L -> maxUploadedMs
-                            incremental -> cursor
+                            (incremental || reconcile) -> cursor
                             else -> 0L
                         },
                     )
-                    if (!incremental) {
-                        markFullFetch(
+                    if (!incremental || reconcile) {
+                        markReconciled(
                             context, KEY_USAGE_CURSOR_MS, fid, startedAt,
                         )
                     }
@@ -1171,12 +1289,14 @@ object FirebaseSync {
                 val base = db.collection("families").document(fid)
                     .collection("usageLedger").document(dayKey)
                     .collection("deltas")
-                var query = (if (incremental) {
-                    base.whereGreaterThan(
+                var query = (when {
+                    reconcile -> base.whereGreaterThanOrEqualTo(
+                        "windowEndMs", startedAt - RECONCILE_WINDOW_MS,
+                    ).orderBy("windowEndMs", Query.Direction.DESCENDING)
+                    incremental -> base.whereGreaterThan(
                         "uploadedAt", cursorTimestamp(cursor),
                     ).orderBy("uploadedAt", Query.Direction.DESCENDING)
-                } else {
-                    base.orderBy(
+                    else -> base.orderBy(
                         "windowEndMs", Query.Direction.DESCENDING,
                     )
                 }).limit(500)
@@ -1184,6 +1304,9 @@ object FirebaseSync {
                 query.get()
                     .addOnSuccessListener { snap ->
                         countReads(context, snap.documents.size, "app_usage")
+                        if (!incremental || reconcile) {
+                            backfillUploadedAt(context, snap.documents)
+                        }
                         for (doc in snap.documents) {
                             val uploaded = uploadedAtMs(doc)
                             if (uploaded > maxUploadedMs) {
@@ -1259,10 +1382,8 @@ object FirebaseSync {
             onDone(emptyList())
             return
         }
-        // v0.10.174: incremental on uploadedAt between daily
-        // full reconciliations (the full pass keeps the old
-        // newest-500 cap); the incremental pass pages so a burst
-        // of new records is not truncated at 500.
+        // v0.10.174: incremental on uploadedAt; every pass pages
+        // so a burst of new records is not truncated at 500.
         val startedAt = System.currentTimeMillis()
         // 문항 상세 is essential like the ledger (2027-01-02
         // 전수점검): gating it on the local hard-cap estimate
@@ -1278,23 +1399,33 @@ object FirebaseSync {
         }
         val cursor = cursorMs(context, KEY_STUDY_CURSOR_MS, fid)
         val incremental =
-            incrementalOk(context, KEY_STUDY_CURSOR_MS, fid, startedAt)
+            incrementalOk(context, KEY_STUDY_CURSOR_MS, fid)
+        val reconcile =
+            reconcileDue(context, KEY_STUDY_CURSOR_MS, fid, startedAt)
         var maxUploadedMs = 0L
         val found = mutableListOf<StudyRecord>()
         fun page(after: DocumentSnapshot?) {
             val base = FirebaseFirestore.getInstance()
                 .collection("families").document(fid)
                 .collection("studyHistory")
-            var query = (if (incremental) {
-                base.whereGreaterThan("uploadedAt", cursorTimestamp(cursor))
-                    .orderBy("uploadedAt", Query.Direction.DESCENDING)
-            } else {
-                base.orderBy("createdAtMs", Query.Direction.DESCENDING)
+            var query = (when {
+                reconcile -> base.whereGreaterThanOrEqualTo(
+                    "createdAtMs", startedAt - RECONCILE_WINDOW_MS,
+                ).orderBy("createdAtMs", Query.Direction.DESCENDING)
+                incremental -> base.whereGreaterThan(
+                    "uploadedAt", cursorTimestamp(cursor),
+                ).orderBy("uploadedAt", Query.Direction.DESCENDING)
+                else -> base.orderBy(
+                    "createdAtMs", Query.Direction.DESCENDING,
+                )
             }).limit(500)
             if (after != null) query = query.startAfter(after)
             query.get()
                 .addOnSuccessListener { snap ->
                     countReads(context, snap.documents.size, "study_history")
+                    if (!incremental || reconcile) {
+                        backfillUploadedAt(context, snap.documents)
+                    }
                     // Cursor advances only past documents that
                     // parsed: a malformed doc must stay inside
                     // the overlap window for a retry instead of
@@ -1319,15 +1450,15 @@ object FirebaseSync {
                             context, KEY_STUDY_CURSOR_MS, fid,
                             when {
                                 maxUploadedMs > 0L -> maxUploadedMs
-                                incremental -> cursor
+                                (incremental || reconcile) -> cursor
                                 // No uploadedAt yet: device clock may
                                 // run ahead of the server, so keep the
                                 // cursor a day back (Gemini edge case).
                                 else -> 0L
                             },
                         )
-                        if (!incremental) {
-                            markFullFetch(
+                        if (!incremental || reconcile) {
+                            markReconciled(
                                 context, KEY_STUDY_CURSOR_MS, fid,
                                 startedAt,
                             )
@@ -1508,6 +1639,15 @@ object FirebaseSync {
         }
     }
 
+    // v0.10.228: shared-audit cache. Reopening the unified log
+    // re-read the whole audit window every time; 5 minutes of
+    // staleness is invisible in a log page.
+    @Volatile
+    private var auditCacheAtMs: Long = 0L
+
+    @Volatile
+    private var auditCache: List<UnifiedLog.Entry>? = null
+
     /**
      * Download the shared audit entries plus one synthesised
      * "부모 등록" entry per registered parent (parentPins), so a
@@ -1521,9 +1661,16 @@ object FirebaseSync {
         context: Context,
         onDone: (List<UnifiedLog.Entry>) -> Unit,
     ) {
+        val cachedAudit = auditCache
+        if (cachedAudit != null &&
+            System.currentTimeMillis() - auditCacheAtMs < 300_000L
+        ) {
+            onDone(cachedAudit)
+            return
+        }
         val fid = familyId(context)
         // v0.10.222: the unified log is non-essential and this
-        // fetch reads up to 300 audit docs plus parentPins, so it
+        // fetch reads up to 100 audit docs plus parentPins, so it
         // takes the non-essential gate and meters its reads --
         // uncounted, opening the log could burn real quota while
         // the local guard saw nothing. Local entries still show.
@@ -1546,13 +1693,16 @@ object FirebaseSync {
                             atMs = doc.getLong("updatedAtMs") ?: 0L,
                         )
                     }
-                    onDone(shared + registrations)
+                    val merged = shared + registrations
+                    auditCache = merged
+                    auditCacheAtMs = System.currentTimeMillis()
+                    onDone(merged)
                 }
                 .addOnFailureListener { onDone(shared) }
         }
         family.collection("auditLog")
             .orderBy("atMs", Query.Direction.DESCENDING)
-            .limit(300)
+            .limit(100)
             .get()
             .addOnSuccessListener { snap ->
                 countReads(context, snap.documents.size, "audit_log")
